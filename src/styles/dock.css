@@ -11,7 +11,7 @@
   --dv-tab-margin: 0;
   --dv-tab-close-icon-size: inherit;
   --dv-border-radius: var(--tk-radius-card);
-  --dv-tab-border-radius: 6px;
+  --dv-tab-border-radius: var(--tk-radius-sm);
   --dv-sash-border-radius: 3px;
   --dv-dropdown-border-radius: var(--tk-radius-sm);
   --dv-spacing-padding: 0px;
@@ -68,6 +68,15 @@
 /* The content box would paint a second, see-through layer over the card's. */
 .dockview-theme-tinkr .dv-groupview > .dv-content-container { background: transparent; }
 
+/* See-through (a picture or the desktop behind): each card is tinted once, so neither
+   the dock under it nor what fills it may tint it again. */
+.tk-see-through .dv-dockview { background: transparent; }
+.tk-see-through .dv-groupview :is(.cm-editor, .terminal-view, .xterm-viewport) { background-color: transparent !important; }
+/* The desktop behind the window: the bars are cards over the window's see-through color,
+   like over a picture. */
+html.tk-desktop .titlebar,
+html.tk-desktop .rail { background: var(--tk-surface); }
+
 /* The header and its pills. */
 .dockview-theme-tinkr .dv-groupview > .dv-tabs-and-actions-container { align-items: center; padding-left: 6px; }
 .dockview-theme-tinkr .dv-tabs-container { align-items: center; gap: 2px; }
@@ -75,14 +84,31 @@
   display: flex;
   align-items: center;
   height: 26px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--tk-radius-sm);
   font-weight: 600;
   cursor: grab;
 }
 .dockview-theme-tinkr .dv-tabs-container > .dv-tab:hover { color: var(--tk-text); }
+/* A tab's close button keeps its room, so tabs don't move as the pointer passes; it
+   shows on the front tab and on the one under the pointer. */
+.dockview-theme-tinkr .dv-tab .tk-tab-close { visibility: hidden; }
+.dockview-theme-tinkr .dv-tab.dv-active-tab .tk-tab-close,
+.dockview-theme-tinkr .dv-tab:hover .tk-tab-close { visibility: visible; }
 /* dockview-vue's wrapper fills the pill's height: center the title in it. */
 .dockview-theme-tinkr .dv-tab > .dv-vue-part { display: flex; align-items: center; }
+
+/* Where the bars are painted (a picture or the desktop behind), they show as cards too,
+   so they get the same gap as the dock's: around the window and between each other.
+   (With a solid theme they blend into the window, and the room inside them is enough.)
+   macOS keeps its title bar flush, under its own window buttons. */
+html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac) { margin: var(--tk-gap) var(--tk-gap) 0; border-radius: var(--tk-radius-card); }
+html:is(.tk-has-background, .tk-desktop) .app > .main { padding-top: var(--tk-gap); }
+/* The strip above the title bar still drags the window, and the very corner still closes
+   it when maximized. */
+html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac)::before { content: ''; position: absolute; inset: calc(-1 * var(--tk-gap)) 0 auto; height: var(--tk-gap); }
+html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac) .window-controls .close { position: relative; border-radius: 0 var(--tk-radius-card) var(--tk-radius-card) 0; }
+html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac) .window-controls .close::after { content: ''; position: absolute; inset: calc(-1 * var(--tk-gap)) calc(-1 * var(--tk-gap)) 0 0; }
 
 /* Glass: a theme with a background, see-through panels and blur (src/theme/apply.ts adds
    `tk-glass` to <html> and sets --tk-blur; "Reduce effects" leaves it off). Both

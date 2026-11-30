@@ -33,9 +33,15 @@ async function sendViaUi(message: string) {
   await js(`document.querySelector('.composer [data-testid=send]').click()`)
 }
 const lastReply = () => js<string>(`[...document.querySelectorAll('.msg.assistant')].at(-1)?.textContent ?? ''`)
-/** Set a <select> the way a user would: pick the value, fire `change`. */
-const pick = (label: string, value: string) =>
-  js(`(() => { const s = document.querySelector('select[aria-label=${label}]'); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change')); })()`)
+/** Open or close one of the pickers in the message box. */
+const togglePicker = (label: string) => js(`document.querySelector('[data-picker=${label}]').click()`)
+/** Pick the way a user would: open the list, click the choice. */
+const pick = async (label: string, value: string) => {
+  const choice = `document.querySelector('.picker-popup [data-value="${value}"]')`
+  await togglePicker(label)
+  await until(`${label} list`, `!!${choice}`, 2000)
+  await js(`${choice}.click()`)
+}
 
 // A 16x16 solid blue PNG, built in the page (canvas), so no file is needed on disk.
 const MAKE_PNG = `await new Promise((r) => { const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d'); g.fillStyle = '#0000ff'; g.fillRect(0, 0, 16, 16); c.toBlob(r, 'image/png') })`
@@ -51,7 +57,10 @@ if (await js<boolean>(`!!${ws}.root`)) {
 await js(`window.__tinkr.pinia._s.get('layout').show('chats')`)
 
 // 1. Pickers: models from Claude Code, effort levels for the picked model.
-const models = await js<string[]>(`[...document.querySelectorAll('select[aria-label=Model] option')].map(o => o.value)`)
+await togglePicker('Model')
+await until('model list', `!!document.querySelector('.picker-popup [data-value]')`, 2000)
+const models = await js<string[]>(`[...document.querySelectorAll('.picker-popup [data-value]')].map(o => o.dataset.value)`)
+await togglePicker('Model')
 if (!models.includes('default') || !models.includes('haiku')) throw new Error('model list: ' + models.join(', '))
 // The user's own choices, put back at the end even if a step fails.
 const savedModel = await js<string>(`${chat}.model`)
@@ -63,7 +72,7 @@ await js(`${chat}.setAllFolders(false)`)
 await until('one folder', `!${chat}.allFolders && ${chat}.chats.every(c => c.folder === null)`, 10_000)
 const before = await js<string[]>(`${chat}.chats.map(c => c.sessionId)`)
 await pick('Model', 'haiku')
-await until('effort picker', `!!document.querySelector('select[aria-label=Effort]')`, 2000)
+await until('effort picker', `!!document.querySelector('[data-picker=Effort]')`, 2000)
 await pick('Effort', 'low')
 if ((await js<string>(`${chat}.effectiveEffort`)) !== 'low') throw new Error('effort pick did not stick')
 pass(`model picker lists ${models.length} models; Haiku + low effort picked`)

@@ -37,9 +37,11 @@ api.panels.register({
 
 ## Commands
 
-Listed in the command palette (Ctrl+Shift+P). Don't reuse Tinkr's shortcuts: Ctrl+N, O, B,
-L, S; Ctrl+Shift+B, E, L, P; Ctrl+backquote; Ctrl+Alt+1 to 9. In the terminal, only
-shortcuts with Shift or Alt reach commands.
+Listed in the command palette (Ctrl+Shift+P). `keybinding` is only the default: the user
+can change it in Settings, so don't write the keys into your panel's text. Don't reuse
+Tinkr's default shortcuts: Ctrl+N, O, B, L, S, W, comma; Ctrl+Shift+B, E, L, P;
+Ctrl+backquote; Ctrl+Alt+1 to 9. In the terminal, only shortcuts with Shift or Alt (or a
+function key) reach commands.
 
 ```js
 api.commands.register({ id: 'refresh', title: 'Build status: refresh', keybinding: 'Ctrl+Alt+R', run: refresh })
@@ -87,6 +89,17 @@ A theme needs no code. List JSON files in `plugin.json` and leave `main` out:
 }
 ```
 
+The desktop can show through the window too, with `"backdrop"`: `"clear"`, `"blur"`
+(keeps the theme's colors, may lag while the window moves), `"acrylic"` or `"mica"`
+(Windows adds grey to these two; effects are Windows only, Linux shows it clear). Then
+`translucency` is how see-through the panels and bars are, `windowTranslucency` the window
+color behind them (it tints the desktop, as the `window` token), and `panelTranslucency` sets single panels by id, for example
+`{ "editor": 0.1, "terminal": 0.4, "notes.panel": 0 }`. No picture is needed.
+
+Tokens also set shapes: `"gap"` is the space between and around the panel cards (`"0px"`
+to `"24px"`, default `"3px"`), and `"radius-card"` rounds their corners (by default 8px less the gap, at least 5px, which
+follows the window's own corners).
+
 `kind` picks the base colors the tokens override (names are in `tinkr-tokens.css`, with or
 without `--tk-`). `background`, `translucency` (0 to 0.9, needs a picture), `blur` and
 `cssFile` are optional. Backgrounds may be PNG, JPEG, WebP, GIF or SVG, animated ones too.
@@ -100,6 +113,18 @@ hand: ask the user to arrange the panels, run "Layout: copy as JSON" and paste i
 
 ```js
 api.layout.registerPreset({ id: 'writing', name: 'Writing', layout: savedJson })
+```
+
+## Settings
+
+List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`;
+see `CLAUDE.md` for an example). The user changes them in Settings > Plugin settings.
+
+```js
+let seconds = api.settings.get('refresh') // the user's choice, or the listed default
+api.settings.onDidChange((key) => {
+  if (key === 'refresh') restartTimer(api.settings.get('refresh'))
+})
 ```
 
 ## Running programs
@@ -127,7 +152,7 @@ await api.agent.send('Run the tests') // "agent"; false if Claude is busy
 api.agent.onDidReceive((e) => {}) // { type: 'text', text } or { type: 'done', outcome }
 await api.terminal.create() // "pty"
 await api.terminal.sendText('npm test\r')
-api.settings.set('key', value) // per plugin, survives restarts
+api.settings.set('key', value) // the plugin's own data, per plugin, survives restarts
 api.notifications.info('Done')
 api.log.warn('details for the Console panel')
 api.plugin.url('img/logo.png') // a URL for a file in this plugin

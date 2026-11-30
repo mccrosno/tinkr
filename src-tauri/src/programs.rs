@@ -6,6 +6,7 @@
 //! syntax, and its output comes back as text. Which plugin may run which program is
 //! decided in the webview (src/plugins/host.ts), like the other plugin permissions.
 
+use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -42,6 +43,9 @@ pub async fn run_program(
     cwd: Option<String>,
     input: Option<String>,
     timeout_ms: u64,
+    // Variables added to the environment the program inherits from Tinkr. Plugins can't
+    // set these: Tinkr uses it for git (src/plugins/git.ts).
+    env: Option<HashMap<String, String>>,
 ) -> Result<Finished, String> {
     let cwd = match cwd {
         Some(dir) => PathBuf::from(dir),
@@ -50,7 +54,8 @@ pub async fn run_program(
     };
     let timeout = Duration::from_millis(timeout_ms).min(MAX_TIMEOUT);
     // `move` hands the closure ownership of these values, because it outlives this function's frame.
-    tauri::async_runtime::spawn_blocking(move || run(&program, &args, &cwd, input, timeout))
+    let env = env.unwrap_or_default(); // no variables given = an empty map
+    tauri::async_runtime::spawn_blocking(move || run(&program, &args, &cwd, input, timeout, &env))
         .await
         // The outer error means the thread itself failed; `?` passes it on, and what's
         // left is `run`'s own Result.
@@ -73,6 +78,7 @@ fn run(
     cwd: &Path,
     input: Option<String>,
     timeout: Duration,
+    env: &HashMap<String, String>,
 ) -> Result<Finished, String> {
     if !is_program_name(program) {
         return Err(format!(
@@ -87,6 +93,7 @@ fn run(
     command
         .args(args)
         .current_dir(cwd)
+        .envs(env) // added on top of Tinkr's own environment
         // With no input, the program sees an empty stdin, so it can't sit waiting for typing.
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -215,6 +222,7 @@ mod tests {
             &std::env::temp_dir(),
             input.map(String::from),
             timeout,
+            &HashMap::new(),
         )
     }
 
@@ -227,6 +235,19 @@ mod tests {
         assert_eq!(r.stdout.trim(), "out");
         assert_eq!(r.stderr.trim(), "err");
         assert!(!r.truncated);
+    }
+
+    #[test]
+    fn adds_environment_variables() {
+        let (program, flag, line) = if cfg!(windows) {
+            ("cmd", "/C", "echo %TINKR_TEST%")
+        } else {
+            ("sh", "-c", "echo $TINKR_TEST")
+        };
+        let args = [flag.to_string(), line.to_string()];
+        let env = HashMap::from([("TINKR_TEST".to_string(), "set".to_string())]);
+        let r = run(program, &args, &std::env::temp_dir(), None, LONG, &env).unwrap();
+        assert_eq!(r.stdout.trim(), "set");
     }
 
     #[test]
@@ -255,14 +276,18 @@ mod tests {
     fn refuses_paths_and_reports_missing_programs() {
         let here = std::env::temp_dir();
         for name in ["", "./gh", "..", "C:\\gh.exe", "/bin/sh", "a b"] {
-            let error = run(name, &[], &here, None, LONG).err().unwrap();
+            let error = run(name, &[], &here, None, LONG, &HashMap::new())
+                .err()
+                .unwrap();
             assert!(error.contains("isn't a program name"), "{name}: {error}");
         }
-        let error = run("tinkr-no-such-program", &[], &here, None, LONG)
+        let none = HashMap::new();
+        let error = run("tinkr-no-such-program", &[], &here, None, LONG, &none)
             .err()
             .unwrap();
         assert!(error.contains("couldn't find"), "{error}");
-        let error = run("cargo", &[], &here.join("tinkr-no-such-folder"), None, LONG)
+        let missing = here.join("tinkr-no-such-folder");
+        let error = run("cargo", &[], &missing, None, LONG, &none)
             .err()
             .unwrap();
         assert!(error.contains("isn't a folder"), "{error}");

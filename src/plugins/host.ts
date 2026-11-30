@@ -13,8 +13,9 @@ import { useSettings } from '../stores/settings'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { Disposable, Permission, PluginManifest, ProgramsApi, TinkrApi } from './api'
+import type { Disposable, Permission, PluginManifest, ProgramsApi, SettingsApi, TinkrApi } from './api'
 import { tauriRunner, type ProgramRunner } from './programs'
+import { declaredSettings, settingValue } from './settingsSchema'
 
 /** What `createApi` needs to know about the plugin. */
 export interface PluginIdentity {
@@ -104,6 +105,13 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     registry.addLog(plugin.name, level, message)
   }
 
+  const declared = new Map(declaredSettings(plugin.manifest).settings.map((s) => [s.key, s]))
+  const getSetting = (key: string, fallback?: unknown) => {
+    const setting = declared.get(key)
+    if (!setting) return useSettings().pluginValue<unknown>(plugin.name, key, fallback)
+    return settingValue(setting, useSettings().pluginValue<unknown>(plugin.name, key, undefined))
+  }
+
   const api: TinkrApi = {
     version: 1,
     plugin: { name: plugin.name, dir: plugin.dir, manifest: plugin.manifest, url: fileUrl },
@@ -191,11 +199,17 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     programs: { run: runProgram },
 
     settings: {
-      get: (key, fallback) => useSettings().pluginValue(plugin.name, key, fallback),
+      get: getSetting as SettingsApi['get'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
       onDidChange: (listener) =>
         listen(useSettings().onPluginValueChange((p, key) => {
-          if (p === plugin.name) listener(key)
+          if (p !== plugin.name) return
+          // A listener that throws mustn't stop the change, or the other listeners.
+          try {
+            listener(key)
+          } catch (e) {
+            log('error')(`settings listener failed for "${key}":`, e)
+          }
         })),
     },
 

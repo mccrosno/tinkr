@@ -57,11 +57,13 @@ export const useWorkspace = defineStore('workspace', () => {
     }
   }
 
-  async function init() {
+  /** Load the recent folders, and reopen the last one unless `shouldReopen` says no. */
+  async function init(shouldReopen: () => boolean | Promise<boolean> = () => true) {
     try {
       const config = await host.value.getConfig()
       recent.value = config.recentProjects
-      if (config.lastProject) await openFolder(config.lastProject)
+      // `!root.value`: don't replace a folder the user opened while this was waiting.
+      if (config.lastProject && (await shouldReopen()) && !root.value) await openFolder(config.lastProject)
     } catch (e) {
       error.value = String(e)
     }

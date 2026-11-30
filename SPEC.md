@@ -62,14 +62,43 @@ Each chat has one of Claude Code's permission modes, picked in the message box. 
 - The mode can be changed while a turn runs, and it can change by itself (Claude enters plan mode, or a plan is approved). The picker follows.
 - A plan is shown on a card as Markdown, with: approve and use auto mode, approve and ask before each edit, or keep planning. On a model without auto mode, the first is "approve and allow edits".
 - If auto isn't available (the model, or the user's or organization's settings), the turn runs in manual and the chat says so.
-- **Tinkr's own rules hold in every mode** (`decide`, applied in the `PreToolUse` hook, which runs before the mode or any allow rule can approve an edit): no edits outside the project and the plugins folder, no edits to Tinkr's `settings.json`, no edits while planning, and plugin edits are always asked about. The exception to all of them is what Claude Code writes for itself (plan files and memory notes).
+- **Tinkr's own rules hold in every mode** (`decide`, applied in the `PreToolUse` hook, which runs before the mode or any allow rule can approve an edit): no edits outside the project and the plugins folder, no edits to Tinkr's `settings.json`, no edits while planning, and plugin edits are asked about (the one thing the user can turn off, for auto mode: see "Claude writes plugins"). The exception to all of them is what Claude Code writes for itself (plan files and memory notes).
 - **Claude's questions** (`AskUserQuestion`) are a card in every mode: pick one option (or several, if the question allows), or type an answer; Send, or Skip. The answers go back to Claude in the tool's input. Skipping tells Claude there's no answer.
 - **Only the edit tools are covered.** Changes made by shell commands aren't reviewed, and in auto mode commands can run unasked. The rules above don't apply to them either: a command that writes in Tinkr's config folder is stopped only if Claude Code's classifier or the user stops it.
 
-## Settings (added 2026-11-30)
-A built-in Settings panel (Ctrl+,), saved in `settings.json`:
-- **Default mode** for new chats (`chat.defaultMode`).
-- **Open the editor when Claude changes a file** (`editor.openOnChange`): Always (default), Not for plugin files, or Never. Changed files are listed above the message box either way, and open tabs refresh.
+## Settings (added 2026-11-30, extended the same day)
+A built-in Settings panel (Ctrl+,), saved in `settings.json`. A setting left at its default isn't written, a value of the wrong kind falls back to the default, and each changed setting has a reset button.
+
+| Section | Settings (key under `app`) |
+|---|---|
+| General | Reopen the last folder (`app.reopenLastFolder`), show the side bar (`rail.collapsed`) |
+| Chat | Default mode (`chat.defaultMode`), model and effort (`chat.model`, `chat.effort`; the same choice as the message box), send with Enter or Ctrl+Enter (`chat.sendKey`; Ctrl+Enter always sends), text size (`chat.fontSize`), cost estimates (`chat.showCost`) |
+| Editor | Open when Claude changes a file (`editor.openOnChange`: Always, Not for plugin files, Never; changed files are listed above the message box either way), font size, indent, wrap long lines (`editor.fontSize`, `editor.indentSize`, `editor.wordWrap`) |
+| Terminal | Font size, scrollback, blinking cursor (`terminal.fontSize`, `terminal.scrollback`, `terminal.cursorBlink`) |
+| Appearance | Theme and "Reduce effects" (previews stay in the Appearance panel) |
+| Keyboard shortcuts | See below |
+| Files | Open `settings.json` in the editor; show it or the themes folder |
+
+### Plugin settings (added 2026-11-30)
+The Settings panel has two pages, **Tinkr** (the sections above) and **Plugin settings**, kept apart like a game's mod menu.
+
+- A plugin lists its settings in `plugin.json` (`settings`): a `key`, a `label`, an optional `description`, a `type` (`boolean`, `text`, `number` with optional `min`/`max`/`step`, or `select` with `options`) and a `default`. Declaring them in the manifest means they can be shown and changed while the plugin is off. An entry that can't be used is left out and explained in the Console (and in `reload_plugin`'s report).
+- The page lists the plugins from disk, those with settings first, and shows the chosen one's settings on their own screen: side by side in a wide panel, list then screen in a narrow one. "Reset all to defaults" covers one plugin. The Plugins panel has a "Settings" button on each plugin that has some, and the command `view.pluginSettings` opens the page.
+- Values stay under `plugin` in `settings.json`; a default isn't written. `api.settings.get` on a listed key returns the saved value if it fits the type, else the default. `onDidChange` hears changes from this page, `set` and hand edits.
+- No secret type: values are plain text in the file.
+
+### Keyboard shortcuts
+- Every command can be given a shortcut, plugins' commands included, as can the editor's three (save, Ask Claude, request changes), which only work while the editor has the keyboard. A command's `keybinding` is its default.
+- Only the user's changes are saved: `app.keybindings`, `{ "<command id>": "Ctrl+Shift+N" }`, or `null` for none. Choices for a plugin that's off are kept.
+- A binding needs Ctrl or Alt, or a function key; the select, copy, paste and undo keys can't be taken. Picking a binding that's in use asks first, then takes it from the other command. If the file gives two the same one, the user's choice wins over a default.
+- Hints around the app (tooltips, menus, the palette, the empty dock) show the current keys.
+- In the terminal, the keys for "show or hide the terminal" and "open folder", function keys, and bindings with Shift or Alt reach Tinkr; other Ctrl+letter keys go to the shell.
+
+### Files in `~/.config/tinkr`
+- `settings.json`: settings, plugin approvals and plugins' own settings. Read at startup and **again whenever it changes**, so it can be edited by hand (also in Tinkr's editor). While it can't be parsed, the last good values stay in use and nothing is written over it. The `plugins` section (approvals, allowed programs, sources) is only read at startup: a write to the file while Tinkr runs can't turn a plugin on. Claude's edit tools still can't change it.
+- `layouts.json`: layout presets and their arrangements (read at startup).
+- `themes/`: the user's own themes (see "Theming").
+- Layouts, model, effort and "All folders" were in the webview's `localStorage`; they're copied over once (`app.storage.movedFromBrowser`) and the old entries are left alone.
 
 ## Selection menu ("Ask Claude")
 - Selecting text in the editor (and in diffs) offers, via right-click and a small popup next to the selection: **Ask Claude** (a question about it) and **Request changes** (an instruction to edit it). Room for more actions later; plugins can add their own (an `action` in a `selection` slot).
@@ -89,9 +118,9 @@ Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel
 - No status bar.
 
 ### Panels
-- Every dock group is a rounded card with a small gap around it (dockview's theme `gap`). Its tab bar is restyled as the card's header: tabs are pills, so a single tab reads as a title.
+- Every dock group is a rounded card with a small gap around it (the `--tk-gap` token, 3px; a theme can set `gap` from 0 to 24px, which also drives dockview's theme `gap`). A card's corner radius is the window's (8px) less the gap, at least 5px, so cards in the window's corners curve with it. Its tab bar is restyled as the card's header: tabs are pills, so a single tab reads as a title.
 - Docking works as before: drag a tab to split a group (left, right, up, down), stack it as a tab, or drop it on an outer edge of the dock; drag the gaps to resize. A panel menu in the header splits and moves to an edge without dragging, and pins, unpins or closes the panel.
-- Every panel can be closed from that menu, the chat included. Closing the chat panel doesn't end the conversation: the draft and a running reply are there when it comes back. "New chat" (Ctrl+N) and opening a chat from the list show the panel again.
+- Every panel can be closed from that menu, the chat included. Quicker (added 2026-11-30): a close button on its tab (always on the front tab, on the others under the pointer), or **Ctrl+W** (`panel.close`, changeable in Settings), which acts on the panel with the keyboard, else the card last worked in. In the editor Ctrl+W closes the file in front, asking about unsaved changes, and the panel goes with the last file; the tab's button closes the panel and keeps the files open. In the terminal Ctrl+W still goes to the shell (delete a word). Closing the chat panel doesn't end the conversation: the draft and a running reply are there when it comes back. "New chat" (Ctrl+N) and opening a chat from the list show the panel again.
 
 ### Empty dock
 - When no panel is on screen (all closed or hidden), the dock shows a quiet, centered message: the logo, "Nothing open", "Open something to get started."
@@ -138,7 +167,7 @@ export function activate(api: TinkrApi) {
 - Panels use `mount(el, ctx) => cleanup`: framework-agnostic, no build step needed. `mount` runs once per registration; the dock moves the element, it never rebuilds it. Optional esbuild step for Vue/React plugins.
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
-- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`), programs (`run:<program>`), layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). Git is Milestone 11.
+- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`), programs (`run:<program>`), layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json.
@@ -149,16 +178,27 @@ The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.
 
 - Every chat can write plugins, with or without a project folder: Claude is told where the plugins folder is, may read it, and gets the skill.
 - Claude's edits there are reviewed as diffs like any other, **and asked about first, in every mode**: plugin code runs as soon as it's saved, before the diff is reviewed, so an unasked edit to a running plugin would get around the permission cards. "Allow for this chat" covers one plugin. This holds even when the project contains the plugins folder, or the user's Claude Code settings allow every edit. Claude can't edit Tinkr's `settings.json`, which records the approvals. (Decided 2026-11-27.)
+- **Opt-out for auto mode** (decided 2026-11-30): Settings > Chat > "Let auto mode edit plugins without asking" (`chat.autoPluginEdits`, off by default) is sent with each message (`autoPluginEdits`), so it applies from the next one. With it on, the `PreToolUse` hook approves an edit instead of asking, only while both Tinkr and Claude Code say the turn is in auto mode, and only for a file inside a plugin's folder. Still asked about: the plugins folder's own `CLAUDE.md` and `.claude`, any `.claude` inside a plugin, and paths that go through a link out of the plugin. Unchanged: the refusals above, approving a new plugin before it runs, and approving a new program. What it gives up: a plugin that's already on runs Claude's change before the user has seen it.
 - A new plugin still needs the user's OK in the approval dialog before it runs; the tools don't get around that, or turn on a plugin the user turned off.
 
 ### Distribution
 - v1: local folder, and git URL (clone, pin commit/tag, update button).
+- **From git** (Plugins panel): a URL (`https://`, `ssh://`, `git@host:path`, `file://` or a folder) and optionally a tag, branch or commit; without one, the repository's main branch. The repository's top folder is the plugin, and `plugin.json`'s name is the folder name. Tinkr runs the user's own `git`, so saved logins work for private repositories; a URL carrying a user name or token is refused, since it would be saved and shown.
+- It's cloned into `~/.config/tinkr/staging`, checked, then moved into the plugins folder. An existing folder or a built-in of that name is never replaced, and an earlier plugin's approval and settings are dropped, so the new one is asked about. The question names the repository and version.
+- A branch moves on with "Check for update"; a tag or commit stays until another version is chosen. The new commits, changed files and any new programs are shown **before** anything changes, because the code runs as soon as it's there. Tracked files changed on this computer block an update.
+- "Remove" deletes the folder, approval and settings. It's offered only for plugins installed this way: a folder made by hand or by Claude may be the only copy.
+- Safety: no hooks, no `ext::` URLs, no file-system monitor, links checked out as plain files, no submodules, and Claude can't edit a plugin's `.git` folder. None of this makes a plugin safe to run: plugins are trusted code.
 - Later: static `registry.json` in a GitHub repo, shown as a "Browse plugins" tab that reuses git install. No server.
 
 ## Theming
 - CSS variables as design tokens. A theme is JSON plus optional CSS: a `kind` (dark or light base set), token overrides, an optional background picture, how see-through the panels are over it (`translucency`) and the blur behind them. Plugins add themes from code (`api.themes.register`) or as JSON files listed in plugin.json (`themes`), with no code at all.
+- **The user's own themes** (added 2026-11-30): each `.json` file in `~/.config/tinkr/themes` is a theme in the same format, with pictures and CSS files named relative to that folder (not outside it). No plugin and no approval, since it runs no code. The folder is watched. "Copy this theme to a file" in Appearance writes the current theme there, switches to it and opens it in the editor. The built-in themes stay compiled in, so there's always a working one to go back to. The "themes" built-in registers them through `api.themes.register`; pictures become data URLs (capability `fs:allow-read-file`).
 - Background layer: image (PNG, JPG, WebP, GIF) and SVG (static or animated). Video and shaders are later plugins.
 - Menus and popups stay opaque (`--tk-popup`), whatever the panels do.
+- **See-through window** (added 2026-11-30): the desktop can show behind Tinkr. A theme asks with `backdrop` (`clear`, `blur`, `acrylic`, `mica`) and sets amounts: `translucency` (panels and bars), `windowTranslucency` (the window's color behind them) and `panelTranslucency` (single panels by id). The user overrides any of these in Settings or Appearance (`appearance.backdrop`, `.translucency`, `.frameTranslucency`, `.panelTranslucency`); the user's "all panels" beats a theme's single panels, and their single panels beat both. Unset, the window's amount follows the theme, never the user's panel amount (changed 2026-11-30: one slider at 90% also faded the theme's picture to 10%, leaving nearly none of its color). The built-in "Glass" theme uses it. **The desktop is tinted by the theme** (changed 2026-11-30; the gaps used to be left open, which showed Windows' plain grey blur): the window's color is painted over it at `windowTranslucency`, and a theme's picture takes that place, at the same strength (a theme with both a picture and a `backdrop` keeps the picture's own opacity). Panels and bars are tinted on top of that, so what shows through a panel is its amount times the window's.
+  - The window is always created `transparent`; a solid page background hides that. The effect is set from TypeScript with Tauri's window effects (no new Rust; capabilities `core:window:allow-set-effects` and `allow-set-theme`). The first change after the page loads always reaches the window, even "none", since an effect outlives a reload.
+  - Windows: all four. Acrylic and mica add Windows' own grey, which theme colors fade into as see-through goes up (seen in the author's screenshot, 2026-11-30: acrylic over a near-black page was mid grey), and are solid while the window isn't active or "Transparency effects" are off. `blur` adds no color, but uses an undocumented call that window-vibrancy says lags on current Windows 11; it was briefly mapped to acrylic for that, then offered again, labelled, so the user chooses. Linux: clear only (untested). macOS: not offered, since it needs private APIs.
+  - When anything is see-through (a picture too), a card is tinted once: the dock's background and the editor's and terminal's own are transparent.
 - Blur is turned off by "Reduce effects", which a one-time ~1 s frame check sets when blur is slow (95th percentile over 25 ms).
 - Test blur and background effects on all three webviews (WebKitGTK, WebView2, WKWebView); they differ.
 
@@ -173,7 +213,7 @@ The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.
 8. Themes and backgrounds. **Done** (see "Milestone 8 notes" below).
 9. Interface refresh: combined title bar, floating panel cards, a collapsible pinned-panel rail (see "Interface"). **Built** (see "Milestone 9 notes" below); the title bar's window behaviour still needs checking by hand.
 10. In-app plugin authoring by Claude. **Done** (see "Milestone 10 notes" below).
-11. Git install for plugins.
+11. Git install for plugins. **Done** (see "Milestone 11 notes" below).
 
 Order changed after Milestone 3 (author's decision, 2026-11-25): Tinkr is meant to replace Claude Desktop first, so file editing with review and the Desktop chat features come before docking and plugins. Built-ins written before Milestone 7 move onto the plugin API then.
 
@@ -293,6 +333,16 @@ What shipped, and decisions made along the way:
 - **Tests:** unit tests for the terminal store (spawn, I/O, resize, numbered titles, clean and failing exits, closing tabs and the closing-while-starting race, spawn failure) and the theme mapping, using a fake `PtyHost`. `e2e/terminal.e2e.ts` drives the real window: Ctrl+` opens a focused shell in the project folder, commands print, ANSI colors render, panel resize reaches the shell, Ctrl+C interrupts, hide/show keeps output, tabs have separate shells and closing one kills only it, `exit 3` keeps the tab, `exit` closes it, and closing all kills every shell (checked by process id).
 - **Linux:** `cargo clippy --all-targets -D warnings` is clean in WSL Ubuntu 24.04, so the non-Windows shell code compiles, but terminals haven't been run there yet: the e2e drives the window over CDP, which WebKitGTK doesn't offer. macOS is untested.
 
+## Milestone 11 notes
+Installing plugins from git.
+
+- **Code:** `src/plugins/git.ts` (the git commands, URL and version checks) and `installer.ts` (install, check, update, remove; disk access behind `InstallFs`); `PluginInstall.vue` and `PluginFromGit.vue` in the Plugins panel. Where a plugin came from is `plugins.sources` in `settings.json`. The loader ignores changes inside `.git`.
+- **Rust:** no new module. `run_program` takes optional environment variables, used to set `GIT_TERMINAL_PROMPT=0` so git fails instead of waiting at a prompt nobody sees (plugins can't set them). The webview may now rename within its fs scope (`fs:allow-rename`).
+- **Checked in the running app** on Windows (2026-11-30) with `e2e/install.e2e.ts`: refusal of a repository without `plugin.json`, installing a tag, the question naming it, changing version, local changes blocking an update, and removal (including git's read-only files). An HTTPS clone of a public repository also ran through the app.
+- **Not checked:** the native approval dialog itself (the check answers the loader's question in the page), private repositories and SSH (a passphrase prompt with no terminal would run into the 5 minute limit), and Linux and macOS.
+- **Not done:** repositories that keep the plugin in a subfolder; telling the user about updates unasked; the `registry.json` browser.
+- **Tests:** `test/installer.test.ts` runs real git against temporary repositories (install, tags and commits, every refusal, updates, pins, going back, local changes, removal, accepted URLs); loader tests for the question, `.git` changes and removal; a policy test for `.git`; a Rust test for the environment variables.
+
 ## Chat modes and settings notes
 Built between Milestones 10 and 11 (protocol v5).
 
@@ -304,6 +354,13 @@ Built between Milestones 10 and 11 (protocol v5).
 - **Checked in the running app** on Windows (2026-11-30, Haiku, over CDP): the mode picker (including switching during a reply), the edit, plan and question cards, the default mode, and "open the editor" set to Always and Never.
 - **Not checked:** "Not for plugin files" in the running app (unit-tested); the e2e scripts since these changes (`review.e2e.ts` was updated to set the mode it needs, and hasn't been run).
 - **Not done:** Claude Code's other modes (accept edits, bypass) aren't offered. A chat reopened from history shows a question as a tool row, without the answers.
+
+## Settings, shortcuts and theme files notes
+Built after Milestone 11 (no protocol or Rust change; one new capability, `fs:allow-read-file`).
+
+- **Code:** `src/app/preferences.ts` (typed settings), `src/app/keys.ts` and `src/stores/keybindings.ts`, `src/app/configFolder.ts` (startup and watcher), `layoutFile.ts`, `migrate.ts`, `src/theme/userThemes.ts`, `src/editor/settings.ts`, `components/SettingsPanel.vue` and `components/settings/`.
+- **Checked** with unit tests (preferences, reloading, layouts file, the move, shortcuts, theme files), and by driving the UI served by Vite in headless Edge with Tauri's calls faked: the panel, recording and conflicts, the new keys in the app, editor and terminal, reloading, copying and editing a theme, and a narrow panel. On Windows the real app started with the new code and moved the old choices out of `localStorage`.
+- **Not checked** in the real app: the panel and shortcuts by hand, editing `settings.json` and theme files there (the real file watcher and file permissions), `e2e/layout.e2e.ts` (changed to use `layouts.json`), whether a layout change made just before closing is saved, and Linux and macOS.
 
 ## Milestone 10 notes
 Claude writes plugins. Checked without sending a prompt (SDK 0.3.331, CLI 2.1.332): a skill in `<folder>/.claude/skills` is offered when the folder is passed as `additionalDirectories`, and not otherwise; an in-process MCP server's tools connect.
@@ -326,7 +383,7 @@ The interface refresh. Notes for earlier milestones describe the interface as it
 - **Sizes with a gap** (`src/layout/gap.ts`): dockview-core 8.10 saves each card's size without its share of the gap but reads it back as if included, so panels moved by about a pixel on every restore. `snapshot()` adds the share back.
 - **Saved layouts** are copied through JSON before dockview loads them, because the store hands over Vue's reactive objects (`structuredClone` refuses those). Layouts from before this milestone load; their `pinned` tab component is dropped.
 - **Dragging a tab onto the rail** works through dockview's `getPanelData()`; the rail only accepts its panel drags.
-- **Title bar:** `data-tauri-drag-region="deep"` makes everything that isn't a button drag the window. `tauri.macos.conf.json` keeps macOS's own window buttons (overlay title bar). Because Tauri merges config arrays by replacing them, that file and `tauri.unfocused.conf.json` repeat the whole window entry.
+- **Title bar:** everything that isn't a button drags the window, and a double-click there maximizes. macOS and Linux use `data-tauri-drag-region="deep"`. Windows uses our own handler (`src/app/titleBarDrag.ts`, changed 2026-11-30), which asks for a drag only after the pointer has moved with the button held: Tauri asks on the press, and tao 0.37 then ignores later requests until Windows reports a finished move, which a plain click may never produce. `tauri.macos.conf.json` keeps macOS's own window buttons (overlay title bar). Because Tauri merges config arrays by replacing them, that file and `tauri.unfocused.conf.json` repeat the whole window entry.
 - **Themes:** `--tk-window` is now the darker color around the cards; a theme that sets only `bg` gets a window color derived from it. A theme's CSS that styled `.statusbar` no longer matches anything.
 - **Tests:** unit tests for icons, closed panels' places, chat date groups, the rail, restoring and hiding in the dock, and the gap sizes. The e2e checks for layout, plugins, appearance, terminal and editor pass on Windows; `editor.e2e.ts` includes one short Claude turn, and it last ran before the final small interface fixes. A last change to how the layout and appearance scripts wait for settings is typechecked but not run.
 - **Not checked yet:** dragging the window by the title bar, double-click to maximize and the three window buttons (the e2e can't use the real mouse); dragging a tab onto the rail with a real mouse (the check dispatches the drag events in the page); Windows 11's snap-layout flyout on the maximize button, which a custom button is not expected to get without native code; macOS and Linux; the paid chat, history and review checks.
@@ -358,7 +415,7 @@ The plugin system; the built-in panels moved onto it.
 - **New panels:** Console (plugin logs and errors, "Ask Claude to fix") and Plugins (state, turn on/off, reload, open the folder). Status bar buttons open them; the Console button lights up while there are errors.
 - **Example:** `examples/plugins/word-count` (panel, selection action, command with keybinding, settings, a relative import, agent).
 - **Fixed along the way:** spreading a permission-guarded object read every property, so with a throwing proxy every plugin without `fs` failed to load (caught by the unit tests; now plain functions that throw when called). Built-in panels didn't fill their panel once they were separate Vue apps (`tk-fill`). In e2e scripts, a `\r` inside `Input.insertText` doesn't press Enter.
-- **Not done yet:** layouts are still in localStorage (settings.json is ready for them); a plugin's settings have no UI; `api.git` waits for Milestone 11; themes are Milestone 8.
+- **Not done yet:** layouts are still in localStorage (settings.json is ready for them); a plugin's settings have no UI (added later, see "Plugin settings"); `api.git` waits for Milestone 11; themes are Milestone 8.
 - **Tests:** unit tests for the loader (approval asked once and remembered, deferred at startup, refusals, load errors undone, bad manifests, half-written folders, hot reload with one reload per burst, panels kept or removed, deleted folders, built-ins), the API (prefixes, duplicates, disposal, permissions, file access limits, settings, panel mount/visibility/cleanup, a throwing mount) and keybindings/URLs; Rust tests for the path rules. `e2e/plugins.e2e.ts` (free) writes real plugins into the plugins folder and covers the palette, loading, buttons in every slot, keybindings, settings, hot reload of an imported file, the error/Console/"Ask Claude to fix" path, recovery, permissions, a plugin left off, and deleting one; it removes them and their settings afterwards.
 
 ## Milestone 6 notes

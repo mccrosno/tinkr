@@ -7,16 +7,19 @@
 // sent to the chat with "Ask Claude" / "Request changes" (popup, shortcuts, right-click).
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { basicSetup } from 'codemirror'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
 import { getOriginalDoc, goToNextChunk, unifiedMergeView, updateOriginalDoc } from '@codemirror/merge'
+import { prefs } from '../app/preferences'
 import { askClaude, selectionRef } from '../editor/askClaude'
 import { loadLanguage } from '../editor/languages'
+import { editorPreferences, editorShortcuts } from '../editor/settings'
 import { tinkrTheme } from '../editor/theme'
 import type { RefPurpose } from '../chat/refs'
 import { useChat } from '../stores/chat'
 import { useEditor, type Tab } from '../stores/editor'
+import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
@@ -25,6 +28,7 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const editor = useEditor()
 const plugins = usePlugins()
+const keys = useKeybindings()
 const review = useReview()
 const chat = useChat()
 const ws = useWorkspace()
@@ -33,6 +37,8 @@ let view: EditorView | null = null
 let shownPath: string | null = null
 const states = new Map<string, { state: EditorState; revision: number }>()
 const language = new Compartment()
+/** Holds what follows Settings: font size, indentation, line wrapping. */
+const preferences = new Compartment()
 /** Holds the diff view for a file under review (empty otherwise). */
 const reviewDiff = new Compartment()
 /** The baseline each document's diff currently compares against (absent = no diff). */
@@ -51,20 +57,29 @@ function ask(purpose: RefPurpose) {
   chat.addRef(selectionRef(view.state, shownPath, relativeTo(ws.root, shownPath), purpose))
 }
 
+const SHORTCUT_FOR = { question: 'editor.askClaude', change: 'editor.requestChanges' } as const
+
 // Plain (non-reactive) list so the update listener can't trigger Vue work per keystroke.
 function extensionsFor(path: string): Extension[] {
   const underReview = review.find(path)
   if (underReview) shownBaselines.set(path, underReview.baseline)
   return [
+    editorShortcuts({
+      'editor.save': () => void editor.save(path),
+      'editor.askClaude': () => ask('question'),
+      'editor.requestChanges': () => ask('change'),
+    }),
     basicSetup,
-    keymap.of([
-      indentWithTab,
-      { key: 'Mod-s', preventDefault: true, run: () => (editor.save(path), true) },
-    ]),
+    keymap.of([indentWithTab]),
+    preferences.of(editorPreferences()),
     language.of([]),
     reviewDiff.of(diffFor(underReview ? underReview.baseline : undefined)),
     tinkrTheme,
-    askClaude({ ask, contextMenu: (x, y) => (menu.value = { x, y }) }),
+    askClaude({
+      ask,
+      hint: (label, purpose) => keys.hint(label, SHORTCUT_FOR[purpose]),
+      contextMenu: (x, y) => (menu.value = { x, y }),
+    }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) editor.updateText(path, u.state.doc.toString())
       for (const tr of u.transactions) {
@@ -94,7 +109,7 @@ function createState(tab: Tab) {
 }
 
 /** Apply an effect to a document, whether it's on screen or stored away. */
-function reconfigure(path: string, effect: ReturnType<Compartment['reconfigure']>) {
+function reconfigure(path: string, effect: StateEffect<unknown>) {
   if (shownPath === path && view) view.dispatch({ effects: effect })
   else {
     const entry = states.get(path)
@@ -167,6 +182,15 @@ const stopFollowing = review.onChanged((path) => {
 })
 onBeforeUnmount(stopFollowing)
 
+// A change in Settings applies to every open document.
+watch(
+  () => [prefs.editorFontSize.get(), prefs.indentSize.get(), prefs.wordWrap.get()].join(),
+  () => {
+    const effect = preferences.reconfigure(editorPreferences())
+    for (const path of states.keys()) reconfigure(path, effect)
+  },
+)
+
 // Forget states of closed tabs.
 watch(
   () => editor.tabs.map((t) => t.path),
@@ -225,8 +249,8 @@ function pluginItems(): MenuItem[] {
 function menuItems(): MenuItem[] {
   const empty = view?.state.selection.main.empty ?? true
   return [
-    { label: empty ? 'Ask Claude about this line' : 'Ask Claude', hint: 'Ctrl+L', run: () => ask('question') },
-    { label: 'Request changes', hint: 'Ctrl+Shift+L', run: () => ask('change') },
+    { label: empty ? 'Ask Claude about this line' : 'Ask Claude', hint: keys.label('editor.askClaude'), run: () => ask('question') },
+    { label: 'Request changes', hint: keys.label('editor.requestChanges'), run: () => ask('change') },
     ...pluginItems(),
     { label: 'Cut', hint: 'Ctrl+X', disabled: empty, separator: true, run: () => clipboard('cut') },
     { label: 'Copy', hint: 'Ctrl+C', disabled: empty, run: () => clipboard('copy') },

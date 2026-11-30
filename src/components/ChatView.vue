@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { prefs } from '../app/preferences'
 import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
 import { useEditor } from '../stores/editor'
+import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
 import { joinPath } from '../workspace/fs'
 import type { ChatMode, EffortLevel } from '../agent/types'
@@ -12,6 +14,7 @@ import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
+import PickerMenu from './PickerMenu.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
@@ -20,6 +23,7 @@ import WorkingIndicator from './WorkingIndicator.vue'
 const chat = useChat()
 const editor = useEditor()
 const ws = useWorkspace()
+const keys = useKeybindings()
 const scroller = ref<HTMLElement>()
 const input = ref<HTMLTextAreaElement>()
 const root = ref<HTMLElement>()
@@ -62,6 +66,19 @@ function onPicked() {
 const modeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.mode)?.description)
 
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+
+const modeOptions = computed(() =>
+  CHAT_MODES.map((m) => {
+    const unavailable = m.value === 'auto' && !chat.autoAvailable
+    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description: m.description, disabled: unavailable }
+  }),
+)
+const modelOptions = computed(() => chat.models.map((m) => ({ value: m.value, label: m.displayName, description: m.description })))
+const effortOptions = computed(() => [
+  { value: '', label: 'Default effort' },
+  ...chat.effortLevels.map((level) => ({ value: level, label: `${EFFORT_LABELS[level]} effort` })),
+])
+
 /** The display name for a turn's model id ("claude-opus-5-5" -> "Opus 5.5"). */
 function modelName(id: string | undefined) {
   if (!id) return null
@@ -75,8 +92,13 @@ async function submit() {
   if (await chat.send(chat.draft)) chat.draft = ''
 }
 
+/** The key that sends, as Settings has it. */
+const sendKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Enter' : 'Ctrl+Enter'))
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  // Ctrl+Enter sends either way; plain Enter only if Settings says so (else it's a new line).
+  const sends = e.ctrlKey || e.metaKey || (prefs.sendKey.get() === 'enter' && !e.shiftKey)
+  if (e.key === 'Enter' && sends && !e.isComposing) {
     e.preventDefault()
     submit()
   } else if (e.key === 'Escape' && chat.busy) {
@@ -102,10 +124,10 @@ watch(() => chat.focusRequests, () => nextTick(() => input.value?.focus()))
 const placeholder = computed(() => {
   if (chat.blocker) return chat.blocker
   const last = chat.draftRefs.at(-1)
-  if (last?.purpose === 'change') return 'Describe the change you want (Enter to send)'
-  if (last) return 'Ask about the selected code (Enter to send)'
-  if (chat.draftAttachments.length) return 'Ask about the attached files (Enter to send)'
-  return 'Message Claude (Enter to send, Shift+Enter for a new line)'
+  if (last?.purpose === 'change') return `Describe the change you want (${sendKey.value} to send)`
+  if (last) return `Ask about the selected code (${sendKey.value} to send)`
+  if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
+  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line)`
 })
 
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -134,14 +156,14 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
     d.outcome === 'aborted' ? 'stopped' : null,
     modelName(d.model),
     `${(d.durationMs / 1000).toFixed(1)} s`,
-    d.costUsd !== undefined ? `~$${d.costUsd.toFixed(4)} est.` : null,
+    d.costUsd !== undefined && prefs.showCost.get() ? `~$${d.costUsd.toFixed(4)} est.` : null,
   ]
     .filter(Boolean)
     .join(' · ')
 </script>
 
 <template>
-  <div ref="root" class="chat" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <div ref="root" class="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop files to attach them</div>
     <div ref="scroller" class="scroller">
       <div class="column">
@@ -151,7 +173,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <h1>What are we building?</h1>
           <p v-if="ws.root">
             Claude works in <strong>{{ ws.name }}</strong>. Its edits show up as diffs you accept or reject. Select code in
-            the editor and press Ctrl+L to ask about it.
+            the editor to ask about it<template v-if="keys.label('editor.askClaude')"> ({{ keys.label('editor.askClaude') }})</template>.
           </p>
           <p v-else>
             Chat with Claude, and paste or drop images and files to ask about them. Open a folder to let it read and edit
@@ -217,51 +239,37 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           >
             <AppIcon :icon="{ path: UI_ICONS.attach }" />
           </button>
-          <select
-            class="picker fixed"
-            aria-label="Mode"
-            data-testid="mode"
+          <PickerMenu
+            label="Mode"
+            fixed
             :title="modeDescription"
             :value="chat.mode"
-            @change="chat.setMode(($event.target as HTMLSelectElement).value as ChatMode)"
-          >
-            <option
-              v-for="m in CHAT_MODES"
-              :key="m.value"
-              :value="m.value"
-              :title="m.description"
-              :disabled="m.value === 'auto' && !chat.autoAvailable"
-            >
-              {{ m.label }}{{ m.value === 'auto' && !chat.autoAvailable ? ' (not on this model)' : '' }}
-            </option>
-          </select>
-          <select
+            :options="modeOptions"
+            @pick="chat.setMode($event as ChatMode)"
+          />
+          <PickerMenu
             v-if="chat.models.length"
-            class="picker"
-            aria-label="Model"
+            label="Model"
             :title="chat.modelOption?.description"
-            :value="chat.modelOption?.value"
-            @change="chat.setModel(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="m in chat.models" :key="m.value" :value="m.value" :title="m.description">{{ m.displayName }}</option>
-          </select>
-          <select
+            :value="chat.modelOption?.value ?? ''"
+            :options="modelOptions"
+            @pick="chat.setModel($event)"
+          />
+          <PickerMenu
             v-if="chat.effortLevels.length"
-            class="picker fixed"
-            aria-label="Effort"
+            label="Effort"
+            fixed
             title="How much Claude thinks before answering"
             :value="chat.effectiveEffort ?? ''"
-            @change="chat.setEffort((($event.target as HTMLSelectElement).value || null) as EffortLevel | null)"
-          >
-            <option value="">Default effort</option>
-            <option v-for="level in chat.effortLevels" :key="level" :value="level">{{ EFFORT_LABELS[level] }} effort</option>
-          </select>
+            :options="effortOptions"
+            @pick="chat.setEffort(($event || null) as EffortLevel | null)"
+          />
           <ActionSlot slot-name="chat-toolbar" />
           <span class="spacer" />
           <button v-if="chat.busy" type="button" class="round" aria-label="Stop" title="Stop (Esc)" data-testid="stop" @click="chat.stop()">
             <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
           </button>
-          <button v-else type="submit" class="round" aria-label="Send" title="Send (Enter)" data-testid="send" :disabled="!canSubmit">
+          <button v-else type="submit" class="round" aria-label="Send" :title="`Send (${sendKey})`" data-testid="send" :disabled="!canSubmit">
             <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
           </button>
         </div>
@@ -273,17 +281,11 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 <style scoped>
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }
-/* `field-sizing` makes each box as wide as its current choice, not its longest option. */
-.picker { min-width: 0; max-width: 220px; field-sizing: content; height: 28px; padding: 0 4px; background: transparent; border: 0; border-radius: 7px; color: var(--tk-text-muted); font-size: 12.5px; text-overflow: ellipsis; cursor: pointer; }
-/* In a narrow card the model's name is cut short first; the mode and effort stay readable. */
-.picker.fixed { flex: none; }
-.picker:hover { background: var(--tk-surface-2); color: var(--tk-text); }
-/* The open list is drawn by the system and would otherwise inherit the transparent box. */
-.picker option { background: var(--tk-popup); color: var(--tk-text); }
 .attach-error { margin: 0; color: var(--tk-danger); font-size: 12.5px; }
 .scroller { flex: 1; overflow-y: auto; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
-.scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; }
+.scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }
+.composer textarea { font-size: var(--tk-chat-font-size); }
 .empty { text-align: center; margin-top: 18vh; color: var(--tk-text-muted); }
 .empty h1 { color: var(--tk-text); font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 .msg.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }

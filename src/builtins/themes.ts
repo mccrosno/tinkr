@@ -5,12 +5,13 @@ import AppearancePanel from '../components/AppearancePanel.vue'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import { useAppearance } from '../stores/appearance'
+import { UserThemes } from '../theme/userThemes'
 import duskUrl from '../assets/themes/dusk.svg'
 import paperUrl from '../assets/themes/paper.svg'
 import { PANEL_ICONS } from './icons'
 import { vueMount } from './vueMount'
 
-function activate(api: TinkrApi) {
+async function activate(api: TinkrApi) {
   // Tinkr's two color sets, fixed (not following the OS like "System").
   api.themes.register({ id: 'tinkr-dark', name: 'Tinkr Dark', kind: 'dark' })
   api.themes.register({ id: 'tinkr-light', name: 'Tinkr Light', kind: 'light' })
@@ -60,6 +61,18 @@ function activate(api: TinkrApi) {
     translucency: 0.2,
   })
 
+  // The desktop, frosted, behind see-through panels. Code and the terminal stay more solid.
+  api.themes.register({
+    id: 'glass',
+    name: 'Glass',
+    kind: 'dark',
+    tokens: { window: '#0b0c0f', bg: '#14151a', surface: '#1d1f26', 'surface-2': '#2a2d36', border: '#3a3e4a', 'code-bg': '#0e0f13' },
+    backdrop: 'acrylic',
+    translucency: 0.55,
+    windowTranslucency: 0.6,
+    panelTranslucency: { editor: 0.3, terminal: 0.4 },
+  })
+
   api.panels.register({ id: 'appearance', title: 'Appearance', location: 'right', icon: PANEL_ICONS.appearance, mount: vueMount(AppearancePanel) })
   api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => api.layout.show('appearance') })
   api.commands.register({
@@ -71,6 +84,13 @@ function activate(api: TinkrApi) {
       a.select(a.themes[(i + 1) % a.themes.length].id)
     },
   })
+
+  // The user's own theme files (~/.config/tinkr/themes), registered like any other.
+  const appearance = useAppearance()
+  if (appearance.folder) {
+    appearance.userThemes = new UserThemes(appearance.folder, (t) => api.themes.register(t), (m) => api.log.error(m))
+    await appearance.userThemes.load()
+  }
 }
 
 export const themes: BuiltInPlugin = {

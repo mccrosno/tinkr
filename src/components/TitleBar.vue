@@ -1,10 +1,14 @@
 <script setup lang="ts">
 // The window's top bar, which replaces the system's: the logo, the side bar button, the
 // open folder (a menu), the command search, plugins' buttons, the layout menu and the
-// window buttons. Any part of it that isn't a button drags the window
-// (`data-tauri-drag-region="deep"`), and a double-click there maximizes.
+// window buttons. Any part of it that isn't a button drags the window, and a
+// double-click there maximizes: Tauri's `data-tauri-drag-region="deep"` on macOS and
+// Linux, our own handler on Windows (`app/titleBarDrag.ts` says why).
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { computed, ref } from 'vue'
+import { titleBarDrag } from '../app/titleBarDrag'
 import { UI_ICONS } from '../builtins/icons'
+import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useWorkspace } from '../stores/workspace'
@@ -18,11 +22,15 @@ import LayoutMenu from './LayoutMenu.vue'
 import WindowControls from './WindowControls.vue'
 
 const plugins = usePlugins()
+const keys = useKeybindings()
 const rail = useRail()
 const ws = useWorkspace()
 
 /** macOS keeps its own window buttons, in the top left corner (tauri.macos.conf.json). */
 const mac = navigator.userAgent.includes('Mac')
+
+const windows = navigator.userAgent.includes('Windows')
+const drag = titleBarDrag(getCurrentWindow)
 
 const run = (command: string, ...args: unknown[]) => void plugins.executeCommand(command, ...args).catch(() => {}) // failures are logged to the Console
 
@@ -30,7 +38,7 @@ const projectButton = ref<HTMLButtonElement>()
 const projectAt = ref<{ x: number; y: number } | null>(null)
 
 const projectItems = computed<MenuItem[]>(() => {
-  const items: MenuItem[] = [{ label: 'Open folder…', hint: 'Ctrl+O', run: () => run('workspace.openFolder') }]
+  const items: MenuItem[] = [{ label: 'Open folder…', hint: keys.label('workspace.openFolder'), run: () => run('workspace.openFolder') }]
   if (ws.root) items.push({ label: 'Close folder', run: () => run('workspace.closeFolder') })
   const recent = ws.recent.filter((p) => !ws.root || !samePath(p, ws.root)).slice(0, 8)
   recent.forEach((path, i) => items.push({ label: baseName(path), title: path, separator: i === 0, run: () => run('workspace.openFolder', path) }))
@@ -45,7 +53,7 @@ function toggleProject() {
 </script>
 
 <template>
-  <header class="titlebar" :class="{ mac }" data-tauri-drag-region="deep">
+  <header class="titlebar" :class="{ mac }" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
     <div class="start">
       <AppLogo />
       <button
@@ -53,7 +61,7 @@ function toggleProject() {
         class="tk-icon-button"
         :aria-pressed="!rail.collapsed"
         :aria-label="rail.collapsed ? 'Show the side bar' : 'Hide the side bar'"
-        :title="`${rail.collapsed ? 'Show' : 'Hide'} the side bar (Ctrl+Shift+B)`"
+        :title="keys.hint(`${rail.collapsed ? 'Show' : 'Hide'} the side bar`, 'view.toggleRail')"
         data-testid="rail-toggle"
         @click="rail.toggleCollapsed()"
       >
@@ -72,7 +80,7 @@ function toggleProject() {
     </div>
     <button type="button" class="search" data-testid="command-search" @click="run('commands.palette')">
       <span class="what">Search commands</span>
-      <kbd>Ctrl+Shift+P</kbd>
+      <kbd v-if="keys.label('commands.palette')">{{ keys.label('commands.palette') }}</kbd>
     </button>
     <div class="end">
       <ActionSlot slot-name="titlebar" />

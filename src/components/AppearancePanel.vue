@@ -1,13 +1,24 @@
 <script setup lang="ts">
 // The Appearance panel: pick a theme (from Tinkr and from plugins), and turn effects
 // (blur) down. Each card previews the theme's colors and picture without applying it.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import tokensCss from '../styles/tokens.css?raw'
 import { useAppearance } from '../stores/appearance'
+import { useEditor } from '../stores/editor'
+import { useLayout } from '../stores/layout'
 import { useSettings } from '../stores/settings'
 import type { ResolvedTheme } from '../theme/apply'
+import { USER_PREFIX, baseTokens, copyTheme } from '../theme/userThemes'
+import { joinPath } from '../workspace/fs'
+import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
 const settings = useSettings()
+const editor = useEditor()
+const layout = useLayout()
+const copying = ref(false)
+const problem = ref('')
 
 /** Preview colors when a theme doesn't set them: Tinkr's own (keep in step with tokens.css). */
 const BASE = {
@@ -30,6 +41,41 @@ function preview(t: ResolvedTheme) {
   }
 }
 
+const fetchPicture = async (url: string) => {
+  const blob = await (await fetch(url)).blob()
+  return { type: blob.type, text: await blob.text() }
+}
+
+/** Copy the theme in use into the themes folder, switch to the copy and open it to edit. */
+async function makeCopy() {
+  const folder = appearance.folder
+  if (!folder || copying.value) return
+  copying.value = true
+  problem.value = ''
+  try {
+    const t = appearance.theme
+    const kind = t.kind ?? systemKind()
+    const file = await copyTheme(folder, t, kind, baseTokens(tokensCss, kind), fetchPicture)
+    await appearance.userThemes?.load()
+    appearance.select(USER_PREFIX + file.replace(/\.json$/, ''))
+    if (await editor.open(joinPath(folder.dir, file))) layout.show('editor')
+  } catch (e) {
+    problem.value = `Couldn't copy the theme: ${String(e)}`
+  } finally {
+    copying.value = false
+  }
+}
+
+function showFolder() {
+  const dir = appearance.folder?.dir
+  if (dir) revealItemInDir(dir).catch((e) => (problem.value = `Couldn't show ${dir}: ${String(e)}`))
+}
+
+const source = (t: ResolvedTheme) => {
+  if (t.id.startsWith(USER_PREFIX)) return `${t.name} (themes/${t.id.slice(USER_PREFIX.length)}.json)`
+  return t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`
+}
+
 const probe = computed(() => settings.appValue<{ p95: number } | null>('appearance.blurProbe', null))
 const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.background && appearance.theme.translucency > 0)
 </script>
@@ -45,17 +91,31 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             role="radio"
             :aria-checked="t.id === appearance.theme.id"
             :data-theme="t.id"
-            :title="t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`"
+            :title="source(t)"
             @click="appearance.select(t.id)"
           >
             <span class="swatch" :style="preview(t).card">
               <span class="mini-panel" :style="preview(t).panel"><span class="mini-accent" :style="preview(t).accent" /></span>
             </span>
             <span class="name">{{ t.name }}</span>
-            <span class="kind">{{ t.kind ? (t.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ t.background ? ' · picture' : '' }}</span>
+            <span class="kind">{{ t.kind ? (t.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ t.background ? ' · picture' : '' }}{{ t.backdrop ? ' · see-through' : '' }}{{ t.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}</span>
           </button>
         </li>
       </ul>
+
+      <h2>See-through</h2>
+      <TransparencySettings />
+
+      <h2>Your themes</h2>
+      <div class="buttons">
+        <button type="button" class="tk-button" data-testid="copy-theme" :disabled="!appearance.folder || copying" @click="makeCopy">Copy this theme to a file</button>
+        <button type="button" class="tk-button" :disabled="!appearance.folder" @click="showFolder">Show themes folder</button>
+      </div>
+      <p class="note">
+        Each <code>.json</code> file in <code>{{ appearance.folder?.dir ?? '~/.config/tinkr/themes' }}</code> is a theme. Edit
+        one and save it to see the change right away. A mistake in a file is reported in the Console.
+      </p>
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
       <h2>Effects</h2>
       <label class="option">
@@ -73,7 +133,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
         </span>
       </label>
 
-      <p class="hint">Plugins can add themes: a JSON file with colors and a picture is enough. See the README.</p>
+      <p class="hint">Plugins can add themes too: a JSON file with colors and a picture is enough. See the README.</p>
     </div>
   </section>
 </template>
@@ -94,4 +154,7 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .option input { margin-top: 3px; accent-color: var(--tk-accent); }
 .option small { display: block; color: var(--tk-text-muted); font-size: 12px; }
 .hint { margin-top: 18px; color: var(--tk-text-muted); font-size: 12px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.note { margin: 8px 0 0; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.problem { color: var(--tk-danger); }
 </style>

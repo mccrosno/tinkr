@@ -47,7 +47,7 @@ describe('themeVars', () => {
   })
 
   test('the System theme follows the OS and changes nothing', () => {
-    expect(themeVars(SYSTEM_THEME, base, false)).toEqual({ scheme: null, vars: {}, blur: 0 })
+    expect(themeVars(SYSTEM_THEME, base, false)).toEqual({ scheme: null, vars: {}, blur: 0, seeThrough: false, panels: {} })
   })
 
   test('p95 of frame times', () => {

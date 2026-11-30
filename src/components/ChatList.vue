@@ -9,11 +9,13 @@ import type { ChatSummary } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
 import { groupByDay, timeAgo } from '../chat/dates'
 import { useChat } from '../stores/chat'
+import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 
 const chat = useChat()
+const keys = useKeybindings()
 const ws = useWorkspace()
 const emit = defineEmits<{
   'new-chat': []
@@ -69,7 +71,7 @@ async function remove(id: string, title: string) {
 
 <template>
   <nav class="chats" aria-label="Chats">
-    <button type="button" class="new-chat" title="New chat (Ctrl+N)" data-testid="new-chat" :disabled="chat.busy" @click="emit('new-chat')">
+    <button type="button" class="new-chat" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" :disabled="chat.busy" @click="emit('new-chat')">
       <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
       New chat
     </button>

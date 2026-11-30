@@ -4,25 +4,35 @@
 // exist; new plugins are asked about after that.
 
 import { ask } from '@tauri-apps/plugin-dialog'
-import { mkdir } from '@tauri-apps/plugin-fs'
+import { exists, mkdir, remove, rename } from '@tauri-apps/plugin-fs'
+import { openConfigFolder } from '../app/configFolder'
 import { BUILT_IN_PLUGINS } from '../builtins'
 import { usePlugins } from '../stores/plugins'
-import { useSettings } from '../stores/settings'
 import { joinPath, parentOf, tauriFs } from '../workspace/fs'
 import type { PluginManifest } from './api'
 import { approvalPrompt, type ApprovalRequest } from './approval'
 import { KIT } from './authoring/kit'
 import { writeKit } from './authoring/write'
 import { diskSource } from './diskSource'
+import { Git } from './git'
+import { PluginInstaller, type InstallFs } from './installer'
 import { PluginLoader, type PluginSource } from './loader'
+import { tauriRunner } from './programs'
 import { watchUncaughtErrors } from './uncaught'
 
 let loader: PluginLoader | null = null
+let installer: PluginInstaller | null = null
 let resolveReady: () => void = () => {}
 const ready = new Promise<void>((r) => (resolveReady = r))
+let resolveSettings: () => void = () => {}
+const settingsRead = new Promise<void>((r) => (resolveSettings = r))
 
 /** The running loader (null before boot). The Plugins panel and commands use it. */
 export const pluginLoader = () => loader
+/** Installs, updates and removes plugins from git (null before boot, or if plugins on disk are off). */
+export const pluginInstaller = () => installer
+/** Resolves once settings.json has been read (or can't be). */
+export const settingsReady = () => settingsRead
 /** Resolves once the built-in plugins and the approved plugins on disk are loaded. */
 export const pluginsReady = () => ready
 
@@ -32,17 +42,27 @@ async function approveDialog(manifest: PluginManifest, pluginDir: string, reques
   return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Keep off' })
 }
 
-/** `onFilesChanged` hears about every change under the plugins folder. */
+const installFs: InstallFs = {
+  list: async (dir) => (await tauriFs.readDir(dir)).map((e) => e.name),
+  exists: (path) => exists(path),
+  mkdir: (path) => mkdir(path, { recursive: true }),
+  rename: (from, to) => rename(from, to),
+  removeFolder: (path) => remove(path, { recursive: true }),
+  readText: (path) => tauriFs.readText(path),
+}
+
+/** `onFilesChanged` hears about changes under the plugins folder, and to Tinkr's own config files. */
 export async function bootPlugins(onFilesChanged: (paths: string[]) => void = () => {}) {
   const registry = usePlugins()
   watchUncaughtErrors()
   let source: PluginSource | null = null
   try {
     source = await diskSource()
-    await useSettings().load(tauriFs, joinPath(parentOf(source.dir), 'settings.json'))
+    await openConfigFolder(parentOf(source.dir), onFilesChanged)
   } catch (e) {
     registry.addLog('tinkr', 'error', `plugins on disk are off: ${String(e)}`)
   }
+  resolveSettings()
   if (source) {
     registry.dir = source.dir
     const kitFs = { ...tauriFs, mkdir: (path: string) => mkdir(path, { recursive: true }) }
@@ -51,6 +71,11 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   }
   loader = new PluginLoader(source, approveDialog)
   loader.onFilesChanged(onFilesChanged)
+  if (source) {
+    // Beside the plugins folder, so a finished clone can be moved in without copying.
+    const stagingDir = joinPath(parentOf(source.dir), 'staging')
+    installer = new PluginInstaller({ git: new Git(tauriRunner), fs: installFs, pluginsDir: source.dir, stagingDir, loader })
+  }
   try {
     await loader.loadBuiltIns(BUILT_IN_PLUGINS)
     await loader.loadFromDisk()

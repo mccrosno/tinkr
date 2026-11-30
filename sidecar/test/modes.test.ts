@@ -1,7 +1,8 @@
 // Permission modes: what a turn is started with, what Tinkr refuses in every mode, and
 // the plan card. Nothing here starts Claude.
 
-import { describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
@@ -85,6 +86,57 @@ describe('permission modes', () => {
     expect(await result).toMatchObject({ behavior: 'deny' })
     expect(await hook(inside)).toMatchObject(denied)
     expect(events.some((e) => e.type === 'modeChanged')).toBe(false)
+  })
+
+  describe('letting auto mode edit plugins', () => {
+    let config: string
+    let plugins: string
+    beforeAll(async () => {
+      config = await mkdtemp(join(tmpdir(), 'tinkr-config-'))
+      plugins = join(config, 'plugins')
+      await mkdir(join(plugins, 'notes', '.claude'), { recursive: true })
+      await mkdir(join(config, 'elsewhere'))
+      // A link inside a plugin that leads out of it ("junction" needs no rights on Windows).
+      await symlink(join(config, 'elsewhere'), join(plugins, 'notes', 'link'), 'junction')
+    })
+    afterAll(() => rm(config, { recursive: true, force: true }))
+
+    /** What the hook decides for an edit of a file in the config folder. */
+    async function decision(file: string, { setting = true, mode = 'auto' as ChatMode, cliMode = mode as string } = {}) {
+      const agent = new Agent(() => '/claude', () => {})
+      const options = agent.turnOptions('t1', '/claude', undefined, plugins, () => 's1', mode, setting)
+      const result = (await (options.hooks!.PreToolUse![0].hooks[0] as HookCallback)(
+        { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(config, file) }, tool_use_id: 'u', permission_mode: cliMode } as never,
+        'u',
+        { signal: new AbortController().signal },
+      )) as { hookSpecificOutput: { permissionDecision: string } }
+      return result.hookSpecificOutput.permissionDecision
+    }
+
+    test("a plugin's file isn't asked about, new or in a new plugin", async () => {
+      expect(await decision('plugins/notes/index.js')).toBe('allow')
+      expect(await decision('plugins/brand-new/lib/a.js')).toBe('allow')
+    })
+
+    test('it is asked about with the setting off, or outside auto mode', async () => {
+      expect(await decision('plugins/notes/index.js', { setting: false })).toBe('ask')
+      expect(await decision('plugins/notes/index.js', { mode: 'default' })).toBe('ask')
+      // Claude Code fell back to manual (a model without auto mode), or Tinkr switched away.
+      expect(await decision('plugins/notes/index.js', { cliMode: 'default' })).toBe('ask')
+      expect(await decision('plugins/notes/index.js', { mode: 'default', cliMode: 'auto' })).toBe('ask')
+    })
+
+    test("Claude's own instructions and links out of a plugin are still asked about", async () => {
+      for (const file of ['plugins/CLAUDE.md', 'plugins/.claude/settings.json', 'plugins/notes/.claude/settings.json', 'plugins/notes/link/a.js']) {
+        expect([file, await decision(file)]).toEqual([file, 'ask'])
+      }
+    })
+
+    test("Tinkr's settings file and plan mode are still refused", async () => {
+      expect(await decision('settings.json')).toBe('deny')
+      expect(await decision('plugins/notes/../../settings.json')).toBe('deny')
+      expect(await decision('plugins/notes/index.js', { mode: 'plan' })).toBe('deny')
+    })
   })
 
   test("only Tinkr's three modes are reported", () => {

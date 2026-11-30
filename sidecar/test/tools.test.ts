@@ -95,3 +95,13 @@ test('readBaseline: text, missing (null), binary (undefined)', async () => {
   expect(await readBaseline(join(dir, 'missing.txt'))).toBeNull()
   expect(await readBaseline(join(dir, 'b.bin'))).toBeUndefined()
 })
+
+test("Claude can't edit a plugin's git data", () => {
+  const base = process.platform === 'win32' ? 'C:\\config\\tinkr' : '/config/tinkr'
+  const plugins = join(base, 'plugins')
+  const edit = (...parts: string[]) => decide('Edit', { file_path: join(plugins, ...parts) }, undefined, plugins)
+  expect(edit('notes', '.git', 'config').kind).toBe('deny')
+  expect(edit('notes', '.GIT', 'hooks', 'post-checkout').kind).toBe('deny')
+  expect(edit('notes', '.gitignore').kind).toBe('ask')
+  expect(edit('notes', 'index.js').kind).toBe('ask')
+})

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 6
+export const PROTOCOL_VERSION = 7
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -24,6 +24,8 @@ export type SidecarRequest =
    * `pluginsDir` is Tinkr's plugins folder. With it, Claude can write plugins: it may
    * read the folder, edit it (after asking the user), and use the plugin tools (see
    * `pluginRequest`). `mode` omitted = manual ("default").
+   * `autoPluginEdits` is the user's setting that lets auto mode change plugin files
+   * without asking; omitted = every plugin edit is asked about.
    */
   | {
       type: 'send'
@@ -36,6 +38,7 @@ export type SidecarRequest =
       attachments?: Attachment[]
       pluginsDir?: string
       mode?: ChatMode
+      autoPluginEdits?: boolean
     }
   /** Change a running turn's permission mode. Answered with `modeChanged`. */
   | { type: 'setMode'; turnId: string; mode: ChatMode }

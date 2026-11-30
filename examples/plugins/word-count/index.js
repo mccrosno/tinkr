@@ -3,7 +3,8 @@
 // - a panel built with plain DOM (any framework works: `mount` just gets an element),
 // - a "selection" action (right-click selected code in the editor),
 // - a command with a keybinding (also in the command palette, Ctrl+Shift+P),
-// - settings that survive restarts, and talking to Claude (needs "agent" in plugin.json).
+// - settings listed in plugin.json, which the user changes in Settings > Plugin settings,
+// - values it stores itself (the total), and talking to Claude ("agent" in plugin.json).
 //
 // Edit this file while Tinkr is running: the plugin reloads and its panel stays put.
 
@@ -28,7 +29,8 @@ export function activate(api) {
         <button class="tk-button ask">Ask Claude for a word count fun fact</button>`
       render = () => (el.querySelector('.total').textContent = String(total))
       el.querySelector('.ask').addEventListener('click', () =>
-        api.agent.setDraft(`I've counted ${total} words of code in Tinkr today. Tell me one fun fact about that number.`),
+        // A setting from plugin.json: no fallback needed, its default is listed there.
+        api.agent.setDraft(api.settings.get('question').replaceAll('{total}', String(total))),
       )
       render()
       return () => (render = () => {})
@@ -44,7 +46,7 @@ export function activate(api) {
       total += words
       api.settings.set('total', total)
       render()
-      api.notifications.info(`${words} words on ${lines} line(s).`)
+      if (api.settings.get('notify')) api.notifications.info(`${words} words on ${lines} line(s).`)
       api.layout.show('word-count.panel')
     },
   })

@@ -5,6 +5,22 @@
   "description": "Counts the lines and words of selected code, and keeps a running total in a panel.",
   "main": "index.js",
   "permissions": ["agent"],
+  "settings": [
+    {
+      "key": "notify",
+      "label": "Show a message after counting",
+      "description": "A short note with the words and lines in the selection.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "question",
+      "label": "What to ask Claude",
+      "description": "Used by the panel's button. {total} is replaced by the running total.",
+      "type": "text",
+      "default": "I've counted {total} words of code in Tinkr today. Tell me one fun fact about that number."
+    }
+  ],
   "contributes": {
     "panels": ["Word count"],
     "commands": ["Word count: reset"],

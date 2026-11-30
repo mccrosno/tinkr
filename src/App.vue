@@ -3,7 +3,8 @@
 // Everything inside comes from plugins (SPEC.md "Plugin system"): the panels (Chat, Chats, Files, Editor,
 // Terminal, Console, Plugins) and the titlebar/statusbar buttons are registered by
 // Tinkr's built-in plugins (src/builtins) through the same API as plugins on disk.
-// Keyboard shortcuts are command keybindings, so plugins can add their own.
+// Keyboard shortcuts are command keybindings, so plugins can add their own; the user
+// can change any of them in Settings (stores/keybindings.ts).
 import { onBeforeUnmount, onMounted } from 'vue'
 import BackgroundLayer from './components/BackgroundLayer.vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -11,6 +12,7 @@ import DockLayout from './components/DockLayout.vue'
 import PanelRail from './components/PanelRail.vue'
 import TitleBar from './components/TitleBar.vue'
 import Toasts from './components/Toasts.vue'
+import { useKeybindings } from './stores/keybindings'
 import { useLayout } from './stores/layout'
 import { usePlugins } from './stores/plugins'
 import { useRail } from './stores/rail'
@@ -18,14 +20,15 @@ import { useSettings } from './stores/settings'
 
 const layout = useLayout()
 const plugins = usePlugins()
+const keys = useKeybindings()
 const rail = useRail()
 const settings = useSettings()
 
 // App shortcuts, from anywhere in the window: whatever command is bound to the key.
-// (Ctrl+S, Ctrl+L and the like are handled inside the editor first.)
+// (The editor's own shortcuts, like saving, are handled inside it first.)
 function onKeydown(e: KeyboardEvent) {
-  if (e.defaultPrevented) return
-  const command = plugins.commandForKey(e)
+  if (e.defaultPrevented || e.isComposing) return
+  const command = keys.commandForKey(e)
   if (!command) return
   e.preventDefault()
   plugins.executeCommand(command.id).catch(() => {}) // failures are logged to the Console
@@ -35,7 +38,7 @@ function onKeydown(e: KeyboardEvent) {
 // written when the window closes.
 function saveNow() {
   layout.flush()
-  void settings.flush()
+  void settings.flushPending()
 }
 
 onMounted(() => {
@@ -67,8 +70,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app { display: flex; flex-direction: column; height: 100%; }
-.main { flex: 1; min-height: 0; display: flex; padding: 0 6px 6px 0; }
-.main.collapsed { padding-left: 6px; }
+.main { flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
+.main.collapsed { padding-left: var(--tk-gap); }
 .dock-area { flex: 1; min-width: 0; }
 .parking { display: none; }
 </style>

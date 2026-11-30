@@ -14,6 +14,7 @@ import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
 import { programsOf, type ApprovalRequest } from './approval'
 import { createApi, type PluginHandle } from './host'
+import { declaredSettings } from './settingsSchema'
 
 /** A plugin compiled into Tinkr. */
 export interface BuiltInPlugin {
@@ -168,6 +169,7 @@ export class PluginLoader {
       return
     }
     this.registry.upsertPlugin({ name, manifest, builtIn: false, dir, state: 'loading' })
+    for (const problem of declaredSettings(manifest).problems) this.registry.addLog(name, 'warn', problem)
 
     const settings = useSettings()
     let approved = settings.approval(name)
@@ -180,7 +182,7 @@ export class PluginLoader {
         this.awaiting.push(name)
         return
       }
-      approved = await this.approve(manifest, dir, { programs: unapproved, again: approved === true })
+      approved = await this.approve(manifest, dir, { programs: unapproved, again: approved === true, source: settings.source(name) })
       settings.setApproval(name, approved, approved ? wanted : undefined)
     }
     if (!approved) {
@@ -265,6 +267,23 @@ export class PluginLoader {
     })
   }
 
+  /**
+   * Stop a plugin and delete its folder (`remove` does the deleting). If that fails,
+   * the plugin is loaded again from whatever is left.
+   */
+  uninstall(name: string, remove: () => Promise<void>) {
+    return this.serial(name, async () => {
+      await this.deactivate(name)
+      try {
+        await remove()
+      } catch (e) {
+        await this.discover(name)
+        throw e
+      }
+      this.registry.removePlugin(name)
+    })
+  }
+
   /** The user turned a plugin on or off (Plugins panel). */
   setEnabled(name: string, enabled: boolean) {
     useSettings().setApproval(name, enabled)
@@ -283,8 +302,10 @@ export class PluginLoader {
     const root = this.source!.dir.replace(/[\\/]+$/, '')
     for (const p of paths) {
       if (p.length <= root.length || p.slice(0, root.length).toLowerCase() !== root.toLowerCase()) continue
-      const name = p.slice(root.length + 1).split(/[\\/]/)[0]
+      const [name, ...inside] = p.slice(root.length + 1).split(/[\\/]/)
       if (!name || !VALID_NAME.test(name)) continue
+      // Git's own files (an update fetches into them) aren't the plugin's code.
+      if (inside[0] === '.git') continue
       clearTimeout(this.pending.get(name))
       this.pending.set(
         name,
@@ -304,6 +325,8 @@ export class PluginLoader {
       await this.serial(name, async () => {
         await this.deactivate(name)
         this.registry.removePlugin(name)
+        // A folder made under this name later didn't come from there.
+        if (useSettings().source(name)) useSettings().setSource(name, undefined)
       })
       return
     }

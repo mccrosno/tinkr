@@ -4,12 +4,14 @@
 import { computed, ref } from 'vue'
 import { timeAgo } from '../chat/dates'
 import { useChat } from '../stores/chat'
+import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import AppLogo from './AppLogo.vue'
 import PanelList from './PanelList.vue'
 
 const chat = useChat()
 const plugins = usePlugins()
+const keys = useKeybindings()
 const last = computed(() => chat.lastChat)
 
 const allButton = ref<HTMLButtonElement>()
@@ -31,7 +33,7 @@ const run = (command: string, ...args: unknown[]) => plugins.executeCommand(comm
       <h1>Nothing open</h1>
       <p>Open something to get started.</p>
       <div class="rows">
-        <button type="button" data-empty="new-chat" @click="run('chat.new')"><span>New chat</span><kbd>Ctrl+N</kbd></button>
+        <button type="button" data-empty="new-chat" @click="run('chat.new')"><span>New chat</span><kbd v-if="keys.label('chat.new')">{{ keys.label('chat.new') }}</kbd></button>
         <button
           v-if="last"
           type="button"
@@ -47,7 +49,7 @@ const run = (command: string, ...args: unknown[]) => plugins.executeCommand(comm
           </span>
           <span class="when">{{ timeAgo(last.lastModified) }}</span>
         </button>
-        <button type="button" data-empty="open-folder" @click="run('workspace.openFolder')"><span>Open folder…</span><kbd>Ctrl+O</kbd></button>
+        <button type="button" data-empty="open-folder" @click="run('workspace.openFolder')"><span>Open folder…</span><kbd v-if="keys.label('workspace.openFolder')">{{ keys.label('workspace.openFolder') }}</kbd></button>
         <button ref="allButton" type="button" data-empty="all-panels" aria-haspopup="dialog" :aria-expanded="!!list" @click="toggleList"><span>All panels</span></button>
         <PanelList v-if="list" v-bind="list" :anchor="allButton" @close="list = null" />
       </div>

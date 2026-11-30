@@ -1,21 +1,11 @@
 <script setup lang="ts">
-import { ask } from '@tauri-apps/plugin-dialog'
+import { closeFile as close } from '../editor/closeFile'
 import { useEditor } from '../stores/editor'
+import { useKeybindings } from '../stores/keybindings'
 
 const editor = useEditor()
+const keys = useKeybindings()
 defineEmits<{ hide: [] }>()
-
-async function close(path: string) {
-  if (editor.close(path)) return
-  const tab = editor.tabs.find((t) => t.path === path)
-  const discard = await ask(`${tab?.name ?? 'This file'} has unsaved changes. Close it anyway?`, {
-    title: 'Unsaved changes',
-    kind: 'warning',
-    okLabel: 'Discard changes',
-    cancelLabel: 'Cancel',
-  })
-  if (discard) editor.close(path, true)
-}
 </script>
 
 <template>
@@ -36,7 +26,7 @@ async function close(path: string) {
       <button class="close" :aria-label="`Close ${t.name}`" @click.stop="close(t.path)">×</button>
     </div>
     <span class="fill" />
-    <button class="hide" title="Hide the editor (Ctrl+Shift+E)" aria-label="Hide the editor" @click="$emit('hide')">⟩</button>
+    <button class="hide" :title="keys.hint('Hide the editor', 'editor.toggle')" aria-label="Hide the editor" @click="$emit('hide')">⟩</button>
   </div>
 </template>
 

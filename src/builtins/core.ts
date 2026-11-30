@@ -6,6 +6,7 @@ import { computed, watch } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { ui } from '../app/ui'
 import { closeFolder, openChatIn, openFolder } from '../app/workspace'
+import { closeFile } from '../editor/closeFile'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate } from '../plugins/chatRequests'
 import type { TinkrApi } from '../plugins/api'
@@ -139,6 +140,21 @@ function activate(api: TinkrApi) {
     keybinding: 'Ctrl+`',
     run: () => {
       if (ws.root) terminal.toggle(ws.root)
+    },
+  })
+  // Closes the panel being worked in. In the editor it closes the file in front first,
+  // as editors do; the panel goes with the last one. (In the terminal, Ctrl+W is the
+  // shell's: see TerminalView.vue.)
+  command({
+    id: 'panel.close',
+    title: 'Close panel (in the editor: the file)',
+    keybinding: 'Ctrl+W',
+    run() {
+      const focused = document.activeElement?.closest<HTMLElement>('.panel-host')?.dataset.panel
+      const id = layout.current(focused)
+      if (!id) return
+      if (id === 'editor' && editor.activePath) return closeFile(editor.activePath)
+      layout.close(id)
     },
   })
   for (let n = 1; n <= 9; n++) {

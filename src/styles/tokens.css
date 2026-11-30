@@ -61,7 +61,13 @@
   --tk-font-mono: ui-monospace, 'Cascadia Code', Consolas, 'DejaVu Sans Mono', monospace;
   --tk-radius: 8px;
   --tk-radius-sm: 5px;
-  --tk-radius-card: 10px;
+  /* The gap between panel cards and around them, in px (0 to 24). */
+  --tk-gap: 3px;
+  /* Panel cards' corners. They sit inside the window's own corners (8px on Windows 11),
+     so they follow the same curve when their radius is the window's less the gap. */
+  --tk-radius-card: max(5px, calc(8px - var(--tk-gap)));
+  /* Menus and other popups. */
+  --tk-radius-popup: 10px;
   /* Popups and menus. */
   --tk-shadow: 0 4px 16px #00000066;
   /* Menus, popups, the command palette and toasts: always opaque, even when a theme

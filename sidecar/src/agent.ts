@@ -6,7 +6,7 @@ import { query, type AccountInfo, type CanUseTool, type HookCallback, type Model
 import type { Answers, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { PLUGIN_TOOLS, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeTool, editTarget, forThisChat, isInside, permissionDetail, readBaseline, toQuestions } from './tools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -107,6 +107,8 @@ export interface TurnInput {
   pluginsDir?: string
   /** Claude Code's permission mode; omitted = manual. */
   mode?: ChatMode
+  /** The user lets auto mode change plugin files without asking. */
+  autoPluginEdits?: boolean
 }
 
 /** The user's reply to a permission request. 'cancelled' = there won't be one. */
@@ -151,7 +153,7 @@ export class Agent {
   ) {}
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default' } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false } = input
     const started = Date.now()
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) =>
       this.emit({
@@ -191,7 +193,7 @@ export class Agent {
     const q = query({
       prompt: prompt(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits),
         includePartialMessages: true,
         abortController,
         // "default" is Claude Code's own default; leaving the option out means the same.
@@ -354,6 +356,7 @@ export class Agent {
     pluginsDir?: string,
     sessionId: () => string | null = () => null,
     mode: ChatMode = 'default',
+    autoPluginEdits = false,
   ): Options {
     const cwd = chatFolder(project)
     this.modes.set(turnId, mode)
@@ -447,7 +450,14 @@ export class Agent {
       // In Tinkr's own folder (plugins), insist on the permission check, so the user is
       // asked even in auto mode or with an allow rule in their Claude Code settings.
       if (!pluginsDir || !isInside(path, dirname(pluginsDir))) return {}
-      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+      // Unless they turned that off for auto mode (Settings). Tinkr and Claude Code
+      // must both say the turn is in auto mode right now.
+      const unasked =
+        autoPluginEdits &&
+        this.modes.get(turnId) === 'auto' &&
+        input.permission_mode === 'auto' &&
+        (await isOrdinaryPluginFile(path, pluginsDir))
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } }
     }
 
     // Tinkr's own tools never need an answer, whatever the mode (auto mode would

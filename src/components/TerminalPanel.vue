@@ -2,11 +2,13 @@
 // The bottom panel: a tab per terminal, plus new/close/hide buttons. Every tab's view
 // stays mounted (hidden with v-show), so switching tabs or hiding the panel keeps
 // each shell's screen and scrollback.
+import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import TerminalView from './TerminalView.vue'
 
 const term = useTerminal()
+const keys = useKeybindings()
 const ws = useWorkspace()
 
 function newTerminal() {
@@ -36,7 +38,7 @@ function newTerminal() {
       </div>
       <button class="icon" title="New terminal" aria-label="New terminal" @click="newTerminal">+</button>
       <span class="spacer" />
-      <button class="icon" title="Hide terminal (Ctrl+`)" aria-label="Hide terminal" @click="term.visible = false">⌄</button>
+      <button class="icon" :title="keys.hint('Hide terminal', 'terminal.toggle')" aria-label="Hide terminal" @click="term.visible = false">⌄</button>
     </header>
     <div class="views">
       <template v-for="t in term.tabs" :key="t.key">

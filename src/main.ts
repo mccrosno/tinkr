@@ -3,8 +3,8 @@ import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { openFolder } from './app/workspace'
-import { opensOnChange } from './app/preferences'
-import { bootPlugins, pluginLoader, pluginsReady } from './plugins/boot'
+import { opensOnChange, prefs } from './app/preferences'
+import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { reportPlugin } from './plugins/report'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
@@ -22,7 +22,7 @@ app.mount('#app')
 
 // Dev only: expose the stores for e2e scripts that drive the window over CDP.
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.
-if (import.meta.env.DEV) Object.assign(window, { __tinkr: { pinia }, __tinkrOpenFolder: (p: string) => openFolder(p) })
+if (import.meta.env.DEV) Object.assign(window, { __tinkr: { pinia, pluginLoader }, __tinkrOpenFolder: (p: string) => openFolder(p) })
 
 // Wiring between stores that doesn't belong to any one panel.
 const chat = useChat()
@@ -50,7 +50,10 @@ chat.setPluginRequestHandler(async (action, name) => {
 })
 
 chat.connect(new ClaudeSidecarProvider())
-ws.init()
+void ws.init(async () => {
+  await settingsReady()
+  return prefs.reopenFolder.get()
+})
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
 void bootPlugins(onDiskChange)
 // The theme: once settings.json is read and the plugins' themes are registered.

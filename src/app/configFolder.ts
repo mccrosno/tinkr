@@ -1,0 +1,70 @@
+// The config folder, ~/.config/tinkr: settings.json, layouts.json and the themes folder
+// (plugins have their own loader). Read at startup, then watched, so editing a file
+// takes effect while Tinkr runs.
+
+import { mkdir, readFile } from '@tauri-apps/plugin-fs'
+import { useAppearance } from '../stores/appearance'
+import { useLayout } from '../stores/layout'
+import { usePlugins } from '../stores/plugins'
+import { useSettings } from '../stores/settings'
+import type { ThemeFolder } from '../theme/userThemes'
+import { joinPath, relativeTo, samePath, tauriFs } from '../workspace/fs'
+import { openLayoutFile } from './layoutFile'
+import { moveFromBrowserStorage } from './migrate'
+
+function themeFolder(dir: string): ThemeFolder {
+  return {
+    dir,
+    list: async () => (await tauriFs.readDir(dir)).filter((e) => !e.isDir).map((e) => e.name),
+    readText: (name) => tauriFs.readText(joinPath(dir, name)),
+    readBytes: (name) => readFile(joinPath(dir, name)),
+    writeText: (name, text) => tauriFs.writeText(joinPath(dir, name), text),
+  }
+}
+
+/** `onFilesChanged` hears about changes to these files (so open editor tabs follow them). */
+export async function openConfigFolder(dir: string, onFilesChanged: (paths: string[]) => void) {
+  const settings = useSettings()
+  const appearance = useAppearance()
+  const registry = usePlugins()
+  const warn = (text: string) => registry.addLog('tinkr', 'warn', text)
+  const settingsFile = joinPath(dir, 'settings.json')
+  const layoutsFile = joinPath(dir, 'layouts.json')
+  const themesDir = joinPath(dir, 'themes')
+
+  await settings.load(tauriFs, settingsFile)
+
+  // Each of these can fail without taking the rest of Tinkr with it.
+  try {
+    const layouts = await openLayoutFile(tauriFs, layoutsFile, warn)
+    if (layouts.error) registry.addLog('tinkr', 'error', layouts.error)
+    try {
+      moveFromBrowserStorage(localStorage, settings, layouts)
+    } catch (e) {
+      warn(`couldn't move old settings out of the browser's storage: ${String(e)}`)
+    }
+    useLayout().useStorage(layouts.store)
+  } catch (e) {
+    warn(`couldn't open ${layoutsFile}: ${String(e)}`)
+  }
+
+  try {
+    await mkdir(themesDir, { recursive: true })
+    appearance.folder = themeFolder(themesDir)
+  } catch (e) {
+    warn(`your own themes are off: ${String(e)}`)
+  }
+
+  try {
+    await tauriFs.watch(dir, (paths) => {
+      const settingsChanged = paths.some((p) => samePath(p, settingsFile))
+      const themeFiles = paths.filter((p) => samePath(p, themesDir) || relativeTo(themesDir, p) !== p)
+      if (settingsChanged) void settings.reload()
+      if (themeFiles.length) appearance.userThemes?.changed()
+      const mine = [...(settingsChanged ? [settingsFile] : []), ...themeFiles]
+      if (mine.length) onFilesChanged(mine)
+    })
+  } catch (e) {
+    warn(`changes to ${dir} won't be noticed: ${String(e)}`)
+  }
+}

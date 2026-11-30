@@ -1,0 +1,106 @@
+<script setup lang="ts">
+// The plugin settings page, laid out like a game's mod menu: the plugins in a list, and
+// the chosen one's settings on its own screen. In a wide panel they sit side by side; in
+// a narrow one the list gives way to the screen, with a button back.
+import { computed, nextTick, ref } from 'vue'
+import { declaredSettings } from '../../plugins/settingsSchema'
+import { useLayout } from '../../stores/layout'
+import { usePlugins, type PluginRecord } from '../../stores/plugins'
+import { useSettingsView } from '../../stores/settingsView'
+import PluginSettingsForm from './PluginSettingsForm.vue'
+
+const registry = usePlugins()
+const layout = useLayout()
+const view = useSettingsView()
+const back = ref<HTMLButtonElement>()
+
+/** Every plugin from disk: those with settings first. */
+const entries = computed(() =>
+  registry.plugins
+    .filter((p) => !p.builtIn)
+    .map((record) => ({ name: record.name, title: record.manifest.displayName ?? record.name, record, settings: declaredSettings(record.manifest).settings }))
+    .sort((a, b) => Number(!a.settings.length) - Number(!b.settings.length) || a.title.localeCompare(b.title)),
+)
+const configurable = computed(() => entries.value.filter((e) => e.settings.length))
+/** The plugin that was picked, if it still has settings. */
+const picked = computed(() => configurable.value.find((e) => e.name === view.plugin))
+/** What the screen shows (a wide panel always shows one). */
+const current = computed(() => picked.value ?? configurable.value[0])
+
+const OFF: Partial<Record<PluginRecord['state'], string>> = { disabled: 'Off', error: 'Error', 'awaiting-approval': 'Waiting for your OK' }
+
+function note(e: (typeof entries.value)[number]) {
+  const count = e.settings.length
+  return [count ? `${count} setting${count === 1 ? '' : 's'}` : 'No settings', OFF[e.record.state]].filter(Boolean).join(' · ')
+}
+
+async function open(name: string) {
+  view.plugin = name
+  await nextTick()
+  back.value?.focus() // only takes it in a narrow panel, where the list is now hidden
+}
+</script>
+
+<template>
+  <div class="plugin-settings" data-testid="plugin-settings">
+    <div v-if="!configurable.length" class="empty">
+      <p>{{ entries.length ? 'None of your plugins have settings.' : 'You have no plugins yet.' }}</p>
+      <p>A plugin lists its settings in its <code>plugin.json</code>, and they appear here. You can ask Claude to add some.</p>
+      <button type="button" class="tk-button" @click="layout.show('plugins')">Manage plugins</button>
+    </div>
+    <div v-else class="columns" :class="{ picked: !!picked }">
+      <div class="list">
+        <ul aria-label="Plugins">
+          <li v-for="e in entries" :key="e.name">
+            <button type="button" :data-plugin="e.name" :disabled="!e.settings.length" :aria-current="current?.name === e.name || undefined" @click="open(e.name)">
+              <span class="title">{{ e.title }}</span>
+              <small>{{ note(e) }}</small>
+            </button>
+          </li>
+        </ul>
+        <button type="button" class="tk-button" @click="layout.show('plugins')">Manage plugins</button>
+      </div>
+      <div v-if="current" class="screen">
+        <button ref="back" type="button" class="tk-button back" data-testid="all-plugins" @click="view.plugin = null">← All plugins</button>
+        <header>
+          <h2>{{ current.title }}</h2>
+          <small v-if="current.record.manifest.version">{{ current.record.manifest.version }}</small>
+        </header>
+        <p v-if="current.record.manifest.description" class="description">{{ current.record.manifest.description }}</p>
+        <p v-if="OFF[current.record.state]" class="off" role="status">This plugin isn’t running. Changes are saved, and used once it is.</p>
+        <PluginSettingsForm :key="current.name" :plugin="current.name" :settings="current.settings" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.plugin-settings { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.empty { padding: 16px 14px; color: var(--tk-text-muted); }
+.empty p { max-width: 520px; margin: 0 0 10px; }
+code { font-family: var(--tk-font-mono); font-size: 12px; }
+.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.list { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px; overflow: auto; border-right: 1px solid var(--tk-border); }
+ul { align-self: stretch; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+li button { display: flex; flex-direction: column; width: 100%; padding: 7px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text); text-align: left; overflow-wrap: anywhere; }
+li button:hover:enabled { background: var(--tk-surface-2); }
+li button[aria-current] { border-color: var(--tk-accent); background: var(--tk-surface-2); }
+li button:disabled { background: none; color: var(--tk-text-muted); cursor: default; }
+.title { font-weight: 600; }
+small { color: var(--tk-text-muted); font-size: 12px; }
+.screen { min-width: 0; padding: 12px 14px 24px; overflow: auto; }
+.back { display: none; margin-bottom: 10px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+.description { margin: 0 0 12px; color: var(--tk-text-muted); }
+.off { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+
+@container (max-width: 519px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .list { border-right: 0; }
+  .back { display: inline-block; }
+  .columns.picked .list, .columns:not(.picked) .screen { display: none; }
+  /* The list is the whole page here, so nothing is "the one showing". */
+  li button[aria-current] { border-color: var(--tk-border); background: var(--tk-surface); }
+}
+</style>

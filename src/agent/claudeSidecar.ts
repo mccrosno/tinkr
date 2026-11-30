@@ -97,8 +97,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   async send(sessionId: string | null, text: string, options: SendOptions = {}) {
     const turnId = `t${Date.now().toString(36)}-${this.nextTurn++}`
-    const { cwd, model, effort, attachments, pluginsDir, mode } = options
-    await this.request({ type: 'send', turnId, resumeSessionId: sessionId, text, cwd, model, effort, attachments, pluginsDir, mode })
+    // The options go by the same names as the protocol's fields.
+    await this.request({ type: 'send', turnId, resumeSessionId: sessionId, text, ...options })
     return turnId
   }
 

@@ -1,9 +1,10 @@
 // "Ask Claude" / "Request changes" on selected code (SPEC.md "Selection menu").
-// Three ways in: a small popup next to the selection, Ctrl+L / Ctrl+Shift+L, and the
-// right-click menu (drawn by EditorPane.vue; this extension only reports the click).
+// Three ways in: a small popup next to the selection, a shortcut (Ctrl+L / Ctrl+Shift+L
+// unless changed in Settings; see editor/settings.ts), and the right-click menu (drawn
+// by EditorPane.vue; this extension only reports the click).
 
-import { Prec, StateField, type EditorState } from '@codemirror/state'
-import { EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
+import { StateField, type EditorState } from '@codemirror/state'
+import { EditorView, showTooltip, type Tooltip } from '@codemirror/view'
 import type { CodeRef, RefPurpose } from '../chat/refs'
 
 /**
@@ -24,6 +25,8 @@ export function selectionRef(state: EditorState, path: string, relPath: string, 
 export interface AskClaudeHandlers {
   /** "Ask Claude" or "Request changes" was chosen. */
   ask(purpose: RefPurpose): void
+  /** The button's tooltip, with the current shortcut. */
+  hint(label: string, purpose: RefPurpose): string
   /** Right-click: draw the context menu at these screen coordinates. */
   contextMenu(x: number, y: number): void
 }
@@ -43,14 +46,14 @@ function selectionPopup(handlers: AskClaudeHandlers) {
         dom.className = 'cm-ask-claude'
         dom.setAttribute('role', 'toolbar')
         dom.setAttribute('aria-label', 'Selection actions')
-        for (const [label, purpose, hint] of [
-          ['Ask Claude', 'question', 'Ctrl+L'],
-          ['Request changes', 'change', 'Ctrl+Shift+L'],
+        for (const [label, purpose] of [
+          ['Ask Claude', 'question'],
+          ['Request changes', 'change'],
         ] as const) {
           const b = document.createElement('button')
           b.type = 'button'
           b.textContent = label
-          b.title = `${label} (${hint})`
+          b.title = handlers.hint(label, purpose)
           b.dataset.purpose = purpose
           // mousedown, not click: a click would first move the cursor and lose the selection.
           b.addEventListener('mousedown', (e) => {
@@ -74,14 +77,6 @@ function selectionPopup(handlers: AskClaudeHandlers) {
 export function askClaude(handlers: AskClaudeHandlers) {
   return [
     selectionPopup(handlers),
-    // High precedence: Ctrl+L is "select line" and Ctrl+Shift+L "select all matches"
-    // in CodeMirror's default keymaps; Tinkr uses them for Claude instead.
-    Prec.high(
-      keymap.of([
-        { key: 'Mod-l', preventDefault: true, run: () => (handlers.ask('question'), true) },
-        { key: 'Mod-Shift-l', preventDefault: true, run: () => (handlers.ask('change'), true) },
-      ]),
-    ),
     EditorView.domEventHandlers({
       contextmenu(e, view) {
         // Right-clicking outside the selection moves the cursor there first, so the

@@ -6,7 +6,8 @@ import { approvalPrompt, programsOf, type ApprovalRequest } from '../src/plugins
 import { createApi } from '../src/plugins/host'
 import type { ProgramRequest } from '../src/plugins/programs'
 import { PluginLoader, type PluginSource } from '../src/plugins/loader'
-import { keybindingOf, normalizeKeybinding, usePlugins } from '../src/stores/plugins'
+import { keybindingOf, normalizeKeybinding } from '../src/app/keys'
+import { usePlugins } from '../src/stores/plugins'
 import { useSettings } from '../src/stores/settings'
 import { useWorkspace } from '../src/stores/workspace'
 import { FakeFs } from './fakeFs'
@@ -472,5 +473,58 @@ describe('keys and URLs', () => {
   test('plugin file URLs: one escaped segment per path part, the version in front', () => {
     expect(pluginFileUrl('http://tinkr-plugin.localhost', 'notes', 3, 'index.js')).toBe('http://tinkr-plugin.localhost/notes/3/index.js')
     expect(pluginFileUrl('tinkr-plugin://localhost', 'notes', 4, './lib\\my file.js')).toBe('tinkr-plugin://localhost/notes/4/lib/my%20file.js')
+  })
+})
+
+describe('plugins installed from git', () => {
+  const from = { url: 'https://example.com/notes', ref: 'v1', refType: 'tag', commit: 'abcdef0123456789' } as const
+
+  test('the question names where the plugin came from', async () => {
+    const requests: ApprovalRequest[] = []
+    const asking = new PluginLoader(source, async (_, __, request) => (requests.push(request), true), 5)
+    useSettings().setSource('notes', { ...from })
+    source.add('notes', { activate: () => {} })
+    await asking.loadFromDisk()
+    await asking.askPending()
+    expect(requests[0].source).toEqual(from)
+    const prompt = approvalPrompt({ name: 'notes' }, '/p/notes', requests[0])
+    expect(prompt.title).toBe('Install plugin')
+    expect(prompt.message).toContain('https://example.com/notes')
+    expect(prompt.message).toContain('tag v1, commit abcdef0')
+    expect(prompt.message).toContain('trusted code')
+  })
+
+  test("changes to git's own files don't reload the plugin", async () => {
+    source.add('notes', { activate: () => {} })
+    await boot()
+    source.onChange([`${source.dir}/notes/.git/FETCH_HEAD`, `${source.dir}/notes/.git`])
+    await tick()
+    expect(source.imports).toHaveLength(1)
+  })
+
+  test('removing stops the plugin before deleting it, and forgets it', async () => {
+    const order: string[] = []
+    source.add('notes', { activate: () => {}, deactivate: () => void order.push('stopped') })
+    await boot()
+    await loader.uninstall('notes', async () => void order.push('deleted'))
+    expect(order).toEqual(['stopped', 'deleted'])
+    expect(registry.record('notes')).toBeUndefined()
+  })
+
+  test("a plugin that can't be deleted is loaded again", async () => {
+    source.add('notes', { activate: () => {} })
+    await boot()
+    await expect(loader.uninstall('notes', async () => { throw new Error('in use') })).rejects.toThrow('in use')
+    expect(registry.record('notes')?.state).toBe('active')
+  })
+
+  test('deleting the folder by hand drops the record of where it came from', async () => {
+    source.add('notes', { activate: () => {} })
+    await boot()
+    useSettings().setSource('notes', { ...from })
+    source.manifests.delete('notes')
+    source.touch('notes')
+    await tick()
+    expect(useSettings().source('notes')).toBeUndefined()
   })
 })

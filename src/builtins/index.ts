@@ -1,5 +1,5 @@
 // Tinkr's built-in plugins: the Chat, Chats, Files, Editor and Terminal panels, the
-// Console and Plugins panels, and "core" (the app's commands and shortcuts). They use
+// Console, Plugins and Settings panels, and "core" (the app's commands and shortcuts). They use
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
@@ -11,6 +11,7 @@ import ConsolePanel from '../components/ConsolePanel.vue'
 import EditorPanel from '../components/EditorPanel.vue'
 import FilesPanel from '../components/FilesPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
+import SettingsPanel from '../components/SettingsPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -69,5 +70,9 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   }),
   builtIn('plugins', 'Plugin manager', (api) => {
     api.panels.register({ id: 'plugins', title: 'Plugins', location: 'right', icon: icon.plugins, mount: vueMount(PluginsPanel) })
+  }),
+  builtIn('settings', 'Settings', (api) => {
+    api.panels.register({ id: 'settings', title: 'Settings', location: 'right', icon: icon.settings, mount: vueMount(SettingsPanel) })
+    api.commands.register({ id: 'view.settings', title: 'View: Settings', keybinding: 'Ctrl+,', run: () => api.layout.show('settings') })
   }),
 ]

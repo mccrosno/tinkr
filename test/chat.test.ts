@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { AgentEvent, AgentProvider, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions } from '../src/agent/types'
 import type { ChatMode } from '../src/agent/types'
+import { opensOnChange, setOpenOnChange } from '../src/app/preferences'
 import { useSettings } from '../src/stores/settings'
 import { formatPrompt, parsePrompt, type CodeRef } from '../src/chat/refs'
 import type { FileEvent } from '../src/stores/chat'
@@ -469,6 +470,18 @@ describe('modes', () => {
     await chat.respondToPermission('p1', 'allowAuto')
     expect(chat.messages.at(-1)?.permission?.state).toBe('allowed')
     expect(fake.answers).toEqual([['p1', 'allowAuto']])
+  })
+})
+
+describe('opening files Claude changes', () => {
+  const plugins = '/home/me/.config/tinkr/plugins'
+  test('always, except for plugin files, or never', () => {
+    expect(opensOnChange(`${plugins}/notes/index.js`, plugins)).toBe(true)
+    setOpenOnChange('notPlugins')
+    expect(opensOnChange(`${plugins}/notes/index.js`, plugins)).toBe(false)
+    expect(opensOnChange('/proj/a.ts', plugins)).toBe(true)
+    setOpenOnChange('never')
+    expect(opensOnChange('/proj/a.ts', plugins)).toBe(false)
   })
 })
 

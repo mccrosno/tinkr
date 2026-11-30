@@ -10,6 +10,7 @@ export const PANEL_ICONS = {
   console: 'M12 4l9 16H3zM12 10v4M12 17v.01',
   plugins: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   appearance: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 3.5v17',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
 } as const
 
 export const UI_ICONS = {

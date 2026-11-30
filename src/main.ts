@@ -3,11 +3,13 @@ import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { openFolder } from './app/workspace'
+import { opensOnChange } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady } from './plugins/boot'
 import { reportPlugin } from './plugins/report'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
+import { usePlugins } from './stores/plugins'
 import { useReview } from './stores/review'
 import { useWorkspace } from './stores/workspace'
 import './styles/tokens.css'
@@ -34,11 +36,11 @@ function onDiskChange(paths: string[]) {
 }
 ws.onFilesChanged(onDiskChange)
 // Claude's edits: the review store keeps baselines; changed files open in the editor so
-// you can watch them change.
+// you can watch them change, unless Settings says not to (the changes bar lists them).
 chat.onFileEvent((e) => review.onAgentFile(e))
 review.onChanged(async (path) => {
   await editor.onDiskChange([path]) // refresh it now if it's already open (the watcher is slower)
-  await editor.open(path)
+  if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
 
 // Claude's plugin tools: reload a plugin or report on it.

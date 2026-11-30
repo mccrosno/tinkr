@@ -12,6 +12,8 @@ export interface ProgramRequest {
   /** Text for the program's input, or null. */
   input: string | null
   timeoutMs: number
+  /** Variables added to the program's environment (Tinkr's own use; not part of the plugin API). */
+  env?: Record<string, string>
 }
 
 export type ProgramRunner = (request: ProgramRequest) => Promise<ProgramResult>

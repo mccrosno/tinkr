@@ -3,6 +3,7 @@
 // animated). Panels show it through their see-through colors (src/theme/apply.ts).
 import { computed } from 'vue'
 import { useAppearance } from '../stores/appearance'
+import { pictureOpacity } from '../theme/transparency'
 
 const appearance = useAppearance()
 const bg = computed(() => appearance.theme.background)
@@ -15,7 +16,7 @@ const style = computed(() => {
     backgroundSize: b.size === 'tile' ? 'auto' : b.size,
     backgroundRepeat: b.size === 'tile' ? 'repeat' : 'no-repeat',
     backgroundPosition: b.position,
-    opacity: String(b.opacity),
+    opacity: String(pictureOpacity({ ...appearance.theme, background: b }, appearance.transparency)),
   }
 })
 </script>

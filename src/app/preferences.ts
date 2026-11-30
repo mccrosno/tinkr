@@ -1,32 +1,105 @@
-// Tinkr's own settings that the Settings panel changes, kept in settings.json. (The
-// default chat mode is the chat store's, since the store is what uses it.)
+// Tinkr's own settings that the Settings panel changes, kept in settings.json. Each is a
+// `Preference`: it knows its key, its default, and which saved values make sense (the
+// file can be edited by hand, so a bad value falls back instead of breaking something).
+// Choosing the default removes the key, so the file only holds what the user changed.
+//
+// Settings that a store owns live with that store: the default chat mode, model and
+// effort (stores/chat.ts), the theme (stores/appearance.ts) and the keyboard
+// shortcuts (stores/keybindings.ts).
 
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
 
+export interface Preference<T> {
+  readonly key: string
+  readonly fallback: T
+  get(): T
+  set(value: T): void
+  reset(): void
+  isDefault(): boolean
+}
+
+export interface Option<T> {
+  value: T
+  label: string
+}
+
+/** `read` turns a saved value into a usable one, or undefined if it can't be used. */
+function preference<T>(key: string, fallback: T, read: (saved: unknown) => T | undefined): Preference<T> {
+  const get = () => read(useSettings().appValue<unknown>(key, fallback)) ?? fallback
+  const reset = () => useSettings().setAppValue(key, undefined)
+  return {
+    key,
+    fallback,
+    get,
+    reset,
+    set(value) {
+      const usable = read(value) ?? fallback
+      if (usable === fallback) reset()
+      else useSettings().setAppValue(key, usable)
+    },
+    isDefault: () => get() === fallback,
+  }
+}
+
+const oneOf = <T>(key: string, options: Option<T>[], fallback: T) =>
+  preference<T>(key, fallback, (v) => options.find((o) => o.value === v)?.value)
+
+const flag = (key: string, fallback: boolean) => preference<boolean>(key, fallback, (v) => (typeof v === 'boolean' ? v : undefined))
+
+export interface NumberPreference extends Preference<number> {
+  readonly min: number
+  readonly max: number
+  readonly step: number
+}
+
+/** A number kept between `min` and `max`. */
+function numberBetween(key: string, fallback: number, min: number, max: number, step = 1): NumberPreference {
+  const read = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined)
+  return { ...preference<number>(key, fallback, read), min, max, step }
+}
+
 /** When a file Claude changed is opened in the editor. */
 export type OpenOnChange = 'always' | 'notPlugins' | 'never'
 
-export const OPEN_ON_CHANGE: { value: OpenOnChange; label: string }[] = [
+export const OPEN_ON_CHANGE: Option<OpenOnChange>[] = [
   { value: 'always', label: 'Always' },
   { value: 'notPlugins', label: 'Not for plugin files' },
   { value: 'never', label: 'Never' },
 ]
 
-const KEY_OPEN_ON_CHANGE = 'editor.openOnChange'
+export const INDENT_SIZES: Option<number>[] = [
+  { value: 2, label: '2 spaces' },
+  { value: 4, label: '4 spaces' },
+  { value: 8, label: '8 spaces' },
+]
 
-export function openOnChange(): OpenOnChange {
-  const saved = useSettings().appValue<unknown>(KEY_OPEN_ON_CHANGE, 'always')
-  return OPEN_ON_CHANGE.find((o) => o.value === saved)?.value ?? 'always'
-}
+/** Which key sends a chat message; the other starts a new line. */
+export type SendKey = 'enter' | 'ctrlEnter'
 
-export function setOpenOnChange(value: OpenOnChange) {
-  useSettings().setAppValue(KEY_OPEN_ON_CHANGE, value)
+export const SEND_KEYS: Option<SendKey>[] = [
+  { value: 'enter', label: 'Enter' },
+  { value: 'ctrlEnter', label: 'Ctrl+Enter' },
+]
+
+export const prefs = {
+  reopenFolder: flag('app.reopenLastFolder', true),
+  chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
+  sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
+  showCost: flag('chat.showCost', true),
+  autoPluginEdits: flag('chat.autoPluginEdits', false),
+  openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
+  editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
+  indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
+  wordWrap: flag('editor.wordWrap', false),
+  terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
+  terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
+  cursorBlink: flag('terminal.cursorBlink', true),
 }
 
 /** Should the editor open `path`, which Claude just changed? */
 export function opensOnChange(path: string, pluginsDir: string | null) {
-  const choice = openOnChange()
+  const choice = prefs.openOnChange.get()
   if (choice !== 'notPlugins') return choice === 'always'
   // `relativeTo` gives the path back unchanged when it isn't inside the folder.
   return !pluginsDir || relativeTo(pluginsDir, path) === path

@@ -2,12 +2,15 @@
 // they haven't agreed to.
 
 import type { PluginManifest } from './api'
+import { shortHash, type InstalledFrom } from './git'
 
 export interface ApprovalRequest {
   /** Programs the plugin asks to run that the user hasn't agreed to yet. */
   programs: string[]
   /** True if the plugin itself is already allowed (or was just turned on), and only programs are in question. */
   again: boolean
+  /** Set for a plugin installed from a git repository. */
+  source?: InstalledFrom
 }
 
 /** The programs a manifest asks to run: "run:gh" in `permissions` means "gh". */
@@ -32,10 +35,15 @@ export function approvalPrompt(manifest: PluginManifest, dir: string, request: A
   }
   const others = (Array.isArray(manifest.permissions) ? manifest.permissions : []).filter((p) => !String(p).startsWith('run:'))
   const uses = others.length ? `\n\nIt asks to use: ${others.join(', ')}.` : ''
+  const { source } = request
+  const version = source && (source.refType === 'commit' ? `commit ${shortHash(source.commit)}` : `${source.refType} ${source.ref}, commit ${shortHash(source.commit)}`)
+  const found = source
+    ? `You're installing the plugin "${name}" from\n${source.url}\n(${version}), into\n${dir}`
+    : `Tinkr found a new plugin, "${name}", in\n${dir}`
   return {
-    title: 'New plugin',
+    title: source ? 'Install plugin' : 'New plugin',
     message:
-      `Tinkr found a new plugin, "${name}", in\n${dir}\n\n` +
+      `${found}\n\n` +
       `Plugins run inside Tinkr as trusted code: they can read and change your files, ` +
       `run commands and talk to Claude. Only turn on plugins you trust.${uses}${programs ? `\n\n${programs}` : ''}\n\nTurn it on?`,
     okLabel: 'Turn on',

@@ -59,6 +59,9 @@ class FakeDock implements DockHost {
   panelIds() {
     return [...this.panels.keys()]
   }
+  activePanel() {
+    return this.front && this.isVisible(this.front) ? this.front : null
+  }
   snapshot() {
     return { panels: [...this.panels].map(([id, p]) => [id, p.hidden]), front: this.front }
   }
@@ -210,6 +213,16 @@ describe('layout presets', () => {
     expect(layout.state('chat')).toBe('closed')
     layout.show('chat')
     expect(layout.state('chat')).toBe('open')
+  })
+
+  test('the current panel is the one with the keyboard if it’s on screen, else the dock’s', () => {
+    layout.show('files')
+    expect(layout.current()).toBe('files')
+    expect(layout.current('terminal')).toBe('terminal')
+    layout.hide('terminal')
+    expect(layout.current('terminal')).toBe('files')
+    layout.hide('files')
+    expect(layout.current()).toBeNull()
   })
 
   test('the dock is empty only when nothing is on screen, and only once it exists', () => {

@@ -5,6 +5,7 @@
 import { usePlugins, type LogEntry } from '../stores/plugins'
 import type { PluginAction } from '../agent/types'
 import { isPluginName, type PluginLoader } from './loader'
+import { declaredSettings } from './settingsSchema'
 
 /** After a reload, how long to wait for errors from code that runs on later (a failed request, a timer). */
 const SETTLE_MS = 500
@@ -30,12 +31,14 @@ const STATES = {
 function registered(name: string) {
   const r = usePlugins()
   const mine = <T extends { plugin: string }>(items: Iterable<T>) => [...items].filter((i) => i.plugin === name)
+  const manifest = r.record(name)?.manifest
   const parts = [
     ['panels', mine(r.panels.values()).map((p) => p.id)],
     ['commands', mine(r.commands.values()).map((c) => (c.keybinding ? `${c.id} (${c.keybinding})` : c.id))],
     ['actions', mine(r.actions).map((a) => `${a.key} (${a.def.slot})`)],
     ['themes', mine(r.themes).map((t) => t.id)],
     ['layout presets', mine(r.presets).map((p) => p.name)],
+    ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
   ] as const
   return parts.flatMap(([what, ids]) => (ids.length ? [`${what}: ${ids.join(', ')}`] : [])).join('; ') || 'nothing'
 }

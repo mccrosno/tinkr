@@ -10,8 +10,10 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, reactive, ref, shallowReactive } from 'vue'
 import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, ThemeDefinition } from '../plugins/api'
+import { normalizeKeybinding } from '../app/keys'
 import { resolveIcon, type Icon } from '../plugins/icons'
-import { MAX_TRANSLUCENCY, type ResolvedTheme } from '../theme/apply'
+import type { ResolvedTheme } from '../theme/apply'
+import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
 export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval'
 
@@ -71,25 +73,6 @@ export interface LogEntry {
 
 const MAX_LOG = 500
 let nextLog = 1
-
-/** Normalize "Ctrl+Shift+P" so stored bindings and key events compare equal. */
-export function normalizeKeybinding(binding: string): string {
-  const parts = binding.split('+').map((p) => p.trim().toLowerCase())
-  const key = parts.pop() ?? ''
-  const mods = ['ctrl', 'alt', 'shift'].filter((m) => parts.includes(m) || (m === 'ctrl' && (parts.includes('cmd') || parts.includes('meta'))))
-  return [...mods, key].join('+')
-}
-
-/** The binding a key event stands for, e.g. "ctrl+shift+p". Uses the physical key for letters, digits and the backquote. */
-export function keybindingOf(e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code'>): string {
-  const mods = [e.ctrlKey || e.metaKey ? 'ctrl' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : ''].filter(Boolean)
-  // `code` for keys whose `key` changes with Shift/Alt ("KeyP" stays "p" with Shift).
-  let key = e.key.toLowerCase()
-  const code = /^Key([A-Z])$/.exec(e.code) ?? /^Digit([0-9])$/.exec(e.code)
-  if (code) key = code[1].toLowerCase()
-  else if (e.code === 'Backquote') key = '`'
-  return [...mods, key].join('+')
-}
 
 export const usePlugins = defineStore('plugins', () => {
   /** The plugins folder on disk; null until it's known (or if plugins on disk are off). */
@@ -259,13 +242,6 @@ export const usePlugins = defineStore('plugins', () => {
     }
   }
 
-  /** The command bound to a key event, if any. */
-  function commandForKey(e: Parameters<typeof keybindingOf>[0]): CommandEntry | null {
-    const binding = keybindingOf(e)
-    for (const c of commands.values()) if (c.keybinding === binding) return c
-    return null
-  }
-
   // --- Actions and presets ----------------------------------------------------
 
   function registerAction(plugin: string, key: string, def: ActionDefinition, url: (path: string) => string = (p) => p): Disposable {
@@ -294,7 +270,8 @@ export const usePlugins = defineStore('plugins', () => {
       plugin,
       name: def.name || id,
       kind: def.kind,
-      tokens: { ...(def.tokens ?? {}) },
+      // Theme files are written by hand: a value that isn't text is dropped.
+      tokens: Object.fromEntries(Object.entries(def.tokens ?? {}).filter(([, v]) => typeof v === 'string')),
       background: bg?.image
         ? {
             url: isUrl(bg.image) ? bg.image : url(bg.image),
@@ -304,6 +281,9 @@ export const usePlugins = defineStore('plugins', () => {
           }
         : null,
       translucency: Math.min(MAX_TRANSLUCENCY, Math.max(0, def.translucency ?? 0)),
+      backdrop: isBackdrop(def.backdrop) ? def.backdrop : null,
+      windowTranslucency: amount(def.windowTranslucency),
+      panelTranslucency: amounts(def.panelTranslucency),
       blur: Math.max(0, def.blur ?? 0),
       css: def.css ?? '',
     }
@@ -325,7 +305,7 @@ export const usePlugins = defineStore('plugins', () => {
     dir, plugins, panels, commands, actions, presets, themes, log, errors,
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
     registerPanel, unregisterPanel, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
-    registerCommand, executeCommand, commandForKey,
+    registerCommand, executeCommand,
     registerAction, actionsIn, registerPreset, registerTheme, beginReload, endReload,
   }
 })

@@ -6,7 +6,8 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 
 const chrome = EditorView.theme({
-  '&': { height: '100%', color: 'var(--tk-text)', backgroundColor: 'var(--tk-bg)', fontSize: '13.5px' },
+  // The font size is a preference (editor/settings.ts).
+  '&': { height: '100%', color: 'var(--tk-text)', backgroundColor: 'var(--tk-bg)' },
   '.cm-scroller': { fontFamily: 'var(--tk-font-mono)', lineHeight: '1.55' },
   '.cm-content': { caretColor: 'var(--tk-accent)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--tk-accent)' },

@@ -8,7 +8,7 @@ import type { ITheme } from '@xterm/xterm'
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
 
 /** Build an xterm.js theme. `read` looks up a variable (injectable for tests). */
-export function terminalTheme(read: (name: string) => string = cssColor): ITheme {
+export function terminalTheme(read: (name: string) => string = (name) => cssColor(name)): ITheme {
   const theme: ITheme = {
     background: read('--tk-bg'),
     foreground: read('--tk-text'),
@@ -26,11 +26,22 @@ export function terminalTheme(read: (name: string) => string = cssColor): ITheme
   return theme
 }
 
+/**
+ * The colors for a terminal in `el` (its panel may have its own see-through amount).
+ * When see-through, the terminal paints no background: its card already does.
+ */
+export function terminalColors(el: HTMLElement | undefined): ITheme {
+  const theme = terminalTheme((name) => cssColor(name, el))
+  if (document.documentElement.classList.contains('tk-see-through')) theme.background = 'rgba(0, 0, 0, 0)'
+  return theme
+}
+
 /** The terminal font: the same monospace stack as the editor. */
 export const terminalFont = () => cssVar('--tk-font-mono')
 
-function cssVar(name: string) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+function cssVar(name: string, el?: HTMLElement) {
+  // An element that isn't in the page has no computed style.
+  return getComputedStyle(el?.isConnected ? el : document.documentElement).getPropertyValue(name).trim()
 }
 
 let pixel: CanvasRenderingContext2D | null = null
@@ -39,8 +50,8 @@ let pixel: CanvasRenderingContext2D | null = null
  * A token's color as rgba(), whatever CSS syntax it's written in: paint one pixel with
  * it and read the pixel back (works for color-mix() in every engine).
  */
-function cssColor(name: string) {
-  const value = cssVar(name)
+function cssColor(name: string, el?: HTMLElement) {
+  const value = cssVar(name, el)
   pixel ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   if (!pixel || !value) return value
   pixel.clearRect(0, 0, 1, 1)

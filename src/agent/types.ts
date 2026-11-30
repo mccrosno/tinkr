@@ -22,6 +22,8 @@ export interface SendOptions {
   pluginsDir?: string
   /** How much the agent may do without asking; omitted = manual. */
   mode?: ChatMode
+  /** In auto mode, change plugin files without asking (the user's setting). */
+  autoPluginEdits?: boolean
 }
 
 /** Provider-neutral events the UI consumes. */

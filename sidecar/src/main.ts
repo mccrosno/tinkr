@@ -44,6 +44,7 @@ async function handle(line: string) {
         attachments: req.attachments,
         pluginsDir: req.pluginsDir,
         mode: req.mode,
+        autoPluginEdits: req.autoPluginEdits,
       })
     case 'setMode':
       return agent.setMode(req.turnId, req.mode)

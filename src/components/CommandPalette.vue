@@ -3,15 +3,14 @@
 // filtered as you type. Enter runs the highlighted one.
 import { computed, nextTick, ref, watch } from 'vue'
 import { ui } from '../app/ui'
+import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 
 const plugins = usePlugins()
+const keys = useKeybindings()
 const query = ref('')
 const index = ref(0)
 const input = ref<HTMLInputElement>()
-
-/** "ctrl+shift+p" -> "Ctrl+Shift+P" */
-const pretty = (k?: string) => k?.split('+').map((p) => (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1))).join('+')
 
 const matches = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
@@ -70,7 +69,7 @@ function onKeydown(e: KeyboardEvent) {
           @mousedown.prevent="runAt(i)"
         >
           <span class="title">{{ c.title }}</span>
-          <kbd v-if="c.keybinding">{{ pretty(c.keybinding) }}</kbd>
+          <kbd v-if="keys.label(c.id)">{{ keys.label(c.id) }}</kbd>
         </li>
         <li v-if="!matches.length" class="none">No matching command</li>
       </ul>

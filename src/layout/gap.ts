@@ -1,4 +1,18 @@
-// A fix for saved layouts with a gap between cards (dockview-core 8.10).
+// The gap between panel cards, and a fix for saved layouts that have one.
+//
+// A theme sets the gap with the `gap` token (--tk-gap). The CSS around the dock uses the
+// variable; the dock itself needs it as a number.
+
+export const DEFAULT_GAP = 3
+const MAX_GAP = 24
+
+/** A `--tk-gap` value ("8px", or "8") as pixels, kept in range; null if it isn't one. */
+export function readGap(value: string): number | null {
+  const px = /^\s*(\d*\.?\d+)(px)?\s*$/.exec(value)
+  return px ? Math.min(MAX_GAP, Number(px[1])) : null
+}
+
+// The fix (dockview-core 8.10):
 //
 // The cards in a row give up a share of their size to make room for the gaps between
 // them. Dockview saves each card's size without that share, but reads saved sizes back

@@ -16,6 +16,7 @@ import TerminalPanel from '../components/TerminalPanel.vue'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
+import { useSettingsView } from '../stores/settingsView'
 import { useWorkspace } from '../stores/workspace'
 import { core } from './core'
 import { PANEL_ICONS as icon } from './icons'
@@ -74,5 +75,14 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('settings', 'Settings', (api) => {
     api.panels.register({ id: 'settings', title: 'Settings', location: 'right', icon: icon.settings, mount: vueMount(SettingsPanel) })
     api.commands.register({ id: 'view.settings', title: 'View: Settings', keybinding: 'Ctrl+,', run: () => api.layout.show('settings') })
+    // With a plugin's name, opens at that plugin's settings.
+    api.commands.register({
+      id: 'view.pluginSettings',
+      title: 'View: Plugin settings',
+      run(plugin) {
+        useSettingsView().showPlugins(typeof plugin === 'string' ? plugin : null)
+        api.layout.show('settings')
+      },
+    })
   }),
 ]

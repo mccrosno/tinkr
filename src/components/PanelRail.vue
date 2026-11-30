@@ -7,6 +7,7 @@ import { getPanelData } from 'dockview-vue'
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
+import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -18,6 +19,7 @@ import PanelList from './PanelList.vue'
 const layout = useLayout()
 const plugins = usePlugins()
 const rail = useRail()
+const keys = useKeybindings()
 
 const pinned = computed(() =>
   rail.pins.flatMap((id) => {
@@ -90,7 +92,7 @@ function toggleList() {
     <PanelList v-if="list" v-bind="list" :anchor="addButton" @close="list = null" />
     <span class="spacer" />
     <ActionSlot slot-name="statusbar" />
-    <button type="button" class="tk-icon-button" title="Collapse the side bar (Ctrl+Shift+B)" aria-label="Collapse the side bar" data-testid="rail-collapse" @click="rail.toggleCollapsed()">
+    <button type="button" class="tk-icon-button" :title="keys.hint('Collapse the side bar', 'view.toggleRail')" aria-label="Collapse the side bar" data-testid="rail-collapse" @click="rail.toggleCollapsed()">
       <AppIcon :icon="{ path: UI_ICONS.collapseLeft }" :size="16" />
     </button>
     <AgentButton side="right" />
@@ -99,11 +101,11 @@ function toggleList() {
 
 <style scoped>
 /* The transparent border is where the "drop here" outline appears, without moving anything. */
-.rail { position: relative; z-index: 2; flex: none; width: 46px; margin: 0 3px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; overflow-y: auto; border: 1px dashed transparent; border-radius: var(--tk-radius-card); }
+.rail { position: relative; z-index: 2; flex: none; width: 46px; margin: 0 var(--tk-gap); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; overflow-y: auto; border: 1px dashed transparent; border-radius: var(--tk-radius-card); }
 /* A background picture would make the icons hard to see: give the rail a panel color. */
 :global(.tk-has-background .rail) { background: var(--tk-surface); }
 .rail.over { border-color: var(--tk-accent); background: var(--tk-selection); }
-.rail :deep(.tk-icon-button) { width: 34px; height: 34px; border-radius: 8px; }
+.rail :deep(.tk-icon-button) { width: 34px; height: 34px; border-radius: var(--tk-radius-sm); }
 .badge { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-danger); }
 .divider { flex: none; width: 20px; height: 1px; margin: 2px 0; background: var(--tk-border); }
 .spacer { flex: 1; }

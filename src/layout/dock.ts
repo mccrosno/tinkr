@@ -13,7 +13,7 @@
 
 import type { AddPanelOptions, DockviewApi, IDockviewPanel } from 'dockview-vue'
 import type { PanelLocation } from '../plugins/api'
-import { withGapShares } from './gap'
+import { DEFAULT_GAP, withGapShares } from './gap'
 import { findSide, type Place } from './places'
 
 /** A panel's id: a built-in one below, or "<plugin>.<id>". */
@@ -30,9 +30,6 @@ export interface PanelInfo {
 
 /** dockview's component for every panel; DockLayout.vue renders it as a PanelHost. */
 export const HOST_COMPONENT = 'host'
-
-/** The space between panel cards, in px (dockview's theme gap). */
-export const PANEL_GAP = 6
 
 /** The built-in presets. Their ids are stable: saved arrangements are stored under them. */
 export const BUILT_IN_PRESETS = [
@@ -76,6 +73,8 @@ export interface DockHost {
   isVisible(id: PanelId): boolean
   /** The ids of the panels in the layout. */
   panelIds(): PanelId[]
+  /** The front panel of the card last worked in, if that card is on screen. */
+  activePanel(): PanelId | null
   /** The arrangement as JSON (dockview's own format, plus closed panels' places), to save. */
   snapshot(): unknown
   /** Load a saved arrangement. Returns false if it couldn't be used (the dock is then rebuilt). */
@@ -108,10 +107,14 @@ export class Dock implements DockHost {
   /** Where each closed panel was. Saved with the layout. */
   private places = new Map<PanelId, Place>()
 
-  /** `info` is the registry's view of a panel; undefined = not registered (yet). */
+  /**
+   * `info` is the registry's view of a panel; undefined = not registered (yet). `gap`
+   * is the space between cards in px (the theme's, so it can change).
+   */
   constructor(
     private api: DockviewApi,
     private info: (id: PanelId) => PanelInfo | undefined,
+    private gap: () => number = () => DEFAULT_GAP,
   ) {}
 
   setHomeRules(preset: BuiltInPresetId) {
@@ -253,7 +256,7 @@ export class Dock implements DockHost {
       .filter((g) => g !== group && g.api.isVisible && g.panels.length)
       .map((g) => ({ panel: (g.activePanel ?? g.panels[0]).id, box: g.element.getBoundingClientRect() }))
     // The sizes a card is added with include its share of the gaps, which its box doesn't.
-    const size = (px: number) => Math.round(px + PANEL_GAP / 2)
+    const size = (px: number) => Math.round(px + this.gap() / 2)
     return { mates, side: findSide(mine, others), width: size(mine.width), height: size(mine.height) }
   }
 
@@ -296,9 +299,14 @@ export class Dock implements DockHost {
     return this.api.panels.map((p) => p.id)
   }
 
+  activePanel() {
+    const p = this.api.activePanel
+    return p && p.group.api.isVisible ? p.id : null
+  }
+
   snapshot() {
     const layout = this.api.toJSON()
-    const root = withGapShares(layout.grid.root, PANEL_GAP) // see gap.ts
+    const root = withGapShares(layout.grid.root, this.gap()) // see gap.ts
     return { ...layout, grid: { ...layout.grid, root }, tinkrPlaces: Object.fromEntries(this.places) }
   }
 

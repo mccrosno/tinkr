@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// Title bar menu for layout presets: switch (Ctrl+Alt+1, 2, ...), reset the current one
+// Title bar menu for layout presets: switch (also by shortcut), reset the current one
 // to its starting arrangement, save the current arrangement as a new preset, and
 // delete saved ones. Opening, closing and keys are PopupBox's.
 import { nextTick, ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
+import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
 import AppIcon from './AppIcon.vue'
 import PopupBox from './PopupBox.vue'
@@ -11,6 +12,7 @@ import PopupBox from './PopupBox.vue'
 const WIDTH = 240
 
 const layout = useLayout()
+const keys = useKeybindings()
 const button = ref<HTMLButtonElement>()
 const at = ref<{ x: number; y: number } | null>(null)
 const naming = ref(false)
@@ -71,7 +73,7 @@ function reset() {
       <button type="button" class="tk-menu-item item" role="menuitemradio" :aria-checked="p.id === layout.activeId" :data-preset="p.id" @click="pick(p.id)">
         <span class="check" aria-hidden="true">{{ p.id === layout.activeId ? '✓' : '' }}</span>
         <span class="label">{{ p.name }}</span>
-        <kbd v-if="i < 9">Ctrl+Alt+{{ i + 1 }}</kbd>
+        <kbd v-if="keys.label(`layout.preset${i + 1}`)">{{ keys.label(`layout.preset${i + 1}`) }}</kbd>
       </button>
       <button v-if="!p.builtIn" type="button" class="delete" :aria-label="`Delete layout ${p.name}`" title="Delete this layout" @click="layout.remove(p.id)">×</button>
     </div>

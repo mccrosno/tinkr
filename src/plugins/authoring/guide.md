@@ -37,7 +37,10 @@ What the user controls:
   can appear as soon as `plugin.json` is written.
 - If the user turned a plugin off, leave it off and ask them to turn it on (Plugins panel).
 - Tinkr asks the user before you edit files here, because plugin code runs inside Tinkr.
+  (They can turn that off for auto mode, so don't count on being stopped.)
 - Don't edit `../settings.json`; Tinkr manages it.
+- A plugin with a `.git` folder may have been installed from a repository. Changing its files
+  stops the user updating it until the changes are undone, so say so first. Never edit `.git`.
 
 ## A complete plugin
 
@@ -82,6 +85,27 @@ export function activate(api) {
   })
 }
 ```
+
+## Settings the user can change
+
+List them in `plugin.json`, and Tinkr draws them in Settings > Plugin settings. Don't
+build your own settings controls in a panel.
+
+```json
+"settings": [
+  { "key": "showDone", "label": "Show finished items", "type": "boolean", "default": false },
+  { "key": "author", "label": "Your name", "type": "text", "default": "", "placeholder": "Optional" },
+  { "key": "refresh", "label": "Refresh every (seconds)", "type": "number", "default": 60, "min": 10, "max": 3600 },
+  { "key": "sort", "label": "Sort by", "description": "Order of the list.", "type": "select", "default": "date",
+    "options": [{ "value": "date", "label": "Newest first" }, { "value": "name", "label": "Name" }] }
+]
+```
+
+Read one with `api.settings.get('refresh')` (the default comes from this list) and apply
+changes as they happen: `api.settings.onDidChange((key) => ...)`. An entry that's wrong is
+left out, and `reload_plugin` says why. Values are saved as plain text, so don't ask for
+passwords or tokens. A button in your panel can open your settings page with
+`api.commands.execute('view.pluginSettings', api.plugin.name)`.
 
 ## Rules that matter
 

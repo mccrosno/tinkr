@@ -4,11 +4,13 @@
 // a PanelHost per panel (where the panel's content is moved in), the tab pills, the
 // header menu, Tinkr's colors, and the message shown when nothing is on screen.
 // Panels come from the plugin registry; presets from the layout store.
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { DockviewVue, type DockviewApi, type DockviewReadyEvent, type DockviewTheme } from 'dockview-vue'
 import 'dockview-vue/dist/styles/dockview.css'
-import { BUILT_IN_PANELS, Dock, PANEL_GAP } from '../layout/dock'
+import { BUILT_IN_PANELS, Dock } from '../layout/dock'
+import { paintPanels } from '../layout/panelColors'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
+import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import EmptyDock from './EmptyDock.vue'
@@ -18,16 +20,17 @@ import PanelTab from './PanelTab.vue'
 
 const layout = useLayout()
 const plugins = usePlugins()
+const appearance = useAppearance()
 
 /** Dockview's colors come from CSS variables; `dockview-theme-tinkr` maps them to Tinkr's tokens (dock.css). */
-const theme: DockviewTheme = {
+const theme = computed<DockviewTheme>(() => ({
   name: 'tinkr',
   className: 'dockview-theme-tinkr',
-  gap: PANEL_GAP,
+  gap: appearance.gap,
   // The drop preview covers the whole card, header included.
   dndOverlayMounting: 'absolute',
   dndPanelOverlay: 'group',
-}
+}))
 
 async function onReady(e: DockviewReadyEvent) {
   // Dev only: the e2e scripts inspect the layout.
@@ -35,13 +38,35 @@ async function onReady(e: DockviewReadyEvent) {
   // Lay out the saved arrangement once the panels it mentions are registered.
   await pluginsReady()
   layout.attach(
-    new Dock(e.api, (id) => {
-      const p = plugins.panels.get(id)
-      return p && { title: p.title, location: p.location }
-    }),
+    new Dock(
+      e.api,
+      (id) => {
+        const p = plugins.panels.get(id)
+        return p && { title: p.title, location: p.location }
+      },
+      () => appearance.gap,
+    ),
   )
+  // Dockview takes a new gap from the theme but only uses it at its next layout.
+  // `post`: after the new theme has reached it and the room around it has changed.
+  watch(() => appearance.gap, () => e.api.layout(e.api.width, e.api.height, true), { flush: 'post' })
   keepTitles(e.api)
+  keepColors(e.api)
   await askAboutNewPlugins()
+}
+
+/** Panels with their own amount of see-through keep their colors as they move (layout/panelColors.ts). */
+function keepColors(api: DockviewApi) {
+  const paint = () =>
+    paintPanels(
+      appearance.panelColors,
+      plugins.panels.values(),
+      api.groups.map((g) => ({ front: g.activePanel?.id, el: g.element })),
+    )
+  api.onDidLayoutChange(paint)
+  api.onDidActivePanelChange(paint)
+  // `sync`: colors are on before anything that copies them (the terminal) hears of a change.
+  watch([() => appearance.panelColors, () => [...plugins.panels.keys()].join()], paint, { immediate: true, flush: 'sync' })
 }
 
 /** A panel's `ctx.setTitle` renames its tab (dockview keeps the title for its saved layouts). */

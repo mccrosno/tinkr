@@ -4,7 +4,7 @@ A modular, agentic code editor. Think Claude Desktop and VSCode in one window, b
 
 Tinkr ships with a minimal core. Everything else, including the editor, chat, file tree, terminal, and diff review, is a plugin. The goal is for Claude to write new plugins for you while the app is running.
 
-> **Status:** Milestone 10 of 11. Claude writes plugins inside Tinkr: ask for a new panel or command, and it writes it, loads it and fixes what breaks. A new interface: panels are floating cards you can close, split and rearrange, a collapsible side bar holds the ones you pin, and Tinkr draws its own title bar. Themes: pick one in the Appearance panel (including see-through panels over animated backgrounds), or add your own as a plugin, even as plain JSON. Everything in the window is a plugin, including the built-in panels, and plugins you drop into `~/.config/tinkr/plugins` load and hot-reload while Tinkr runs. Panels dock anywhere: drag a tab to split or stack it, switch between the chat-first "Agent" layout and a classic "Editor" layout (Ctrl+Alt+1/2), or save your own. A chat-first app that works as a Claude Desktop replacement: past chats in a list (reopen, continue, rename, delete), including the ones you started in the Claude Code CLI or Claude Desktop's Code tab, from every folder; chats with or without a project folder; images, PDFs and text files by paste, drop or the attach button; and mode, model and effort pickers. Each chat runs in one of Claude Code's modes: Auto (the default), Manual (asks before edits and commands) or Plan (changes nothing until you approve the plan). In a project folder, the edits Claude makes with its editing tools show up as diffs you accept or reject chunk by chunk (changes made by shell commands aren't listed). When Claude has a multiple-choice question, you answer it on a card in the chat. A Settings panel (Ctrl+,) sets the default mode and whether the editor opens by itself. Select code and press Ctrl+L (or right-click) to ask Claude about it or request changes. There's a file tree, an editor that opens beside the chat when needed, and a terminal (Ctrl+`). Next: installing plugins from a git URL. See [SPEC.md](SPEC.md) for the full design and the [roadmap](#roadmap) below.
+> **Status:** All 11 milestones are built. Plugins can be installed from a git repository, pinned to a version, updated and removed. Claude writes plugins inside Tinkr: ask for a new panel or command, and it writes it, loads it and fixes what breaks. A new interface: panels are floating cards you can close, split and rearrange, a collapsible side bar holds the ones you pin, and Tinkr draws its own title bar. Themes: pick one in the Appearance panel (including see-through panels over animated backgrounds), or add your own as a plugin, even as plain JSON. Everything in the window is a plugin, including the built-in panels, and plugins you drop into `~/.config/tinkr/plugins` load and hot-reload while Tinkr runs. Panels dock anywhere: drag a tab to split or stack it, switch between the chat-first "Agent" layout and a classic "Editor" layout (Ctrl+Alt+1/2), or save your own. A chat-first app that works as a Claude Desktop replacement: past chats in a list (reopen, continue, rename, delete), including the ones you started in the Claude Code CLI or Claude Desktop's Code tab, from every folder; chats with or without a project folder; images, PDFs and text files by paste, drop or the attach button; and mode, model and effort pickers. Each chat runs in one of Claude Code's modes: Auto (the default), Manual (asks before edits and commands) or Plan (changes nothing until you approve the plan). In a project folder, the edits Claude makes with its editing tools show up as diffs you accept or reject chunk by chunk (changes made by shell commands aren't listed). When Claude has a multiple-choice question, you answer it on a card in the chat. A Settings panel (Ctrl+,) covers the chat, editor and terminal, and lets you change any keyboard shortcut. Settings live in `~/.config/tinkr/settings.json`, which you can also edit by hand, and your own themes are JSON files in `~/.config/tinkr/themes`. Select code and press Ctrl+L (or right-click) to ask Claude about it or request changes. There's a file tree, an editor that opens beside the chat when needed, and a terminal (Ctrl+`). See [SPEC.md](SPEC.md) for the full design and the [roadmap](#roadmap) below.
 
 ## Features
 
@@ -34,7 +34,7 @@ The Rust core stays thin: window and config, sidecar management, file watching, 
 
 ## Writing a plugin
 
-The quickest way is to ask: "New plugin with Claude" in the Plugins panel (or just ask in any chat). Claude asks before it edits the plugins folder, in every mode, since plugin code runs inside Tinkr, and you review its changes as diffs like any other. Tinkr also puts a guide (`CLAUDE.md`), the typed API (`tinkr-api.d.ts`) and a Claude Code skill in that folder, for writing plugins by hand or from the CLI.
+The quickest way is to ask: "New plugin with Claude" in the Plugins panel (or just ask in any chat). Claude asks before it edits the plugins folder, in every mode, since plugin code runs inside Tinkr, and you review its changes as diffs like any other. If you'd rather auto mode didn't ask, turn on "Let auto mode edit plugins without asking" in Settings (off by default; a new plugin still needs your OK to run). Tinkr also puts a guide (`CLAUDE.md`), the typed API (`tinkr-api.d.ts`) and a Claude Code skill in that folder, for writing plugins by hand or from the CLI.
 
 By hand: a plugin is a folder in `~/.config/tinkr/plugins/<name>/` with a `plugin.json` and an ES module. No build step:
 
@@ -61,9 +61,19 @@ export function activate(api) {
 
 Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets. The host API covers the open folder's files, the editor, Claude, the terminal, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
 
-A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. See [`examples/plugins/harbor-theme`](examples/plugins/harbor-theme).
+A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin.
+
+The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in Settings or Appearance, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
+
+A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels. See [`examples/plugins/harbor-theme`](examples/plugins/harbor-theme).
+
+You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.
+
+## Installing a plugin
+
+In the Plugins panel, under "Install from git", enter a repository's URL and, if you want a particular one, a tag, branch or commit. The repository's top folder is the plugin (`plugin.json` and its code). Tinkr uses your own `git`, so repositories you can clone yourself work. Later, "Check for update" or "Change version" shows the new commits and changed files before anything is updated, and "Remove" deletes the plugin and its settings.
 
 ## Roadmap
 
@@ -77,7 +87,7 @@ Plugins are trusted code: they run inside Tinkr with access to your files, termi
 8. ✅ Themes and backgrounds
 9. ✅ Interface refresh: floating panels, a collapsible rail of pinned panels, a combined title bar
 10. ✅ In-app plugin authoring by Claude
-11. Git install for plugins
+11. ✅ Git install for plugins
 
 ## Development
 

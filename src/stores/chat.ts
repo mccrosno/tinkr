@@ -6,7 +6,7 @@
 // listeners (the review store) instead of being shown.
 
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type {
   AgentEvent,
   AgentProvider,
@@ -25,6 +25,7 @@ import type {
   Question,
   TurnOutcome,
 } from '../agent/types'
+import { prefs } from '../app/preferences'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { joinPath, samePath } from '../workspace/fs'
@@ -45,6 +46,10 @@ const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.v
 /** settings.json keys: the mode new chats start in, and each chat's own mode by session id. */
 export const KEY_DEFAULT_MODE = 'chat.defaultMode'
 const KEY_MODES = 'chat.modes'
+const KEY_MODEL = 'chat.model'
+const KEY_EFFORT = 'chat.effort'
+const KEY_ALL_FOLDERS = 'chat.allFolders'
+const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export interface ChatMessage {
   id: number
@@ -111,23 +116,6 @@ export type PluginRequestHandler = (action: PluginAction, name: string) => Promi
 
 let nextId = 1
 
-/** Remembered choices (fine if storage is unavailable, e.g. in tests). */
-function load(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-function save(key: string, value: string | null) {
-  try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-  } catch {
-    /* not persisted */
-  }
-}
-
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export const useChat = defineStore('chat', () => {
@@ -160,11 +148,19 @@ export const useChat = defineStore('chat', () => {
   /** The model each running turn uses (from `turnStarted`), for its summary line. */
   const turnModels = new Map<string, string>()
 
+  const settings = useSettings()
+
   // Model and effort. The list comes from Claude Code (it depends on the account).
   // "default" is Claude Code's own default, which follows the user's settings.
   const models = ref<ModelOption[]>([])
-  const model = ref(load('tinkr.model') ?? 'default')
-  const effort = ref<EffortLevel | null>((load('tinkr.effort') as EffortLevel | null) ?? null)
+  const model = computed(() => {
+    const saved = settings.appValue<unknown>(KEY_MODEL, 'default')
+    return typeof saved === 'string' ? saved : 'default'
+  })
+  const effort = computed<EffortLevel | null>(() => {
+    const saved = settings.appValue<unknown>(KEY_EFFORT, null)
+    return EFFORTS.find((e) => e === saved) ?? null
+  })
   /** The picked model, or the default one if the pick is no longer offered. */
   const modelOption = computed(
     () => models.value.find((m) => m.value === model.value) ?? models.value.find((m) => m.value === 'default') ?? null,
@@ -181,7 +177,6 @@ export const useChat = defineStore('chat', () => {
   // Mode: how much Claude may do without asking. Each chat has its own, kept in
   // settings.json by session id; a chat without one yet uses the default (Auto unless
   // the user picks another in Settings).
-  const settings = useSettings()
   const defaultMode = computed<ChatMode>(() => {
     const saved = settings.appValue<unknown>(KEY_DEFAULT_MODE, 'auto')
     return isMode(saved) ? saved : 'auto'
@@ -216,7 +211,7 @@ export const useChat = defineStore('chat', () => {
   // History: past chats in the current folder (or the chats without one), or with
   // `allFolders` every chat Claude Code has stored, from any tool and folder.
   const chats = ref<ChatSummary[]>([])
-  const allFolders = ref(load('tinkr.allFolders') === '1')
+  const allFolders = computed(() => settings.appValue<unknown>(KEY_ALL_FOLDERS, false) === true)
   const chatsError = ref('')
   /** A past chat is being loaded into the view. */
   const openingChat = ref(false)
@@ -452,6 +447,7 @@ export const useChat = defineStore('chat', () => {
         attachments: files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined,
         pluginsDir: usePlugins().dir ?? undefined,
         mode: sentMode,
+        autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
       })
       activeTurnId.value = finishedTurns.has(turnId) ? null : turnId
     } catch (e) {
@@ -485,13 +481,11 @@ export const useChat = defineStore('chat', () => {
   }
 
   function setModel(value: string) {
-    model.value = value
-    save('tinkr.model', value === 'default' ? null : value)
+    settings.setAppValue(KEY_MODEL, value === 'default' ? undefined : value)
   }
 
   function setEffort(value: EffortLevel | null) {
-    effort.value = value
-    save('tinkr.effort', value)
+    settings.setAppValue(KEY_EFFORT, value ?? undefined)
   }
 
   /** Read files into the composer. Files that can't be attached are skipped, with a message. */
@@ -558,11 +552,19 @@ export const useChat = defineStore('chat', () => {
   }
 
   function setAllFolders(value: boolean) {
-    allFolders.value = value
-    save('tinkr.allFolders', value ? '1' : null)
-    chatsGeneration++ // a list still loading is for the other view
-    void refreshChats()
+    settings.setAppValue(KEY_ALL_FOLDERS, value || undefined)
   }
+
+  // From the switch in the Chats list, or settings.json being edited. `sync`, so the
+  // list is being reloaded by the time `setAllFolders` returns.
+  watch(
+    allFolders,
+    () => {
+      chatsGeneration++ // a list still loading is for the other view
+      void refreshChats()
+    },
+    { flush: 'sync' },
+  )
 
   /**
    * Show a past chat of the current folder; the next message continues it. Returns false

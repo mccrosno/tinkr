@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { withGapShares, type GridNode } from '../src/layout/gap'
+import { readGap, withGapShares, type GridNode } from '../src/layout/gap'
 
 const leaf = (size: number, visible?: boolean): GridNode => ({ type: 'leaf', data: {}, size, ...(visible === false ? { visible } : {}) })
 const branch = (size: number, data: GridNode[]): GridNode => ({ type: 'branch', data, size })
@@ -28,5 +28,12 @@ describe('gap shares in saved layouts', () => {
     const two = branch(600, [leaf(297), leaf(297)])
     withGapShares(two, 6)
     expect(sizes(two)).toEqual([600, [297, 297]])
+  })
+})
+
+describe('a theme’s gap', () => {
+  test('is read as pixels and kept in range; anything else is refused', () => {
+    expect(['8px', ' 0 ', '2.5px', '900px'].map(readGap)).toEqual([8, 0, 2.5, 24])
+    expect(['', '1em', '-4px', 'calc(2px + 2px)'].map(readGap)).toEqual([null, null, null, null])
   })
 })

@@ -3,8 +3,8 @@
 // "Agent" and switching away and back keeps the changes; "Reset layout" goes back to
 // the preset's starting arrangement.
 //
-// Stored in localStorage for now (like the old panel sizes). SPEC.md: settings move to
-// the config folder with the settings API in Milestone 7.
+// Kept in layouts.json in the config folder (app/layoutFile.ts). localStorage is only
+// the fallback for when plugins and settings on disk are off.
 
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
@@ -29,11 +29,13 @@ interface CustomPreset {
   base: unknown
 }
 
-/** Where layouts are kept. localStorage in the app; a Map-backed fake in tests. */
+/** Where layouts are kept: layouts.json in the app, a Map-backed fake in tests. */
 export interface KeyValueStore {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
+  /** Write anything still waiting (the window is closing). */
+  flush?(): void
 }
 
 const KEY_ACTIVE = 'tinkr.layout.active'
@@ -86,7 +88,7 @@ export const useLayout = defineStore('layout', () => {
   ])
   const active = computed(() => presets.value.find((p) => p.id === activeId.value) ?? presets.value[0])
 
-  /** For tests: use another store (call before `attach`). */
+  /** Use another store: the layouts file at startup, a fake in tests. Call before `attach`. */
   function useStorage(s: KeyValueStore) {
     store = s
     custom.value = readJson<CustomPreset[]>(store, KEY_CUSTOM, [])
@@ -121,6 +123,7 @@ export const useLayout = defineStore('layout', () => {
   /** Write a save that's still waiting for its delay (when the window closes). Nothing pending, nothing written. */
   function flush() {
     if (saveTimer !== undefined) saveNow()
+    store.flush?.()
   }
 
   function onDockChange() {
@@ -255,6 +258,14 @@ export const useLayout = defineStore('layout', () => {
     host.value?.toEdge(id, edge)
     refreshShown()
   }
+  /**
+   * The panel the user means by "this one": `focused` (the panel the keyboard is in) if
+   * it's on screen, else the front panel of the card last worked in.
+   */
+  function current(focused?: PanelId): PanelId | null {
+    if (focused && visible[focused]) return focused
+    return host.value?.activePanel() ?? null
+  }
   function state(id: PanelId): PanelState {
     return visible[id] ? 'open' : present[id] ? 'hidden' : 'closed'
   }
@@ -267,7 +278,7 @@ export const useLayout = defineStore('layout', () => {
 
   return {
     presets, active, activeId, shown, visible, empty,
-    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, state,
+    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, current, state,
     onApplied, saveNow, flush,
   }
 })

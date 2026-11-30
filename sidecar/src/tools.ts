@@ -2,9 +2,9 @@
 // project or the plugins folder, short labels for the UI, and the permission policy.
 // Pure functions (plus one file read), so they're unit-tested without running Claude.
 
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import type { PluginEdit, Question } from '../../shared/protocol'
 import { PLUGIN_TOOLS } from './pluginTools'
@@ -34,6 +34,11 @@ export function isInside(path: string, root: string, windows = process.platform 
   const norm = (p: string) => (windows ? resolve(p).toLowerCase() : resolve(p))
   const rel = relative(norm(root), norm(path))
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+/** Is a file in the plugins folder part of a ".git" folder (or a ".git" file)? */
+function inGitData(path: string, pluginsDir: string) {
+  return relative(resolve(pluginsDir), resolve(path)).split(sep).some((part) => part.toLowerCase() === '.git')
 }
 
 /**
@@ -158,6 +163,7 @@ export function isClaudeOwnFile(path: string, configDir = process.env.CLAUDE_CON
  * - Tinkr's plugin tools: allow. A new plugin still needs the user's OK to run.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
+ * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
  * - Any other edit while planning: deny. Nothing changes until the plan is approved.
  * - Edits in the plugins folder or the project: ask.
  * - Edits anywhere else: deny. Tinkr only lets Claude change what it can show for review.
@@ -175,6 +181,9 @@ export function decide(toolName: string, input: unknown, project: string | undef
     if (pluginsDir && isInside(path, settingsFile(pluginsDir))) {
       return { kind: 'deny', message: "Tinkr manages its settings file itself; Claude can't edit it." }
     }
+    if (pluginsDir && isInside(path, pluginsDir) && inGitData(path, pluginsDir)) {
+      return { kind: 'deny', message: "That's a plugin's git data, which Tinkr uses to update it. Claude can't edit it." }
+    }
     if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
     if (pluginsDir && isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }
     if (project && isInside(path, project)) return { kind: 'ask', projectEdit: true }
@@ -185,6 +194,38 @@ export function decide(toolName: string, input: unknown, project: string | undef
     message: project
       ? `Tinkr only lets Claude edit files inside the open project folder (${project})${pluginsDir ? ` and the plugins folder (${pluginsDir})` : ''}.`
       : `No project folder is open in Tinkr, so Claude cannot edit files in this chat${pluginsDir ? ` outside the plugins folder (${pluginsDir})` : ''}.`,
+  }
+}
+
+/** Where `path` really leads once links are followed; the end of it needn't exist yet. */
+async function realLocation(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    // A link to something that doesn't exist: writing to it would create the target.
+    if (await lstat(path).then(() => true, () => false)) throw e
+    const parent = dirname(path)
+    return parent === path ? path : join(await realLocation(parent), basename(path))
+  }
+}
+
+/**
+ * Is this an ordinary file of one plugin? The user can let auto mode change those
+ * without asking. Not covered: the plugins folder's own files (its CLAUDE.md and
+ * ".claude" instruct Claude), any ".claude" or ".git" inside a plugin, and a path
+ * that goes through a link to somewhere outside the plugin.
+ */
+export async function isOrdinaryPluginFile(path: string, pluginsDir: string): Promise<boolean> {
+  const { plugin } = pluginOf(path, pluginsDir)
+  if (!plugin || !isInside(path, pluginsDir)) return false
+  try {
+    const folder = await realLocation(join(pluginsDir, plugin))
+    const file = await realLocation(path)
+    const parts = relative(folder, file).split(sep)
+    return isInside(file, folder) && !parts.some((p) => ['.claude', '.git'].includes(p.toLowerCase()))
+  } catch {
+    return false // if in doubt, ask
   }
 }
 

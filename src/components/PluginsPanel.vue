@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // The Plugins panel: every plugin, built-in or on disk, with its state. Plugins on disk
 // can be turned on or off, reloaded, and (if broken) handed to Claude to fix. New ones
-// can be asked of Claude.
+// can be asked of Claude or installed from git; those can be updated and removed.
 import { computed } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
+import { declaredSettings } from '../plugins/settingsSchema'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
+import PluginFromGit from './PluginFromGit.vue'
+import PluginInstall from './PluginInstall.vue'
 
 const plugins = usePlugins()
 
@@ -20,6 +23,8 @@ const STATE: Record<PluginRecord['state'], string> = {
   disabled: 'Off',
   'awaiting-approval': 'Waiting for your OK',
 }
+
+const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
 
 function openFolder() {
   const dir = plugins.dir
@@ -35,9 +40,11 @@ function openFolder() {
       <button class="tk-button primary" :disabled="!plugins.dir" @click="askClaudeToCreate()">New plugin with Claude</button>
     </header>
     <div class="scroll">
+      <h2>Install from git</h2>
+      <PluginInstall />
       <h2>Installed</h2>
       <p v-if="!onDisk.length" class="empty">
-        None yet. Ask Claude for a new panel, command or theme, and it writes the plugin.
+        None yet. Ask Claude for a new panel, command or theme, and it writes the plugin. Or install one from git.
       </p>
       <ul>
         <li v-for="p in onDisk" :key="p.name" :class="p.state" :data-plugin="p.name">
@@ -46,6 +53,7 @@ function openFolder() {
             <span v-if="p.manifest.version" class="version">{{ p.manifest.version }}</span>
             <span class="state">{{ STATE[p.state] }}</span>
             <span class="spacer" />
+            <button v-if="declaredSettings(p.manifest).settings.length" class="tk-button" data-testid="plugin-settings-button" @click="showSettings(p.name)">Settings</button>
             <button
               class="tk-button"
               :disabled="p.state === 'loading'"
@@ -62,6 +70,7 @@ function openFolder() {
             <pre>{{ p.error }}</pre>
             <button class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
           </div>
+          <PluginFromGit :name="p.name" />
         </li>
       </ul>
       <h2>Built in</h2>
@@ -80,14 +89,15 @@ function openFolder() {
 <style scoped>
 .plugins { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--tk-border); }
-.hint { flex: 1; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+/* In a narrow card the buttons move below, rather than squeezing the text into a column. */
+.hint { flex: 1 1 220px; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 12px 0 6px; }
 ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 li { border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 8px 10px; }
 li.error { border-color: var(--tk-danger); }
 .builtin li { padding: 4px 10px; }
-.head { display: flex; align-items: center; gap: 8px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .version, .state { color: var(--tk-text-muted); font-size: 12px; }
 li.active .state { color: var(--tk-ok); }
 li.error .state { color: var(--tk-danger); }

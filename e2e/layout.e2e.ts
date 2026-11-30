@@ -13,8 +13,8 @@
 // restoring it after a reload, resetting and deleting it. The user's own layouts and
 // rail settings are saved first and put back.
 
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect, sleep } from './cdp'
 
@@ -46,10 +46,9 @@ const box = (panel: string) =>
 /** Which panels share a group, e.g. [["chats","files"],["chat"]], visible groups only. */
 const groups = () => js<string[][]>(`${dock}.groups.filter(g => g.api.isVisible).map(g => g.panels.map(p => p.id))`)
 
-// The user's layouts, to put back at the end.
-const saved = await js<Record<string, string>>(
-  `Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('tinkr.layout.')).map(k => [k, localStorage.getItem(k)]))`,
-)
+// The user's layouts (layouts.json, read at startup), to put back at the end.
+const layoutsFile = join(homedir(), '.config', 'tinkr', 'layouts.json')
+const saved = existsSync(layoutsFile) ? readFileSync(layoutsFile, 'utf8') : null
 
 const settings = store('settings')
 const rail = store('rail')
@@ -76,7 +75,10 @@ try {
   await js(`${store('workspace')}.closeFolder()`)
   await js(`${settings}.setAppValue('rail.pins', undefined); ${settings}.setAppValue('rail.collapsed', undefined)`)
   await sleep(600)
-  await js(`localStorage.removeItem('tinkr.layout.active'); localStorage.removeItem('tinkr.layout.state.agent'); localStorage.removeItem('tinkr.layout.state.editor'); location.reload()`)
+  const fresh = existsSync(layoutsFile) ? (JSON.parse(readFileSync(layoutsFile, 'utf8')) as Record<string, unknown>) : {}
+  for (const k of ['active', 'state.agent', 'state.editor']) delete fresh[k]
+  writeFileSync(layoutsFile, JSON.stringify(fresh))
+  await js(`location.reload()`)
   await sleep(1500)
   await until('dock ready', `!!${dock} && !!document.querySelector("[data-panel=chat] .chat")`, 30_000)
 
@@ -299,12 +301,10 @@ try {
     return ${settings}.flush()
   })()`).catch(() => {})
   await sleep(600)
-  await js(`(() => {
-    for (const k of Object.keys(localStorage)) if (k.startsWith('tinkr.layout.')) localStorage.removeItem(k)
-    const saved = ${JSON.stringify(saved)}
-    for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, v)
-    location.reload()
-  })()`).catch(() => {})
+  // Nothing is waiting to be saved after the pause above, so the reload doesn't write over this.
+  if (saved === null) rmSync(layoutsFile, { force: true })
+  else writeFileSync(layoutsFile, saved)
+  await js(`location.reload()`).catch(() => {})
   cdp.close()
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

@@ -1,19 +1,22 @@
 // Tinkr's settings file, ~/.config/tinkr/settings.json (SPEC.md "Storage": JSON in the
 // config folder). It holds which plugins are allowed to run and each plugin's own
-// settings. Read once at startup; changes are written 300 ms after the last one.
+// settings. Read at startup and again when the file changes on disk (it can be edited
+// by hand); changes made in the app are written 300 ms after the last one.
 //
 // Shape: { "app": { "<key>": <json> },                       Tinkr's own (e.g. the theme)
 //          "plugins": { "approved": { "<name>": true|false },
-//                       "programs": { "<name>": ["gh"] } },  programs it may run
+//                       "programs": { "<name>": ["gh"] },    programs it may run
+//                       "sources": { "<name>": {...} } },    installed from git: url and version
 //          "plugin": { "<name>": { "<key>": <json> } } }        each plugin's own
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { InstalledFrom } from '../plugins/git'
 import type { FileSystem } from '../workspace/fs'
 
 interface SettingsFile {
   app?: Record<string, unknown>
-  plugins?: { approved?: Record<string, boolean>; programs?: Record<string, string[]> }
+  plugins?: { approved?: Record<string, boolean>; programs?: Record<string, string[]>; sources?: Record<string, InstalledFrom> }
   plugin?: Record<string, Record<string, unknown>>
 }
 
@@ -24,30 +27,89 @@ export const useSettings = defineStore('settings', () => {
   const loaded = ref(false)
   const error = ref<string | null>(null)
   let fs: FileSystem | null = null
-  let path: string | null = null
+  /** Where the file is (null until `load`). The Settings panel shows and opens it. */
+  const file = ref<string | null>(null)
+  /** The file can't be parsed. Nothing is written until it can be, so hand edits aren't lost. */
+  let broken = false
+  /** The file as last read or written, to tell our own writes from someone else's. */
+  let lastText: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<(plugin: string, key: string) => void>()
 
+  const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+  /** The file's text as settings. Throws if it isn't a JSON object with object sections. */
+  function parse(text: string): SettingsFile {
+    const parsed: unknown = JSON.parse(text)
+    if (!isRecord(parsed)) throw new Error('it should hold a JSON object')
+    for (const section of ['app', 'plugins', 'plugin'])
+      if (parsed[section] !== undefined && !isRecord(parsed[section])) throw new Error(`"${section}" should be a JSON object`)
+    return parsed as SettingsFile
+  }
+
+  function markBroken(e: unknown) {
+    broken = true
+    error.value = `Couldn't read ${file.value}: ${String(e)}. Settings won't be saved until it's fixed.`
+  }
+
+  function markRead(text: string) {
+    lastText = text
+    broken = false
+    error.value = null
+  }
+
   /** Read the file. A missing file is an empty one; an unreadable one is reported and left alone. */
-  async function load(fileSystem: FileSystem, file: string) {
+  async function load(fileSystem: FileSystem, path: string) {
     fs = fileSystem
-    path = file
+    file.value = path
     try {
-      data.value = JSON.parse(await fs.readText(file)) as SettingsFile
+      const text = await fs.readText(path)
+      data.value = parse(text)
+      markRead(text)
     } catch (e) {
       const missing = /not found|no such file|cannot find|os error 2/i.test(String(e))
       data.value = {}
       // Don't overwrite a file we couldn't parse: someone may be editing it by hand.
-      if (!missing) {
-        error.value = `Couldn't read ${file}: ${String(e)}. Settings won't be saved until it's fixed.`
-        path = null
-      }
+      if (!missing) markBroken(e)
     }
     loaded.value = true
   }
 
+  /**
+   * The file changed on disk: take the new values. The "plugins" section (which plugins
+   * are allowed to run, and what they may run) is only read at startup, so editing the
+   * file while Tinkr runs can't turn a plugin on.
+   */
+  async function reload() {
+    if (!fs || !file.value) return
+    let text: string
+    try {
+      text = await fs.readText(file.value)
+    } catch {
+      return // deleted, or mid-save by another program: keep what we have
+    }
+    // Our own write coming back (or a change that was undone): nothing to take.
+    if (text === lastText) return markRead(text)
+    let next: SettingsFile
+    try {
+      next = parse(text)
+    } catch (e) {
+      return markBroken(e)
+    }
+    const before = data.value.plugin ?? {}
+    if (data.value.plugins) next.plugins = data.value.plugins
+    else delete next.plugins
+    data.value = next
+    markRead(text)
+    // Tell plugins about their own settings that changed.
+    const after = next.plugin ?? {}
+    for (const plugin of new Set([...Object.keys(before), ...Object.keys(after)]))
+      for (const key of new Set([...Object.keys(before[plugin] ?? {}), ...Object.keys(after[plugin] ?? {})]))
+        if (JSON.stringify(before[plugin]?.[key]) !== JSON.stringify(after[plugin]?.[key])) for (const l of listeners) l(plugin, key)
+  }
+
   function scheduleWrite() {
-    if (!fs || !path) return
+    if (!fs || !file.value || broken) return
     clearTimeout(timer)
     timer = setTimeout(() => void flush(), WRITE_DELAY_MS)
   }
@@ -55,8 +117,16 @@ export const useSettings = defineStore('settings', () => {
   async function flush() {
     clearTimeout(timer)
     timer = undefined
-    if (!fs || !path) return
-    await fs.writeText(path, JSON.stringify(data.value, null, 2) + '\n')
+    // Until the file has been read, `data` is empty: writing it would erase everything.
+    if (!fs || !file.value || !loaded.value || broken) return
+    const text = JSON.stringify(data.value, null, 2) + '\n'
+    lastText = text
+    await fs.writeText(file.value, text)
+  }
+
+  /** Write a change that's still waiting for its delay (when the window closes). Nothing pending, nothing written. */
+  async function flushPending() {
+    if (timer !== undefined) await flush()
   }
 
   /** null = never asked; true/false = the user's answer. */
@@ -80,6 +150,21 @@ export const useSettings = defineStore('settings', () => {
   /** The programs the user agreed the plugin may run. */
   function approvedPrograms(plugin: string): string[] {
     return data.value.plugins?.programs?.[plugin] ?? []
+  }
+
+  /** Where a plugin installed from git came from; undefined for any other. */
+  function source(plugin: string): InstalledFrom | undefined {
+    return data.value.plugins?.sources?.[plugin]
+  }
+
+  /** Record (or, with undefined, drop) where a plugin came from. */
+  function setSource(plugin: string, from: InstalledFrom | undefined) {
+    if (from) {
+      data.value.plugins ??= {}
+      data.value.plugins.sources ??= {}
+      data.value.plugins.sources[plugin] = { ...from }
+    } else delete data.value.plugins?.sources?.[plugin]
+    scheduleWrite()
   }
 
   function pluginValue<T>(plugin: string, key: string, fallback: T): T {
@@ -116,13 +201,14 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
-  /** Drop everything stored about a plugin (its approval and its settings), e.g. when it's uninstalled. */
+  /** Drop everything stored about a plugin (approval, source and settings), e.g. when it's removed. */
   function forgetPlugin(plugin: string) {
     delete data.value.plugins?.approved?.[plugin]
     delete data.value.plugins?.programs?.[plugin]
+    delete data.value.plugins?.sources?.[plugin]
     delete data.value.plugin?.[plugin]
     scheduleWrite()
   }
 
-  return { data, loaded, error, load, flush, approval, setApproval, approvedPrograms, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

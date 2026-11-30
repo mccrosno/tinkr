@@ -15,8 +15,10 @@ const props = withDefaults(
     role?: 'menu' | 'dialog'
     /** The button that opened it: pressing that isn't a press "outside" (its click handler closes). */
     anchor?: HTMLElement | null
+    /** True: `y` is where the popup's bottom edge goes, so it opens upwards. */
+    above?: boolean
   }>(),
-  { label: undefined, role: 'menu', anchor: null },
+  { label: undefined, role: 'menu', anchor: null, above: false },
 )
 const emit = defineEmits<{ close: [] }>()
 const box = ref<HTMLElement>()
@@ -29,9 +31,10 @@ let resize: ResizeObserver | null = null
 function place() {
   const r = box.value?.getBoundingClientRect()
   if (!r) return
+  const top = props.above ? props.y - r.height : props.y
   pos.value = {
     left: Math.max(4, Math.min(props.x, window.innerWidth - r.width - 4)),
-    top: Math.max(4, Math.min(props.y, window.innerHeight - r.height - 4)),
+    top: Math.max(4, Math.min(top, window.innerHeight - r.height - 4)),
   }
 }
 watch(() => [props.x, props.y], place)
@@ -66,7 +69,11 @@ onMounted(async () => {
   // Its content can grow (a log being shown), so it may need to move again.
   resize = new ResizeObserver(place)
   resize.observe(box.value)
-  box.value.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+  // The keyboard starts on the button marked `data-autofocus`, else on the first.
+  const first =
+    box.value.querySelector<HTMLButtonElement>('button[data-autofocus="true"]:not(:disabled)') ??
+    box.value.querySelector<HTMLButtonElement>('button:not(:disabled)')
+  first?.focus()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onPointerDown, true)

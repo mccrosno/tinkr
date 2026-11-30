@@ -8,10 +8,11 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import '@xterm/xterm/css/xterm.css'
+import { prefs } from '../app/preferences'
 import { useAppearance } from '../stores/appearance'
-import { usePlugins } from '../stores/plugins'
+import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
-import { terminalFont, terminalTheme } from '../terminal/theme'
+import { terminalColors, terminalFont } from '../terminal/theme'
 
 const props = defineProps<{ tabKey: number; active: boolean }>()
 const store = useTerminal()
@@ -46,22 +47,25 @@ function onKey(e: KeyboardEvent) {
   }
   // Paste: let the browser's paste event happen; xterm.js reads it from there.
   if (mod && k === 'v') return false
-  // App shortcuts go to Tinkr: toggle the terminal (Ctrl+`), open a folder (Ctrl+O), and any
-  // command bound with Shift or Alt (e.g. Ctrl+Shift+P). Plain Ctrl+<letter> stays with
-  // the shell, where readline and editors use it (Ctrl+B, Ctrl+N, ...).
-  if (mod && (e.key === '`' || (k === 'o' && !e.shiftKey))) return false
-  if (mod && (e.shiftKey || e.altKey) && usePlugins().commandForKey(e)) return false
-  return true
+  // App shortcuts go to Tinkr: whatever toggles the terminal or opens a folder, and any
+  // command bound with Shift or Alt (e.g. Ctrl+Shift+P) or to a function key. Other
+  // Ctrl+<letter> keys stay with the shell, where readline and editors use them
+  // (Ctrl+B, Ctrl+N, ...).
+  const command = useKeybindings().commandForKey(e)
+  if (!command) return true
+  const always = command.id === 'terminal.toggle' || command.id === 'workspace.openFolder'
+  const functionKey = /^F\d+$/.test(e.key)
+  return !(always || functionKey || (mod && e.shiftKey) || e.altKey)
 }
 
 onMounted(async () => {
   const t = new Terminal({
     fontFamily: terminalFont(),
-    fontSize: 13,
+    fontSize: prefs.terminalFontSize.get(),
     lineHeight: 1.15,
-    cursorBlink: true,
-    scrollback: 5000,
-    theme: terminalTheme(),
+    cursorBlink: prefs.cursorBlink.get(),
+    scrollback: prefs.terminalScrollback.get(),
+    theme: terminalColors(host.value),
     // A see-through theme gives the terminal a translucent background.
     allowTransparency: true,
   })
@@ -90,11 +94,22 @@ onMounted(async () => {
 
   // Follow the system light/dark switch.
   const scheme = matchMedia('(prefers-color-scheme: light)')
-  const recolor = () => t && (t.options.theme = terminalTheme())
+  const recolor = () => t && (t.options.theme = terminalColors(host.value))
   scheme.addEventListener('change', recolor)
   cleanups.push(() => scheme.removeEventListener('change', recolor))
   // ...and the theme (Appearance panel).
   cleanups.push(watch(() => useAppearance().revision, recolor))
+
+  // ...and Settings. A new font size changes how many columns fit.
+  cleanups.push(
+    watch(
+      () => [prefs.terminalFontSize.get(), prefs.cursorBlink.get(), prefs.terminalScrollback.get()] as const,
+      ([fontSize, cursorBlink, scrollback]) => {
+        Object.assign(t.options, { fontSize, cursorBlink, scrollback })
+        refit()
+      },
+    ),
+  )
 
   // Size the terminal to its box before starting the shell, so the first prompt is
   // drawn at the right width.
@@ -119,6 +134,8 @@ watch(
     if (!active) return
     await nextTick()
     refit()
+    // It may now be somewhere with other colors.
+    if (term) term.options.theme = terminalColors(host.value)
     term?.focus()
   },
 )

@@ -50,9 +50,24 @@ export interface PluginManifest {
   /** Theme files (JSON, see `ThemeFile`), relative to the folder. Loaded without any code. */
   themes?: string[]
   permissions?: Permission[]
+  /** Settings the user can change: Settings > Plugin settings draws a control for each. */
+  settings?: PluginSetting[]
   /** Informational list of what the plugin adds (shown in the Plugins panel). */
   contributes?: { panels?: string[]; commands?: string[]; actions?: string[]; themes?: string[]; layouts?: string[] }
 }
+
+/**
+ * One entry of `settings` in plugin.json. `key` is the name to read it by with
+ * `api.settings.get` (a letter, then letters, digits, `_`, `-` or `.`); `default` is its
+ * value until the user changes it.
+ */
+export type PluginSetting = { key: string; label: string; description?: string } & (
+  | { type: 'boolean'; default: boolean }
+  | { type: 'text'; default: string; placeholder?: string }
+  | { type: 'number'; default: number; min?: number; max?: number; step?: number }
+  /** A list to pick from. A plain text option is both the value and what's shown. */
+  | { type: 'select'; default: string; options: (string | { value: string; label: string })[] }
+)
 
 // ---------------------------------------------------------------------------
 // Panels
@@ -108,7 +123,7 @@ export interface CommandDefinition {
   id: string
   /** Shown in the command palette (Ctrl+Shift+P). */
   title: string
-  /** e.g. "Ctrl+Alt+K", "Ctrl+Shift+P". "Ctrl" means Cmd on macOS too. */
+  /** The default shortcut, e.g. "Ctrl+Alt+K". "Ctrl" means Cmd on macOS too. The user can change it in Settings. */
   keybinding?: string
   /** Leave it out of the command palette (for commands that need arguments). */
   hidden?: boolean
@@ -185,14 +200,30 @@ export interface ThemeDefinition {
    * Design tokens to change: CSS colors (or other values) by name, e.g.
    * { "accent": "#4f8cff", "bg": "#101418" }. Names may include the "--tk-" prefix.
    * The full list is tinkr-tokens.css in the plugins folder (Tinkr's src/styles/tokens.css).
+   * Besides colors it has shapes, such as "gap" (space between panel cards, "0px" to
+   * "24px", default "3px") and "radius-card" (their corners; by default 8px less the gap, at
+   * least 5px, which follows the window's own corners).
    */
   tokens?: Record<string, string>
   background?: ThemeBackground
   /**
-   * How see-through the panels are over the background, 0 (default, opaque) to 0.9.
-   * Menus and popups always stay opaque.
+   * How see-through the panels are over the background picture or the desktop, 0
+   * (default, opaque) to 0.9. Menus and popups always stay opaque.
    */
   translucency?: number
+  /**
+   * Show the desktop behind the window: as it is ("clear"), blurred ("blur"; may lag
+   * while the window moves), or with Windows' greyish "acrylic" or "mica" effect. Where an effect isn't available it's "clear"
+   * (Linux), or nothing (macOS). The user can override it, and the amounts, in Settings.
+   */
+  backdrop?: 'clear' | 'blur' | 'acrylic' | 'mica'
+  /**
+   * With `backdrop`: how see-through the window's own color is, which tints the desktop
+   * behind the panels and bars. Default: as `translucency`.
+   */
+  windowTranslucency?: number
+  /** Panels with an amount of their own, by id: { "chat": 0.1, "terminal": 0.5, "<plugin>.<panel>": 0 }. */
+  panelTranslucency?: Record<string, number>
   /** Blur behind see-through panels, in px (default 0). Off when the user picks "Reduce effects". */
   blur?: number
   /** Extra CSS, applied while the theme is on. Use the tokens (var(--tk-...)) for colors. */
@@ -300,8 +331,16 @@ export interface LayoutApi {
 
 /** Per-plugin settings, kept in ~/.config/tinkr/settings.json. Values must be JSON. */
 export interface SettingsApi {
+  /**
+   * A stored value. For a setting listed in plugin.json this is the user's choice, or
+   * the listed default (`fallback` isn't needed). For anything else the plugin stores,
+   * it's what was saved, or `fallback`.
+   */
+  get<T = unknown>(key: string): T | undefined
   get<T>(key: string, fallback: T): T
+  /** Store a JSON value; `undefined` removes it (a listed setting returns to its default). */
   set(key: string, value: unknown): Promise<void>
+  /** Called with the key when one changes: by `set`, in Settings, or by editing settings.json. */
   onDidChange(listener: (key: string) => void): Disposable
 }
 

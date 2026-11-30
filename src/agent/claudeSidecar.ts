@@ -3,7 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type ChatSummary, type HistoryItem, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type ChatMode, type ChatSummary, type HistoryItem, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentProvider, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
@@ -32,6 +32,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'permissionRequest':
     case 'permissionCancelled':
     case 'pluginRequest':
+    case 'modeChanged':
       return e
     case 'error':
       return { type: 'log', message: `sidecar error: ${e.message}` }
@@ -96,8 +97,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   async send(sessionId: string | null, text: string, options: SendOptions = {}) {
     const turnId = `t${Date.now().toString(36)}-${this.nextTurn++}`
-    const { cwd, model, effort, attachments, pluginsDir } = options
-    await this.request({ type: 'send', turnId, resumeSessionId: sessionId, text, cwd, model, effort, attachments, pluginsDir })
+    const { cwd, model, effort, attachments, pluginsDir, mode } = options
+    await this.request({ type: 'send', turnId, resumeSessionId: sessionId, text, cwd, model, effort, attachments, pluginsDir, mode })
     return turnId
   }
 
@@ -148,6 +149,10 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   abort(turnId: string) {
     return this.request({ type: 'abort', turnId })
+  }
+
+  setMode(turnId: string, mode: ChatMode) {
+    return this.request({ type: 'setMode', turnId, mode })
   }
 
   respondToPermission(requestId: string, decision: PermissionDecision) {

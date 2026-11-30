@@ -12,6 +12,7 @@ import type {
   AgentProvider,
   AttachmentPreview,
   AuthStatus,
+  ChatMode,
   ChatSummary,
   CliStatus,
   EffortLevel,
@@ -26,13 +27,26 @@ import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } fro
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { joinPath, samePath } from '../workspace/fs'
 import { usePlugins } from './plugins'
+import { useSettings } from './settings'
 
 export type ToolStatus = 'running' | 'done' | 'error'
 export type PermissionState = 'pending' | 'allowed' | 'allowedForChat' | 'denied' | 'cancelled'
 
+/** The chat modes, under the names Claude Code gives them. */
+export const CHAT_MODES: { value: ChatMode; label: string; description: string }[] = [
+  { value: 'default', label: 'Manual', description: 'Claude asks before editing files, running commands or using the network.' },
+  { value: 'plan', label: 'Plan', description: 'Claude looks around and proposes a plan. Nothing changes until you approve it.' },
+  { value: 'auto', label: 'Auto', description: "Claude Code approves or blocks actions itself. Changes made by commands aren't shown for review." },
+]
+const modeLabel = (mode: ChatMode) => CHAT_MODES.find((m) => m.value === mode)!.label
+const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.value === value)
+/** settings.json keys: the mode new chats start in, and each chat's own mode by session id. */
+export const KEY_DEFAULT_MODE = 'chat.defaultMode'
+const KEY_MODES = 'chat.modes'
+
 export interface ChatMessage {
   id: number
-  role: 'user' | 'assistant' | 'error' | 'tool' | 'permission'
+  role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission'
   text: string
   turnId?: string
   /** assistant: set on the turn's last text segment when the turn ends. `model` is the model id it ran on. */
@@ -44,7 +58,7 @@ export interface ChatMessage {
   /** tool: a tool call. */
   tool?: { id: string; name: string; summary: string; status: ToolStatus }
   /** permission: a request for the user's OK. */
-  permission?: { requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; state: PermissionState }
+  permission?: { requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; state: PermissionState }
 }
 
 export type FileEvent = Extract<AgentEvent, { type: 'fileWillChange' | 'fileChanged' }>
@@ -64,6 +78,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   Edit: 'Editing a file',
   MultiEdit: 'Editing a file',
   NotebookEdit: 'Editing a notebook',
+  EnterPlanMode: 'Planning',
+  ExitPlanMode: 'Presenting the plan',
   Bash: 'Running a command',
   PowerShell: 'Running a command',
   Glob: 'Searching files',
@@ -148,6 +164,41 @@ export const useChat = defineStore('chat', () => {
   /** Why the last files couldn't be attached (shown in the composer until the next try). */
   const attachError = ref('')
 
+  // Mode: how much Claude may do without asking. Each chat has its own, kept in
+  // settings.json by session id; a chat without one yet uses the default (Auto unless
+  // the user picks another in Settings).
+  const settings = useSettings()
+  const defaultMode = computed<ChatMode>(() => {
+    const saved = settings.appValue<unknown>(KEY_DEFAULT_MODE, 'auto')
+    return isMode(saved) ? saved : 'auto'
+  })
+  const savedModes = () => settings.appValue<Record<string, unknown>>(KEY_MODES, {})
+  /** The mode picked for a chat that has no session id yet. */
+  const draftMode = ref<ChatMode | null>(null)
+  /** The chat's mode as picked, whether or not the model can use it. */
+  const chosenMode = computed<ChatMode>(() => {
+    const saved = sessionId.value ? savedModes()[sessionId.value] : draftMode.value
+    return isMode(saved) ? saved : defaultMode.value
+  })
+  const autoAvailable = computed(() => modelOption.value?.supportsAutoMode !== false)
+  /** The mode a message is sent with: manual stands in for auto on a model without it. */
+  const mode = computed<ChatMode>(() => (chosenMode.value === 'auto' && !autoAvailable.value ? 'default' : chosenMode.value))
+  /** The mode the latest message was sent with, to tell when Claude Code used another. */
+  let sentMode: ChatMode | null = null
+
+  function saveMode(id: string, value: ChatMode | undefined) {
+    const { [id]: _previous, ...others } = savedModes()
+    settings.setAppValue(KEY_MODES, value ? { ...others, [id]: value } : others)
+  }
+
+  /** Change this chat's mode, including that of a turn that's running. */
+  async function setMode(value: ChatMode) {
+    if (sessionId.value) saveMode(sessionId.value, value)
+    else draftMode.value = value
+    const turn = activeTurnId.value
+    if (turn && turn !== 'pending') await provider.value?.setMode(turn, value)
+  }
+
   // History: past chats in the current folder (or the chats without one), or with
   // `allFolders` every chat Claude Code has stored, from any tool and folder.
   const chats = ref<ChatSummary[]>([])
@@ -192,7 +243,8 @@ export const useChat = defineStore('chat', () => {
     const turn = messages.value.filter((m) => m.turnId === activeTurnId.value)
     const tool = turn.findLast((m) => m.tool?.status === 'running')?.tool
     // After text, Claude may still be writing, or preparing its next step (a long file, say).
-    const label = tool ? (TOOL_ACTIVITY[tool.name] ?? `Using ${tool.name}`) : turn.at(-1)?.role === 'assistant' ? 'Working' : 'Thinking'
+    const idle = mode.value === 'plan' ? 'Planning' : turn.at(-1)?.role === 'assistant' ? 'Working' : 'Thinking'
+    const label = tool ? (TOOL_ACTIVITY[tool.name] ?? `Using ${tool.name}`) : idle
     return { label: `${label}…`, waiting: false }
   })
 
@@ -242,10 +294,24 @@ export const useChat = defineStore('chat', () => {
         models.value = e.models
         if (e.cli.state === 'ok' && e.auth.state !== 'signedOut') void refreshChats()
         break
-      case 'turnStarted':
+      case 'turnStarted': {
+        const chosen = chosenMode.value // read before the chat gets its session id
         sessionId.value = e.sessionId
+        // A new chat keeps the mode it started with, even if the default changes later.
+        if (!isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
+        draftMode.value = null
         turnModels.set(e.turnId, e.model)
         addLog(`turn ${e.turnId} started on ${e.model}`)
+        if (e.mode && sentMode && e.mode !== sentMode) {
+          const text = `${modeLabel(sentMode)} mode isn't available here, so Claude Code is running this turn in ${modeLabel(e.mode)} mode.`
+          push({ role: 'notice', turnId: e.turnId, text })
+        }
+        break
+      }
+      case 'modeChanged':
+        if (e.turnId !== activeTurnId.value) break
+        if (sessionId.value) saveMode(sessionId.value, e.mode)
+        if (e.error) push({ role: 'notice', turnId: e.turnId, text: `Couldn't change the mode: ${e.error}` })
         break
       case 'text':
         assistantFor(e.turnId).text += e.text
@@ -263,7 +329,15 @@ export const useChat = defineStore('chat', () => {
           role: 'permission',
           text: '',
           turnId: e.turnId,
-          permission: { requestId: e.requestId, toolName: e.toolName, summary: e.summary, detail: e.detail, pluginEdit: e.pluginEdit, state: 'pending' },
+          permission: {
+            requestId: e.requestId,
+            toolName: e.toolName,
+            summary: e.summary,
+            detail: e.detail,
+            pluginEdit: e.pluginEdit,
+            plan: e.plan,
+            state: 'pending',
+          },
         })
         break
       case 'pluginRequest':
@@ -355,12 +429,14 @@ export const useChat = defineStore('chat', () => {
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
       activeTurnId.value = 'pending'
+      sentMode = mode.value
       const turnId = await provider.value.send(sessionId.value, formatPrompt(trimmed, refs), {
         cwd: projectRoot.value ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
         effort: effectiveEffort.value ?? undefined,
         attachments: files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined,
         pluginsDir: usePlugins().dir ?? undefined,
+        mode: sentMode,
       })
       activeTurnId.value = finishedTurns.has(turnId) ? null : turnId
     } catch (e) {
@@ -377,7 +453,7 @@ export const useChat = defineStore('chat', () => {
   async function respondToPermission(requestId: string, decision: PermissionDecision) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
-    m.permission.state = decision === 'allow' ? 'allowed' : decision === 'allowForChat' ? 'allowedForChat' : 'denied'
+    m.permission.state = decision === 'deny' ? 'denied' : decision === 'allowForChat' ? 'allowedForChat' : 'allowed'
     await provider.value?.respondToPermission(requestId, decision)
   }
 
@@ -489,6 +565,7 @@ export const useChat = defineStore('chat', () => {
       if (generation !== chatsGeneration) return false // the folder changed meanwhile
       messages.value = historyMessages(items)
       sessionId.value = id
+      draftMode.value = null
       chatsError.value = ''
       return true
     } catch (e) {
@@ -523,6 +600,7 @@ export const useChat = defineStore('chat', () => {
       messages.value = []
       sessionId.value = null
     }
+    saveMode(id, undefined)
     await refreshChats()
   }
 
@@ -550,6 +628,7 @@ export const useChat = defineStore('chat', () => {
     if (busy.value) return
     messages.value = []
     sessionId.value = null
+    draftMode.value = null
   }
 
   /**
@@ -567,6 +646,7 @@ export const useChat = defineStore('chat', () => {
     messages.value = []
     draftRefs.value = []
     sessionId.value = null
+    draftMode.value = null
     chatsGeneration++
     if (!allFolders.value) chats.value = [] // the all-folders list stays the same
     chatsError.value = ''
@@ -596,6 +676,7 @@ export const useChat = defineStore('chat', () => {
     allFolders, isHere, lastChat,
     blocker, busy, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
+    mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     setDraft, onAgentEvent, setPluginRequestHandler,
   }

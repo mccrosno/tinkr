@@ -115,6 +115,8 @@ try {
   pass('right-click menu offers Ask Claude / Request changes and adds a change request')
 
   // 5. Claude edits the file: the diff shows inline, the change list shows it.
+  // Auto mode, so the edits are made without asking and reviewed afterwards.
+  await js(`${chat}.setMode('auto')`)
   await sendChat(
     'Make exactly two edits to src/math.ts with the Edit tool: rename the function `add` to `sum`, ' +
       'and change greet to return a template literal (`Hello ${name}`). Do not change anything else and do not run commands.',
@@ -147,7 +149,8 @@ try {
   if (!after.includes('function add') || !after.includes('`Hello ${name}`') || after.includes('function sum')) throw new Error('unexpected file:\n' + after)
   pass('rejecting a chunk restores it on disk; accepting the other keeps it; nothing left to review')
 
-  // 7. A shell command that changes something asks first; Allow lets it run.
+  // 7. In manual mode, a shell command that changes something asks first; Allow lets it run.
+  await js(`${chat}.setMode('default')`)
   await sendChat('Run exactly this shell command with the Bash tool and nothing else: mkdir made-by-claude')
   await until('permission card', `${chat}.pendingPermissions === 1`, 120_000)
   const card = await js<string>(`document.querySelector('[data-testid=permission]').innerText`)
@@ -159,6 +162,7 @@ try {
   pass('a shell command shows a permission card; Allow runs it')
 
   // 8. A file Claude creates is marked "new"; rejecting it deletes it.
+  await js(`${chat}.setMode('auto')`)
   await sendChat('Create a new file notes.md in the project root containing the single line: hello. Use the Write tool. Do nothing else.')
   await turnDone('create turn')
   await until('new file under review', `${review}.files.some(f => f.relPath === 'notes.md' && f.baseline === null)`, 5000)

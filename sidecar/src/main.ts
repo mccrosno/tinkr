@@ -43,7 +43,10 @@ async function handle(line: string) {
         effort: req.effort,
         attachments: req.attachments,
         pluginsDir: req.pluginsDir,
+        mode: req.mode,
       })
+    case 'setMode':
+      return agent.setMode(req.turnId, req.mode)
     case 'abort':
       return agent.abort(req.turnId)
     case 'permissionResponse':

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useChat, type ChatMessage } from '../stores/chat'
+import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useWorkspace } from '../stores/workspace'
 import { joinPath } from '../workspace/fs'
-import type { EffortLevel } from '../agent/types'
+import type { ChatMode, EffortLevel } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
 import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
@@ -57,6 +57,8 @@ function onPicked() {
   if (input?.files?.length) chat.addAttachments([...input.files])
   if (input) input.value = '' // so picking the same file again still fires `change`
 }
+
+const modeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.mode)?.description)
 
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 /** The display name for a turn's model id ("claude-opus-5-5" -> "Opus 5.5"). */
@@ -173,6 +175,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <span v-else class="summary">{{ m.tool.summary }}</span>
           </div>
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
+          <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
           <div v-else class="error-box">{{ m.text }}</div>
         </article>
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" />
@@ -213,6 +216,24 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <AppIcon :icon="{ path: UI_ICONS.attach }" />
           </button>
           <select
+            class="picker fixed"
+            aria-label="Mode"
+            data-testid="mode"
+            :title="modeDescription"
+            :value="chat.mode"
+            @change="chat.setMode(($event.target as HTMLSelectElement).value as ChatMode)"
+          >
+            <option
+              v-for="m in CHAT_MODES"
+              :key="m.value"
+              :value="m.value"
+              :title="m.description"
+              :disabled="m.value === 'auto' && !chat.autoAvailable"
+            >
+              {{ m.label }}{{ m.value === 'auto' && !chat.autoAvailable ? ' (not on this model)' : '' }}
+            </option>
+          </select>
+          <select
             v-if="chat.models.length"
             class="picker"
             aria-label="Model"
@@ -224,7 +245,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </select>
           <select
             v-if="chat.effortLevels.length"
-            class="picker effort"
+            class="picker fixed"
             aria-label="Effort"
             title="How much Claude thinks before answering"
             :value="chat.effectiveEffort ?? ''"
@@ -252,8 +273,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }
 /* `field-sizing` makes each box as wide as its current choice, not its longest option. */
 .picker { min-width: 0; max-width: 220px; field-sizing: content; height: 28px; padding: 0 4px; background: transparent; border: 0; border-radius: 7px; color: var(--tk-text-muted); font-size: 12.5px; text-overflow: ellipsis; cursor: pointer; }
-/* In a narrow card the model's name is cut short first; the effort stays readable. */
-.picker.effort { flex: none; }
+/* In a narrow card the model's name is cut short first; the mode and effort stay readable. */
+.picker.fixed { flex: none; }
 .picker:hover { background: var(--tk-surface-2); color: var(--tk-text); }
 /* The open list is drawn by the system and would otherwise inherit the transparent box. */
 .picker option { background: var(--tk-popup); color: var(--tk-text); }

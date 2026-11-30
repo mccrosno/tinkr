@@ -2,13 +2,15 @@
 
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Attachment, AuthStatus, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
-import { pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, decide, describeTool, editTarget, forThisChat, isInside, permissionDetail, readBaseline } from './tools'
+import { PLUGIN_TOOLS, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { EDIT_TOOLS, PLAN_TOOL, decide, describeTool, editTarget, forThisChat, isInside, permissionDetail, readBaseline } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
+
+type PermissionRequest = Extract<SidecarEvent, { type: 'permissionRequest' }>
 
 /**
  * The folder a chat runs in: its project, or the home folder for a chat without one.
@@ -38,6 +40,11 @@ export const TINKR_PROMPT = `You are running inside Tinkr, a desktop app where t
 - Your file edits are shown to the user as diffs, which they accept or reject piece by piece. Make focused edits rather than rewriting whole files.
 - The user's message may contain <selection file="..." lines="..." purpose="..."> blocks: code they selected in Tinkr's editor (paths relative to the project, 1-based line numbers). purpose="change" means edit that code in the file as they ask. purpose="question" means answer about it; only edit if they ask you to.`
 
+/** Claude Code's permission mode as one of Tinkr's; null for the ones Tinkr doesn't offer. */
+export function toChatMode(mode: PermissionMode | undefined): ChatMode | null {
+  return mode === 'default' || mode === 'plan' || mode === 'auto' ? mode : null
+}
+
 /** Turn the SDK's account info into Tinkr's auth status. */
 export function toAuthStatus(info: AccountInfo): AuthStatus {
   if (info.apiProvider && info.apiProvider !== 'firstParty') return { state: 'apiKey', source: info.apiProvider }
@@ -55,6 +62,7 @@ export function toModelOption(m: ModelInfo): ModelOption {
     displayName: m.displayName,
     description: m.description,
     efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : [],
+    supportsAutoMode: m.supportsAutoMode === true,
   }
 }
 
@@ -85,6 +93,7 @@ export async function readAccount(cliPath: string): Promise<{ auth: AuthStatus; 
 
 interface RunningTurn {
   abort: () => void
+  setMode: (mode: ChatMode) => Promise<void>
 }
 
 /** What a turn is sent with, besides its text. */
@@ -96,6 +105,8 @@ export interface TurnInput {
   attachments?: Attachment[]
   /** Tinkr's plugins folder; with it, Claude can write plugins. */
   pluginsDir?: string
+  /** Claude Code's permission mode; omitted = manual. */
+  mode?: ChatMode
 }
 
 /** A permission request waiting for the user's answer. */
@@ -119,8 +130,13 @@ export class Agent {
   private editsInFlight = new Map<string, string>()
   private pluginRequests = new Map<string, PendingPluginRequest>()
   private nextPluginRequest = 0
-  /** Plugins the user let Claude edit "for this chat": "<session id>/<plugin>". */
-  private pluginGrants = new Set<string>()
+  /**
+   * Edits the user allowed "for this chat": "<session id>/<plugin>" for one plugin,
+   * "<session id>:project" for the project's files.
+   */
+  private editGrants = new Set<string>()
+  /** The permission mode each turn is in now. */
+  private modes = new Map<string, ChatMode>()
 
   constructor(
     private cliPath: () => string | null,
@@ -128,7 +144,7 @@ export class Agent {
   ) {}
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default' } = input
     const started = Date.now()
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) =>
       this.emit({
@@ -168,7 +184,7 @@ export class Agent {
     const q = query({
       prompt: prompt(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode),
         includePartialMessages: true,
         abortController,
         // "default" is Claude Code's own default; leaving the option out means the same.
@@ -184,13 +200,21 @@ export class Agent {
         q.interrupt().catch(() => {})
         setTimeout(() => abortController.abort(), 3000).unref?.()
       },
+      setMode: (next) => q.setPermissionMode(next),
     })
 
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
         if (m.type === 'system' && m.subtype === 'init') {
           sessionId = m.session_id
-          this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model })
+          // Claude Code can start in another mode than asked for (no auto mode for this model).
+          const started = toChatMode(m.permissionMode) ?? mode
+          this.modes.set(turnId, started)
+          this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model, mode: started })
+        } else if (m.type === 'system' && m.subtype === 'status') {
+          // Claude Code reports mode changes it makes itself (e.g. Claude entering plan mode).
+          const next = toChatMode(m.permissionMode)
+          if (next) this.noteMode(turnId, next)
         } else if (m.type === 'stream_event') {
           // Skip text from sub-agents (the Task tool): only Claude's own reply goes in the chat.
           const ev = m.event
@@ -231,6 +255,7 @@ export class Agent {
     } finally {
       endInput()
       this.running.delete(turnId)
+      this.modes.delete(turnId)
       this.cancelWaiting(turnId)
     }
   }
@@ -238,6 +263,26 @@ export class Agent {
   abort(turnId: string) {
     this.running.get(turnId)?.abort()
     this.cancelWaiting(turnId)
+  }
+
+  /** The user switched modes while a turn was running. */
+  async setMode(turnId: string, mode: ChatMode) {
+    const turn = this.running.get(turnId)
+    if (!turn) return // it finished meanwhile; the next message is sent with the new mode
+    try {
+      await turn.setMode(mode)
+      this.noteMode(turnId, mode)
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      this.emit({ type: 'modeChanged', turnId, mode: this.modes.get(turnId) ?? 'default', error })
+    }
+  }
+
+  /** Record a turn's mode, and tell the app if it changed. */
+  private noteMode(turnId: string, mode: ChatMode) {
+    if (this.modes.get(turnId) === mode) return
+    this.modes.set(turnId, mode)
+    this.emit({ type: 'modeChanged', turnId, mode })
   }
 
   /** The user answered a permission request. */
@@ -269,49 +314,82 @@ export class Agent {
   }
 
   /**
-   * Options for a chat turn: Claude Code's full toolset, the user's Claude Code
-   * settings and CLAUDE.md files, and Tinkr's permission policy (see `decide`).
-   * `project` is undefined when no folder is open; then Claude can only edit files in
-   * the plugins folder (if there is one). `sessionId` is read when a request comes in,
-   * since a new chat gets its id after the turn starts. (Public for tests.)
+   * Ask the user in the chat and wait for the answer. 'cancelled' = the turn was stopped
+   * (or Claude Code withdrew the question).
    */
-  turnOptions(turnId: string, cliPath: string, project: string | undefined, pluginsDir?: string, sessionId: () => string | null = () => null): Options {
-    const cwd = chatFolder(project)
+  private async askUser(
+    turnId: string,
+    signal: AbortSignal,
+    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'plan'>,
+  ) {
+    const requestId = `${turnId}-p${++this.nextPermission}`
+    const answer = await new Promise<PermissionDecision | 'cancelled'>((resolveAnswer) => {
+      this.permissions.set(requestId, { turnId, resolve: resolveAnswer })
+      signal.addEventListener('abort', () => resolveAnswer('cancelled'), { once: true })
+      this.emit({ type: 'permissionRequest', turnId, requestId, ...request })
+    })
+    this.permissions.delete(requestId)
+    if (answer === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
+    return answer
+  }
 
-    // Permission requests: allow/deny by policy, or ask the user in the chat and wait.
+  /**
+   * Options for a chat turn: Claude Code's full toolset, the user's Claude Code
+   * settings and CLAUDE.md files, the chat's permission mode, and Tinkr's rules (see
+   * `decide`). `project` is undefined when no folder is open; then Claude can only edit
+   * files in the plugins folder (if there is one). `sessionId` is read when a request
+   * comes in, since a new chat gets its id after the turn starts. (Public for tests.)
+   */
+  turnOptions(
+    turnId: string,
+    cliPath: string,
+    project: string | undefined,
+    pluginsDir?: string,
+    sessionId: () => string | null = () => null,
+    mode: ChatMode = 'default',
+  ): Options {
+    const cwd = chatFolder(project)
+    this.modes.set(turnId, mode)
+    const planning = () => this.modes.get(turnId) === 'plan'
+    const stopped = { behavior: 'deny', message: 'The user stopped this turn.', interrupt: true } as const
+
+    // Claude presents its plan. Approving it also picks the mode to carry it out in.
+    const reviewPlan = async (input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const plan = typeof input.plan === 'string' ? input.plan : ''
+      const answer = await this.askUser(turnId, signal, { toolName: PLAN_TOOL, summary: '', plan })
+      if (answer === 'cancelled') return stopped
+      if (answer === 'deny') {
+        return { behavior: 'deny', message: "The user wants to keep planning. Don't make changes; wait for them to say what to change in the plan." }
+      }
+      const next: ChatMode = answer === 'allowAuto' ? 'auto' : 'default'
+      if (answer === 'allowForChat') this.editGrants.add(`${sessionId()}:project`)
+      this.noteMode(turnId, next)
+      return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: next, destination: 'session' }] }
+    }
+
+    // Claude Code asks for permission: allow or deny by Tinkr's rules, or ask the user.
     const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions }) => {
-      const policy = decide(toolName, input, project, pluginsDir)
+      if (toolName === PLAN_TOOL) return reviewPlan(input, signal)
+      const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
-      const { pluginEdit } = policy
-      const grant = pluginEdit && `${sessionId()}/${pluginEdit.plugin ?? ''}`
-      if (grant && this.pluginGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
+      const { pluginEdit, projectEdit } = policy
+      // What "for this chat" covers for an edit: one plugin, or the project's files.
+      // Tinkr remembers it itself: Claude Code's own suggestion would change the mode.
+      const grant = pluginEdit ? `${sessionId()}/${pluginEdit.plugin ?? ''}` : projectEdit ? `${sessionId()}:project` : null
+      if (grant && this.editGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
 
-      const requestId = `${turnId}-p${++this.nextPermission}`
-      const answer = await new Promise<PermissionDecision | 'cancelled'>((resolveAnswer) => {
-        this.permissions.set(requestId, { turnId, resolve: resolveAnswer })
-        signal.addEventListener('abort', () => resolveAnswer('cancelled'), { once: true })
-        this.emit({
-          type: 'permissionRequest',
-          turnId,
-          requestId,
-          toolName,
-          // A plugin file is named from the plugins folder: "notes/index.js".
-          summary: describeTool(toolName, input, pluginEdit ? pluginsDir : project),
-          detail: permissionDetail(toolName, input),
-          ...(pluginEdit ? { pluginEdit } : {}),
-        })
+      const answer = await this.askUser(turnId, signal, {
+        toolName,
+        // A plugin file is named from the plugins folder: "notes/index.js".
+        summary: describeTool(toolName, input, pluginEdit ? pluginsDir : project),
+        detail: permissionDetail(toolName, input),
+        ...(pluginEdit ? { pluginEdit } : {}),
       })
-      this.permissions.delete(requestId)
-      if (answer === 'cancelled') {
-        this.emit({ type: 'permissionCancelled', requestId })
-        return { behavior: 'deny', message: 'The user stopped this turn.', interrupt: true }
-      }
+      if (answer === 'cancelled') return stopped
       if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
-      // "For this chat" on a plugin edit covers that one plugin, and Tinkr remembers it
-      // itself: Claude Code's own suggestion would allow every edit from here on.
       if (grant) {
-        if (answer === 'allowForChat') this.pluginGrants.add(grant)
+        if (answer === 'allowForChat') this.editGrants.add(grant)
         return { behavior: 'allow', updatedInput: input }
       }
       return {
@@ -321,14 +399,20 @@ export class Agent {
       }
     }
 
-    // Before an edit tool runs, send the file's current text as the review baseline.
-    // (This hook runs before the permission check. If the edit is then denied, the file
-    // ends up unchanged and the UI has nothing to review.)
+    // Runs before every edit tool, in every mode, ahead of the permission check.
     const beforeEdit: HookCallback = async (input) => {
       if (input.hook_event_name !== 'PreToolUse') return {}
+      // Tinkr's refusals are made here: auto mode and allow rules approve edits without
+      // asking `canUseTool`.
+      const policy = decide(input.tool_name, input.tool_input, project, pluginsDir, planning() || input.permission_mode === 'plan')
+      if (policy.kind === 'deny') {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: policy.message } }
+      }
       const target = editTarget(input.tool_name, input.tool_input)
       if (!target) return {}
       const path = resolve(cwd, target)
+      // Send the file's current text as the review baseline. (If the edit is then
+      // denied, the file ends up unchanged and the UI has nothing to review.)
       if ((project && isInside(path, project)) || (pluginsDir && isInside(path, pluginsDir))) {
         const before = await readBaseline(path)
         // undefined = it can't be diffed, so it isn't reviewed
@@ -337,12 +421,18 @@ export class Agent {
           this.emit({ type: 'fileWillChange', turnId, toolUseId: input.tool_use_id, path, before })
         }
       }
-      // In Tinkr's own folder (plugins and settings), insist on the permission check,
-      // and so on Tinkr's policy. Without this, an "accept edits" mode or an allow rule
-      // in the user's Claude Code settings would let a plugin edit through unasked.
+      // In Tinkr's own folder (plugins), insist on the permission check, so the user is
+      // asked even in auto mode or with an allow rule in their Claude Code settings.
       if (!pluginsDir || !isInside(path, dirname(pluginsDir))) return {}
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
     }
+
+    // Tinkr's own tools never need an answer, whatever the mode (auto mode would
+    // otherwise have its classifier judge them).
+    const allowPluginTool: HookCallback = async (input) =>
+      input.hook_event_name === 'PreToolUse' && PLUGIN_TOOLS.has(input.tool_name)
+        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
+        : {}
 
     return {
       ...baseOptions(cliPath, cwd),
@@ -365,11 +455,14 @@ export class Agent {
             mcpServers: { tinkr: pluginToolServer((action, name) => this.askApp(turnId, action, name)) },
           }
         : {}),
-      // "default" sends everything that isn't clearly safe to `canUseTool`, which
-      // applies Tinkr's policy. Read-only tools and safe commands never get there.
-      permissionMode: 'default',
+      permissionMode: mode,
       canUseTool,
-      hooks: { PreToolUse: [{ matcher: [...EDIT_TOOLS].join('|'), hooks: [beforeEdit] }] },
+      hooks: {
+        PreToolUse: [
+          { matcher: [...EDIT_TOOLS].join('|'), hooks: [beforeEdit] },
+          ...(pluginsDir ? [{ matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] }] : []),
+        ],
+      },
     }
   }
 }

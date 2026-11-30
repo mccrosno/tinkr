@@ -42,7 +42,7 @@ describe('policy for the plugins folder', () => {
   })
 
   test('other edits keep the old rules', () => {
-    expect(decide('Edit', { file_path: join(project, 'a.ts') }, project, plugins)).toEqual({ kind: 'allow' })
+    expect(decide('Edit', { file_path: join(project, 'a.ts') }, project, plugins)).toEqual({ kind: 'ask', projectEdit: true })
     const denied = decide('Edit', { file_path: join(tmpdir(), 'other.ts') }, undefined, plugins)
     expect(denied.kind === 'deny' && denied.message).toContain(plugins)
   })
@@ -120,7 +120,7 @@ describe('a turn with a plugins folder', () => {
     const { events, hook } = turn(plugins, project)
     const forced = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } as const
     expect(await hook(file('tinkr-test-missing', 'index.js'))).toEqual(forced)
-    expect(await hook({ file_path: join(tinkr, 'settings.json') })).toEqual(forced)
+    expect(await hook({ file_path: join(tinkr, 'settings.json') })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
     expect(await hook({ file_path: join(project, 'a.ts') })).toEqual({})
     expect(events.filter((e) => e.type === 'fileWillChange').map((e) => e.path)).toEqual([
       join(plugins, 'tinkr-test-missing', 'index.js'),

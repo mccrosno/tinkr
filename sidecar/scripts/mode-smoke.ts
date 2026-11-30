@@ -10,6 +10,7 @@
 // - Plan: nothing changes before the plan is approved; the card gets the plan's text;
 //   approving it switches the mode and the change is made; "keep planning" changes nothing.
 // - Switching modes while a turn runs works.
+// - In every mode, Claude's questions reach the app and the answer reaches Claude.
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -50,7 +51,9 @@ const agent = new Agent(
     if (e.type === 'permissionRequest') {
       const decision = answer(e)
       console.log('  asked:', e.toolName, e.summary, '->', decision)
-      queueMicrotask(() => agent.respond(e.requestId, decision))
+      // Questions get an answer that isn't one of the options, as the user may type.
+      const answers = e.questions && Object.fromEntries(e.questions.map((q) => [q.question, 'Mango']))
+      queueMicrotask(() => agent.respond(e.requestId, decision, answers))
     }
     if (e.type === 'toolUse') console.log('  tool:', e.name, e.summary)
     if (e.type === 'modeChanged') console.log('  mode:', e.mode, e.error ?? '')
@@ -136,6 +139,13 @@ try {
   }
   await turn('default', addLine(note))
   check(of('modeChanged').some((e) => e.mode === 'auto' && !e.error), 'switching to auto during a turn works')
+
+  for (const mode of ['default', 'auto', 'plan'] as const) {
+    answer = (r) => (r.questions ? 'allow' : 'deny')
+    await turn(mode, 'Use the AskUserQuestion tool to ask me which fruit to use, offering Apple and Banana. Then reply with only the fruit I answered. Do nothing else, and make no plan.')
+    check(of('permissionRequest').some((e) => (e.questions?.[0]?.options.length ?? 0) >= 2), `${mode}: the question reached the app`)
+    check(of('textDelta').map((e) => e.text).join('').includes('Mango'), `${mode}: the typed answer reached Claude`)
+  }
 
   console.log(failures ? `\n${failures} check(s) failed.` : '\nAll checks passed.')
 } finally {

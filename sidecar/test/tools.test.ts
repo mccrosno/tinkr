@@ -60,6 +60,7 @@ test('permissionDetail shows what an edit would change', () => {
   expect(permissionDetail('Edit', { old_string: 'a\nb', new_string: 'c' })).toBe('- a\n- b\n+ c')
   expect(permissionDetail('MultiEdit', { edits: [{ old_string: 'a', new_string: 'b' }] })).toBe('- a\n+ b')
   expect(permissionDetail('Write', { content: 'x' })).toBe('+ x')
+  expect(permissionDetail('Edit', { old_string: 'a\n', new_string: 'a\n\nb\n' })).toBe('- a\n+ a\n+ \n+ b')
   expect(permissionDetail('Write', { content: 'x'.repeat(10_000) })!.length).toBe(4000)
 })
 

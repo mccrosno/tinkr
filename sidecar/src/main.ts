@@ -50,7 +50,7 @@ async function handle(line: string) {
     case 'abort':
       return agent.abort(req.turnId)
     case 'permissionResponse':
-      return agent.respond(req.requestId, req.decision)
+      return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
       return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError })
     case 'listChats':

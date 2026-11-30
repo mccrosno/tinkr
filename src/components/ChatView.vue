@@ -12,6 +12,7 @@ import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
+import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
@@ -174,6 +175,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <button v-if="toolFile(m)" class="summary link" :title="toolFile(m)!" @click="editor.open(toolFile(m)!)">{{ m.tool.summary }}</button>
             <span v-else class="summary">{{ m.tool.summary }}</span>
           </div>
+          <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
           <div v-else class="error-box">{{ m.text }}</div>

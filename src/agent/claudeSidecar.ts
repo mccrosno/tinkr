@@ -4,7 +4,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { parseLine, type ChatMode, type ChatSummary, type HistoryItem, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
-import type { AgentEvent, AgentProvider, PermissionDecision, SendOptions } from './types'
+import type { AgentEvent, AgentProvider, Answers, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
 type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' }>
@@ -155,8 +155,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'setMode', turnId, mode })
   }
 
-  respondToPermission(requestId: string, decision: PermissionDecision) {
-    return this.request({ type: 'permissionResponse', requestId, decision })
+  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
+    return this.request({ type: 'permissionResponse', requestId, decision, answers })
   }
 
   respondToPluginRequest(requestId: string, { text, isError }: { text: string; isError: boolean }) {

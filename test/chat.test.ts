@@ -67,8 +67,11 @@ class FakeProvider implements AgentProvider {
   async abort(turnId: string) {
     this.aborted.push(turnId)
   }
-  async respondToPermission(requestId: string, decision: PermissionDecision) {
+  /** The answers sent with each question that was answered. */
+  questionAnswers: Record<string, string>[] = []
+  async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>) {
     this.answers.push([requestId, decision])
+    if (answers) this.questionAnswers.push(answers)
   }
   async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean }) {
     this.pluginAnswers.push([requestId, report])
@@ -310,6 +313,17 @@ describe('tools, permissions and file events', () => {
     expect(chat.pendingPermissions).toBe(0)
     await chat.respondToPermission('p1', 'deny') // already answered: ignored
     expect(fake.answers).toHaveLength(1)
+  })
+
+  test("Claude's questions wait for the user, and the answers are sent and kept", async () => {
+    const questions = [{ question: 'Which one?', header: 'Pick', options: [{ label: 'A', description: '' }], multiSelect: false }]
+    await chat.send('ask me')
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'AskUserQuestion', summary: '', questions })
+    expect(chat.messages.at(-1)?.permission?.questions).toEqual(questions)
+    expect(chat.activity?.waiting).toBe(true)
+    await chat.respondToPermission('p1', 'allow', { 'Which one?': 'A' })
+    expect(chat.messages.at(-1)?.permission).toMatchObject({ state: 'allowed', answers: { 'Which one?': 'A' } })
+    expect(fake.questionAnswers).toEqual([{ 'Which one?': 'A' }])
   })
 
   test('stopping cancels a pending permission request', async () => {

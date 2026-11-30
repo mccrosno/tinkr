@@ -2,13 +2,13 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision,
-  PluginAction, PluginEdit, TurnOutcome,
+  Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
+  PermissionDecision, PluginAction, PluginEdit, Question, TurnOutcome,
 } from '@shared/protocol'
 
 export type {
-  Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision,
-  PluginAction, PluginEdit, TurnOutcome,
+  Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
+  PermissionDecision, PluginAction, PluginEdit, Question, TurnOutcome,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -39,7 +39,7 @@ export type AgentEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; questions?: Question[] }
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent wants a plugin reloaded, or its state; answer with `respondToPluginRequest`. */
   | { type: 'pluginRequest'; turnId: string; requestId: string; action: PluginAction; name: string }
@@ -59,8 +59,8 @@ export interface AgentProvider {
   abort(turnId: string): Promise<void>
   /** Change a running turn's mode; answered with a `modeChanged` event. */
   setMode(turnId: string, mode: ChatMode): Promise<void>
-  /** Answer a `permissionRequest` event. */
-  respondToPermission(requestId: string, decision: PermissionDecision): Promise<void>
+  /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */
+  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
   respondToPluginRequest(requestId: string, report: { text: string; isError: boolean }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).

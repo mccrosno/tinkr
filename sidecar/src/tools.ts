@@ -6,7 +6,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
-import type { PluginEdit } from '../../shared/protocol'
+import type { PluginEdit, Question } from '../../shared/protocol'
 import { PLUGIN_TOOLS } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
@@ -14,6 +14,9 @@ export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']
 
 /** The tool Claude presents its plan with in plan mode. */
 export const PLAN_TOOL = 'ExitPlanMode'
+
+/** The tool Claude asks the user multiple-choice questions with. */
+export const QUESTION_TOOL = 'AskUserQuestion'
 
 /** Same limit as the editor: bigger files aren't diffed. */
 export const MAX_BASELINE_BYTES = 2 * 1024 * 1024
@@ -69,6 +72,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
     case 'Task':
     case 'Agent':
       return clip(str('description'))
+    case QUESTION_TOOL:
+      return clip(toQuestions(i)[0]?.question ?? '')
     default:
       return PLUGIN_TOOLS.has(name) ? clip(str('name')) : ''
   }
@@ -78,7 +83,9 @@ const MAX_DETAIL = 4000
 
 /** What an edit would change, as removed ("- ") and added ("+ ") lines. */
 function editPreview(input: Record<string, unknown>): string | undefined {
-  const lines = (prefix: string, text: unknown) => (typeof text === 'string' && text ? text.split('\n').map((l) => prefix + l) : [])
+  // A final newline ends the last line; it doesn't start an empty one.
+  const lines = (prefix: string, text: unknown) =>
+    typeof text === 'string' && text ? text.replace(/\r?\n$/, '').split('\n').map((l) => prefix + l) : []
   const one = (e: unknown) => {
     const x = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>
     return [...lines('- ', x.old_string), ...lines('+ ', x.new_string)]
@@ -99,6 +106,24 @@ export function permissionDetail(name: string, input: unknown): string | undefin
   if (name === 'Bash' && typeof i.command === 'string') return i.command
   if (name === 'WebFetch' && typeof i.url === 'string') return i.url
   return undefined
+}
+
+/**
+ * The questions in the question tool's input, in the protocol's shape. Anything that
+ * isn't a question with at least one option is left out.
+ */
+export function toQuestions(input: unknown): Question[] {
+  const record = (v: unknown) => (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(record) : [])
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  return list(record(input).questions).flatMap((q) => {
+    const options = list(q.options).flatMap((o) => {
+      if (!text(o.label)) return []
+      return [{ label: text(o.label), description: text(o.description), ...(text(o.preview) ? { preview: text(o.preview) } : {}) }]
+    })
+    if (!text(q.question) || !options.length) return []
+    return [{ question: text(q.question), header: text(q.header), options, multiSelect: q.multiSelect === true }]
+  })
 }
 
 export type PolicyDecision =

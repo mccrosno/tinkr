@@ -10,6 +10,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type {
   AgentEvent,
   AgentProvider,
+  Answers,
   AttachmentPreview,
   AuthStatus,
   ChatMode,
@@ -21,6 +22,7 @@ import type {
   PermissionDecision,
   PluginAction,
   PluginEdit,
+  Question,
   TurnOutcome,
 } from '../agent/types'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
@@ -57,8 +59,19 @@ export interface ChatMessage {
   attachments?: AttachmentPreview[]
   /** tool: a tool call. */
   tool?: { id: string; name: string; summary: string; status: ToolStatus }
-  /** permission: a request for the user's OK. */
-  permission?: { requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; state: PermissionState }
+  /** permission: something waiting for the user: a request for their OK, a plan, or questions. */
+  permission?: {
+    requestId: string
+    toolName: string
+    summary: string
+    detail?: string
+    pluginEdit?: PluginEdit
+    plan?: string
+    questions?: Question[]
+    /** What the user answered `questions` with. */
+    answers?: Answers
+    state: PermissionState
+  }
 }
 
 export type FileEvent = Extract<AgentEvent, { type: 'fileWillChange' | 'fileChanged' }>
@@ -78,6 +91,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   Edit: 'Editing a file',
   MultiEdit: 'Editing a file',
   NotebookEdit: 'Editing a notebook',
+  AskUserQuestion: 'Asking you a question',
   EnterPlanMode: 'Planning',
   ExitPlanMode: 'Presenting the plan',
   Bash: 'Running a command',
@@ -336,6 +350,7 @@ export const useChat = defineStore('chat', () => {
             detail: e.detail,
             pluginEdit: e.pluginEdit,
             plan: e.plan,
+            questions: e.questions,
             state: 'pending',
           },
         })
@@ -450,11 +465,12 @@ export const useChat = defineStore('chat', () => {
     if (activeTurnId.value && activeTurnId.value !== 'pending') await provider.value?.abort(activeTurnId.value)
   }
 
-  async function respondToPermission(requestId: string, decision: PermissionDecision) {
+  async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
     m.permission.state = decision === 'deny' ? 'denied' : decision === 'allowForChat' ? 'allowedForChat' : 'allowed'
-    await provider.value?.respondToPermission(requestId, decision)
+    m.permission.answers = answers
+    await provider.value?.respondToPermission(requestId, decision, answers)
   }
 
   /** Add a code reference to the composer and focus it ("Ask Claude" / "Request changes"). */

@@ -3,10 +3,10 @@
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import type { Answers, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { PLUGIN_TOOLS, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, decide, describeTool, editTarget, forThisChat, isInside, permissionDetail, readBaseline } from './tools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeTool, editTarget, forThisChat, isInside, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -109,10 +109,17 @@ export interface TurnInput {
   mode?: ChatMode
 }
 
-/** A permission request waiting for the user's answer. */
+/** The user's reply to a permission request. 'cancelled' = there won't be one. */
+interface Reply {
+  decision: PermissionDecision | 'cancelled'
+  /** Their answers, if Claude asked questions. */
+  answers?: Answers
+}
+
+/** A permission request waiting for the user's reply. */
 interface PendingPermission {
   turnId: string
-  resolve: (answer: PermissionDecision | 'cancelled') => void
+  resolve: (reply: Reply) => void
 }
 
 /** A plugin tool call waiting for the app's report. */
@@ -286,8 +293,8 @@ export class Agent {
   }
 
   /** The user answered a permission request. */
-  respond(requestId: string, decision: PermissionDecision) {
-    this.permissions.get(requestId)?.resolve(decision)
+  respond(requestId: string, decision: PermissionDecision, answers?: Answers) {
+    this.permissions.get(requestId)?.resolve({ decision, answers })
   }
 
   /** The app's report for a plugin tool call. */
@@ -297,7 +304,7 @@ export class Agent {
 
   /** The turn is over or being stopped: nothing it's waiting for matters any more. */
   private cancelWaiting(turnId: string) {
-    for (const p of this.permissions.values()) if (p.turnId === turnId) p.resolve('cancelled')
+    for (const p of this.permissions.values()) if (p.turnId === turnId) p.resolve({ decision: 'cancelled' })
     for (const p of this.pluginRequests.values()) if (p.turnId === turnId) p.resolve({ text: 'The user stopped this turn.', isError: true })
   }
 
@@ -314,23 +321,23 @@ export class Agent {
   }
 
   /**
-   * Ask the user in the chat and wait for the answer. 'cancelled' = the turn was stopped
-   * (or Claude Code withdrew the question).
+   * Ask the user in the chat and wait for the reply. 'cancelled' = the turn was stopped
+   * (or Claude Code withdrew the request).
    */
   private async askUser(
     turnId: string,
     signal: AbortSignal,
-    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'plan'>,
+    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'plan' | 'questions'>,
   ) {
     const requestId = `${turnId}-p${++this.nextPermission}`
-    const answer = await new Promise<PermissionDecision | 'cancelled'>((resolveAnswer) => {
-      this.permissions.set(requestId, { turnId, resolve: resolveAnswer })
-      signal.addEventListener('abort', () => resolveAnswer('cancelled'), { once: true })
+    const reply = await new Promise<Reply>((resolveReply) => {
+      this.permissions.set(requestId, { turnId, resolve: resolveReply })
+      signal.addEventListener('abort', () => resolveReply({ decision: 'cancelled' }), { once: true })
       this.emit({ type: 'permissionRequest', turnId, requestId, ...request })
     })
     this.permissions.delete(requestId)
-    if (answer === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
-    return answer
+    if (reply.decision === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
+    return reply
   }
 
   /**
@@ -356,7 +363,7 @@ export class Agent {
     // Claude presents its plan. Approving it also picks the mode to carry it out in.
     const reviewPlan = async (input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const plan = typeof input.plan === 'string' ? input.plan : ''
-      const answer = await this.askUser(turnId, signal, { toolName: PLAN_TOOL, summary: '', plan })
+      const { decision: answer } = await this.askUser(turnId, signal, { toolName: PLAN_TOOL, summary: '', plan })
       if (answer === 'cancelled') return stopped
       if (answer === 'deny') {
         return { behavior: 'deny', message: "The user wants to keep planning. Don't make changes; wait for them to say what to change in the plan." }
@@ -367,9 +374,25 @@ export class Agent {
       return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: next, destination: 'session' }] }
     }
 
+    // Claude asks the user something. Their answers go back as part of the tool's input.
+    const askQuestions = async (input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const questions = toQuestions(input)
+      if (!questions.length) return { behavior: 'deny', message: "Tinkr couldn't show those questions. Ask them in your reply instead." }
+      const { decision, answers } = await this.askUser(turnId, signal, { toolName: QUESTION_TOOL, summary: '', questions })
+      if (decision === 'cancelled') return stopped
+      if (decision === 'deny' || !answers) {
+        return {
+          behavior: 'deny',
+          message: "The user skipped your questions. Don't assume answers: do only what doesn't depend on them, then ask in your reply and wait.",
+        }
+      }
+      return { behavior: 'allow', updatedInput: { ...input, answers } }
+    }
+
     // Claude Code asks for permission: allow or deny by Tinkr's rules, or ask the user.
     const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions }) => {
       if (toolName === PLAN_TOOL) return reviewPlan(input, signal)
+      if (toolName === QUESTION_TOOL) return askQuestions(input, signal)
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
@@ -379,7 +402,7 @@ export class Agent {
       const grant = pluginEdit ? `${sessionId()}/${pluginEdit.plugin ?? ''}` : projectEdit ? `${sessionId()}:project` : null
       if (grant && this.editGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
 
-      const answer = await this.askUser(turnId, signal, {
+      const { decision: answer } = await this.askUser(turnId, signal, {
         toolName,
         // A plugin file is named from the plugins folder: "notes/index.js".
         summary: describeTool(toolName, input, pluginEdit ? pluginsDir : project),

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -41,8 +41,11 @@ export type SidecarRequest =
   | { type: 'setMode'; turnId: string; mode: ChatMode }
   /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). */
   | { type: 'abort'; turnId: string }
-  /** The user's answer to a `permissionRequest`. */
-  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision }
+  /**
+   * The user's answer to a `permissionRequest`. For one with `questions`: "allow" with
+   * `answers` answers them, and "deny" skips them.
+   */
+  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers }
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working.
@@ -115,6 +118,27 @@ export interface PluginEdit {
   plugin: string | null
 }
 
+/** One of Claude's multiple-choice questions (its AskUserQuestion tool). */
+export interface Question {
+  question: string
+  /** A very short label, e.g. "Library". */
+  header: string
+  /** The user can type their own answer instead. */
+  options: QuestionOption[]
+  /** More than one option can be picked. */
+  multiSelect: boolean
+}
+
+export interface QuestionOption {
+  label: string
+  description: string
+  /** Something to compare the options by, such as a code snippet. */
+  preview?: string
+}
+
+/** The user's answers, by question text. Several picks are joined with ", ". */
+export type Answers = Record<string, string>
+
 /** What Claude's plugin tools ask the app to do: load a plugin afresh and report, or just report. */
 export type PluginAction = 'reload' | 'status'
 
@@ -181,8 +205,11 @@ export type SidecarEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** The tool that announced `fileWillChange` has finished (the file may or may not have changed). */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  /** Claude wants to do something that needs the user's OK. Answer with `permissionResponse`. */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string }
+  /**
+   * Claude is waiting for the user: it wants an OK for something, has a plan to approve
+   * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
+   */
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; questions?: Question[] }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**

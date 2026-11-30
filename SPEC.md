@@ -49,13 +49,34 @@ Rust core modules (keep to these):
 - Manual edits are allowed any time; Claude sees them next turn.
 - Layouts are saved presets (e.g. "Editor", "Agent"), switchable by hotkey. The default is chat-first (see "Layout").
 
+## Chat modes (added 2026-11-30)
+Each chat has one of Claude Code's permission modes, picked in the message box. Tinkr passes it to Claude Code and doesn't reimplement it.
+
+| Mode | SDK value | What Claude does without asking |
+|---|---|---|
+| Manual | `default` | Reads. It asks before edits, commands and network access. |
+| Plan | `plan` | Looks around and proposes. Nothing changes until the plan is approved. |
+| Auto | `auto` | Claude Code's classifier approves or blocks actions, and asks only when it can't decide. |
+
+- New chats start in the default mode set in Settings, which is **Auto** unless changed (author's decision). A chat keeps its own mode (`chat.modes` in `settings.json`, by session id); changing the default doesn't change existing chats. A chat Tinkr hasn't run before (from the CLI or Desktop) uses the default.
+- The mode can be changed while a turn runs, and it can change by itself (Claude enters plan mode, or a plan is approved). The picker follows.
+- A plan is shown on a card as Markdown, with: approve and use auto mode, approve and ask before each edit, or keep planning. On a model without auto mode, the first is "approve and allow edits".
+- If auto isn't available (the model, or the user's or organization's settings), the turn runs in manual and the chat says so.
+- **Tinkr's own rules hold in every mode** (`decide`, applied in the `PreToolUse` hook, which runs before the mode or any allow rule can approve an edit): no edits outside the project and the plugins folder, no edits to Tinkr's `settings.json`, no edits while planning, and plugin edits are always asked about. The exception to all of them is what Claude Code writes for itself (plan files and memory notes).
+- **Only the edit tools are covered.** Changes made by shell commands aren't reviewed, and in auto mode commands can run unasked. The rules above don't apply to them either: a command that writes in Tinkr's config folder is stopped only if Claude Code's classifier or the user stops it.
+
+## Settings (added 2026-11-30)
+A built-in Settings panel (Ctrl+,), saved in `settings.json`:
+- **Default mode** for new chats (`chat.defaultMode`).
+- **Open the editor when Claude changes a file** (`editor.openOnChange`): Always (default), Not for plugin files, or Never. Changed files are listed above the message box either way, and open tabs refresh.
+
 ## Selection menu ("Ask Claude")
 - Selecting text in the editor (and in diffs) offers, via right-click and a small popup next to the selection: **Ask Claude** (a question about it) and **Request changes** (an instruction to edit it). Room for more actions later; plugins can add their own (an `action` in a `selection` slot).
 - Either one puts a reference into the chat composer: file path, line range and the selected text, shown as a removable chip above the message box. The user types the question or instruction and sends it as usual; the reference is sent along with the message.
 - "Request changes" needs Claude's file tools and the review flow, so it ships together with them.
 
 ## Layout
-- Default: chat in the center as the main area. The editor opens as a side panel on demand (when a file is opened, or when Claude changes one) and can be closed again. File tree and terminal are collapsible.
+- Default: chat in the center as the main area. The editor opens as a side panel on demand (when a file is opened, or when Claude changes one, unless Settings says otherwise) and can be closed again. File tree and terminal are collapsible.
 - Docking keeps this as the default "Agent" preset, plus an "Editor" preset closer to a classic IDE.
 
 ## Interface (Milestone 9)
@@ -126,7 +147,7 @@ export function activate(api: TinkrApi) {
 The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.ts` (typed API), and a skill describing the contribution types. A `reload_plugin` tool / error feedback loop lets Claude iterate on its own plugins.
 
 - Every chat can write plugins, with or without a project folder: Claude is told where the plugins folder is, may read it, and gets the skill.
-- Claude's edits there are reviewed as diffs like any other, **and asked about first**: plugin code runs as soon as it's saved, before the diff is reviewed, so an unasked edit to a running plugin would get around the permission cards. "Allow for this chat" covers one plugin. This holds even when the project contains the plugins folder, or the user's Claude Code settings allow every edit. Claude can't edit Tinkr's `settings.json`, which records the approvals. (Decided 2026-11-27.)
+- Claude's edits there are reviewed as diffs like any other, **and asked about first, in every mode**: plugin code runs as soon as it's saved, before the diff is reviewed, so an unasked edit to a running plugin would get around the permission cards. "Allow for this chat" covers one plugin. This holds even when the project contains the plugins folder, or the user's Claude Code settings allow every edit. Claude can't edit Tinkr's `settings.json`, which records the approvals. (Decided 2026-11-27.)
 - A new plugin still needs the user's OK in the approval dialog before it runs; the tools don't get around that, or turn on a plugin the user turned off.
 
 ### Distribution
@@ -270,6 +291,16 @@ What shipped, and decisions made along the way:
 - **Focus fix:** the chat used to move focus to its input whenever a reply ended, even if the user had moved to the editor or terminal. It now does so only if focus was still in the chat.
 - **Tests:** unit tests for the terminal store (spawn, I/O, resize, numbered titles, clean and failing exits, closing tabs and the closing-while-starting race, spawn failure) and the theme mapping, using a fake `PtyHost`. `e2e/terminal.e2e.ts` drives the real window: Ctrl+` opens a focused shell in the project folder, commands print, ANSI colors render, panel resize reaches the shell, Ctrl+C interrupts, hide/show keeps output, tabs have separate shells and closing one kills only it, `exit 3` keeps the tab, `exit` closes it, and closing all kills every shell (checked by process id).
 - **Linux:** `cargo clippy --all-targets -D warnings` is clean in WSL Ubuntu 24.04, so the non-Windows shell code compiles, but terminals haven't been run there yet: the e2e drives the window over CDP, which WebKitGTK doesn't offer. macOS is untested.
+
+## Chat modes and settings notes
+Built between Milestones 10 and 11 (protocol v5).
+
+- **Changed behaviour:** before this, every turn ran in `default` mode but Tinkr allowed project edits itself. Manual mode now asks about them, as Claude Code does; "allow for this chat" covers the folder's later edits without changing the mode. The old behaviour (edit, then review) is what auto mode does.
+- **Sidecar:** `send` carries `mode`; `setMode` changes a running turn (`setPermissionMode`); `turnStarted.mode` is what Claude Code actually started in; `modeChanged` comes from its `status` messages, plan approval and `setMode`. Approving a plan returns a `setMode` permission update for the session. "Allow for this chat" suggestions that would change the mode are dropped.
+- **Cards:** an edit card shows the lines it would remove and add (it isn't applied yet, so there's no diff).
+- **Checked live** on Windows (2026-11-30, Haiku 5.5, SDK 0.3.331, CLI 2.1.332) with `sidecar/scripts/mode-smoke.ts`: manual asks about a project edit; auto doesn't, and still gets a baseline; in auto, writes outside the project and to `settings.json` are refused and a plugin edit is still asked about; plan mode changes nothing before approval, `ExitPlanMode` carries the plan text, approving into auto and keeping planning both work; switching during a turn works. `plugin-smoke.ts` passes again, with `reload_plugin` running unasked in auto.
+- **Not checked:** the picker, plan card and Settings panel in the running app; the e2e checks since these changes (`review.e2e.ts` was updated to set the mode it needs, and hasn't been run).
+- **Not done:** `AskUserQuestion` still shows as a plain permission card with no way to answer, which plan mode is likely to run into. Claude Code's other modes (accept edits, bypass) aren't offered.
 
 ## Milestone 10 notes
 Claude writes plugins. Checked without sending a prompt (SDK 0.3.331, CLI 2.1.332): a skill in `<folder>/.claude/skills` is offered when the folder is passed as `additionalDirectories`, and not otherwise; an in-process MCP server's tools connect.

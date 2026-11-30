@@ -63,6 +63,7 @@ Each chat has one of Claude Code's permission modes, picked in the message box. 
 - A plan is shown on a card as Markdown, with: approve and use auto mode, approve and ask before each edit, or keep planning. On a model without auto mode, the first is "approve and allow edits".
 - If auto isn't available (the model, or the user's or organization's settings), the turn runs in manual and the chat says so.
 - **Tinkr's own rules hold in every mode** (`decide`, applied in the `PreToolUse` hook, which runs before the mode or any allow rule can approve an edit): no edits outside the project and the plugins folder, no edits to Tinkr's `settings.json`, no edits while planning, and plugin edits are always asked about. The exception to all of them is what Claude Code writes for itself (plan files and memory notes).
+- **Claude's questions** (`AskUserQuestion`) are a card in every mode: pick one option (or several, if the question allows), or type an answer; Send, or Skip. The answers go back to Claude in the tool's input. Skipping tells Claude there's no answer.
 - **Only the edit tools are covered.** Changes made by shell commands aren't reviewed, and in auto mode commands can run unasked. The rules above don't apply to them either: a command that writes in Tinkr's config folder is stopped only if Claude Code's classifier or the user stops it.
 
 ## Settings (added 2026-11-30)
@@ -299,8 +300,10 @@ Built between Milestones 10 and 11 (protocol v5).
 - **Sidecar:** `send` carries `mode`; `setMode` changes a running turn (`setPermissionMode`); `turnStarted.mode` is what Claude Code actually started in; `modeChanged` comes from its `status` messages, plan approval and `setMode`. Approving a plan returns a `setMode` permission update for the session. "Allow for this chat" suggestions that would change the mode are dropped.
 - **Cards:** an edit card shows the lines it would remove and add (it isn't applied yet, so there's no diff).
 - **Checked live** on Windows (2026-11-30, Haiku 5.5, SDK 0.3.331, CLI 2.1.332) with `sidecar/scripts/mode-smoke.ts`: manual asks about a project edit; auto doesn't, and still gets a baseline; in auto, writes outside the project and to `settings.json` are refused and a plugin edit is still asked about; plan mode changes nothing before approval, `ExitPlanMode` carries the plan text, approving into auto and keeping planning both work; switching during a turn works. `plugin-smoke.ts` passes again, with `reload_plugin` running unasked in auto.
-- **Not checked:** the picker, plan card and Settings panel in the running app; the e2e checks since these changes (`review.e2e.ts` was updated to set the mode it needs, and hasn't been run).
-- **Not done:** `AskUserQuestion` still shows as a plain permission card with no way to answer, which plan mode is likely to run into. Claude Code's other modes (accept edits, bypass) aren't offered.
+- **Questions (added later the same day, protocol v6):** `permissionRequest` carries `questions` and `permissionResponse` carries `answers`. Checked live in manual, auto and plan mode with `mode-smoke.ts`: the question reaches `canUseTool`, and a typed answer that isn't one of the options reaches Claude.
+- **Checked in the running app** on Windows (2026-11-30, Haiku, over CDP): the mode picker (including switching during a reply), the edit, plan and question cards, the default mode, and "open the editor" set to Always and Never.
+- **Not checked:** "Not for plugin files" in the running app (unit-tested); the e2e scripts since these changes (`review.e2e.ts` was updated to set the mode it needs, and hasn't been run).
+- **Not done:** Claude Code's other modes (accept edits, bypass) aren't offered. A chat reopened from history shows a question as a tool row, without the answers.
 
 ## Milestone 10 notes
 Claude writes plugins. Checked without sending a prompt (SDK 0.3.331, CLI 2.1.332): a skill in `<folder>/.claude/skills` is offered when the folder is passed as `additionalDirectories`, and not otherwise; an in-process MCP server's tools connect.

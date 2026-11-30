@@ -83,7 +83,9 @@ const MAX_DETAIL = 4000
 
 /** What an edit would change, as removed ("- ") and added ("+ ") lines. */
 function editPreview(input: Record<string, unknown>): string | undefined {
-  const lines = (prefix: string, text: unknown) => (typeof text === 'string' && text ? text.split('\n').map((l) => prefix + l) : [])
+  // A final newline ends the last line; it doesn't start an empty one.
+  const lines = (prefix: string, text: unknown) =>
+    typeof text === 'string' && text ? text.replace(/\r?\n$/, '').split('\n').map((l) => prefix + l) : []
   const one = (e: unknown) => {
     const x = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>
     return [...lines('- ', x.old_string), ...lines('+ ', x.new_string)]

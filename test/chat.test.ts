@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { AgentEvent, AgentProvider, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions } from '../src/agent/types'
+import type { ChatMode } from '../src/agent/types'
+import { useSettings } from '../src/stores/settings'
 import { formatPrompt, parsePrompt, type CodeRef } from '../src/chat/refs'
 import type { FileEvent } from '../src/stores/chat'
 import { toAgentEvent } from '../src/agent/claudeSidecar'
-import { useChat } from '../src/stores/chat'
+import { KEY_DEFAULT_MODE, useChat } from '../src/stores/chat'
 import { usePlugins } from '../src/stores/plugins'
 
 /** A provider the test drives by hand. */
@@ -33,6 +35,10 @@ class FakeProvider implements AgentProvider {
     this.emit({ type: 'status', cli: { state: 'ok', path: '/claude', version: '2.1.331' }, auth: { state: 'subscription', plan: 'Claude Pro' }, models: MODELS })
   }
   async refreshStatus() {}
+  modeCalls: [string, ChatMode][] = []
+  async setMode(turnId: string, mode: ChatMode) {
+    this.modeCalls.push([turnId, mode])
+  }
   async send(sessionId: string | null, text: string, options: SendOptions = {}) {
     const turnId = `turn${++this.n}`
     this.sent.push({ sessionId, text, turnId, ...options })
@@ -389,6 +395,80 @@ describe('model and effort', () => {
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'claude-opus-5-5' })
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 5 })
     expect(chat.messages.at(-1)?.done?.model).toBe('claude-opus-5-5')
+  })
+})
+
+describe('modes', () => {
+  const start = (turnId: string, sessionId: string, mode?: ChatMode) => fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'm', mode })
+  const finish = (turnId: string, sessionId: string) => fake.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'success', durationMs: 1 })
+
+  test('chats start in auto mode unless another default is set', async () => {
+    expect(chat.mode).toBe('auto')
+    useSettings().setAppValue(KEY_DEFAULT_MODE, 'plan')
+    expect(chat.mode).toBe('plan')
+    await chat.send('hi')
+    expect(fake.sent[0].mode).toBe('plan')
+    useSettings().setAppValue(KEY_DEFAULT_MODE, 'nonsense')
+    chat.newChat()
+    expect(chat.defaultMode).toBe('auto')
+  })
+
+  test('each chat keeps its own mode, whatever the default becomes', async () => {
+    await chat.setMode('default')
+    await chat.send('hi')
+    start('turn1', 's1', 'default')
+    finish('turn1', 's1')
+    chat.newChat()
+    expect(chat.mode).toBe('auto')
+    await chat.send('another')
+    start('turn2', 's2', 'auto')
+    finish('turn2', 's2')
+    useSettings().setAppValue(KEY_DEFAULT_MODE, 'plan')
+    expect(chat.mode).toBe('auto')
+    fake.transcripts.set('s1', [])
+    await chat.openChat('s1')
+    expect(chat.mode).toBe('default')
+  })
+
+  test('switching during a turn tells the agent; the agent changing it moves the picker', async () => {
+    await chat.send('hi')
+    start('turn1', 's1', 'auto')
+    await chat.setMode('plan')
+    expect(fake.modeCalls).toEqual([['turn1', 'plan']])
+    expect(chat.activity?.label).toBe('Planning…')
+    fake.emit({ type: 'modeChanged', turnId: 'turn1', mode: 'default' })
+    expect(chat.mode).toBe('default')
+  })
+
+  test('says when Claude Code used another mode than asked for', async () => {
+    await chat.send('hi')
+    start('turn1', 's1', 'default')
+    expect(chat.messages.at(-1)).toMatchObject({ role: 'notice' })
+    expect(chat.messages.at(-1)?.text).toContain("Auto mode isn't available")
+    expect(chat.mode).toBe('auto') // the pick is kept
+  })
+
+  test('a model without auto mode is sent manual instead', async () => {
+    fake.emit({
+      type: 'status',
+      cli: { state: 'ok', path: '/claude', version: '2.1.332' },
+      auth: { state: 'subscription', plan: 'Claude Pro' },
+      models: [{ value: 'default', displayName: 'Old', description: '', efforts: [], supportsAutoMode: false }],
+    })
+    expect(chat.autoAvailable).toBe(false)
+    await chat.send('hi')
+    expect(fake.sent[0].mode).toBe('default')
+  })
+
+  test('a plan is shown on its card and can be approved into auto mode', async () => {
+    await chat.setMode('plan')
+    await chat.send('plan it')
+    start('turn1', 's1', 'plan')
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'ExitPlanMode', summary: '', plan: '# Plan' })
+    expect(chat.messages.at(-1)?.permission?.plan).toBe('# Plan')
+    await chat.respondToPermission('p1', 'allowAuto')
+    expect(chat.messages.at(-1)?.permission?.state).toBe('allowed')
+    expect(fake.answers).toEqual([['p1', 'allowAuto']])
   })
 })
 

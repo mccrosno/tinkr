@@ -2,13 +2,13 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  Attachment, AttachmentPreview, AuthStatus, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision, PluginAction,
-  PluginEdit, TurnOutcome,
+  Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision,
+  PluginAction, PluginEdit, TurnOutcome,
 } from '@shared/protocol'
 
 export type {
-  Attachment, AttachmentPreview, AuthStatus, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision, PluginAction,
-  PluginEdit, TurnOutcome,
+  Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption, PermissionDecision,
+  PluginAction, PluginEdit, TurnOutcome,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -20,6 +20,8 @@ export interface SendOptions {
   attachments?: Attachment[]
   /** Tinkr's plugins folder, so the agent can write plugins. */
   pluginsDir?: string
+  /** How much the agent may do without asking; omitted = manual. */
+  mode?: ChatMode
 }
 
 /** Provider-neutral events the UI consumes. */
@@ -27,7 +29,9 @@ export type AgentEvent =
   | { type: 'connected' }
   | { type: 'disconnected'; reason: string }
   | { type: 'status'; cli: CliStatus; auth: AuthStatus; models: ModelOption[] }
-  | { type: 'turnStarted'; turnId: string; sessionId: string; model: string }
+  | { type: 'turnStarted'; turnId: string; sessionId: string; model: string; mode?: ChatMode }
+  /** A running turn's mode changed (or, with `error`, couldn't be changed). */
+  | { type: 'modeChanged'; turnId: string; mode: ChatMode; error?: string }
   | { type: 'text'; turnId: string; text: string }
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
@@ -35,7 +39,7 @@ export type AgentEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string }
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent wants a plugin reloaded, or its state; answer with `respondToPluginRequest`. */
   | { type: 'pluginRequest'; turnId: string; requestId: string; action: PluginAction; name: string }
@@ -53,6 +57,8 @@ export interface AgentProvider {
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */
   send(sessionId: string | null, text: string, options?: SendOptions): Promise<string>
   abort(turnId: string): Promise<void>
+  /** Change a running turn's mode; answered with a `modeChanged` event. */
+  setMode(turnId: string, mode: ChatMode): Promise<void>
   /** Answer a `permissionRequest` event. */
   respondToPermission(requestId: string, decision: PermissionDecision): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */

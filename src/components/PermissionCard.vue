@@ -1,15 +1,22 @@
 <script setup lang="ts">
 // "Claude wants to run: npm install" with Allow / Allow for this chat / Deny.
-// Once answered (or the turn stopped) it shrinks to a one-line record.
+// Once answered (or the turn stopped) it shrinks to a one-line record. A plan (from
+// plan mode) is shown as Markdown, stays readable, and has its own answers.
 import { computed } from 'vue'
 import { useChat, type ChatMessage } from '../stores/chat'
+import MessageBody from './MessageBody.vue'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
 
+const isPlan = computed(() => props.request.plan !== undefined)
+const isEdit = computed(() => ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(props.request.toolName))
+
 const verb = computed(() => {
   const edit = props.request.pluginEdit
   if (edit) return edit.plugin ? `edit the plugin ${edit.plugin}` : "edit a file in Tinkr's plugins folder"
+  if (isPlan.value) return 'carry out this plan'
+  if (isEdit.value) return `edit ${props.request.summary}`
   switch (props.request.toolName) {
     case 'Bash':
       return 'run a command'
@@ -22,14 +29,20 @@ const verb = computed(() => {
   }
 })
 
+const allowForChatHint = computed(() => {
+  if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
+  if (isEdit.value) return "Allow edits to this folder's files for the rest of the chat"
+  return 'Also allow requests like this for the rest of the chat'
+})
+
 const outcome = computed(() => {
   switch (props.request.state) {
     case 'allowed':
-      return 'Allowed'
+      return isPlan.value ? 'Approved' : 'Allowed'
     case 'allowedForChat':
-      return 'Allowed for this chat'
+      return isPlan.value ? 'Approved, with edits allowed' : 'Allowed for this chat'
     case 'denied':
-      return 'Denied'
+      return isPlan.value ? 'Kept planning' : 'Denied'
     case 'cancelled':
       return 'Not answered (stopped)'
     default:
@@ -44,16 +57,30 @@ const outcome = computed(() => {
       <span>Claude wants to <strong>{{ verb }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
     </div>
-    <pre v-if="request.detail || request.summary" class="detail">{{ request.detail ?? request.summary }}</pre>
+    <div v-if="isPlan" class="plan">
+      <MessageBody v-if="request.plan" :text="request.plan" />
+      <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
+    </div>
+    <pre v-else-if="request.detail || request.summary" class="detail">{{ request.detail ?? request.summary }}</pre>
     <p v-if="request.pluginEdit && request.state === 'pending'" class="note">
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
       it's saved, before you review the change.
     </p>
-    <div v-if="request.state === 'pending'" class="actions">
+    <div v-if="isPlan && request.state === 'pending'" class="actions">
+      <button v-if="chat.autoAvailable" class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
+        Approve and use auto mode
+      </button>
+      <button v-else class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowForChat')">
+        Approve and allow edits
+      </button>
+      <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'allow')">Approve and ask before each edit</button>
+      <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Keep planning</button>
+    </div>
+    <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
         class="tk-button"
-        :title="request.pluginEdit ? 'Allow edits to this plugin for the rest of the chat' : 'Also allow requests like this for the rest of the chat'"
+        :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"
       >
         Allow for this chat
@@ -74,5 +101,6 @@ const outcome = computed(() => {
 .card.denied .outcome { color: var(--tk-danger); }
 .card.allowed .outcome, .card.allowedForChat .outcome { color: var(--tk-ok); }
 .detail { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
+.plan { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>

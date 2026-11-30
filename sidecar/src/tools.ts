@@ -12,6 +12,9 @@ import { PLUGIN_TOOLS } from './pluginTools'
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 
+/** The tool Claude presents its plan with in plan mode. */
+export const PLAN_TOOL = 'ExitPlanMode'
+
 /** Same limit as the editor: bigger files aren't diffed. */
 export const MAX_BASELINE_BYTES = 2 * 1024 * 1024
 
@@ -71,9 +74,28 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
   }
 }
 
-/** The longer text shown in a permission card (e.g. a whole multi-line command). */
+const MAX_DETAIL = 4000
+
+/** What an edit would change, as removed ("- ") and added ("+ ") lines. */
+function editPreview(input: Record<string, unknown>): string | undefined {
+  const lines = (prefix: string, text: unknown) => (typeof text === 'string' && text ? text.split('\n').map((l) => prefix + l) : [])
+  const one = (e: unknown) => {
+    const x = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>
+    return [...lines('- ', x.old_string), ...lines('+ ', x.new_string)]
+  }
+  const all = Array.isArray(input.edits)
+    ? input.edits.flatMap(one)
+    : [...one(input), ...lines('+ ', input.content), ...lines('+ ', input.new_source)]
+  return all.length ? clip(all.join('\n'), MAX_DETAIL) : undefined
+}
+
+/**
+ * The longer text shown in a permission card: a whole multi-line command, or what an
+ * edit would change (it isn't applied yet, so there's no diff to review).
+ */
 export function permissionDetail(name: string, input: unknown): string | undefined {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  if (EDIT_TOOLS.has(name)) return editPreview(i)
   if (name === 'Bash' && typeof i.command === 'string') return i.command
   if (name === 'WebFetch' && typeof i.url === 'string') return i.url
   return undefined
@@ -82,24 +104,41 @@ export function permissionDetail(name: string, input: unknown): string | undefin
 export type PolicyDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; message: string }
-  /** Ask the user in the chat. `pluginEdit` is set for an edit in the plugins folder. */
-  | { kind: 'ask'; pluginEdit?: PluginEdit }
+  /**
+   * Ask the user in the chat. `pluginEdit` is set for an edit in the plugins folder,
+   * `projectEdit` for one in the open project.
+   */
+  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true }
 
 /** Tinkr's own settings file, beside the plugins folder. It records which plugins the user turned on. */
 const settingsFile = (pluginsDir: string) => join(dirname(pluginsDir), 'settings.json')
 
 /**
- * What to do when Claude Code asks for permission (it already allows read-only tools
- * and safe commands by itself, so this only sees the rest).
+ * A file Claude Code writes for itself: a plan (plan mode saves it before presenting
+ * it) or its memory notes. These aren't the user's files, so Tinkr's rules about where
+ * Claude may edit don't apply to them.
+ */
+export function isClaudeOwnFile(path: string, configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
+  if (isInside(path, join(configDir, 'plans'))) return true
+  const projects = join(configDir, 'projects')
+  // projects/<folder>/memory/...; the rest of that folder holds the chat transcripts.
+  return isInside(path, projects) && relative(resolve(projects), resolve(path)).split(sep)[1] === 'memory'
+}
+
+/**
+ * Tinkr's rules, on top of Claude Code's permission mode. They're applied twice: before
+ * every edit (the `PreToolUse` hook, so no mode or allow rule can get around a "deny"),
+ * and when Claude Code asks for permission (`canUseTool`). What gets asked about is
+ * up to the mode: manual asks about every edit, auto only when it can't decide.
  * - Tinkr's plugin tools: allow. A new plugin still needs the user's OK to run.
+ * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
- * - Edits in the plugins folder: ask, even if it's inside the project. Plugin code runs
- *   in Tinkr as soon as it's saved, before the user has reviewed the diff.
- * - Other edits inside the project: allow. The user reviews them as diffs afterwards.
+ * - Any other edit while planning: deny. Nothing changes until the plan is approved.
+ * - Edits in the plugins folder or the project: ask.
  * - Edits anywhere else: deny. Tinkr only lets Claude change what it can show for review.
  * - Everything else: ask the user.
  */
-export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string): PolicyDecision {
+export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
   if (PLUGIN_TOOLS.has(toolName)) return { kind: 'allow' }
   const target = editTarget(toolName, input)
   if (target === null && !EDIT_TOOLS.has(toolName)) return { kind: 'ask' }
@@ -107,13 +146,13 @@ export function decide(toolName: string, input: unknown, project: string | undef
   if (target !== null) {
     // A relative path means relative to the chat's folder.
     const path = resolve(project ?? homedir(), target)
-    if (pluginsDir) {
-      if (isInside(path, settingsFile(pluginsDir))) {
-        return { kind: 'deny', message: "Tinkr manages its settings file itself; Claude can't edit it." }
-      }
-      if (isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }
+    if (isClaudeOwnFile(path)) return { kind: 'allow' }
+    if (pluginsDir && isInside(path, settingsFile(pluginsDir))) {
+      return { kind: 'deny', message: "Tinkr manages its settings file itself; Claude can't edit it." }
     }
-    if (project && isInside(path, project)) return { kind: 'allow' }
+    if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
+    if (pluginsDir && isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }
+    if (project && isInside(path, project)) return { kind: 'ask', projectEdit: true }
   }
 
   return {
@@ -127,10 +166,11 @@ export function decide(toolName: string, input: unknown, project: string | undef
 /**
  * For "allow for this chat": Claude Code suggests rules to remember, often saved to
  * the project's `.claude/settings.local.json`. Tinkr keeps them for this session only,
- * so it never writes to the user's settings files.
+ * so it never writes to the user's settings files. A suggestion to change the
+ * permission mode is dropped: only the mode picker (or approving a plan) does that.
  */
 export function forThisChat(suggestions: PermissionUpdate[] | undefined): PermissionUpdate[] {
-  return (suggestions ?? []).map((s) => ({ ...s, destination: 'session' }) as PermissionUpdate)
+  return (suggestions ?? []).filter((s) => s.type !== 'setMode').map((s) => ({ ...s, destination: 'session' }) as PermissionUpdate)
 }
 
 /**

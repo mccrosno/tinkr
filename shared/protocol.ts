@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -23,7 +23,7 @@ export type SidecarRequest =
    * `effort` omitted = Claude Code's defaults.
    * `pluginsDir` is Tinkr's plugins folder. With it, Claude can write plugins: it may
    * read the folder, edit it (after asking the user), and use the plugin tools (see
-   * `pluginRequest`).
+   * `pluginRequest`). `mode` omitted = manual ("default").
    */
   | {
       type: 'send'
@@ -35,7 +35,10 @@ export type SidecarRequest =
       effort?: EffortLevel
       attachments?: Attachment[]
       pluginsDir?: string
+      mode?: ChatMode
     }
+  /** Change a running turn's permission mode. Answered with `modeChanged`. */
+  | { type: 'setMode'; turnId: string; mode: ChatMode }
   /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). */
   | { type: 'abort'; turnId: string }
   /** The user's answer to a `permissionRequest`. */
@@ -60,6 +63,14 @@ export type SidecarRequest =
 
 /** How much thinking Claude does (the API's effort levels). */
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+/**
+ * Claude Code's permission mode for a chat. "default" is the one Claude Code calls
+ * Manual: it asks before edits, commands and network access. "plan": Claude looks and
+ * proposes, and changes nothing until the user approves its plan. "auto": Claude Code's
+ * classifier approves or blocks actions itself, asking only when it can't decide.
+ */
+export type ChatMode = 'default' | 'plan' | 'auto'
 
 /** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents. */
 export interface Attachment {
@@ -90,8 +101,14 @@ export type AuthStatus =
 
 export type TurnOutcome = 'success' | 'aborted' | 'error'
 
-/** "allowForChat" also allows similar requests for the rest of this conversation. */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'deny'
+/**
+ * "allowForChat" also allows similar requests for the rest of this conversation.
+ *
+ * For a plan (a request with `plan` set): "allow" approves it and goes on in manual
+ * mode, "allowForChat" does the same but lets edits through without asking, "allowAuto"
+ * approves it and switches to auto mode, and "deny" keeps planning.
+ */
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -111,6 +128,8 @@ export interface ModelOption {
   description: string
   /** Empty if the model has no effort setting. */
   efforts: EffortLevel[]
+  /** False if auto mode can't be used with this model. */
+  supportsAutoMode?: boolean
 }
 
 /** A past conversation, for the history list. */
@@ -141,7 +160,14 @@ export type SidecarEvent =
   | { type: 'ready'; protocol: number; sdkVersion: string; minCliVersion: string }
   /** `models` is empty until signed in (Claude Code lists them per account). */
   | { type: 'status'; cli: CliStatus; auth: AuthStatus; models: ModelOption[] }
-  | { type: 'turnStarted'; turnId: string; sessionId: string; model: string }
+  /** `mode` is what Claude Code actually started in: "default" if it couldn't use "auto". */
+  | { type: 'turnStarted'; turnId: string; sessionId: string; model: string; mode?: ChatMode }
+  /**
+   * The turn's permission mode changed: a plan was approved, Claude entered plan mode,
+   * or the user switched. `error` is set if a `setMode` request failed (`mode` is then
+   * the mode still in force).
+   */
+  | { type: 'modeChanged'; turnId: string; mode: ChatMode; error?: string }
   | { type: 'textDelta'; turnId: string; text: string }
   /** Claude is calling a tool. `summary` is a short human label, e.g. "src/main.ts" or "npm test". */
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
@@ -156,7 +182,7 @@ export type SidecarEvent =
   /** The tool that announced `fileWillChange` has finished (the file may or may not have changed). */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
   /** Claude wants to do something that needs the user's OK. Answer with `permissionResponse`. */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { decide, describeTool, editTarget, forThisChat, isInside, readBaseline } from '../src/tools'
+import { decide, describeTool, editTarget, forThisChat, isClaudeOwnFile, isInside, permissionDetail, readBaseline } from '../src/tools'
 
 describe('isInside', () => {
   test('posix paths', () => {
@@ -21,9 +21,19 @@ describe('isInside', () => {
 describe('decide (permission policy)', () => {
   const root = process.platform === 'win32' ? 'C:\\proj' : '/proj'
   const inside = join(root, 'src', 'a.ts')
-  test('edits inside the project are allowed', () => {
-    expect(decide('Edit', { file_path: inside }, root)).toEqual({ kind: 'allow' })
-    expect(decide('Write', { file_path: inside, content: '' }, root)).toEqual({ kind: 'allow' })
+  test('edits inside the project are asked about, if Claude Code asks (manual mode)', () => {
+    expect(decide('Edit', { file_path: inside }, root)).toEqual({ kind: 'ask', projectEdit: true })
+    expect(decide('Write', { file_path: inside, content: '' }, root)).toEqual({ kind: 'ask', projectEdit: true })
+  })
+  test('nothing is edited while planning', () => {
+    const planned = decide('Edit', { file_path: inside }, root, undefined, true)
+    expect(planned.kind === 'deny' && planned.message).toContain('plan mode')
+    expect(decide('Bash', { command: 'ls' }, root, undefined, true)).toEqual({ kind: 'ask' })
+  })
+  test("Claude Code's plan files can be written, in any mode and with no project", () => {
+    const plan = join(homedir(), '.claude', 'plans', 'a-plan.md')
+    expect(decide('Write', { file_path: plan }, root, undefined, true)).toEqual({ kind: 'allow' })
+    expect(decide('Write', { file_path: plan }, undefined)).toEqual({ kind: 'allow' })
   })
   test('edits outside the project, or with no project, are denied', () => {
     expect(decide('Edit', { file_path: join(root, '..', 'other', 'a.ts') }, root).kind).toBe('deny')
@@ -34,6 +44,23 @@ describe('decide (permission policy)', () => {
     expect(decide('Bash', { command: 'rm -rf build' }, root)).toEqual({ kind: 'ask' })
     expect(decide('WebFetch', { url: 'https://example.com' }, root)).toEqual({ kind: 'ask' })
   })
+})
+
+test("Claude Code's own files are its plans and memory notes, nothing else of its folder", () => {
+  const config = join(tmpdir(), 'claude-config')
+  const own = (...parts: string[]) => isClaudeOwnFile(join(config, ...parts), config)
+  expect(own('plans', 'p.md')).toBe(true)
+  expect(own('projects', 'C--proj', 'memory', 'MEMORY.md')).toBe(true)
+  expect(own('projects', 'C--proj', 'abc.jsonl')).toBe(false)
+  expect(own('settings.json')).toBe(false)
+  expect(own('plans', '..', 'settings.json')).toBe(false)
+})
+
+test('permissionDetail shows what an edit would change', () => {
+  expect(permissionDetail('Edit', { old_string: 'a\nb', new_string: 'c' })).toBe('- a\n- b\n+ c')
+  expect(permissionDetail('MultiEdit', { edits: [{ old_string: 'a', new_string: 'b' }] })).toBe('- a\n+ b')
+  expect(permissionDetail('Write', { content: 'x' })).toBe('+ x')
+  expect(permissionDetail('Write', { content: 'x'.repeat(10_000) })!.length).toBe(4000)
 })
 
 test('describeTool gives short labels', () => {
@@ -55,6 +82,8 @@ test('forThisChat keeps suggested rules for the session only', () => {
   const out = forThisChat([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'mkdir *' }], behavior: 'allow', destination: 'localSettings' }])
   expect(out).toEqual([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'mkdir *' }], behavior: 'allow', destination: 'session' }])
   expect(forThisChat(undefined)).toEqual([])
+  // Changing the mode is the picker's job, not a side effect of an answer.
+  expect(forThisChat([{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }])).toEqual([])
 })
 
 test('readBaseline: text, missing (null), binary (undefined)', async () => {

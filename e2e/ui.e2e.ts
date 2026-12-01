@@ -103,6 +103,9 @@ try {
   await until('back with the chat', `getComputedStyle(${box('e2e-pet')}).display === 'block' && ${onFeet}`)
   pass('overlays cover their parts, follow the message box, and hide with the panel')
 
+  await until('the ball knocks a word loose', `!!${box('e2e-ball')}.querySelector('[data-tk-grab]') && CSS.highlights.get('tk-grabbed').size > 0`, 30_000)
+  pass('the ball grabs words')
+
   // 4. A card waiting for an answer is never covered.
   await js(`${chat}.messages.push({ id: ${FAKE + 3}, role: 'permission', text: '', permission: { requestId: 'e2e', toolName: 'Bash', summary: 'ls', state: 'pending' } })`)
   await sleep(300)
@@ -114,7 +117,7 @@ try {
 
   // 5. Safe mode takes everything off the screen, and leaving it brings it back.
   await js(`${settings}.setAppValue('plugins.safeMode', true)`)
-  await until('everything gone', `!document.querySelector('[data-tk-overlay], style[data-tk-plugin^="e2e-"]')`)
+  await until('everything gone', `!document.querySelector('[data-tk-overlay], style[data-tk-plugin^="e2e-"]') && !CSS.highlights.get('tk-grabbed')?.size`)
   await js(`${settings}.setAppValue('plugins.safeMode', false)`)
   await until('everything back', `!!${box('e2e-pet')} && !!${box('e2e-ball')} && !!document.querySelector('style[data-tk-plugin="e2e-style"]')`, 20_000)
   pass('safe mode removes overlays and styles; leaving it restores them')

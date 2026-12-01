@@ -1,6 +1,6 @@
 ---
 name: tinkr-plugin
-description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations), or something drawn or moving over the window (a pet, a bouncing ball, effects that react to text or to what Claude is doing). Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
+description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations), or something drawn or moving over the window (a pet, a bouncing ball, effects that react to text or to what Claude is doing), or moving or knocking about Tinkr's own text and pieces. Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
 ---
 
 <!-- Written by Tinkr, and replaced when Tinkr updates it. To keep your own changes, delete this comment. -->
@@ -114,7 +114,7 @@ editor: they need more than a plain rule.
 `api.ui` (needs `"ui"` in `permissions`, and `"minTinkr": "0.2.0"`) draws over Tinkr and
 says where its parts and visible text are. Read "Drawing over Tinkr" in `CLAUDE.md`, and
 start from the whole plugins in `examples.md` beside this file: a pet that walks on the
-message box, and a ball that bounces off the chat's lines of text.
+message box, and a ball that knocks the chat's words loose.
 
 ```js
 export function activate(api) {
@@ -136,6 +136,23 @@ export function activate(api) {
 
   api.app.onDidChangeActivity(({ kind, tool }) => api.log.info(kind, tool ?? ''))
 }
+```
+
+## Moving Tinkr's own things
+
+`api.ui` too, with `"minTinkr": "0.3.0"`. Read "Moving Tinkr's own things" in `CLAUDE.md`.
+
+```js
+// Keep styles on real elements; dispose() puts back what they had.
+const shake = api.ui.modify('chat.composer', { translate: '4px 0', transition: 'translate 0.1s' })
+
+// Take one word off the page: `grab.el` is a copy to move with `style.translate`.
+const overlay = api.ui.overlay({ over: 'chat.messages' })
+overlay.onDidChange(() => {
+  const word = overlay.textRects('chat.messages', { by: 'word' }).find((w) => w.text === 'bug')
+  const grab = word && overlay.grab(word)
+  if (grab) grab.el.style.translate = '0 6px'
+})
 ```
 
 ## Themes

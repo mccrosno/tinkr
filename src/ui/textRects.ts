@@ -13,6 +13,11 @@ export interface Word extends TextBox {
   block: unknown
   /** There was a space before it in the text. */
   spaced: boolean
+  /** Where it is in the page, for `overlay.grab`. */
+  node?: Text
+  start?: number
+  /** A grabbed word was left out just before it, so it starts a new line box. */
+  afterGap?: boolean
 }
 
 /** Do the two sit on the same line? More than half of the shorter one overlaps vertically. */
@@ -27,7 +32,7 @@ export function toLines(words: Word[]): TextBox[] {
   for (const word of words) {
     const line = lines.at(-1)
     // `x` going back means it wrapped, or jumped to another column.
-    if (line && line.block === word.block && sameLine(line, word) && word.x >= line.x) {
+    if (line && !word.afterGap && line.block === word.block && sameLine(line, word) && word.x >= line.x) {
       Object.assign(line, union(line, word), { text: line.text + (word.spaced ? ' ' : '') + word.text })
     } else lines.push({ ...word })
   }
@@ -41,11 +46,16 @@ const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'SELECT', 'OPTION', 'NOSCRI
 /** Fully see-through text ("transparent", or any color with an alpha of 0). */
 export const seeThrough = (color: string) => color === 'transparent' || /^rgba\([^)]*,\s*0\)$|\/\s*0\)$/.test(color)
 
-/** Add the visible words inside `el` (whose visible area is `area`) to `out`, in window coordinates. */
-export function readWords(el: Element, area: Rect, out: Word[]) {
+/**
+ * Add the visible words inside `el` (whose visible area is `area`) to `out`, in window
+ * coordinates. `taken` words (grabbed ones, which can't be seen) are left out.
+ */
+export function readWords(el: Element, area: Rect, out: Word[], taken: (node: Text, start: number) => boolean = () => false) {
   const range = document.createRange()
   /** The text so far ended in a space (which may be in another element than the next word). */
   let gap = false
+  /** A word was just left out. */
+  let skipped = false
 
   function text(node: Text, block: Element, clip: Rect) {
     const content = node.data
@@ -53,12 +63,18 @@ export function readWords(el: Element, area: Rect, out: Word[]) {
     // Skip text that's out of view before measuring each of its words.
     if (!intersect(toRect(range.getBoundingClientRect()), clip)) return
     for (const match of content.matchAll(/\S+/g)) {
+      if (taken(node, match.index)) {
+        skipped = true
+        continue
+      }
       range.setStart(node, match.index)
       range.setEnd(node, match.index + match[0].length)
       // More than one rectangle: a long word broken over lines.
       for (const r of range.getClientRects()) {
         const seen = intersect(toRect(r), clip)
-        if (seen) out.push({ ...seen, text: match[0], block, spaced: match.index > 0 || gap })
+        if (!seen) continue
+        out.push({ ...seen, text: match[0], block, spaced: match.index > 0 || gap, node, start: match.index, afterGap: skipped })
+        skipped = false
       }
     }
   }

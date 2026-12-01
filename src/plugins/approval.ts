@@ -25,7 +25,7 @@ const MEANS: Record<string, string> = {
   fs: 'read and write files in the open folder',
   pty: "run commands in Tinkr's terminal",
   agent: 'send messages to Claude and read the conversation',
-  ui: 'read what is on screen, including its text, and draw over Tinkr',
+  ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
 }
 
 /** The permissions in words, one per line, then the programs. */

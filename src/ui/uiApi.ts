@@ -2,7 +2,7 @@
 // the permission check and removes everything when the plugin is unloaded.
 
 import { watch } from 'vue'
-import type { AppApi, Disposable, Overlay, UiApi } from '../plugins/api'
+import type { AppApi, Disposable, Modification, Overlay, UiApi } from '../plugins/api'
 import { useChat } from '../stores/chat'
 import { useUiSlots } from '../stores/uiSlots'
 import { uiHost, type Callbacks } from './overlays'
@@ -15,6 +15,7 @@ export interface PluginScope extends Callbacks {
 }
 
 const nothing: Disposable = { dispose: () => {} }
+const noModification: Modification = { set: () => {}, dispose: () => {} }
 
 /** What `overlay()` gives a plugin that's already been unloaded: an overlay that's nowhere. */
 function noOverlay(): Overlay {
@@ -30,6 +31,7 @@ function noOverlay(): Overlay {
     canvas: () => document.createElement('canvas').getContext('2d')!,
     onDidChange: () => nothing,
     onFrame: () => nothing,
+    grab: () => null,
     dispose: () => {},
   }
 }
@@ -43,6 +45,7 @@ export function createUiApi(scope: PluginScope): UiApi {
       scope.track(() => (made = uiHost().overlay(scope.plugin, options, scope)), nothing)
       return made ?? noOverlay()
     },
+    modify: (target, styles) => scope.track(() => uiHost().modify(scope.plugin, target, styles, scope), noModification),
     mount: (slot, mount) =>
       scope.track(
         () =>

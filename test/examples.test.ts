@@ -25,13 +25,23 @@ function stage() {
   }
   let change: () => void = () => {}
   let frame: (seconds: number) => void = () => {}
-  const line = { x: 50, y: 200, width: 500, height: 20, text: 'a line' }
+  const line = { x: 50, y: 200, width: 500, height: 20, text: 'a-word' }
+  /** The word while it's grabbed: the copy's style, and the way Tinkr would let go. */
+  let held: { style: { translate?: string }; release(): void } | null = null
+  let grabs = 0
   const overlay = {
     width: 600,
     height: 400,
     visible: true,
     rect: (): Rect => ({ x: 40, y: 300, width: 520, height: 80 }),
-    textRects: () => [line],
+    textRects: () => (held ? [] : [line]),
+    grab: () => {
+      const style: { translate?: string } = {}
+      let released = () => {}
+      grabs++
+      held = { style, release: () => ((held = null), released()) }
+      return { el: { style }, home: line, onDidRelease: (f: () => void) => (released = f), dispose: () => (held = null) }
+    },
     pointer: () => null,
     canvas: () => ctx,
     onDidChange: (listener: () => void) => ((change = listener), { dispose() {} }),
@@ -49,6 +59,8 @@ function stage() {
     api,
     drawn,
     line,
+    held: () => held,
+    grabs: () => grabs,
     holdStill: () => (still = true),
     /** One frame, returning what was drawn in it. */
     step(seconds = 1 / 60) {
@@ -91,17 +103,58 @@ describe.each(['pet', 'bouncing-ball'])('the %s example', (name) => {
   })
 })
 
-test('the ball stays out of the line of text', async () => {
-  const world = stage()
-  const module = (await import(join(folder('bouncing-ball'), 'index.js'))) as PluginModule
-  await module.activate(world.api(manifestOf('bouncing-ball')))
-  const { line } = world
-  for (let i = 0; i < 600; i++) {
-    const [x, y, radius] = world.step()[0]
-    const dx = x - Math.max(line.x, Math.min(x, line.x + line.width))
-    const dy = y - Math.max(line.y, Math.min(y, line.y + line.height))
-    expect(Math.hypot(dx, dy)).toBeGreaterThan(radius - 1)
-  }
+describe('the ball and a word', () => {
+  let world: ReturnType<typeof stage>
+  beforeEach(async () => {
+    world = stage()
+    const module = (await import(join(folder('bouncing-ball'), 'index.js'))) as PluginModule
+    await module.activate(world.api(manifestOf('bouncing-ball')))
+  })
+
+  test('stays out of the word while it is in its place', () => {
+    const { line } = world
+    for (let i = 0; i < 600; i++) {
+      const [x, y, radius] = world.step()[0]
+      if (world.held()) continue
+      const dx = x - Math.max(line.x, Math.min(x, line.x + line.width))
+      const dy = y - Math.max(line.y, Math.min(y, line.y + line.height))
+      expect(Math.hypot(dx, dy)).toBeGreaterThan(radius - 1)
+    }
+  })
+
+  test('knocks it loose, and it drifts back to where it was', () => {
+    while (!world.held()) world.step()
+    const { style } = world.held()!
+    let farthest = 0
+    let last = 0
+    for (let i = 0; i < 600 && world.held(); i++) {
+      world.step()
+      if (!world.held()) break
+      const [x, y] = (style.translate ?? '0px 0px').split(' ').map(parseFloat)
+      last = Math.hypot(x, y)
+      farthest = Math.max(farthest, last)
+    }
+    expect(farthest).toBeGreaterThan(10)
+    // Put back, from close enough that nothing is seen to jump.
+    expect(world.held()).toBeNull()
+    expect(last).toBeLessThan(2)
+  })
+
+  test('forgets a word Tinkr put back', () => {
+    while (!world.held()) world.step()
+    const { style, release } = world.held()!
+    release()
+    delete style.translate
+    world.step()
+    expect(style.translate).toBeUndefined()
+  })
+
+  test('puts the words back when asked to hold still', () => {
+    while (!world.held()) world.step()
+    world.holdStill()
+    world.step()
+    expect(world.held()).toBeNull()
+  })
 })
 
 test('the kit’s examples file holds each plugin as written, marked as Tinkr’s', () => {

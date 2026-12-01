@@ -225,9 +225,65 @@ up room above the message box; `watch(target, (el) => cleanup)` runs for each ma
 element as it appears; `findAll(target)` lists them. Add listeners to Tinkr's elements
 with `watch`, and remove them in what it returns.
 
-There's no way yet to move Tinkr's own elements or take its text off the page, and doing it
-by hand breaks when Tinkr redraws. A CSS `translate` through `api.styles` can shift a part
-visually.
+To move Tinkr's own elements or its text, use the two tools below, not your own changes to
+the page: Tinkr redraws its elements.
+
+## Moving Tinkr's own things
+
+These change what's already on screen. Both need `"minTinkr": "0.3.0"`, put everything back
+when disposed (unloading the plugin and safe mode do too), and leave alone the cards where
+Claude asks the user something.
+
+**`api.ui.modify(target, styles)`** keeps styles on elements, to move or restyle the real
+thing:
+
+```js
+const tilt = api.ui.modify({ part: 'chat.message', role: 'user' }, { rotate: '-1deg' })
+tilt.set({ rotate: '2deg', transition: 'rotate 0.3s' }) // replaces the whole set
+tilt.dispose() // as it was
+```
+
+- The target is as for `rect`: every match, including ones that appear later. Pass an
+  element to change just that one.
+- Move things with `translate`, `rotate` or `scale`; nothing around them reflows. A moved
+  element is still cut off by its card.
+- For a look a selector can express, use `api.styles`. `modify` is for what depends on the
+  moment, or on one particular element.
+- A shorthand such as `margin` can't take `var()`; set its parts one by one.
+- Every `set` that changes something makes all overlays measure again. Set it when something
+  happens, and let a CSS `transition` do the movement where you can. Don't set a new value
+  from `onDidChange`: that causes the next change, for ever.
+- While a card is waiting for the user, whatever holds it (its message, the chat, the
+  window) has its own styles back.
+
+**`overlay.grab(box)`** takes one word off the page. The real word stops being drawn and you
+get a copy in the overlay to move:
+
+```js
+const overlay = api.ui.overlay({ over: 'chat.messages' })
+let words = []
+overlay.onDidChange(() => (words = overlay.textRects('chat.messages', { by: 'word' })))
+
+// Later, with one of those boxes (that object, not a copy of it):
+const grab = overlay.grab(word)
+if (grab) {
+  grab.onDidRelease(() => {}) // Tinkr put it back by itself: forget it
+  grab.el.style.translate = '0 40px' // away from its place; don't set left or top
+  // ...and when you're done with it:
+  grab.dispose()
+}
+```
+
+- It gives null if the word has gone, is already grabbed, is broken over two lines or is on
+  a card where Claude asks the user, or if you hold 100 already.
+- The copy stays on the real word's place as the chat scrolls, so your `translate` is
+  measured from there. `grab.home` says where that place is.
+- Cover the part the words are in, as above, so copies scroll out of sight with them.
+- Tinkr puts a word back if its text changes (a chat message that's redrawn keeps its
+  grabs where the same word is in the same place), if it leaves the page, if its panel or
+  your overlay is hidden, or if you remove `el`. In the editor and terminal, expect that
+  to happen often.
+- `textRects` leaves grabbed words out, so nothing bounces off a hole.
 
 ## Seeing what's on screen
 
@@ -241,8 +297,9 @@ text from the screen.
   to find why a rule of yours had no effect. Class names are shown to help you recognize
   elements; don't style by them. For your own panel, `{ "panel": "notes.panel" }`.
 - **`name`** (a plugin): its overlays (what they cover, where they are, what its canvases
-  have drawn, how long each frame takes), slots and stylesheets. Use it to check that a pet
-  stands where you meant it to, or that something is drawn at all.
+  have drawn, how long each frame takes, how many words it holds), the elements it changes
+  with `modify`, its slots and stylesheets. Use it to check that a pet stands where you
+  meant it to, or that something is drawn at all.
 
 It shows one moment: something that moves is somewhere else a moment later, and menus,
 hover looks and anything else not on screen right now aren't there. While you're working, a

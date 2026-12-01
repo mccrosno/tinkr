@@ -1,11 +1,13 @@
-// The window's side of `api.ui`: overlays and element watchers, and the one place that
-// notices changes and brings them all up to date, at most once per frame. Nothing is
-// observed while no plugin is using any of it.
+// The window's side of `api.ui`: overlays, element watchers and modifications, and the
+// one place that notices changes and brings them all up to date, at most once per frame.
+// Nothing is observed while no plugin is using any of it.
 
-import type { Disposable, Overlay, Rect, Target, TextBox } from '../plugins/api'
+import type { Disposable, Modification, Overlay, Rect, Target, TextBox } from '../plugins/api'
 import { watchPage } from './changes'
 import { FrameLoop, newStats, type FrameStats } from './frame'
 import { clipAround, intersect, relativeTo, sameRect } from './geometry'
+import { Grabs, rememberWord, type GrabOwner } from './grab'
+import { Modifications, PENDING_CARDS } from './modify'
 import { findElements, parseTarget, type Query } from './targets'
 import { readWords, toLines, toWords, type Word } from './textRects'
 import { clips, toRect, viewport, visibleRect } from './visible'
@@ -26,7 +28,7 @@ const BASE_LAYER = 800
 const POPUP_LAYER = 1002
 const POPUPS = '[data-tk-part~="toast"], [data-tk-part~="palette"], [data-tk-part~="menu"]'
 /** What no overlay may cover: the window's buttons, and cards waiting for the user's answer. */
-const KEEP_CLEAR = '[data-tk-part~="window.controls"], [data-tk-part~="chat.permission"][data-tk-state~="pending"]'
+const KEEP_CLEAR = `[data-tk-part~="window.controls"], ${PENDING_CARDS}`
 
 /** The first match that can be seen, with the area of it that can. */
 function firstVisible(query: Query) {
@@ -71,9 +73,11 @@ export interface OverlayState {
   changeListeners: number
   /** One per `onFrame` listener. */
   frames: FrameStats[]
+  /** Words it has grabbed. */
+  grabs: number
 }
 
-class PluginOverlay {
+class PluginOverlay implements GrabOwner {
   readonly el = document.createElement('div')
   /** The outer box: where drawing may show. `el` sits inside it, over the whole target. */
   private box = document.createElement('div')
@@ -98,7 +102,7 @@ class PluginOverlay {
     private ui: UiHost,
     readonly plugin: string,
     options: OverlayOptions,
-    private callbacks: Callbacks,
+    readonly callbacks: Callbacks,
   ) {
     this.over = options.over
     this.query = options.over === undefined ? null : parseTarget(options.over)
@@ -210,7 +214,12 @@ class PluginOverlay {
       el: this.el,
       changeListeners: this.changeListeners.size,
       frames: [...this.frameStats],
+      grabs: this.ui.grabs.countOf(this),
     }
+  }
+
+  shownAt() {
+    return this.removed ? null : this.area
   }
 
   /**
@@ -229,7 +238,10 @@ class PluginOverlay {
   /** The target's place now, so what's measured matches it even between frames. */
   private refresh() {
     if (this.removed || !this.area) return false
-    if (this.moved()) this.place(this.ui.holes())
+    if (this.moved()) {
+      this.place(this.ui.holes())
+      this.ui.grabs.refresh(this)
+    }
     return !!this.area
   }
 
@@ -273,11 +285,17 @@ class PluginOverlay {
           overlay.follow(el)
           // The element's own scrolling cuts off its text, as an ancestor's would.
           if (seen && clips(getComputedStyle(el))) seen = intersect(seen, toRect(el.getBoundingClientRect()))
-          if (seen) readWords(el, seen, words)
+          if (seen) readWords(el, seen, words, overlay.ui.grabs.taken)
         }
-        const boxes = options.by === 'word' ? toWords(words) : toLines(words)
-        return boxes.map(overlay.local)
+        if (options.by !== 'word') return toLines(words).map(overlay.local)
+        return toWords(words).map((word, i) => {
+          const box = overlay.local(word)
+          const { node, start } = words[i]
+          rememberWord(box, { node: node!, start: start!, text: box.text })
+          return box
+        })
       },
+      grab: (box) => (overlay.refresh() ? overlay.ui.grabs.take(overlay, box) : null),
       pointer: () => {
         const at = overlay.ui.pointer()
         if (!at || !overlay.refresh()) return null
@@ -336,6 +354,7 @@ class PluginOverlay {
     this.changeListeners.clear()
     this.sizes.disconnect()
     this.measured.clear()
+    this.ui.grabs.releaseAll(this)
     this.box.remove()
     this.area = null
     this.ui.remove(this)
@@ -351,6 +370,12 @@ interface Watcher {
 
 export class UiHost {
   readonly frames = new FrameLoop()
+  readonly grabs = new Grabs(() => this.dirty())
+  readonly modifications = new Modifications<HTMLElement>({
+    find: (query) => findElements(query, document),
+    pendingCards: () => [...document.querySelectorAll(PENDING_CARDS)],
+    probe: () => document.createElement('div').style,
+  })
   private overlays = new Set<PluginOverlay>()
   private watchers = new Set<Watcher>()
   private stopWatching: (() => void) | null = null
@@ -437,6 +462,16 @@ export class UiHost {
     for (const el of found) if (this.watchers.has(watcher) && !watcher.seen.has(el)) watcher.call(el)
   }
 
+  modify(plugin: string, target: Target, styles: unknown, callbacks: Callbacks): Modification {
+    this.listen()
+    try {
+      return this.modifications.add(plugin, target, styles, callbacks.warn, () => this.idle())
+    } catch (e) {
+      this.idle()
+      throw e
+    }
+  }
+
   /** Something may have moved: bring everything up to date before the next frame is drawn. */
   dirty() {
     if (this.pending || !this.stopWatching) return
@@ -449,11 +484,14 @@ export class UiHost {
 
   private update() {
     for (const watcher of [...this.watchers]) this.sync(watcher)
+    // Before overlays measure, so they see where elements have been moved to.
+    this.modifications.sync()
     const holes = this.overlays.size ? this.holes() : []
     for (const overlay of this.overlays) {
       overlay.forgetGone()
       overlay.place(holes)
     }
+    this.grabs.refresh()
     for (const overlay of [...this.overlays]) overlay.notify()
   }
 
@@ -468,7 +506,7 @@ export class UiHost {
 
   /** Stop observing the page once nothing needs it. */
   private idle() {
-    if (this.overlays.size || this.watchers.size) return
+    if (this.overlays.size || this.watchers.size || this.modifications.size) return
     this.stopWatching?.()
     this.stopWatching = null
     this.layerEl?.remove()

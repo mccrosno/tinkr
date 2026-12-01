@@ -35,8 +35,8 @@ const DESCRIPTIONS: Record<(typeof TOOL_NAMES)[number], string> = {
   inspect_ui:
     "Look at Tinkr's window as it is now. With nothing set: which named parts are on screen, where they are and what " +
     "state they're in. With `part`: what's inside it (elements, classes and computed styles). With `name`: what that " +
-    'plugin has put in the window (its overlays, whether their canvases have drawn anything, frame timing, slots and ' +
-    'stylesheets). No text from the screen is returned. Use it before styling or measuring something, and to check ' +
+    'plugin has put in the window (its overlays, whether their canvases have drawn anything, frame timing, changed ' +
+    'elements, slots and stylesheets). No text from the screen is returned. Use it before styling or measuring something, and to check ' +
     'that a plugin looks as intended.',
 }
 

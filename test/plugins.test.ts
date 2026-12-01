@@ -495,7 +495,7 @@ describe('running programs', () => {
     const manifest: PluginManifest = { name: 'prs', displayName: 'PRs', permissions: ['agent', 'ui', 'run:gh'] }
     const first = approvalPrompt(manifest, '/p/prs', { permissions: ['agent', 'ui', 'run:gh'], again: false })
     expect(first.message).toContain('send messages to Claude and read the conversation (agent)')
-    expect(first.message).toContain('including its text, and draw over Tinkr (ui)')
+    expect(first.message).toContain('including its text, draw over Tinkr, and move or restyle its parts (ui)')
     expect(first.message).toContain('with your saved logins, with any arguments: gh')
     expect(first.message).toContain('trusted code')
     const again = approvalPrompt(manifest, '/p/prs', { permissions: ['ui'], again: true })

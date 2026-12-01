@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
@@ -98,8 +98,49 @@ fn default_shell() -> CommandBuilder {
     }
 }
 
-/// JS: `invoke('pty_spawn', { cwd, cols, rows, onEvent })`. Starts a shell in `cwd`
-/// sized `cols` x `rows` characters, and streams its output to `on_event`.
+/// What plugins add to a new shell. serde builds it from the JS object
+/// `{ scripts: [...], env: {...} }`; `Vec` and `HashMap` are Rust's array and map.
+#[derive(Deserialize)]
+pub struct Startup {
+    /// Full paths of PowerShell scripts (see `add_startup_scripts`).
+    scripts: Vec<String>,
+    /// Environment variables to add, for any shell.
+    env: HashMap<String, String>,
+}
+
+/// What PowerShell runs for plugins' startup scripts. The scripts' paths come in an
+/// environment variable, one per line, so a path is never part of the command and needs
+/// no quoting. Each script runs on its own: one that fails (or that the execution policy
+/// blocks) shows a warning naming it, and the rest still run. The variable is removed
+/// first, so programs started from the terminal don't see it.
+const STARTUP_COMMAND: &str = "\
+    $tinkrScripts = $env:TINKR_STARTUP -split [char]10; $env:TINKR_STARTUP = $null; \
+    foreach ($tinkrScript in $tinkrScripts) { \
+    try { & $tinkrScript } \
+    catch { Write-Warning ('Tinkr: a plugin startup script failed: {0} {1}' -f $tinkrScript, $_.Exception.Message) } \
+    }; \
+    Remove-Variable tinkrScripts, tinkrScript -ErrorAction SilentlyContinue";
+
+/// The variable `STARTUP_COMMAND` reads.
+const STARTUP_VAR: &str = "TINKR_STARTUP";
+
+/// Make a PowerShell shell run `scripts` before its first prompt, after the user's
+/// profile, and then stay open. Other shells are left alone.
+///
+/// `&mut CommandBuilder` lends us the command to change; `&[String]` lends the list.
+fn add_startup_scripts(cmd: &mut CommandBuilder, shell_name: &str, scripts: &[String]) {
+    // A Tinkr started from a Tinkr terminal mustn't pass an old list on.
+    cmd.env_remove(STARTUP_VAR);
+    let powershell = ["pwsh", "powershell"].iter().any(|name| shell_name.eq_ignore_ascii_case(name));
+    if !powershell || scripts.is_empty() {
+        return;
+    }
+    cmd.env(STARTUP_VAR, scripts.join("\n"));
+    cmd.args(["-NoExit", "-Command", STARTUP_COMMAND]);
+}
+
+/// JS: `invoke('pty_spawn', { cwd, cols, rows, startup, onEvent })`. Starts a shell
+/// in `cwd` sized `cols` x `rows` characters, and streams its output to `on_event`.
 ///
 /// Tauri converts the JS `onEvent` argument (a `Channel` object) into `on_event`.
 #[tauri::command]
@@ -109,6 +150,7 @@ pub fn pty_spawn(
     cwd: String,
     cols: u16,
     rows: u16,
+    startup: Startup,
     on_event: Channel<InvokeResponseBody>,
 ) -> Result<Spawned, String> {
     if !Path::new(&cwd).is_dir() {
@@ -122,6 +164,11 @@ pub fn pty_spawn(
 
     let mut cmd = default_shell();
     cmd.cwd(&cwd);
+    // Plugins' variables go on first, so Tinkr's own below win. `&startup.env` only
+    // lends the map, so each name and value is borrowed rather than taken out of it.
+    for (name, value) in &startup.env {
+        cmd.env(name, value);
+    }
     // Tell programs what kind of terminal they're in, so they use colors.
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -130,6 +177,7 @@ pub fn pty_spawn(
         .file_stem() // "C:\...\pwsh.exe" -> "pwsh"
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "shell".into());
+    add_startup_scripts(&mut cmd, &shell_name, &startup.scripts);
 
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| format!("couldn't start the shell: {e}"))?;
     // The shell holds its own copy of the slave end. Dropping ours means the PTY

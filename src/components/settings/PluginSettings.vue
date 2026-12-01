@@ -3,10 +3,12 @@
 // the chosen one's settings on its own screen. In a wide panel they sit side by side; in
 // a narrow one the list gives way to the screen, with a button back.
 import { computed, nextTick, ref } from 'vue'
+import { openPluginFolder } from '../../plugins/folder'
 import { declaredSettings } from '../../plugins/settingsSchema'
 import { useLayout } from '../../stores/layout'
 import { usePlugins, type PluginRecord } from '../../stores/plugins'
 import { useSettingsView } from '../../stores/settingsView'
+import { joinPath } from '../../workspace/fs'
 import PluginSettingsForm from './PluginSettingsForm.vue'
 
 const registry = usePlugins()
@@ -65,6 +67,16 @@ async function open(name: string) {
         <header>
           <h2>{{ current.title }}</h2>
           <small v-if="current.record.manifest.version">{{ current.record.manifest.version }}</small>
+          <span class="spacer" />
+          <button
+            type="button"
+            class="tk-button"
+            data-testid="open-plugin-folder"
+            :title="registry.dir ? joinPath(registry.dir, current.name) : undefined"
+            @click="openPluginFolder(current.name)"
+          >
+            Open folder
+          </button>
         </header>
         <p v-if="current.record.manifest.description" class="description">{{ current.record.manifest.description }}</p>
         <p v-if="OFF[current.record.state]" class="off" role="status">This plugin isn’t running. Changes are saved, and used once it is.</p>
@@ -91,6 +103,7 @@ small { color: var(--tk-text-muted); font-size: 12px; }
 .screen { min-width: 0; padding: 12px 14px 24px; overflow: auto; }
 .back { display: none; margin-bottom: 10px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.spacer { flex: 1; }
 h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
 .description { margin: 0 0 12px; color: var(--tk-text-muted); }
 .off { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }

@@ -4,15 +4,17 @@
 import { homedir } from 'node:os'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
 import { Agent, chatFolder, readAccount } from './agent'
+import { defaultArtifactsDir } from './artifactStore'
 import { deleteChat, listChats, loadChat, renameChat } from './history'
 import { findCli } from './cli'
+import { askSideQuestion, readCommands, readUsage } from './sessionInfo'
 import { MIN_CLI_VERSION, SDK_VERSION } from './sdkVersion.generated'
 
 const emit = (event: SidecarEvent) => process.stdout.write(JSON.stringify(event) + '\n')
 const log = (...args: unknown[]) => console.error('[sidecar]', ...args)
 
 let cli: CliStatus = { state: 'missing', searched: [] }
-const agent = new Agent(() => (cli.state === 'ok' ? cli.path : null), emit)
+const agent = new Agent(() => (cli.state === 'ok' ? cli.path : null), emit, defaultArtifactsDir())
 
 async function refreshStatus() {
   cli = await findCli(MIN_CLI_VERSION)
@@ -46,6 +48,8 @@ async function handle(line: string) {
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
       })
+    case 'stopTask':
+      return agent.stopTask(req.turnId, req.taskId)
     case 'setMode':
       return agent.setMode(req.turnId, req.mode)
     case 'abort':
@@ -53,7 +57,7 @@ async function handle(line: string) {
     case 'permissionResponse':
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
-      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError })
+      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image })
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)
@@ -73,9 +77,28 @@ async function handle(line: string) {
         await deleteChat(req.sessionId, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
       })
+    case 'listCommands':
+      return answer(req.requestId, async () => {
+        emit({ type: 'commandList', requestId: req.requestId, commands: await readCommands(usableCli(), req.cwd) })
+      })
+    case 'getUsage':
+      return answer(req.requestId, async () => {
+        emit({ type: 'usageReport', requestId: req.requestId, report: await readUsage(usableCli(), req.cwd) })
+      })
+    case 'sideQuestion':
+      return answer(req.requestId, async () => {
+        const text = await askSideQuestion(usableCli(), req)
+        emit({ type: 'sideAnswer', requestId: req.requestId, text })
+      })
     default:
       return emit({ type: 'error', message: `unknown request type: ${(req as { type: string }).type}` })
   }
+}
+
+/** The CLI's path, or an error that says why there is none. */
+function usableCli() {
+  if (cli.state !== 'ok') throw new Error('Claude Code CLI is not available. Check the agent status dot.')
+  return cli.path
 }
 
 /** Run a history request; if it fails, answer with the error so the UI isn't left waiting. */

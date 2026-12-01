@@ -1,0 +1,89 @@
+// Claude's `screenshot` tool, app side: ask Rust for a picture of Tinkr's window, cut out
+// one panel if that's what was asked, and hand the PNG back as base64. The sidecar has
+// already asked the user; this only does the capturing.
+
+import { invoke } from '@tauri-apps/api/core'
+import type { ReportImage } from '@shared/protocol'
+
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * Where a part of the page is in the captured picture. The picture is in device pixels.
+ * On Windows it is exactly the page (Rust cuts out the window's inside), so the offset is
+ * zero; on macOS it is the whole window and may be a few pixels bigger than the page (a
+ * thin border, equally left, right and below the page); `css*` is the page's size and `rect`
+ * the part's place on it, both in CSS pixels. The result is cut to the picture's edges.
+ * Returns null if nothing of the part is inside the picture.
+ */
+export function cropBox(image: { width: number; height: number }, page: { cssWidth: number; cssHeight: number; scale: number }, rect: { left: number; top: number; width: number; height: number }): Box | null {
+  const extraX = Math.max(0, Math.round((image.width - page.cssWidth * page.scale) / 2))
+  const extraY = Math.max(0, image.height - Math.round(page.cssHeight * page.scale) - extraX)
+  const x0 = Math.max(0, Math.round(rect.left * page.scale) + extraX)
+  const y0 = Math.max(0, Math.round(rect.top * page.scale) + extraY)
+  const x1 = Math.min(image.width, Math.round((rect.left + rect.width) * page.scale) + extraX)
+  const y1 = Math.min(image.height, Math.round((rect.top + rect.height) * page.scale) + extraY)
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+}
+
+/** Bytes as base64, in pieces so a large picture doesn't overflow the call stack. */
+export function toBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
+/** Let the page paint what is waiting to be painted (two frames), so the picture isn't of the moment before. */
+const painted = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+
+export interface Shot {
+  image: ReportImage
+  width: number
+  height: number
+}
+
+/** A picture of the window, or of the panel with this id (which must be on screen). Throws with a message Claude can act on. */
+export async function takeScreenshot(panel?: string): Promise<Shot> {
+  // Check the panel first: nothing is captured for a panel that can't be found.
+  const element = panel ? document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`) : null
+  if (panel) {
+    const rect = element?.getBoundingClientRect()
+    if (!element || !rect || rect.width < 2 || rect.height < 2) {
+      throw new Error(`The panel "${panel}" isn't on screen. Show it first (the panel list or the layout), then try again.`)
+    }
+  }
+  await painted()
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
+  } catch (e) {
+    throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+  }
+  if (!panel) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
+
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }))
+  try {
+    const rect = element!.getBoundingClientRect()
+    const box = cropBox(bitmap, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, rect)
+    if (!box) throw new Error(`The panel "${panel}" is outside the window.`)
+    const canvas = document.createElement('canvas')
+    canvas.width = box.w
+    canvas.height = box.h
+    canvas.getContext('2d')!.drawImage(bitmap, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    if (!blob) throw new Error("Couldn't encode the cropped picture.")
+    return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await blob.arrayBuffer())) }, width: box.w, height: box.h }
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** A PNG's size, read from its header (width and height are the two numbers after "IHDR"). */
+function sizeOf(png: Uint8Array) {
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
+  return png.length > 24 ? { width: view.getUint32(16), height: view.getUint32(20) } : { width: 0, height: 0 }
+}

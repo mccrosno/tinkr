@@ -266,3 +266,4 @@ describe('plugins', () => {
     expect(seen).toHaveLength(5)
   })
 })
+

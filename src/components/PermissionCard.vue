@@ -13,6 +13,7 @@ const isPlan = computed(() => props.request.plan !== undefined)
 const isEdit = computed(() => ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(props.request.toolName))
 
 const verb = computed(() => {
+  if (props.request.appChange) return props.request.appChange.verb
   const edit = props.request.pluginEdit
   if (edit) return edit.plugin ? `edit the plugin ${edit.plugin}` : "edit a file in Tinkr's plugins folder"
   if (isPlan.value) return 'carry out this plan'
@@ -30,6 +31,7 @@ const verb = computed(() => {
 })
 
 const allowForChatHint = computed(() => {
+  if (props.request.appChange) return props.request.appChange.allowHint ?? 'Allow other ordinary setting changes for the rest of the chat'
   if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
   if (isEdit.value) return "Allow edits to this folder's files for the rest of the chat"
   return 'Also allow requests like this for the rest of the chat'
@@ -66,6 +68,7 @@ const outcome = computed(() => {
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
       it's saved, before you review the change.
     </p>
+    <p v-if="request.appChange?.note && request.state === 'pending'" class="note">{{ request.appChange.note }}</p>
     <div v-if="isPlan && request.state === 'pending'" class="actions">
       <button v-if="chat.autoAvailable" class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
         Approve and use auto mode
@@ -79,6 +82,7 @@ const outcome = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
+        v-if="!request.appChange?.once"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"

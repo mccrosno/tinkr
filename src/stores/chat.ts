@@ -10,7 +10,10 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import type {
   AgentEvent,
   AgentProvider,
+  Artifact,
+  ReportImage,
   Answers,
+  AppChange,
   AttachmentPreview,
   AuthStatus,
   ChatMode,
@@ -23,12 +26,18 @@ import type {
   PluginAsk,
   PluginEdit,
   Question,
+  SlashCommandInfo,
+  TaskInfo,
   TurnOutcome,
+  UsageReport,
 } from '../agent/types'
 import { prefs } from '../app/preferences'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
+import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
-import { joinPath, samePath } from '../workspace/fs'
+import { applyStep, isLive, taskTitle, upsertTask, type StepEntry } from '../chat/tasks'
+import { joinPath, relativeTo, samePath } from '../workspace/fs'
+import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
 import { useSettings } from './settings'
 
@@ -53,8 +62,13 @@ const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export interface ChatMessage {
   id: number
-  role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission'
+  role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission' | 'local' | 'artifact'
   text: string
+  /** artifact: a picture or page Claude showed (a screenshot, an image file, an HTML preview). */
+  artifact?: Artifact
+  /** local: the slash command this is the output of (shown above it). `pending`: still being worked out. */
+  command?: string
+  pending?: boolean
   turnId?: string
   /** assistant: set on the turn's last text segment when the turn ends. `model` is the model id it ran on. */
   done?: { outcome: TurnOutcome; durationMs: number; costUsd?: number; model?: string }
@@ -71,6 +85,7 @@ export interface ChatMessage {
     summary: string
     detail?: string
     pluginEdit?: PluginEdit
+    appChange?: AppChange
     plan?: string
     questions?: Question[]
     /** What the user answered `questions` with. */
@@ -89,6 +104,26 @@ export type ActivityKind = 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
 export interface Activity {
   label: string
   waiting: boolean
+}
+
+/** Extra lines under the working indicator (Settings > "Show what Claude is doing, step by step"). */
+export interface ActivityDetail {
+  /** The end of Claude's thinking so far; empty if none came through. */
+  thinking: string
+  /** About how many tokens it has thought in this step. */
+  thinkingTokens: number
+  /** What the tool calls of this turn so far have done ("Read 3 files, ran 1 command"). */
+  summary: string
+  /** Sub-agents running now, and what each is up to. */
+  agents: { id: string; title: string; doing: string }[]
+}
+
+/** A message waiting for the running turn to end. */
+export interface QueuedMessage {
+  id: number
+  text: string
+  refs: CodeRef[]
+  files: DraftAttachment[]
 }
 
 /** What to call a tool while it runs. */
@@ -112,10 +147,68 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__reload_plugin: 'Loading the plugin',
   mcp__tinkr__plugin_status: 'Checking the plugin',
   mcp__tinkr__inspect_ui: 'Looking at the window',
+  mcp__tinkr__list_plugins: 'Looking at the plugins',
+  mcp__tinkr__list_settings: 'Looking at the settings',
+  mcp__tinkr__change_setting: 'Changing a setting',
+  mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage }>
+
+/**
+ * One conversation: what the chat shows, and the turn it may have running. Several can
+ * run at once; the chat store shows one (`current`) and keeps the others that are still
+ * running, or that finished while out of sight, in `parked`.
+ */
+interface Conversation {
+  messages: ChatMessage[]
+  /** Agent-side conversation id; null until the first turn of a chat starts. */
+  sessionId: string | null
+  /** The running turn; 'pending' between sending and the sidecar naming it. */
+  activeTurnId: string | null
+  /** Background tasks Claude has running in this turn (agents, commands run in the background). */
+  backgroundTasks: number
+  /** Tasks and sub-agents Claude has started in this chat (for the Tasks panel). */
+  tasks: TaskInfo[]
+  /** What each sub-agent did, by the id of the tool call that started it. */
+  steps: Record<string, StepEntry[]>
+  /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
+  thinking: string
+  thinkingTokens: number
+  /** Messages typed while a turn ran: sent one by one when it ends. */
+  queue: QueuedMessage[]
+  /** The mode picked for a chat that has no session id yet. */
+  draftMode: ChatMode | null
+  /** The mode its latest message was sent with, to tell when Claude Code used another. */
+  sentMode: ChatMode | null
+  /** The folder it works in (null = none). */
+  folder: string | null
+  /** It finished, or needs an answer, while it wasn't on screen. */
+  unseen: boolean
+  /** File events from edits made while its folder isn't the open one, passed on when it is again. */
+  heldFileEvents: FileEvent[]
+}
+
+const blankConversation = (folder: string | null): Conversation => ({
+  messages: [],
+  sessionId: null,
+  activeTurnId: null,
+  backgroundTasks: 0,
+  tasks: [],
+  steps: {},
+  thinking: '',
+  thinkingTokens: 0,
+  queue: [],
+  draftMode: null,
+  sentMode: null,
+  folder,
+  unseen: false,
+  heldFileEvents: [],
+})
+
+/** What a chat is doing, for the Chats list: running, waiting for the user, or finished while out of sight. */
+export type LiveStatus = 'running' | 'waiting' | 'unseen'
 
 let nextId = 1
 
@@ -127,10 +220,14 @@ export const useChat = defineStore('chat', () => {
   const disconnectReason = ref('')
   const cli = ref<CliStatus | null>(null)
   const auth = ref<AuthStatus | null>(null)
-  const messages = ref<ChatMessage[]>([])
+  /** The chat on screen, and the others still running (or finished unseen) behind it. */
+  const current = ref<Conversation>(blankConversation(null))
+  const parked = ref<Conversation[]>([])
+  const everyConversation = () => [current.value, ...parked.value]
+  const messages = computed(() => current.value.messages)
   /** Agent-side conversation id; null until the first turn of a chat starts. */
-  const sessionId = ref<string | null>(null)
-  const activeTurnId = ref<string | null>(null)
+  const sessionId = computed(() => current.value.sessionId)
+  const activeTurnId = computed(() => current.value.activeTurnId)
   const log = ref<string[]>([])
   /** Folder the agent works in (Claude Code keeps sessions per folder). Null = a chat without a folder. */
   const projectRoot = ref<string | null>(null)
@@ -144,8 +241,6 @@ export const useChat = defineStore('chat', () => {
   const focusRequests = ref(0)
   /** Turns that already finished; a turn can finish before `send()` returns its id. */
   const finishedTurns = new Set<string>()
-  /** Turns from a chat that was replaced (folder switch); their late events are dropped. */
-  const staleTurns = new Set<string>()
   const fileListeners = new Set<(e: FileEvent) => void>()
   let pluginRequestHandler: PluginRequestHandler | null = null
   /** The model each running turn uses (from `turnStarted`), for its summary line. */
@@ -185,18 +280,15 @@ export const useChat = defineStore('chat', () => {
     return isMode(saved) ? saved : 'auto'
   })
   const savedModes = () => settings.appValue<Record<string, unknown>>(KEY_MODES, {})
-  /** The mode picked for a chat that has no session id yet. */
-  const draftMode = ref<ChatMode | null>(null)
-  /** The chat's mode as picked, whether or not the model can use it. */
-  const chosenMode = computed<ChatMode>(() => {
-    const saved = sessionId.value ? savedModes()[sessionId.value] : draftMode.value
+  /** A chat's mode as picked, whether or not the model can use it. */
+  const modeOf = (conv: Conversation): ChatMode => {
+    const saved = conv.sessionId ? savedModes()[conv.sessionId] : conv.draftMode
     return isMode(saved) ? saved : defaultMode.value
-  })
+  }
+  const chosenMode = computed<ChatMode>(() => modeOf(current.value))
   const autoAvailable = computed(() => modelOption.value?.supportsAutoMode !== false)
   /** The mode a message is sent with: manual stands in for auto on a model without it. */
   const mode = computed<ChatMode>(() => (chosenMode.value === 'auto' && !autoAvailable.value ? 'default' : chosenMode.value))
-  /** The mode the latest message was sent with, to tell when Claude Code used another. */
-  let sentMode: ChatMode | null = null
 
   function saveMode(id: string, value: ChatMode | undefined) {
     const { [id]: _previous, ...others } = savedModes()
@@ -205,9 +297,10 @@ export const useChat = defineStore('chat', () => {
 
   /** Change this chat's mode, including that of a turn that's running. */
   async function setMode(value: ChatMode) {
-    if (sessionId.value) saveMode(sessionId.value, value)
-    else draftMode.value = value
-    const turn = activeTurnId.value
+    const conv = current.value
+    if (conv.sessionId) saveMode(conv.sessionId, value)
+    else conv.draftMode = value
+    const turn = conv.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.setMode(turn, value)
   }
 
@@ -267,33 +360,146 @@ export const useChat = defineStore('chat', () => {
     if (pendingPermissions.value) return { label: 'Waiting for your answer', waiting: true }
     const turn = messages.value.filter((m) => m.turnId === activeTurnId.value)
     const tool = turn.findLast((m) => m.tool?.status === 'running')?.tool
+    const detailed = prefs.progressDetail.get()
     // After text, Claude may still be writing, or preparing its next step (a long file, say).
-    const idle = mode.value === 'plan' ? 'Planning' : turn.at(-1)?.role === 'assistant' ? 'Working' : 'Thinking'
-    const label = tool ? (TOOL_ACTIVITY[tool.name] ?? `Using ${tool.name}`) : idle
+    const idle = mode.value === 'plan' ? 'Planning' : turn.at(-1)?.role === 'assistant' ? (detailed && streamingId.value !== null ? 'Writing the reply' : 'Working') : 'Thinking'
+    const waiting = current.value.backgroundTasks
+    const background = waiting === 1 ? 'Waiting for a background task' : `Waiting for ${waiting} background tasks`
+    const named = detailed && tool ? progressLabel(tool.name, tool.summary) : null
+    const label = tool ? (named ?? TOOL_ACTIVITY[tool.name] ?? `Using ${tool.name}`) : waiting ? background : idle
     return { label: `${label}…`, waiting: false }
   })
+
+  /** The lines under the working indicator; null when the setting is off or no turn is running. */
+  const activityDetail = computed<ActivityDetail | null>(() => {
+    if (!busy.value || !prefs.progressDetail.get()) return null
+    const conv = current.value
+    const tools = conv.messages.filter((m) => m.turnId === activeTurnId.value && m.tool).map((m) => m.tool!.name)
+    return {
+      thinking: thinkingSnippet(conv.thinking),
+      thinkingTokens: conv.thinkingTokens,
+      summary: tools.length ? summarizeTools(tools) : '',
+      agents: conv.tasks
+        .filter((t) => isLive(t) && (t.agentType || t.kind === 'local_agent'))
+        .map((t) => ({ id: t.id, title: taskTitle(t), doing: t.summary || (t.lastTool ? `Using ${t.lastTool}` : 'Starting') })),
+    }
+  })
+
+  /** Tasks and sub-agents of the chat on screen, and what a sub-agent did. */
+  const tasks = computed(() => current.value.tasks)
+  const stepsOf = (toolUseId: string | undefined) => (toolUseId ? (current.value.steps[toolUseId] ?? []) : [])
+  const queue = computed(() => current.value.queue)
 
   function addLog(line: string) {
     log.value.push(`${new Date().toLocaleTimeString()}  ${line}`)
     if (log.value.length > 300) log.value.splice(0, log.value.length - 300)
   }
 
-  const push = (m: Omit<ChatMessage, 'id'>) => {
-    messages.value.push({ id: nextId++, ...m })
-    return messages.value[messages.value.length - 1] // the reactive copy
+  const push = (conv: Conversation, m: Omit<ChatMessage, 'id'>) => {
+    conv.messages.push({ id: nextId++, ...m })
+    return conv.messages[conv.messages.length - 1] // the reactive copy
   }
 
   /** The text segment to append to: the turn's latest message if it's text, else a new one. */
-  function assistantFor(turnId: string) {
-    const last = messages.value.findLast((x) => x.turnId === turnId)
-    return last?.role === 'assistant' ? last : push({ role: 'assistant', text: '', turnId })
+  function assistantFor(conv: Conversation, turnId: string) {
+    const last = conv.messages.findLast((x) => x.turnId === turnId)
+    return last?.role === 'assistant' ? last : push(conv, { role: 'assistant', text: '', turnId })
   }
 
-  const toolMessage = (id: string) => messages.value.findLast((m) => m.tool?.id === id)
-  const permissionMessage = (id: string) => messages.value.findLast((m) => m.permission?.requestId === id)
+  const toolMessage = (conv: Conversation, id: string) => conv.messages.findLast((m) => m.tool?.id === id)
+  const permissionMessage = (id: string) => {
+    for (const c of everyConversation()) {
+      const m = c.messages.findLast((x) => x.permission?.requestId === id)
+      if (m) return m
+    }
+    return undefined
+  }
+
+  /** The chat a turn belongs to (null for a turn that is over or dropped). */
+  function conversationOf(turnId: string) {
+    if (finishedTurns.has(turnId)) return null
+    const all = everyConversation()
+    // Events can arrive before `send` has been told its turn's id: they belong to the chat still "pending".
+    const conv = all.find((c) => c.activeTurnId === turnId) ?? all.find((c) => c.activeTurnId === 'pending')
+    if (conv && conv.activeTurnId === 'pending') conv.activeTurnId = turnId
+    return conv ?? null
+  }
+
+  /** A name for a chat in a toast: its title in the list, else what it started with. */
+  function titleOf(conv: Conversation) {
+    const listed = conv.sessionId ? chats.value.find((c) => c.sessionId === conv.sessionId)?.title : undefined
+    const first = conv.messages.find((m) => m.role === 'user')?.text.replace(/\s+/g, ' ').trim()
+    const name = listed ?? first
+    return name ? (name.length > 40 ? `${name.slice(0, 39)}…` : name) : 'A chat'
+  }
+
+  /** Tell the user about a chat that isn't on screen. */
+  function tellAbout(conv: Conversation, what: string) {
+    const id = conv.sessionId
+    useNotifications().show({
+      level: 'info',
+      text: `“${titleOf(conv)}” ${what}`,
+      ...(id ? { action: { label: 'Open', run: () => void reveal(id) } } : {}),
+    })
+  }
+
+  /** Bring a chat to the front (and the Chat panel on screen). */
+  async function reveal(id: string) {
+    const folder = parked.value.find((c) => c.sessionId === id)?.folder
+    if (folder !== undefined && !isHere(folder)) return (await import('../app/workspace')).openChatIn(folder, id)
+    if (await openChat(id)) (await import('./layout')).useLayout().show('chat')
+  }
+
+  /**
+   * Put a chat on screen. The one that was there stays alive in the background if it's
+   * running; one that is idle is dropped (it can be loaded again from history).
+   */
+  function showConversation(next: Conversation) {
+    const prev = current.value
+    if (prev !== next) {
+      parked.value = parked.value.filter((c) => c !== next)
+      if (prev.activeTurnId || prev.queue.length) parked.value.push(prev)
+      current.value = next
+    }
+    current.value.unseen = false
+  }
+
+  /** Can an edit by this chat be shown now? Yes in the open folder, and in the plugins folder, which belongs to no project. */
+  function editsShownNow(conv: Conversation, path: string) {
+    const plugins = usePlugins().dir
+    return isHere(conv.folder) || (!!plugins && relativeTo(plugins, path) !== path)
+  }
+
+  /** Pass on the edits held for chats whose folder is open now. */
+  function releaseHeldFileEvents() {
+    for (const c of everyConversation()) {
+      if (!c.heldFileEvents.length || !isHere(c.folder)) continue
+      const held = c.heldFileEvents
+      c.heldFileEvents = []
+      for (const e of held) for (const l of fileListeners) l(e)
+    }
+  }
+
+  /** Chats running (or finished unseen) in a folder other than the open one, for the Chats list. */
+  const liveElsewhere = computed<ChatSummary[]>(() =>
+    parked.value
+      .filter((c) => c.sessionId && !isHere(c.folder))
+      .map((c) => ({ sessionId: c.sessionId!, title: titleOf(c), folder: c.folder, lastModified: Date.now() })),
+  )
+
+  /** What each chat that has a session id is doing, for the Chats list (the one on screen too). */
+  const liveStatus = computed(() => {
+    const out: Record<string, LiveStatus> = {}
+    for (const c of everyConversation()) {
+      if (!c.sessionId) continue
+      const waiting = c.messages.some((m) => m.permission?.state === 'pending')
+      const status = waiting ? 'waiting' : c.activeTurnId ? 'running' : c.unseen ? 'unseen' : null
+      if (status) out[c.sessionId] = status
+    }
+    return out
+  })
 
   function handle(e: AgentEvent) {
-    if ('turnId' in e && staleTurns.has(e.turnId)) return
     for (const l of eventListeners) {
       try {
         l(e)
@@ -301,6 +507,8 @@ export const useChat = defineStore('chat', () => {
         /* a listener's bug must not break the chat */
       }
     }
+    // The chat this event is about (several can be running at once).
+    const conv = 'turnId' in e ? conversationOf(e.turnId) : null
     switch (e.type) {
       case 'connected':
         connection.value = 'connected'
@@ -309,8 +517,11 @@ export const useChat = defineStore('chat', () => {
       case 'disconnected':
         connection.value = 'disconnected'
         disconnectReason.value = e.reason
-        if (activeTurnId.value) settleTurn(activeTurnId.value)
-        activeTurnId.value = null
+        for (const c of everyConversation()) {
+          if (c.activeTurnId) settleTurn(c, c.activeTurnId)
+          c.activeTurnId = null
+          c.backgroundTasks = 0
+        }
         addLog(e.reason)
         break
       case 'status':
@@ -320,37 +531,64 @@ export const useChat = defineStore('chat', () => {
         if (e.cli.state === 'ok' && e.auth.state !== 'signedOut') void refreshChats()
         break
       case 'turnStarted': {
-        const chosen = chosenMode.value // read before the chat gets its session id
-        sessionId.value = e.sessionId
+        if (!conv) break
+        const chosen = modeOf(conv) // read before the chat gets its session id
+        const isNew = conv.sessionId === null
+        conv.sessionId = e.sessionId
         // A new chat keeps the mode it started with, even if the default changes later.
         if (!isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
-        draftMode.value = null
+        conv.draftMode = null
         turnModels.set(e.turnId, e.model)
         addLog(`turn ${e.turnId} started on ${e.model}`)
-        if (e.mode && sentMode && e.mode !== sentMode) {
-          const text = `${modeLabel(sentMode)} mode isn't available here, so Claude Code is running this turn in ${modeLabel(e.mode)} mode.`
-          push({ role: 'notice', turnId: e.turnId, text })
+        if (e.mode && conv.sentMode && e.mode !== conv.sentMode) {
+          const text = `${modeLabel(conv.sentMode)} mode isn't available here, so Claude Code is running this turn in ${modeLabel(e.mode)} mode.`
+          push(conv, { role: 'notice', turnId: e.turnId, text })
         }
+        if (isNew) void refreshChats() // a new chat shows up in the list while it runs
         break
       }
       case 'modeChanged':
-        if (e.turnId !== activeTurnId.value) break
-        if (sessionId.value) saveMode(sessionId.value, e.mode)
-        if (e.error) push({ role: 'notice', turnId: e.turnId, text: `Couldn't change the mode: ${e.error}` })
+        if (!conv || e.turnId !== conv.activeTurnId) break
+        if (conv.sessionId) saveMode(conv.sessionId, e.mode)
+        if (e.error) push(conv, { role: 'notice', turnId: e.turnId, text: `Couldn't change the mode: ${e.error}` })
         break
       case 'text':
-        assistantFor(e.turnId).text += e.text
+        if (conv) {
+          assistantFor(conv, e.turnId).text += e.text
+          conv.thinking = ''
+          conv.thinkingTokens = 0
+        }
+        break
+      case 'artifact':
+        if (conv) push(conv, { role: 'artifact', text: '', turnId: e.turnId, artifact: e.artifact })
+        break
+      case 'thinkingDelta':
+        if (conv) conv.thinking = (conv.thinking + e.text).slice(-2000)
+        break
+      case 'thinkingTokens':
+        if (conv) conv.thinkingTokens = e.tokens
+        break
+      case 'task':
+        if (conv) conv.tasks = upsertTask(conv.tasks, e.task)
+        break
+      case 'subagentStep':
+        if (conv) conv.steps[e.toolUseId] = applyStep(conv.steps[e.toolUseId], e.step)
         break
       case 'toolUse':
-        push({ role: 'tool', text: '', turnId: e.turnId, tool: { id: e.toolUseId, name: e.name, summary: e.summary, status: 'running' } })
+        if (conv) conv.thinking = ''
+        if (conv) push(conv, { role: 'tool', text: '', turnId: e.turnId, tool: { id: e.toolUseId, name: e.name, summary: e.summary, status: 'running' } })
         break
       case 'toolResult': {
-        const m = toolMessage(e.toolUseId)
+        const m = conv && toolMessage(conv, e.toolUseId)
         if (m?.tool) m.tool.status = e.isError ? 'error' : 'done'
         break
       }
+      case 'backgroundTasks':
+        if (conv) conv.backgroundTasks = e.count
+        break
       case 'permissionRequest':
-        push({
+        if (!conv) break
+        push(conv, {
           role: 'permission',
           text: '',
           turnId: e.turnId,
@@ -360,11 +598,16 @@ export const useChat = defineStore('chat', () => {
             summary: e.summary,
             detail: e.detail,
             pluginEdit: e.pluginEdit,
+            appChange: e.appChange,
             plan: e.plan,
             questions: e.questions,
             state: 'pending',
           },
         })
+        if (conv !== current.value) {
+          conv.unseen = true
+          tellAbout(conv, e.questions ? 'has a question for you' : e.plan ? 'has a plan for you to look at' : 'is waiting for your answer')
+        }
         break
       case 'pluginRequest':
         void answerPluginRequest(e)
@@ -376,21 +619,34 @@ export const useChat = defineStore('chat', () => {
       }
       case 'fileWillChange':
       case 'fileChanged':
-        for (const l of fileListeners) l(e)
+        // Review and the editor show the open folder. An edit in another folder (a chat
+        // running there while you work elsewhere) waits until that folder is open again.
+        if (conv && !editsShownNow(conv, e.path)) conv.heldFileEvents.push(e)
+        else for (const l of fileListeners) l(e)
         break
       case 'turnFinished': {
-        if (e.sessionId) sessionId.value = e.sessionId
         finishedTurns.add(e.turnId)
-        if (activeTurnId.value === e.turnId) activeTurnId.value = null
-        settleTurn(e.turnId)
+        if (!conv) break
+        if (e.sessionId) conv.sessionId = e.sessionId
+        if (conv.activeTurnId === e.turnId) conv.activeTurnId = null
+        conv.backgroundTasks = 0
+        conv.thinking = ''
+        conv.thinkingTokens = 0
+        settleTurn(conv, e.turnId)
         // The turn's summary line goes under its last text (a new empty one if it had none).
-        const lastText = messages.value.findLast((x) => x.role === 'assistant' && x.turnId === e.turnId)
-        const target = lastText && messages.value[messages.value.length - 1] === lastText ? lastText : push({ role: 'assistant', text: '', turnId: e.turnId })
+        const lastText = conv.messages.findLast((x) => x.role === 'assistant' && x.turnId === e.turnId)
+        const target = lastText && conv.messages[conv.messages.length - 1] === lastText ? lastText : push(conv, { role: 'assistant', text: '', turnId: e.turnId })
         target.done = { outcome: e.outcome, durationMs: e.durationMs, costUsd: e.costUsd, model: turnModels.get(e.turnId) }
         turnModels.delete(e.turnId)
-        if (e.outcome === 'error') push({ role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId })
+        if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId })
         addLog(`turn ${e.turnId} ${e.outcome} in ${e.durationMs} ms`)
+        if (conv !== current.value && e.outcome !== 'aborted') {
+          conv.unseen = true
+          tellAbout(conv, e.outcome === 'error' ? 'stopped with an error' : 'has finished')
+        }
         void refreshChats() // a new chat appears in the list; a continued one moves to the top
+        // Messages typed while it ran go next, one turn each. After a stop or an error they wait: the user decides.
+        if (e.outcome === 'success') void sendNextQueued(conv)
         break
       }
       case 'log':
@@ -401,7 +657,7 @@ export const useChat = defineStore('chat', () => {
 
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
   async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
-    let report: { text: string; isError: boolean }
+    let report: { text: string; isError: boolean; image?: ReportImage }
     try {
       if (!pluginRequestHandler) throw new Error('plugins are not available')
       report = await pluginRequestHandler(ask)
@@ -416,8 +672,8 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** A turn ended: nothing of it is running or waiting any more. */
-  function settleTurn(turnId: string) {
-    for (const m of messages.value) {
+  function settleTurn(conv: Conversation, turnId: string) {
+    for (const m of conv.messages) {
       if (m.turnId !== turnId) continue
       if (m.tool?.status === 'running') m.tool.status = 'done'
       if (m.permission?.state === 'pending') m.permission.state = 'cancelled'
@@ -434,47 +690,140 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
-  /** Send a message (with any code references and files in the composer). Returns false if nothing was sent. */
+  /**
+   * Send a message (with any code references and files in the composer). While a turn is
+   * running it's put in the queue instead, and goes out when the turn ends. Returns false
+   * if nothing was sent or queued.
+   */
   async function send(text: string) {
+    const conv = current.value
     const trimmed = text.trim()
     const refs = draftRefs.value
     const files = draftAttachments.value
-    if ((!trimmed && !refs.length && !files.length) || !canSend.value || !provider.value) return false
-    push({
+    if ((!trimmed && !refs.length && !files.length) || blocker.value || openingChat.value || !provider.value) return false
+    draftRefs.value = []
+    draftAttachments.value = []
+    attachError.value = ''
+    const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files }
+    if (conv.activeTurnId) {
+      conv.queue.push(item)
+      return true
+    }
+    await dispatch(conv, item)
+    return true
+  }
+
+  /** The mode a message to `conv` is sent with: manual stands in for auto on a model without it. */
+  const modeFor = (conv: Conversation): ChatMode => {
+    const chosen = modeOf(conv)
+    return chosen === 'auto' && !autoAvailable.value ? 'default' : chosen
+  }
+
+  /** Show a message in its chat and start the turn for it. */
+  async function dispatch(conv: Conversation, { text, refs, files }: QueuedMessage) {
+    if (!provider.value) return
+    push(conv, {
       role: 'user',
-      text: trimmed,
+      text,
       refs: refs.length ? refs : undefined,
       attachments: files.length
         ? files.map((f) => ({ name: f.name, mediaType: f.mediaType, data: isImage(f.mediaType) ? f.data : undefined }))
         : undefined,
     })
-    draftRefs.value = []
-    draftAttachments.value = []
-    attachError.value = ''
     const picked = modelOption.value
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
-      activeTurnId.value = 'pending'
-      sentMode = mode.value
-      const turnId = await provider.value.send(sessionId.value, formatPrompt(trimmed, refs), {
-        cwd: projectRoot.value ?? undefined,
+      conv.activeTurnId = 'pending'
+      conv.sentMode = modeFor(conv)
+      const turnId = await provider.value.send(conv.sessionId, formatPrompt(text, refs), {
+        cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
         effort: effectiveEffort.value ?? undefined,
         attachments: files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined,
         pluginsDir: usePlugins().dir ?? undefined,
-        mode: sentMode,
+        mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
       })
-      activeTurnId.value = finishedTurns.has(turnId) ? null : turnId
+      conv.activeTurnId = finishedTurns.has(turnId) ? null : turnId
     } catch (e) {
-      activeTurnId.value = null
-      push({ role: 'error', text: String(e) })
+      conv.activeTurnId = null
+      push(conv, { role: 'error', text: String(e) })
     }
-    return true
+  }
+
+  /** Send the oldest queued message of `conv`, if it's idle. */
+  async function sendNextQueued(conv: Conversation) {
+    if (conv.activeTurnId || blocker.value || !provider.value) return
+    const next = conv.queue.shift()
+    if (next) await dispatch(conv, next)
+  }
+
+  /** Send the chat's next queued message now (after a stop or an error left it waiting). */
+  const sendQueuedNow = () => sendNextQueued(current.value)
+
+  /** Take a message out of the queue; its text goes back in the message box. */
+  function unqueue(id: number) {
+    const conv = current.value
+    const item = conv.queue.find((q) => q.id === id)
+    if (!item) return
+    conv.queue = conv.queue.filter((q) => q.id !== id)
+    if (!draft.value) draft.value = item.text
+    draftRefs.value = [...draftRefs.value, ...item.refs]
+    draftAttachments.value = [...draftAttachments.value, ...item.files]
+    focusRequests.value++
+  }
+
+  /** Throw a queued message away. */
+  function dropQueued(id: number) {
+    current.value.queue = current.value.queue.filter((q) => q.id !== id)
+  }
+
+  function clearQueue() {
+    current.value.queue = []
+  }
+
+  /** A line of output from a slash command, shown in the chat but never sent to Claude. */
+  function addLocal(text: string, command?: string, pending = false) {
+    return push(current.value, { role: 'local', text, command, pending })
+  }
+
+  /** A quick question about this chat, answered without adding to it (`/btw`). */
+  async function askSide(question: string) {
+    if (!provider.value) throw new Error('the agent is not connected')
+    const conv = current.value
+    const picked = modelOption.value
+    return provider.value.sideQuestion(question, conv.sessionId, {
+      cwd: conv.folder ?? undefined,
+      model: picked && picked.value !== 'default' ? picked.value : undefined,
+    })
+  }
+
+  /** What `/usage` shows. */
+  async function usage(): Promise<UsageReport> {
+    if (!provider.value) throw new Error('the agent is not connected')
+    return provider.value.getUsage(cwdArg())
+  }
+
+  /** Claude Code's slash commands for the open folder. */
+  async function claudeCommands(): Promise<SlashCommandInfo[]> {
+    return provider.value ? provider.value.listCommands(cwdArg()) : []
+  }
+
+  /** Stop a task or sub-agent that's running in this chat's turn. */
+  async function stopTask(taskId: string) {
+    const turn = current.value.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.stopTask(turn, taskId)
   }
 
   async function stop() {
-    if (activeTurnId.value && activeTurnId.value !== 'pending') await provider.value?.abort(activeTurnId.value)
+    const turn = current.value.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.abort(turn)
+  }
+
+  /** Stop the reply of a chat that isn't on screen. */
+  async function stopChat(id: string) {
+    const turn = parked.value.find((c) => c.sessionId === id)?.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.abort(turn)
   }
 
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
@@ -534,6 +883,8 @@ export const useChat = defineStore('chat', () => {
 
   /** The folder to name in a request about chat `id`: its own (from the list), else the current one. */
   function folderArg(id: string) {
+    const live = everyConversation().find((c) => c.sessionId === id)
+    if (live) return live.folder ?? undefined
     const c = chats.value.find((x) => x.sessionId === id)
     return c ? (c.folder ?? undefined) : cwdArg()
   }
@@ -563,6 +914,7 @@ export const useChat = defineStore('chat', () => {
         return { id, role: 'user', text, refs: refs.length ? refs : undefined, attachments: item.attachments.length ? item.attachments : undefined }
       }
       if (item.kind === 'assistant') return { id, role: 'assistant', text: item.text }
+      if (item.kind === 'artifact') return { id, role: 'artifact', text: '', artifact: item.artifact }
       return { id, role: 'tool', text: '', tool: { id: item.toolUseId, name: item.name, summary: item.summary, status: item.isError ? 'error' : 'done' } }
     })
   }
@@ -588,8 +940,14 @@ export const useChat = defineStore('chat', () => {
    * that folder opened first, which the app does (see `openChatIn` in App.vue).
    */
   async function openChat(id: string) {
-    if (busy.value || openingChat.value || !provider.value) return false
-    if (id === sessionId.value) return true
+    if (openingChat.value || !provider.value) return false
+    if (id === current.value.sessionId) return true
+    // A chat that is still running (or finished while out of sight) is shown as it is.
+    const live = parked.value.find((c) => c.sessionId === id)
+    if (live) {
+      showConversation(live)
+      return true
+    }
     const listed = chats.value.find((c) => c.sessionId === id)
     if (listed && !isHere(listed.folder)) return false
     const generation = chatsGeneration
@@ -597,9 +955,10 @@ export const useChat = defineStore('chat', () => {
     try {
       const items = await provider.value.loadChat(id, cwdArg())
       if (generation !== chatsGeneration) return false // the folder changed meanwhile
-      messages.value = historyMessages(items)
-      sessionId.value = id
-      draftMode.value = null
+      const conv = blankConversation(projectRoot.value)
+      conv.messages = historyMessages(items)
+      conv.sessionId = id
+      showConversation(conv)
       chatsError.value = ''
       return true
     } catch (e) {
@@ -623,17 +982,15 @@ export const useChat = defineStore('chat', () => {
 
   /** Delete a past chat for good (Claude Code's transcript too). Not while it's replying. */
   async function deleteChat(id: string) {
-    if (!provider.value || (busy.value && id === sessionId.value)) return
+    if (!provider.value || everyConversation().some((c) => c.sessionId === id && c.activeTurnId)) return
     try {
       await provider.value.deleteChat(id, folderArg(id))
     } catch (e) {
       chatsError.value = `Couldn't delete that chat: ${errorText(e)}`
       return
     }
-    if (id === sessionId.value) {
-      messages.value = []
-      sessionId.value = null
-    }
+    parked.value = parked.value.filter((c) => c.sessionId !== id)
+    if (id === current.value.sessionId) showConversation(blankConversation(projectRoot.value))
     saveMode(id, undefined)
     await refreshChats()
   }
@@ -658,11 +1015,9 @@ export const useChat = defineStore('chat', () => {
     pluginRequestHandler = handler
   }
 
+  /** Start a fresh chat. One that is running keeps going in the background. */
   function newChat() {
-    if (busy.value) return
-    messages.value = []
-    sessionId.value = null
-    draftMode.value = null
+    showConversation(blankConversation(projectRoot.value))
   }
 
   /**
@@ -672,19 +1027,15 @@ export const useChat = defineStore('chat', () => {
    */
   async function setProject(root: string | null) {
     if (root === projectRoot.value) return
-    // A reply still running belongs to the old folder's chat: stop it and ignore its events.
-    const running = activeTurnId.value
-    if (running) staleTurns.add(running)
-    activeTurnId.value = null
+    // Chats still running in the old folder carry on in the background: only the chat on
+    // screen changes. (Their edits are held until their folder is open again.)
+    showConversation(blankConversation(root))
     projectRoot.value = root
-    messages.value = []
     draftRefs.value = []
-    sessionId.value = null
-    draftMode.value = null
     chatsGeneration++
     if (!allFolders.value) chats.value = [] // the all-folders list stays the same
     chatsError.value = ''
-    if (running && running !== 'pending') await provider.value?.abort(running)
+    releaseHeldFileEvents()
     await refreshChats()
   }
 
@@ -713,5 +1064,7 @@ export const useChat = defineStore('chat', () => {
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, onAgentEvent, setPluginRequestHandler,
+    liveStatus, liveElsewhere, stopChat,
+    activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

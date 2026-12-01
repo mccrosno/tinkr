@@ -2,13 +2,13 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
-  PermissionDecision, PluginAsk, PluginEdit, Question, TurnOutcome,
+  Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
 } from '@shared/protocol'
 
 export type {
-  Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
-  PermissionDecision, PluginAsk, PluginEdit, Question, TurnOutcome,
+  Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -37,13 +37,24 @@ export type AgentEvent =
   | { type: 'text'; turnId: string; text: string }
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
+  /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
+  | { type: 'backgroundTasks'; turnId: string; count: number }
+  /** Claude shows the user a picture or a small page. */
+  | { type: 'artifact'; turnId: string; artifact: Artifact }
+  /** A task or sub-agent changed: its whole state. */
+  | { type: 'task'; turnId: string; task: TaskInfo }
+  /** A step of a sub-agent's work, keyed by the tool call that started it. */
+  | { type: 'subagentStep'; turnId: string; toolUseId: string; step: StepUpdate }
+  /** Claude's thinking as it streams, and a token estimate of it. */
+  | { type: 'thinkingDelta'; turnId: string; text: string }
+  | { type: 'thinkingTokens'; turnId: string; tokens: number }
   /** An edit is about to change `path`; `before` is its text (null = new file). For review baselines. */
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; plan?: string; questions?: Question[] }
   | { type: 'permissionCancelled'; requestId: string }
-  /** The agent used a plugin tool (reload, status or inspect); answer with `respondToPluginRequest`. */
+  /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
   | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string }
   | { type: 'log'; message: string }
@@ -64,7 +75,7 @@ export interface AgentProvider {
   /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */
   respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
-  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean }): Promise<void>
+  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>
@@ -72,6 +83,14 @@ export interface AgentProvider {
   loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
+  /** Stop one background task or sub-agent of a running turn. */
+  stopTask(turnId: string, taskId: string): Promise<void>
+  /** The slash commands Claude Code offers for a folder (skills and commands of its own). */
+  listCommands(cwd?: string): Promise<SlashCommandInfo[]>
+  /** What `/usage` shows: the account's plan limits. */
+  getUsage(cwd?: string): Promise<UsageReport>
+  /** A quick question about a chat, answered without adding to it (`/btw`). */
+  sideQuestion(text: string, sessionId: string | null, options?: { cwd?: string; model?: string }): Promise<string>
   /** Restart the agent process (e.g. after installing or signing in to the CLI). */
   restart(): Promise<void>
 }

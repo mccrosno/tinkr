@@ -43,8 +43,13 @@ const SHIFT = 8
 /** A panel's box on screen, [x, y, width, height], or null if it isn't showing. */
 const box = (panel: string) =>
   js<number[] | null>(`(() => { const e = document.querySelector('[data-panel=${panel}]'); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round) })()`)
-/** Which panels share a group, e.g. [["chats","files"],["chat"]], visible groups only. */
-const groups = () => js<string[][]>(`${dock}.groups.filter(g => g.api.isVisible).map(g => g.panels.map(p => p.id))`)
+/** Which panels share a card, e.g. [["chats","files"],["chat"]], visible cards only. */
+const groups = () => js<string[][]>(`${dock}.view().cards.filter(c => !c.hidden).map(c => c.tabs)`)
+/** The card a panel is on, as an expression; undefined if it isn't in the layout. */
+const cardOf = (panel: string) => `${dock}.view().cards.find(c => c.tabs.includes('${panel}'))`
+const inLayout = (panel: string) => `${dock}.panelIds().includes('${panel}')`
+/** Make a panel a tab on another panel's card. */
+const stack = (panel: string, on: string) => `${dock}.drop({ panel: '${panel}' }, { to: 'tab', card: ${cardOf(on)}.id })`
 
 // The user's layouts (layouts.json, read at startup), to put back at the end.
 const layoutsFile = join(homedir(), '.config', 'tinkr', 'layouts.json')
@@ -57,7 +62,7 @@ await until('settings loaded', `window.__tinkr?.pinia._s.get('settings')?.loaded
 const savedRail = await js<string>(`JSON.stringify([${settings}.appValue('rail.pins', null), ${settings}.appValue('rail.collapsed', null)])`)
 /** Choose an item from the ⋯ menu of the card a panel is on. */
 async function panelMenu(panel: string, item: string) {
-  await js(`${dock}.getPanel('${panel}').group.element.querySelector('[data-testid=panel-menu]').click()`)
+  await click(`.tk-card:has(.tk-tab[data-tk-panel=${panel}]) [data-testid=panel-menu]`)
   const find = `[...document.querySelectorAll('.context-menu [role=menuitem]')].find(b => b.textContent.trim() === '${item}')`
   await until(`menu item ${item}`, `!!${find}`, 2000)
   await js(`${find}.click()`)
@@ -148,7 +153,7 @@ try {
   pass('Ctrl+Alt+1 returns to "Agent" as it was left')
 
   // 6. Hiding the editor (Ctrl+Shift+E) and showing it again keeps its size.
-  await js(`${dock}.getPanel('editor').group.api.setSize({ width: 333 })`)
+  await js(`${dock}.resizePanel('editor', 333)`)
   await sleep(200)
   const before = (await box('editor'))![2]
   await key('E', 'KeyE', 69, CTRL | SHIFT)
@@ -162,11 +167,11 @@ try {
 
   // 7. A panel sharing the chat's card is closed (not hidden, which would take the chat
   //    along) and comes back to that card. The card's menu then splits it off again.
-  const together = `${dock}.getPanel('editor')?.group === ${dock}.getPanel('chat').group`
-  await js(`${dock}.getPanel('editor').api.moveTo({ group: ${dock}.getPanel('chat').group })`)
+  const together = `${cardOf('editor')}?.tabs.includes('chat') === true`
+  await js(stack('editor', 'chat'))
   await until('stacked with chat', together)
   await key('E', 'KeyE', 69, CTRL | SHIFT)
-  await until('closed', `!${dock}.getPanel('editor') && ${layout}.visible.chat`)
+  await until('closed', `!${inLayout('editor')} && ${layout}.visible.chat`)
   await key('E', 'KeyE', 69, CTRL | SHIFT)
   await until('back on the card', `${together} && ${layout}.shown.editor`)
   if (!(await js<boolean>(`document.querySelector('[data-panel=editor] .cm-content').innerText.includes('one')`))) throw new Error('editor content lost')
@@ -186,17 +191,17 @@ try {
   await key('`', 'Backquote', 192, CTRL)
   if (!(await js<boolean>(`${layout}.shown.terminal`))) await key('`', 'Backquote', 192, CTRL)
   await until('terminal in front', `${layout}.shown.terminal`)
-  await js(`${layout}.show('console'); ${dock}.getPanel('console').api.moveTo({ group: ${dock}.getPanel('terminal').group }); ${dock}.getPanel('terminal').api.setActive()`)
-  await until('stacked', `${layout}.shown.terminal && ${dock}.getPanel('console').group === ${dock}.getPanel('terminal').group`)
+  await js(`${layout}.show('console'); ${stack('console', 'terminal')}; ${layout}.show('terminal')`)
+  await until('stacked', `${layout}.shown.terminal && ${cardOf('console')}?.tabs.includes('terminal') === true`)
   await key('`', 'Backquote', 192, CTRL)
-  await until('card hidden', `!${layout}.visible.terminal && !${layout}.visible.console && !!${dock}.getPanel('terminal')`)
+  await until('card hidden', `!${layout}.visible.terminal && !${layout}.visible.console && ${inLayout('terminal')}`)
   await js(`${layout}.close('console')`)
   pass('Ctrl+` hides the terminal card, including the tab stacked on it')
 
   // The chat closes like any panel, and comes back from the rail where it was, draft and all.
   const chatBefore = (await box('chat'))!
   await panelMenu('chat', 'Close panel')
-  await until('chat closed', `!${dock}.getPanel('chat') && ${layout}.state('chat') === 'closed'`)
+  await until('chat closed', `!${inLayout('chat')} && ${layout}.state('chat') === 'closed'`)
   await click('.rail [data-pin=chat]')
   await until('chat back', `${layout}.shown.chat`)
   await sleep(200)
@@ -209,18 +214,20 @@ try {
   await until('chat shown again', `${layout}.shown.chat`)
   pass('the chat can be closed; its rail icon brings it back in place, and hides and shows it')
 
-  // Dragging a tab onto the rail pins its panel. The drag events are dispatched in the
-  // page: dockview notes what's being dragged on `dragstart`, and the rail reads that.
+  // Dragging a tab onto the rail pins its panel. The pointer events go to the page over
+  // CDP, so the real mouse isn't touched.
   await js(`${layout}.show('plugins')`)
   await until('plugins shown', `${layout}.shown.plugins`)
-  await js(`(() => {
-    const panel = ${dock}.getPanel('plugins')
-    const tab = panel.group.element.querySelectorAll('.dv-tab')[panel.group.panels.indexOf(panel)]
-    const dataTransfer = new DataTransfer()
-    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }))
-    const rail = document.querySelector('.rail')
-    fire(tab, 'dragstart'); fire(rail, 'dragover'); fire(rail, 'drop'); fire(tab, 'dragend')
-  })()`)
+  const middle = (selector: string) =>
+    js<{ x: number; y: number }>(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })()`)
+  const from = await middle('.tk-tab[data-tk-panel=plugins] span')
+  const to = await middle('.rail')
+  const mouse = (type: string, at: { x: number; y: number }, buttons: number) =>
+    cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons, clickCount: 1 })
+  await mouse('mousePressed', from, 1)
+  await mouse('mouseMoved', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, 1)
+  await mouse('mouseMoved', to, 1)
+  await mouse('mouseReleased', to, 0)
   await until('pinned by dragging', `!!document.querySelector('.rail [data-pin=plugins]')`, 3000)
   await js(`${rail}.unpin('plugins'); ${layout}.close('plugins')`)
   pass('dragging a tab onto the rail pins the panel')
@@ -241,8 +248,8 @@ try {
   pass('"All panels" pins and unpins; the rail collapses (its agent dot moves to the title bar) and returns')
 
   // With nothing on screen the dock says so; "New chat" there brings the chat back.
-  await js(`for (const id of ${dock}.panels.map(p => p.id)) ${layout}.close(id)`)
-  await until('empty dock', `!!document.querySelector('[data-testid=empty-dock]') && ${dock}.panels.length === 0`, 3000)
+  await js(`for (const id of ${dock}.panelIds()) ${layout}.close(id)`)
+  await until('empty dock', `!!document.querySelector('[data-testid=empty-dock]') && ${dock}.panelIds().length === 0`, 3000)
   await click('[data-empty=all-panels]')
   await until('panel list from the empty dock', `!!document.querySelector('.panel-list [data-panel-item=chat]')`, 2000)
   await click('[data-empty=all-panels]')
@@ -265,17 +272,17 @@ try {
   if ((await js<string | null>(`${layout}.presetForKey(3)`)) !== customId) throw new Error('new preset is not Ctrl+Alt+3')
   if (!(await js<boolean>(`document.querySelector('[data-testid=layout-menu]').title.includes('E2E focus')`))) throw new Error('menu button not updated')
   // Rearrange, then reload: the preset is still active and as it was left.
-  const chatsWidth = () => js<number>(`Math.round(${dock}.getPanel('chats').group.api.width)`)
-  await js(`${dock}.getPanel('chats').group.api.setSize({ width: 300 })`)
+  const chatsWidth = () => js<number>(`${cardOf('chats')}.box.width`)
+  await js(`${dock}.resizePanel('chats', 300)`)
   await sleep(600) // past the save delay
-  const widened = await chatsWidth() // 300 less the card's share of the gaps
+  const widened = await chatsWidth()
   await js(`location.reload()`)
   await sleep(1500)
   await until('reloaded', `!!${dock} && !!document.querySelector("[data-panel=chat] .chat")`, 30_000)
   if ((await js<string>(`${layout}.activeId`)) !== customId) throw new Error('active preset not remembered')
   const width = await chatsWidth()
-  if (Math.abs(width - widened) > 0.5) throw new Error(`arrangement not restored after reload: ${widened} -> ${width}`)
-  // Restoring again and again must not shave pixels off (see src/layout/gap.ts).
+  if (width !== widened) throw new Error(`arrangement not restored after reload: ${widened} -> ${width}`)
+  // Restoring again and again must not shave pixels off.
   for (let i = 0; i < 4; i++) await js(`${layout}.switchTo('agent'); ${layout}.switchTo(${JSON.stringify(customId)})`)
   await sleep(200)
   if (Math.abs((await chatsWidth()) - widened) > 1) throw new Error(`sizes drift: ${widened} -> ${await chatsWidth()}`)

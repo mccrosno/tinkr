@@ -9,6 +9,8 @@ import { useReview } from '../stores/review'
 const review = useReview()
 const editor = useEditor()
 const expanded = ref(true)
+/** Where the file's name starts in its path. */
+const nameStart = (path: string) => path.lastIndexOf('/') + 1
 
 async function rejectAll() {
   const ok = await ask(`Undo Claude's changes to ${review.count} file(s)? Files Claude created will be deleted.`, {
@@ -30,14 +32,15 @@ async function rejectAll() {
         </button>
         <span class="stat add">+{{ review.totals.added }}</span>
         <span class="stat del">−{{ review.totals.removed }}</span>
-        <span class="spacer" />
-        <button class="tk-button" @click="review.acceptAll()">Accept all</button>
-        <button class="tk-button" @click="rejectAll">Reject all</button>
+        <span class="all">
+          <button class="tk-button" @click="review.acceptAll()">Accept all</button>
+          <button class="tk-button" @click="rejectAll">Reject all</button>
+        </span>
       </header>
       <ul v-if="expanded">
         <li v-for="f in review.files" :key="f.path" :data-path="f.path">
           <button class="file" :title="f.path" @click="editor.open(f.path)">
-            {{ f.relPath }}<span v-if="f.baseline === null" class="tag">new</span><span v-if="f.current === null" class="tag">deleted</span>
+            <span class="dir">{{ f.relPath.slice(0, nameStart(f.relPath)) }}</span><span class="base">{{ f.relPath.slice(nameStart(f.relPath)) }}</span><span v-if="f.baseline === null" class="tag">new</span><span v-if="f.current === null" class="tag">deleted</span>
           </button>
           <span class="stat add">+{{ f.added }}</span>
           <span class="stat del">−{{ f.removed }}</span>
@@ -53,18 +56,24 @@ async function rejectAll() {
 .changes { border-top: 1px solid var(--tk-border); font-size: 13px; padding: 6px 0; margin-bottom: 8px; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
 header, li { display: flex; align-items: center; gap: 8px; }
-header .tk-button { padding: 1px 10px; font-size: 12.5px; white-space: nowrap; }
-.toggle { border: 0; background: none; padding: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* In a narrow card "Accept all" and "Reject all" move below the count. */
+header { flex-wrap: wrap; row-gap: 4px; }
+header .tk-button { padding: 1px 10px; font-size: 12.5px; }
+.toggle { border: 0; background: none; padding: 0; font-weight: 600; white-space: nowrap; }
+.all { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .stat { white-space: nowrap; }
-.spacer { flex: 1; }
 .stat { font-family: var(--tk-font-mono); font-size: 12px; }
 .add { color: var(--tk-ok); }
 .del { color: var(--tk-danger); }
 ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 160px; overflow-y: auto; }
 li { padding: 1px 0 1px 16px; }
-.file { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0; font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file { display: flex; align-items: center; flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0; font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; white-space: nowrap; }
 .file:hover { text-decoration: underline; }
-.tag { margin-left: 6px; padding: 0 4px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-family: var(--tk-font); font-size: 11px; }
+/* The folders are cut short long before the file's name is. */
+.dir, .base { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dir { flex: 0 1000 auto; }
+.base { flex: none; max-width: 100%; }
+.tag { flex: none; margin-left: 6px; padding: 0 4px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-family: var(--tk-font); font-size: 11px; }
 .icon { border: 0; background: none; padding: 0 4px; font-size: 13px; color: var(--tk-text-muted); }
 .icon.ok:hover { color: var(--tk-ok); }
 .icon.bad:hover { color: var(--tk-danger); }

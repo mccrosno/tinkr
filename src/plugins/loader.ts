@@ -373,6 +373,20 @@ export class PluginLoader {
     })
   }
 
+  /**
+   * Turn a plugin on for Claude (`set_plugin_enabled`). Unlike the Plugins panel, where
+   * the user has the plugin and what it asks for in front of them, one whose permissions
+   * they never agreed to gets the approval dialog.
+   */
+  turnOn(name: string) {
+    const settings = useSettings()
+    if (this.registry.safeMode) this.tried.add(name)
+    if (settings.approvedPermissions(name) !== undefined) settings.setApproval(name, true)
+    else settings.clearApproval(name)
+    // `discover` (inside) asks about a plugin with no answer, or one asking for more.
+    return this.reload(name)
+  }
+
   /** Changed paths under the plugins folder: reload (or load, or unload) each plugin they belong to. */
   private onDiskChange(paths: string[]) {
     for (const l of this.fileListeners) l(paths)

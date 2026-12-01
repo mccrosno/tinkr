@@ -87,6 +87,8 @@ export const prefs = {
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
   showCost: flag('chat.showCost', true),
+  /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */
+  progressDetail: flag('chat.progressDetail', true),
   autoPluginEdits: flag('chat.autoPluginEdits', false),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),

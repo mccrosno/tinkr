@@ -1,19 +1,20 @@
 <script setup lang="ts">
-// The docking area (dockview): every panel is a tab you can drag to split or stack it,
-// and every group of tabs is a rounded card. This component provides the dock itself:
-// a PanelHost per panel (where the panel's content is moved in), the tab pills, the
-// header menu, Tinkr's colors, and the message shown when nothing is on screen.
-// Panels come from the plugin registry; presets from the layout store.
-import { computed, watch } from 'vue'
-import { DockviewVue, type DockviewApi, type DockviewReadyEvent, type DockviewTheme } from 'dockview-vue'
-import 'dockview-vue/dist/styles/dockview.css'
-import { BUILT_IN_PANELS, Dock } from '../layout/dock'
+// The docking area. The arrangement lives in `Dock` (layout/dock.ts); this component
+// draws what it says: each card at its box, with its tabs, menu and panels, and a "sash"
+// in every gap to drag. It also turns pointer movements into the dock's operations:
+// dragging a tab (or a card by its header) elsewhere, and resizing. Styles are in
+// styles/dock.css. Panels come from the plugin registry; presets from the layout store.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Dock, type CardView, type DockView } from '../layout/dock'
+import { overPinTarget } from '../layout/drag'
+import { dropAt, type Box, type Sash } from '../layout/geometry'
 import { paintPanels } from '../layout/panelColors'
-import { stampCard } from '../layout/cardParts'
+import type { DragSource, DropTarget } from '../layout/tree'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
 import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
+import { useRail } from '../stores/rail'
 import EmptyDock from './EmptyDock.vue'
 import PanelHost from './PanelHost.vue'
 import PanelMenu from './PanelMenu.vue'
@@ -22,113 +23,310 @@ import PanelTab from './PanelTab.vue'
 const layout = useLayout()
 const plugins = usePlugins()
 const appearance = useAppearance()
+const rail = useRail()
 
-/** Dockview's colors come from CSS variables; `dockview-theme-tinkr` maps them to Tinkr's tokens (dock.css). */
-const theme = computed<DockviewTheme>(() => ({
-  name: 'tinkr',
-  className: 'dockview-theme-tinkr',
-  gap: appearance.gap,
-  // The drop preview covers the whole card, header included.
-  dndOverlayMounting: 'absolute',
-  dndPanelOverlay: 'group',
-}))
+const root = ref<HTMLElement>()
+const view = shallowRef<DockView>({ cards: [], sashes: [] })
 
-async function onReady(e: DockviewReadyEvent) {
+const dock = new Dock(
+  (id) => {
+    const p = plugins.panels.get(id)
+    return p && { location: p.location }
+  },
+  () => appearance.gap,
+)
+const draw = () => (view.value = dock.view())
+dock.onChange(draw)
+watch(() => appearance.gap, draw)
+
+// Cards are drawn in the order they were made, however they're arranged: moving an
+// element in the page would reset the scrolling inside it.
+const cards = computed(() => [...view.value.cards].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })))
+
+const place = (box: Box) => ({ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` })
+const titleOf = (panel: string) => plugins.panels.get(panel)?.title ?? panel
+
+let observer: ResizeObserver | null = null
+function measure() {
+  const el = root.value
+  if (!el) return
+  dock.setArea(el.clientWidth, el.clientHeight)
+  draw()
+}
+
+onMounted(async () => {
+  observer = new ResizeObserver(measure)
+  observer.observe(root.value!)
+  measure()
   // Dev only: the e2e scripts inspect the layout.
-  if (import.meta.env.DEV) Object.assign(window, { __tinkrDock: e.api })
+  if (import.meta.env.DEV) Object.assign(window, { __tinkrDock: dock })
   // Lay out the saved arrangement once the panels it mentions are registered.
   await pluginsReady()
-  layout.attach(
-    new Dock(
-      e.api,
-      (id) => {
-        const p = plugins.panels.get(id)
-        return p && { title: p.title, location: p.location }
-      },
-      () => appearance.gap,
-    ),
-  )
-  // Dockview takes a new gap from the theme but only uses it at its next layout.
-  // `post`: after the new theme has reached it and the room around it has changed.
-  watch(() => appearance.gap, () => e.api.layout(e.api.width, e.api.height, true), { flush: 'post' })
-  keepTitles(e.api)
-  keepColors(e.api)
-  keepParts(e.api)
+  layout.attach(dock)
   await askAboutNewPlugins()
-}
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  endGesture?.()
+})
 
-/** Dockview builds the cards, headers and tabs, so their part names are put on here. */
-function keepParts(api: DockviewApi) {
-  let waiting = false
-  const stamp = () => {
-    waiting = false
-    for (const g of api.groups) stampCard(g.element, g.activePanel?.id)
-  }
-  // After dockview and the tab components have drawn what changed.
-  const soon = () => {
-    if (waiting) return
-    waiting = true
-    requestAnimationFrame(stamp)
-  }
-  api.onDidLayoutChange(soon)
-  api.onDidActivePanelChange(soon)
-  api.onDidAddPanel(soon)
-  soon()
-}
+// --- Panel colors -----------------------------------------------------------
 
 /** Panels with their own amount of see-through keep their colors as they move (layout/panelColors.ts). */
-function keepColors(api: DockviewApi) {
-  const paint = () =>
-    paintPanels(
-      appearance.panelColors,
-      plugins.panels.values(),
-      api.groups.map((g) => ({ front: g.activePanel?.id, el: g.element })),
-    )
-  api.onDidLayoutChange(paint)
-  api.onDidActivePanelChange(paint)
-  // `sync`: colors are on before anything that copies them (the terminal) hears of a change.
-  watch([() => appearance.panelColors, () => [...plugins.panels.keys()].join()], paint, { immediate: true, flush: 'sync' })
+function paint() {
+  const onScreen = [...(root.value?.querySelectorAll<HTMLElement>('.tk-card') ?? [])]
+  paintPanels(
+    appearance.panelColors,
+    plugins.panels.values(),
+    onScreen.map((el) => ({ front: el.dataset.tkPanel, el })),
+  )
+}
+// `sync`: colors are on before anything that copies them (the terminal) hears of a change.
+watch([() => appearance.panelColors, () => [...plugins.panels.keys()].join()], paint, { immediate: true, flush: 'sync' })
+watch(view, paint, { flush: 'post' })
+
+/** A card with more tabs than fit scrolls its header to the one in front. */
+watch(
+  view,
+  () => {
+    for (const tab of root.value?.querySelectorAll<HTMLElement>('.tk-tab[data-tk-state=active]') ?? []) {
+      const row = tab.parentElement!
+      const from = tab.offsetLeft - row.offsetLeft
+      if (from < row.scrollLeft) row.scrollLeft = from
+      else if (from + tab.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = from + tab.offsetWidth - row.clientWidth
+    }
+  },
+  { flush: 'post' },
+)
+function scrollTabs(e: WheelEvent) {
+  ;(e.currentTarget as HTMLElement).scrollLeft += e.deltaY
 }
 
-/** A panel's `ctx.setTitle` renames its tab (dockview keeps the title for its saved layouts). */
-function keepTitles(api: DockviewApi) {
-  watch(
-    () => [...plugins.panels.values()].map((p) => [p.id, p.title] as const),
-    (titles) => {
-      for (const [id, title] of titles) {
-        const panel = api.getPanel(id)
-        if (panel && panel.title !== title) panel.api.setTitle(title)
+// --- Pointer gestures ---------------------------------------------------------
+
+/** Ends the drag or resize under way. */
+let endGesture: (() => void) | null = null
+
+/** Follow the pointer until the button is let go, Escape is pressed or the window loses focus. */
+function follow(handlers: { move: (e: PointerEvent) => void; up?: (e: PointerEvent) => void; cancel?: () => void }) {
+  endGesture?.()
+  const move = (e: PointerEvent) => {
+    // The button was let go somewhere we didn't hear about it.
+    if (e.buttons === 0) cancel()
+    else handlers.move(e)
+  }
+  const up = (e: PointerEvent) => {
+    end()
+    handlers.up?.(e)
+  }
+  const cancel = () => {
+    end()
+    handlers.cancel?.()
+  }
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    cancel()
+  }
+  function end() {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', cancel)
+    window.removeEventListener('keydown', key, true)
+    window.removeEventListener('blur', cancel)
+    document.body.style.cursor = ''
+    document.documentElement.classList.remove('tk-gesture')
+    dragging.value = null
+    resizing.value = ''
+    overPinTarget.value = false
+    endGesture = null
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', cancel)
+  window.addEventListener('keydown', key, true)
+  window.addEventListener('blur', cancel)
+  // While it lasts, frames in panels don't swallow the pointer (dock.css).
+  document.documentElement.classList.add('tk-gesture')
+  endGesture = cancel
+}
+
+// --- Dragging tabs and cards ----------------------------------------------------
+
+/** The pointer has to move this far (px) before a press becomes a drag. */
+const DRAG_START = 5
+
+interface Drag {
+  title: string
+  x: number
+  y: number
+  /** Where it would end up. */
+  preview: Box | null
+  /** Where among a card's tabs it would go. */
+  line: Box | null
+}
+const dragging = ref<Drag | null>(null)
+
+/** What a drop at the pointer would do: pin the panel, or move it; null for nothing. */
+function targetAt(e: PointerEvent, source: DragSource): { pin: string } | { target: DropTarget; line: Box | null } | null {
+  const under = document.elementFromPoint(e.clientX, e.clientY)
+  if ('panel' in source && under?.closest('[data-pin-target]')) return { pin: source.panel }
+  const el = root.value!
+  if (!under || !el.contains(under)) return null
+  const bounds = el.getBoundingClientRect()
+  const x = e.clientX - bounds.left
+  const y = e.clientY - bounds.top
+  // Over a card's header: among its tabs. (The very top of the dock is still its edge.)
+  const header = under.closest<HTMLElement>('.tk-card-header')
+  if (header && y > 4) {
+    const tabs = [...header.querySelectorAll<HTMLElement>('.tk-tab')].map((t) => t.getBoundingClientRect())
+    const found = tabs.findIndex((t) => e.clientX < t.left + t.width / 2)
+    const index = found < 0 ? tabs.length : found
+    const next = tabs[index]
+    const at = next ? next.left : tabs.at(-1)!.right
+    const box = tabs[Math.min(index, tabs.length - 1)]
+    return {
+      target: { to: 'tab', card: header.parentElement!.dataset.card!, index },
+      line: { x: at - bounds.left - 1, y: box.top - bounds.top, width: 2, height: box.height },
+    }
+  }
+  const onScreen = view.value.cards.filter((c) => !c.hidden)
+  const target = dropAt(x, y, bounds.width, bounds.height, onScreen)
+  return target && { target, line: null }
+}
+
+function startDrag(e: PointerEvent, source: DragSource, title: string) {
+  const from = { x: e.clientX, y: e.clientY }
+  let started = false
+  follow({
+    move(e) {
+      if (!started && Math.hypot(e.clientX - from.x, e.clientY - from.y) < DRAG_START) return
+      started = true
+      document.body.style.cursor = 'grabbing'
+      const found = targetAt(e, source)
+      overPinTarget.value = !!found && 'pin' in found
+      let preview: Box | null = null
+      let line: Box | null = null
+      if (found && 'target' in found) {
+        const box = dock.preview(source, found.target)
+        // Among tabs, a line says where; elsewhere the box it would fill.
+        if (box && found.line) line = found.line
+        else preview = box
       }
+      dragging.value = { title, x: e.clientX, y: e.clientY, preview, line }
     },
-    { immediate: true },
-  )
+    up(e) {
+      if (!started) return
+      const found = targetAt(e, source)
+      if (found && 'pin' in found) rail.pin(found.pin)
+      else if (found) dock.drop(source, found.target)
+    },
+  })
+}
+
+/**
+ * A press that may become a drag. Preventing the default stops text being selected, and
+ * also stops focus moving, so take it away by hand (a rename box saves when it loses it).
+ */
+function hold(e: PointerEvent) {
+  e.preventDefault()
+  ;(document.activeElement as HTMLElement | null)?.blur()
+}
+
+function pressTab(e: PointerEvent, panel: string) {
+  if (e.button !== 0) return
+  hold(e)
+  layout.show(panel)
+  startDrag(e, { panel }, titleOf(panel))
+}
+
+/** The header's empty room drags the whole card. */
+function pressHeader(e: PointerEvent, card: CardView) {
+  if (e.button !== 0 || (e.target as Element).closest('.tk-tab, button')) return
+  hold(e)
+  startDrag(e, { card: card.id }, card.tabs.map(titleOf).join(', '))
+}
+
+// --- Resizing ---------------------------------------------------------------------
+
+/** How far (px) an arrow key moves a sash; with Shift, the larger. */
+const KEY_STEP = 10
+const KEY_STEP_LARGE = 50
+const resizing = ref('')
+const sashKey = (s: Sash) => `${s.row}:${s.index}`
+
+function pressSash(e: PointerEvent, sash: Sash) {
+  if (e.button !== 0) return
+  e.preventDefault()
+  const at = (e: PointerEvent) => (sash.direction === 'row' ? e.clientX : e.clientY)
+  const from = at(e)
+  const resize = dock.resizer(sash.row, sash.index)
+  follow({ move: (e) => resize(at(e) - from) })
+  resizing.value = sashKey(sash)
+  document.body.style.cursor = sash.direction === 'row' ? 'col-resize' : 'row-resize'
+}
+
+function keySash(e: KeyboardEvent, sash: Sash) {
+  const [back, forward] = sash.direction === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+  if (e.key !== back && e.key !== forward) return
+  e.preventDefault()
+  const step = e.shiftKey ? KEY_STEP_LARGE : KEY_STEP
+  dock.resizer(sash.row, sash.index)(e.key === forward ? step : -step)
 }
 </script>
 
 <template>
-  <!-- The wrapper carries the size: DockviewVue doesn't pass `class` through to its element. -->
-  <div class="dock" data-tk-part="dock">
-    <DockviewVue class="dock-inner" :theme="theme" @ready="onReady">
-      <!-- Every panel is a "host" component; its id is in params. -->
-      <template #panel-host="props">
-        <PanelHost :panel="props.params?.params?.panel ?? props.params?.panel ?? props.api?.id" />
-      </template>
-      <!-- Layouts saved before Milestone 7 named the component after the panel. -->
-      <template v-for="id in BUILT_IN_PANELS" :key="id" #[`panel-${id}`]>
-        <PanelHost :panel="id" />
-      </template>
-      <template #defaultTab="props">
-        <PanelTab :panel="props.api.id" :fallback="props.api.title" />
-      </template>
-      <template #rightHeaderActions="props">
-        <PanelMenu :group="props.group" />
-      </template>
-    </DockviewVue>
+  <div ref="root" class="tk-dock" data-tk-part="dock">
+    <section
+      v-for="c in cards"
+      v-show="!c.hidden"
+      :key="c.id"
+      class="tk-card"
+      :data-card="c.id"
+      data-tk-part="card"
+      :data-tk-panel="c.front"
+      :style="place(c.box)"
+      @pointerdown.capture="dock.focus(c.id)"
+      @focusin="dock.focus(c.id)"
+    >
+      <header class="tk-card-header" data-tk-part="card.header" @pointerdown="pressHeader($event, c)">
+        <div class="tk-tabs" role="tablist" @wheel.passive="scrollTabs">
+          <PanelTab
+            v-for="id in c.tabs"
+            :key="id"
+            :panel="id"
+            :active="id === c.front"
+            @pointerdown="pressTab($event, id)"
+            @keydown.self.enter.prevent="layout.show(id)"
+            @keydown.self.space.prevent="layout.show(id)"
+          />
+        </div>
+        <PanelMenu :card="c" />
+      </header>
+      <div class="tk-card-body">
+        <PanelHost v-for="id in c.tabs" v-show="id === c.front" :key="id" :panel="id" />
+      </div>
+    </section>
+    <div
+      v-for="s in view.sashes"
+      :key="sashKey(s)"
+      class="tk-sash"
+      :class="[s.direction, { active: resizing === sashKey(s) }]"
+      :style="place(s.box)"
+      role="separator"
+      tabindex="0"
+      aria-label="Resize panels"
+      :aria-orientation="s.direction === 'row' ? 'vertical' : 'horizontal'"
+      @pointerdown="pressSash($event, s)"
+      @keydown="keySash($event, s)"
+    />
+    <div v-if="dragging?.preview" class="tk-drop-preview" :style="place(dragging.preview)" />
+    <div v-if="dragging?.line" class="tk-drop-line" :style="place(dragging.line)" />
     <EmptyDock v-if="layout.empty" />
+    <Teleport to="body">
+      <!-- Beside the pointer, so it never hides what's under it. -->
+      <div v-if="dragging" class="tk-drag-label" :style="{ left: `${dragging.x + 14}px`, top: `${dragging.y + 12}px` }">{{ dragging.title }}</div>
+    </Teleport>
   </div>
 </template>
-
-<style scoped>
-.dock { position: relative; height: 100%; }
-.dock > :deep(*) { height: 100%; }
-</style>

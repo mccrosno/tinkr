@@ -12,6 +12,8 @@ import { askClaudeToCreate } from '../plugins/chatRequests'
 import { SAFE_MODE_KEYS, toggleSafeMode } from '../plugins/safeMode'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
+import { registerSlashCommands } from './slash'
+import { refreshClaudeCommands } from '../app/composer'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -83,6 +85,17 @@ function activate(api: TinkrApi) {
   watch(
     () => ws.root,
     (root) => chat.setProject(root),
+  )
+
+  // --- Slash commands ---------------------------------------------------------------
+  registerSlashCommands(api)
+  // Claude Code's skills depend on the folder, and can only be asked for once Claude Code is usable.
+  watch(
+    () => [chat.blocker === null, chat.projectRoot] as const,
+    ([ready]) => {
+      if (ready) void refreshClaudeCommands()
+    },
+    { immediate: true },
   )
 
   const sidebarShown = () => !!(layout.visible.chats || layout.visible.files)

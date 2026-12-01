@@ -2,9 +2,11 @@
 // The bottom panel: a tab per terminal, plus new/close/hide buttons. Every tab's view
 // stays mounted (hidden with v-show), so switching tabs or hiding the panel keeps
 // each shell's screen and scrollback.
+import { UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
+import AppIcon from './AppIcon.vue'
 import TerminalView from './TerminalView.vue'
 
 const term = useTerminal()
@@ -38,7 +40,9 @@ function newTerminal() {
       </div>
       <button class="icon" title="New terminal" aria-label="New terminal" @click="newTerminal">+</button>
       <span class="spacer" />
-      <button class="icon" :title="keys.hint('Hide terminal', 'terminal.toggle')" aria-label="Hide terminal" @click="term.visible = false">⌄</button>
+      <button class="icon" :title="keys.hint('Hide terminal', 'terminal.toggle')" aria-label="Hide terminal" @click="term.visible = false">
+        <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="16" />
+      </button>
     </header>
     <div class="views">
       <template v-for="t in term.tabs" :key="t.key">
@@ -54,12 +58,13 @@ function newTerminal() {
 <style scoped>
 .terminal-panel { display: flex; flex-direction: column; min-height: 0; }
 .bar { display: flex; align-items: stretch; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: 12.5px; }
-.tabs { display: flex; min-width: 0; overflow-x: auto; }
+.tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--tk-border) transparent; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; color: var(--tk-text-muted); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tab[aria-selected='true'] { color: var(--tk-text); border-bottom-color: var(--tk-accent); }
 .badge { font-size: 11px; padding: 0 5px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); }
 .badge.bad { color: var(--tk-danger); background: var(--tk-danger-bg); }
 .close, .icon { background: none; border: 0; padding: 0 5px; color: var(--tk-text-muted); line-height: 1; font-size: 15px; }
+.icon { display: inline-flex; align-items: center; }
 .close:hover, .icon:hover { color: var(--tk-text); }
 .spacer { flex: 1; }
 .views { flex: 1; min-height: 0; }

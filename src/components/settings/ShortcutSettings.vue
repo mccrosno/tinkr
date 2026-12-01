@@ -116,6 +116,8 @@ function take() {
 
 <style scoped>
 .tools { display: flex; gap: 8px; padding: 9px 12px 0; }
+/* The search box gives up room, not the button. */
+.tools .tk-button { flex: none; }
 .tools input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .hint { margin: 6px 12px 8px; color: var(--tk-text-muted); font-size: 12px; }
 ul { list-style: none; margin: 0; padding: 0; }

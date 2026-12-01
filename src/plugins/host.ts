@@ -1,7 +1,7 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
-// registers is tracked so unloading removes it, and the "agent", "fs", "pty", "ui" and
-// "run:<program>" parts only work if plugin.json asks for them.
+// registers is tracked so unloading removes it, and the "agent", "fs", "pty",
+// "pty:startup", "ui" and "run:<program>" parts only work if plugin.json asks for them.
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
@@ -13,15 +13,17 @@ import { useNotifications } from '../stores/notifications'
 import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
-import { useTerminal } from '../stores/terminal'
+import { useSlash } from '../stores/slash'
+import { useTerminal, type StartedTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { Disposable, Permission, PluginManifest, ProgramsApi, SettingsApi, TinkrApi } from './api'
+import type { Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi } from './api'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
+import { startupEnv, startupScript } from './terminalStartup'
 
 /** What `createApi` needs to know about the plugin. */
 export interface PluginIdentity {
@@ -160,12 +162,61 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     warn: log('warn'),
   }
 
+  const listPlugins = (): PluginInfo[] =>
+    registry.plugins.map(({ name, manifest, builtIn, state }) => {
+      // plugin.json is written by hand: pass on only text.
+      const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
+      const version = text(manifest.version)
+      const description = text(manifest.description)
+      return { name, displayName: text(manifest.displayName) ?? name, ...(version ? { version } : {}), ...(description ? { description } : {}), builtIn, state }
+    })
+
+  const terminalHandle = ({ key, cwd, shell }: StartedTerminal): TerminalHandle => ({
+    id: key,
+    cwd,
+    shell,
+    async sendText(text) {
+      const t = useTerminal()
+      if (!t.isRunning(key)) throw new Error('that terminal has been closed, or its shell has exited')
+      t.write(key, text)
+    },
+  })
+
+  /** A theme handle that does nothing, for calls made after unload. */
+  const noTheme: ThemeHandle = { ...nothing, set: () => {} }
+
   const api: TinkrApi = {
     version: 1,
     plugin: { name: plugin.name, dir: plugin.dir, manifest: plugin.manifest, url: fileUrl },
 
     panels: {
       register: (def) => register(() => registry.registerPanel(plugin.name, fullId(def.id), def, fileUrl)),
+    },
+
+    slashCommands: {
+      register(def) {
+        if (def.prompt && !plugin.builtIn && !granted.has('agent')) {
+          throw new Error(`a slash command with "prompt" sends to Claude: it needs "agent" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        const run = def.run
+        const wrapped = {
+          ...def,
+          // The error goes to the chat (the command's output) and, from here, to the Console under the plugin's name.
+          ...(run
+            ? {
+                run: async (args: string, ctx: SlashContext) => {
+                  try {
+                    return await run.call(def, args, ctx)
+                  } catch (e) {
+                    log('error')(`slash command "/${def.name}" failed:`, e)
+                    throw e
+                  }
+                },
+              }
+            : {}),
+        }
+        return register(() => useSlash().register(plugin.name, plugin.builtIn, wrapped))
+      },
     },
 
     commands: {
@@ -185,7 +236,18 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     },
 
     themes: {
-      register: (def) => register(() => registry.registerTheme(plugin.name, fullId(def.id), def, fileUrl)),
+      register(def) {
+        const handle = track(() => registry.registerTheme(plugin.name, fullId(def.id), def, fileUrl), noTheme)
+        return {
+          dispose: () => handle.dispose(),
+          set(next) {
+            if (next.id !== def.id) throw new Error(`set() can't change a theme's id (from "${def.id}" to "${next.id}"); register another theme`)
+            handle.set(next)
+          },
+        }
+      },
+      // Safe mode shows the System theme whatever is chosen.
+      current: () => (registry.safeMode ? 'system' : useAppearance().theme.id),
       override: (tokens) => track(() => usePluginStyles().addOverride(plugin.name, tokens), { ...nothing, set: () => {} }),
       token: (name) => cssColor(tokenName(name)),
       // The appearance store's `revision` grows after each time the look is applied.
@@ -245,18 +307,45 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
       },
     }),
 
-    terminal: needs('pty', 'terminal', {
-      async create() {
-        const root = useWorkspace().root
-        if (!root) throw new Error('no folder is open')
-        useTerminal().create(root)
-      },
-      async sendText(text: string) {
-        const t = useTerminal()
-        if (t.activeKey === null) throw new Error('no terminal is open')
-        t.write(t.activeKey, text)
-      },
-    }),
+    terminal: {
+      ...needs('pty', 'terminal', {
+        async create() {
+          const root = useWorkspace().root
+          if (!root) throw new Error('no folder is open')
+          const t = useTerminal()
+          return terminalHandle(await t.whenStarted(t.create(root)))
+        },
+        async sendText(text: string) {
+          const t = useTerminal()
+          if (t.activeKey === null) throw new Error('no terminal is open')
+          t.write(t.activeKey, text)
+        },
+        onDidStart(listener: (terminal: TerminalHandle) => void) {
+          const tell = guard('a terminal.onDidStart listener', listener)
+          return listen(() => useTerminal().onDidStart((started) => tell(terminalHandle(started))))
+        },
+      }),
+      // Apart from the rest: it has its own permission, which the user is asked about.
+      ...needs('pty:startup', 'terminal', {
+        registerStartup(startup: TerminalStartup) {
+          if (!startup || typeof startup !== 'object') throw new Error('registerStartup takes { powershell?, env? }')
+          const script = startup.powershell === undefined ? null : startupScript(plugin.dir, startup.powershell)
+          const env = startupEnv(startup.env)
+          return register(() => {
+            const added = useTerminal().addStartup(plugin.name, { scripts: script ? [script] : [], env })
+            // A script holds up the prompt: the Console says whose it is.
+            if (script) log('info')(`runs ${startup.powershell} in new PowerShell terminals`)
+            return added
+          })
+        },
+      }),
+    },
+
+    plugins: {
+      list: listPlugins,
+      // Compared as text, so only a change a plugin can see counts.
+      onDidChange: (listener) => listen(() => watch(() => JSON.stringify(listPlugins()), guard('a plugins.onDidChange listener', () => listener()))),
+    },
 
     programs: { run: runProgram },
 

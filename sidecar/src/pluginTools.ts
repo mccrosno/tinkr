@@ -1,5 +1,7 @@
-// What lets Claude write Tinkr plugins: tools of its own (reload_plugin, plugin_status
-// and inspect_ui) and a few lines in the system prompt saying where plugins live.
+// Tinkr's own tools for Claude, and the few lines in the system prompt about them.
+// reload_plugin, plugin_status and inspect_ui are for writing plugins; list_plugins,
+// list_settings, change_setting and set_plugin_enabled are for managing the app;
+// screenshot and show are for seeing Tinkr and showing the user a picture or a page.
 //
 // The tools are an in-process MCP server: Claude Code calls them, and the calls arrive
 // here in the sidecar. Plugins run in the app's webview, though, so each call is passed
@@ -7,24 +9,48 @@
 
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import type { PluginAsk } from '../../shared/protocol'
+import type { Artifact, PluginAsk, ReportImage } from '../../shared/protocol'
+import { checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
 
 /** The MCP server's name; Claude Code calls its tools "mcp__tinkr__<tool>". */
 const SERVER = 'tinkr'
-const TOOL_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui'] as const
+/** Tools that only look (or reload a plugin the user already allows): they never ask. */
+const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'show'] as const
+/** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot'] as const
+type ToolName = (typeof FREE_NAMES)[number] | (typeof CHANGE_NAMES)[number]
 
-/** The full names of the plugin tools, as permission checks and transcripts see them. */
-export const PLUGIN_TOOLS = new Set<string>(TOOL_NAMES.map((name) => `mcp__${SERVER}__${name}`))
+const fullName = (name: ToolName) => `mcp__${SERVER}__${name}`
+
+/** The full names of the tools that never ask, as permission checks and transcripts see them. */
+export const PLUGIN_TOOLS = new Set<string>(FREE_NAMES.map(fullName))
+/** The full names of the tools that change settings or turn plugins on and off. */
+export const CHANGE_TOOLS = new Set<string>(CHANGE_NAMES.map(fullName))
+export const CHANGE_SETTING_TOOL = fullName('change_setting')
+export const SET_PLUGIN_TOOL = fullName('set_plugin_enabled')
+export const SHOW_TOOL = fullName('show')
+/** Asked about each time (until the user allows it for the chat), in every mode: a picture can show anything on screen. */
+export const SCREENSHOT_TOOL = fullName('screenshot')
 
 export interface PluginReport {
   text: string
   isError: boolean
+  /** A picture Claude is to see as well (the screenshot). */
+  image?: ReportImage
+}
+
+/** What the tools that show things need to know about the turn. */
+export interface ShowEnv {
+  /** The project folder and the plugins folder: all that may be read or saved. */
+  roots: Roots
+  /** Put something in the chat. */
+  show: (artifact: Artifact) => void
 }
 
 /** Asks the app and waits for its answer. */
 export type AskApp = (ask: PluginAsk) => Promise<PluginReport>
 
-const DESCRIPTIONS: Record<(typeof TOOL_NAMES)[number], string> = {
+const DESCRIPTIONS: Record<ToolName, string> = {
   reload_plugin:
     'Load a Tinkr plugin afresh from its folder and report the result: its state, what it registered, its stylesheets, ' +
     'overlays and slots, and any errors. Call this after writing or changing a plugin, and fix what it reports. For a ' +
@@ -38,15 +64,50 @@ const DESCRIPTIONS: Record<(typeof TOOL_NAMES)[number], string> = {
     'plugin has put in the window (its overlays, whether their canvases have drawn anything, frame timing, changed ' +
     'elements, slots and stylesheets). No text from the screen is returned. Use it before styling or measuring something, and to check ' +
     'that a plugin looks as intended.',
+  list_plugins:
+    "List Tinkr's plugins: each one's name, whether it's on, what it asks permission for, how many settings it has " +
+    'and its description.',
+  list_settings:
+    "List Tinkr's settings with their current values and what each accepts: the theme and see-through, chat, editor " +
+    "and terminal settings and keyboard shortcuts. With `plugin`, that plugin's own settings instead. Call this " +
+    'before change_setting to get exact keys and values.',
+  screenshot:
+    "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
+    '"files" or "notes.panel"), only that panel, which must be on screen. The user is asked first, and the picture is also ' +
+    'shown to them in the chat. With `save_to` (a .png path inside the project, e.g. "docs/notes.png"), the picture is saved ' +
+    'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
+    'a plugin to load with reload_plugin before taking the picture.',
+  show:
+    'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), or a small ' +
+    'web page (`html` as text, or `html_path` to a file in the project) drawn in a sandboxed frame. The page can run scripts but ' +
+    "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. Use it to preview a UI, a diagram or " +
+    'a result. The user sees it; you do not get it back.',
+  change_setting:
+    "Change one of Tinkr's settings, including the theme (key \"appearance.theme\"), or with `plugin` one of that " +
+    "plugin's settings. Takes effect at once. Leave out `value` to go back to the default. The user may be asked " +
+    'first. Only change what the user asked for.',
+  set_plugin_enabled:
+    'Turn a plugin on or off. Turning one on always asks the user, and a plugin they have never allowed to run also ' +
+    'gets the usual approval dialog. Only do this when the user asked for it.',
 }
 
 const nameArg = z.string().describe('The plugin\'s folder name, the same as "name" in its plugin.json')
 
 /** The tools, each passing its call on to `ask`. (Public for tests.) */
-export function pluginTools(ask: AskApp) {
+export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () => {} }) {
   const answer = async (request: PluginAsk) => {
     const report = await ask(request)
     return { content: [{ type: 'text' as const, text: report.text }], isError: report.isError }
+  }
+  let shown = 0
+  /** A tool that shows a file or page: an error is something Claude can read and fix, not a crash. */
+  const showing = async (make: (id: string) => Promise<Artifact>) => {
+    try {
+      env.show(await make(`a${++shown}-${Date.now().toString(36)}`))
+      return { content: [{ type: 'text' as const, text: 'Shown to the user in the chat.' }] }
+    } catch (e) {
+      return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
+    }
   }
   // Always listed, rather than found through tool search: they're part of Tinkr.
   const listed = { alwaysLoad: true }
@@ -64,15 +125,98 @@ export function pluginTools(ask: AskApp) {
       ({ part, panel, name }) => answer({ action: 'inspect', part, panel, name }),
       { ...listed, annotations: { readOnlyHint: true } },
     ),
+    tool('list_plugins', DESCRIPTIONS.list_plugins, {}, () => answer({ action: 'listPlugins' }), { ...listed, annotations: { readOnlyHint: true } }),
+    tool(
+      'list_settings',
+      DESCRIPTIONS.list_settings,
+      { plugin: nameArg.optional() },
+      ({ plugin }) => answer({ action: 'listSettings', name: plugin }),
+      { ...listed, annotations: { readOnlyHint: true } },
+    ),
+    tool(
+      'screenshot',
+      DESCRIPTIONS.screenshot,
+      {
+        panel: z.string().optional().describe('A panel id, to capture just that panel'),
+        save_to: z.string().optional().describe('A .png path inside the project to save the picture to, e.g. "docs/screenshot.png"'),
+        title: z.string().optional().describe('What the picture shows, as a caption in the chat'),
+      },
+      async ({ panel, save_to, title }) => {
+        // Check the place to save before asking the app to capture anything.
+        let savedTo: string | undefined
+        try {
+          if (save_to) await checkSavePath(save_to, env.roots)
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
+        }
+        const report = await ask({ action: 'screenshot', panel })
+        if (report.isError || !report.image) return { content: [{ type: 'text' as const, text: report.text }], isError: true }
+        try {
+          if (save_to) savedTo = await savePicture(save_to, report.image.data, env.roots)
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: `The picture was taken but not saved: ${e instanceof Error ? e.message : String(e)}` }], isError: true }
+        }
+        env.show({ id: `s${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `The ${panel} panel` : "Tinkr's window"), mediaType: report.image.mediaType, data: report.image.data, ...(savedTo ? { savedTo } : {}) })
+        return {
+          content: [
+            { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat.` },
+            { type: 'image' as const, data: report.image.data, mimeType: report.image.mediaType },
+          ],
+        }
+      },
+      listed,
+    ),
+    tool(
+      'show',
+      DESCRIPTIONS.show,
+      {
+        image_path: z.string().optional().describe('A picture file inside the project'),
+        html: z.string().optional().describe('A small web page, as text'),
+        html_path: z.string().optional().describe('An HTML file inside the project'),
+        title: z.string().optional().describe('A caption'),
+      },
+      ({ image_path, html, html_path, title }) => {
+        if ([image_path, html, html_path].filter((x) => x !== undefined).length !== 1) {
+          return Promise.resolve({ content: [{ type: 'text' as const, text: 'Give exactly one of image_path, html and html_path.' }], isError: true })
+        }
+        return image_path !== undefined
+          ? showing((id) => imageArtifact(id, image_path, title, env.roots))
+          : showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots))
+      },
+      { ...listed, annotations: { readOnlyHint: true } },
+    ),
+    tool(
+      'change_setting',
+      DESCRIPTIONS.change_setting,
+      {
+        key: z.string().describe('The setting\'s key exactly as list_settings shows it'),
+        value: z
+          .union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()])
+          .optional()
+          .describe('The new value, of the type list_settings gives. Leave out (or null) for the default'),
+        plugin: nameArg.optional().describe("A plugin's folder name, to change one of its settings"),
+      },
+      ({ key, value, plugin }) => answer({ action: 'changeSetting', key, value, name: plugin }),
+      listed,
+    ),
+    tool(
+      'set_plugin_enabled',
+      DESCRIPTIONS.set_plugin_enabled,
+      { name: nameArg, enabled: z.boolean().describe('true to turn it on, false to turn it off') },
+      ({ name, enabled }) => answer({ action: 'setPluginEnabled', name, enabled }),
+      listed,
+    ),
   ]
 }
 
 /** A fresh server for one turn (a server can only be connected once). */
-export function pluginToolServer(ask: AskApp): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: SERVER, tools: pluginTools(ask) })
+export function pluginToolServer(ask: AskApp, env?: ShowEnv): McpSdkServerConfigWithInstance {
+  return createSdkMcpServer({ name: SERVER, tools: pluginTools(ask, env) })
 }
 
 /** Added to the system prompt when there's a plugins folder. */
 export function pluginPrompt(pluginsDir: string) {
-  return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.`
+  return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
+- To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file or a small HTML page in the chat, call show.
+- To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.`
 }

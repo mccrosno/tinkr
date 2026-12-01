@@ -1,0 +1,87 @@
+// The viewer: one floating view at a time, shown large over the panels. The chat's picture
+// cards open it with a picture, and plugins open it with anything they can draw
+// (`api.ui.showViewer`, or `api.ui.showImage` for just a picture), such as a graph from a
+// panel shown bigger. Drawn by components/ViewerOverlay.vue; this is only what it shows.
+
+import { defineStore } from 'pinia'
+import { markRaw, ref } from 'vue'
+
+export interface ViewerItem {
+  title: string
+  /** Smaller text beside the title, e.g. where a picture was saved. */
+  note?: string
+  /** Who opened it: "tinkr" or a plugin's name. A plugin can only close its own. */
+  owner: string
+  /**
+   * "fill": the content's element is the whole area, for a graph or a page.
+   * "fit": the element is as big as what's in it (never bigger than the area) and centered.
+   */
+  size: 'fill' | 'fit'
+  /** Draw into `el`. What it returns is called when the viewer closes or is replaced. */
+  mount(el: HTMLElement): void | (() => void)
+  /** The viewer closed or was replaced, however that happened. */
+  onClose?(): void
+}
+
+const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
+
+/**
+ * Is this a picture the viewer may load? Only what is already in the window's memory: a
+ * `data:` image or a `blob:` URL. Nothing is fetched from the network, a path or a file,
+ * so showing a picture can't send anything anywhere.
+ */
+export function safeImageSource(src: unknown): src is string {
+  return typeof src === 'string' && (DATA_IMAGE.test(src) || /^blob:\S+$/.test(src))
+}
+
+/** A viewer item that shows one picture, as large as fits with its proportions kept. Throws if the source isn't allowed. */
+export function imageItem(image: { src: string; title?: string; note?: string }, owner: string): ViewerItem {
+  if (!image || !safeImageSource(image.src)) {
+    throw new Error('A picture needs a data:image/...;base64 or blob: source. Files and web addresses are not loaded.')
+  }
+  const { src } = image
+  const title = typeof image.title === 'string' && image.title ? image.title : 'Picture'
+  return {
+    title,
+    owner,
+    size: 'fit',
+    ...(typeof image.note === 'string' && image.note ? { note: image.note } : {}),
+    mount(el) {
+      // The element steps aside, so the picture is sized by the area itself.
+      el.style.display = 'contents'
+      const img = document.createElement('img')
+      img.src = src
+      img.alt = title
+      img.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:var(--tk-radius);box-shadow:var(--tk-shadow)'
+      el.append(img)
+      return () => el.replaceChildren()
+    },
+  }
+}
+
+/** What is on screen: the item, numbered so a replacement is told apart from what it replaced. */
+export type ShownViewer = ViewerItem & { id: number }
+
+export const useViewer = defineStore('viewer', () => {
+  const current = ref<ShownViewer | null>(null)
+  let serial = 0
+
+  /** Show something, replacing whatever is shown (its `onClose` is called). Returns what `current` is now. */
+  function open(item: ViewerItem) {
+    const before = current.value
+    const shown = markRaw({ ...item, id: ++serial })
+    current.value = shown
+    before?.onClose?.()
+    return shown
+  }
+
+  /** Close it; with `owner`, only if that is who opened it. */
+  function close(owner?: string) {
+    const before = current.value
+    if (!before || (owner && before.owner !== owner)) return
+    current.value = null
+    before.onClose?.()
+  }
+
+  return { current, open, close }
+})

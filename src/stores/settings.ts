@@ -154,6 +154,12 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
+  /** Forget the user's yes or no, so they're asked again. */
+  function clearApproval(plugin: string) {
+    delete data.value.plugins?.approved?.[plugin]
+    scheduleWrite()
+  }
+
   /** The permissions the user agreed to; undefined if none were ever recorded. */
   function approvedPermissions(plugin: string): string[] | undefined {
     return data.value.plugins?.permissions?.[plugin]
@@ -223,5 +229,5 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
-  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, approvedPermissions, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

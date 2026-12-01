@@ -192,6 +192,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           >
             <input v-bind="bind" type="checkbox" :checked="prefs.showCost.get()" @change="prefs.showCost.set(input($event).checked)" />
           </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Show what Claude is doing, step by step"
+            description="Names the file or command in progress, shows the end of Claude's thinking and what sub-agents are up to, and folds runs of tool calls into one line. Off keeps the short 'Thinking…' line and a plain list of tool calls."
+            :changed="!prefs.progressDetail.isDefault()"
+            @reset="prefs.progressDetail.reset()"
+          >
+            <input v-bind="bind" type="checkbox" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
+          </SettingRow>
         </div>
 
         <h2 data-section="Editor">Editor</h2>

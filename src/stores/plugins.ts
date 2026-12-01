@@ -9,14 +9,13 @@
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, reactive, ref, shallowReactive } from 'vue'
-import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, ThemeDefinition } from '../plugins/api'
+import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, PluginState, ThemeDefinition, ThemeHandle } from '../plugins/api'
 import { normalizeKeybinding } from '../app/keys'
 import { resolveIcon, type Icon } from '../plugins/icons'
 import type { ResolvedTheme } from '../theme/apply'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
-/** "paused": kept off because Tinkr is in safe mode. */
-export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval' | 'paused'
+export type { PluginState }
 
 /** Why Tinkr is in safe mode: the user asked, or it twice didn't finish starting. */
 export type SafeModeReason = 'asked' | 'crashes'
@@ -267,9 +266,8 @@ export const usePlugins = defineStore('plugins', () => {
     return { dispose: () => (presets.value = presets.value.filter((p) => p.id !== id)) }
   }
 
-  /** A theme; `url` turns a path inside the plugin's folder into a URL (built-ins pass URLs already). */
-  function registerTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): Disposable {
-    if (themes.value.some((t) => t.id === id)) throw new Error(`a theme with id "${id}" is already registered`)
+  /** A definition as the theme Tinkr uses, with what can't be used left out or kept in range. */
+  function resolveTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ResolvedTheme {
     if (def.kind !== 'dark' && def.kind !== 'light') throw new Error(`theme "${id}": "kind" must be "dark" or "light"`)
     const bg = def.background
     const isUrl = (s: string) => /^(https?:|data:|blob:|tinkr-plugin:|\/)/.test(s)
@@ -295,8 +293,26 @@ export const usePlugins = defineStore('plugins', () => {
       blur: Math.max(0, def.blur ?? 0),
       css: def.css ?? '',
     }
-    themes.value.push(theme)
-    return { dispose: () => (themes.value = themes.value.filter((t) => t.id !== id)) }
+    return theme
+  }
+
+  /** A theme; `url` turns a path inside the plugin's folder into a URL (built-ins pass URLs already). */
+  function registerTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ThemeHandle {
+    if (themes.value.some((t) => t.id === id)) throw new Error(`a theme with id "${id}" is already registered`)
+    themes.value.push(resolveTheme(plugin, id, def, url))
+    let removed = false
+    return {
+      dispose() {
+        // Only once: the same id may have been registered again since.
+        if (removed) return
+        removed = true
+        themes.value = themes.value.filter((t) => t.id !== id)
+      },
+      set(next) {
+        const i = themes.value.findIndex((t) => t.id === id)
+        if (!removed && i >= 0) themes.value[i] = resolveTheme(plugin, id, next, url)
+      },
+    }
   }
 
   function beginReload(plugin: string) {

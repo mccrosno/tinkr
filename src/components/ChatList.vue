@@ -29,10 +29,13 @@ const renaming = ref<string | null>(null)
 const renameText = ref('')
 const renameInput = ref<HTMLInputElement[]>()
 
+/** This folder's chats, plus the ones still running in other folders (so they aren't lost from sight). */
+const everything = computed(() => [...chat.chats, ...chat.liveElsewhere.filter((e) => !chat.chats.some((c) => c.sessionId === e.sessionId))])
+const showsFolder = (c: ChatSummary) => chat.allFolders || !chat.isHere(c.folder)
 const shown = computed(() => {
   const q = filter.value.trim().toLowerCase()
-  if (!q) return chat.chats
-  return chat.chats.filter((c) => c.title.toLowerCase().includes(q) || (chat.allFolders && folderLabel(c).toLowerCase().includes(q)))
+  if (!q) return everything.value
+  return everything.value.filter((c) => c.title.toLowerCase().includes(q) || (showsFolder(c) && folderLabel(c).toLowerCase().includes(q)))
 })
 
 const folderLabel = (c: ChatSummary) => (c.folder ? baseName(c.folder) : 'No folder')
@@ -67,11 +70,14 @@ async function remove(id: string, title: string) {
   })
   if (ok) await chat.deleteChat(id)
 }
+
+/** What a chat that is running, waiting for you, or finished unseen says in its row. */
+const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unseen: 'Finished' } as const
 </script>
 
 <template>
   <nav class="chats" data-tk-part="chat.list" aria-label="Chats">
-    <button type="button" class="new-chat" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" :disabled="chat.busy" @click="emit('new-chat')">
+    <button type="button" class="new-chat" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" @click="emit('new-chat')">
       <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
       New chat
     </button>
@@ -95,7 +101,7 @@ async function remove(id: string, title: string) {
         All folders
       </button>
     </div>
-    <input v-if="chat.chats.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
+    <input v-if="everything.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
     <div class="list">
       <section v-for="group in groups" :key="group.label" :aria-label="group.label">
@@ -105,6 +111,7 @@ async function remove(id: string, title: string) {
             v-for="c in group.chats"
             :key="c.sessionId"
             :class="{ active: c.sessionId === chat.sessionId }"
+            :data-status="chat.liveStatus[c.sessionId]"
             :aria-current="c.sessionId === chat.sessionId ? 'true' : undefined"
             :data-session="c.sessionId"
           >
@@ -121,33 +128,37 @@ async function remove(id: string, title: string) {
             <button
               v-else
               class="open"
-              :title="chat.busy && c.sessionId !== chat.sessionId ? 'Wait for the reply to finish' : [c.title, c.folder].filter(Boolean).join('\n')"
-              :disabled="chat.busy && c.sessionId !== chat.sessionId"
+              :title="[c.title, c.folder].filter(Boolean).join('\n')"
               @click="open(c)"
               @dblclick="startRename(c.sessionId, c.title)"
             >
               <span class="name">{{ c.title }}</span>
               <span class="when">
-                <template v-if="chat.allFolders"><span class="folder">{{ folderLabel(c) }}</span> · </template>{{ timeAgo(c.lastModified) }}
+                <template v-if="showsFolder(c)"><span class="folder">{{ folderLabel(c) }}</span><span aria-hidden="true">·</span></template>
+                <span v-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
+                <span v-else class="ago">{{ timeAgo(c.lastModified) }}</span>
               </span>
             </button>
             <span v-if="renaming !== c.sessionId" class="actions">
-              <button class="icon" title="Rename" :aria-label="`Rename ${c.title}`" @click="startRename(c.sessionId, c.title)">✎</button>
+              <button type="button" class="tk-icon-button" title="Rename" :aria-label="`Rename ${c.title}`" @click="startRename(c.sessionId, c.title)">
+                <AppIcon :icon="{ path: UI_ICONS.rename }" :size="14" />
+              </button>
               <button
-                class="icon"
-                title="Delete"
+                type="button"
+                class="tk-icon-button"
+                :title="chat.liveStatus[c.sessionId] === 'running' ? 'Stop it first' : 'Delete'"
                 :aria-label="`Delete ${c.title}`"
-                :disabled="chat.busy && c.sessionId === chat.sessionId"
+                :disabled="chat.liveStatus[c.sessionId] === 'running'"
                 @click="remove(c.sessionId, c.title)"
               >
-                ×
+                <AppIcon :icon="{ path: UI_ICONS.trash }" :size="14" />
               </button>
             </span>
           </li>
         </ul>
       </section>
     </div>
-    <p v-if="!chat.chats.length && !chat.chatsError" class="empty">
+    <p v-if="!everything.length && !chat.chatsError" class="empty">
       {{ chat.allFolders ? 'No chats yet.' : ws.root ? 'No chats in this folder yet.' : 'No chats without a folder yet.' }}
     </p>
     <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
@@ -168,18 +179,27 @@ async function remove(id: string, title: string) {
 .list { flex: 1; overflow: auto; padding-bottom: 4px; }
 h3 { margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 ul { list-style: none; margin: 0; padding: 0; }
-li { position: relative; display: flex; align-items: center; }
+li { display: flex; align-items: center; }
 li:hover, li:focus-within { background: var(--tk-surface-2); }
 li.active { background: var(--tk-selection); }
 .open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 12px; border: 0; background: none; text-align: left; }
-.open:disabled { opacity: 0.55; }
+/* A chat that is running or wants you is picked out by its status text, not by color alone. */
+.status { flex: none; font-weight: 600; }
+.status[data-status='running'] { color: var(--tk-accent); }
+.status[data-status='waiting'] { color: var(--tk-warn); }
+.status[data-status='unseen'] { color: var(--tk-text); }
 .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.when { font-size: 11.5px; color: var(--tk-text-muted); }
-/* Row buttons appear on hover or keyboard focus, so long titles get the full width otherwise. */
-.actions { position: absolute; right: 4px; display: none; gap: 2px; background: inherit; }
+/* One line, so a row keeps its height: a long folder name is cut short, the time isn't. */
+.when { display: flex; gap: 4px; max-width: 100%; font-size: 11.5px; color: var(--tk-text-muted); white-space: nowrap; }
+.when .folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ago { flex: none; }
+/* Row buttons appear on hover or keyboard focus, so long titles get the full width
+   otherwise. They take their own room beside the title, never lying over it. */
+.actions { flex: none; display: none; padding-right: 4px; }
 li:hover .actions, li:focus-within .actions { display: flex; }
-.icon { background: none; border: 0; color: var(--tk-text-muted); font-size: 14px; line-height: 1; padding: 2px 5px; border-radius: 4px; }
-.icon:hover:not(:disabled) { color: var(--tk-text); background: var(--tk-bg); }
+li:hover .open, li:focus-within .open { padding-right: 4px; }
+.actions .tk-icon-button { min-width: 24px; height: 24px; border-radius: var(--tk-radius-sm); }
+.actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }

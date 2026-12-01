@@ -44,7 +44,7 @@ review.onChanged(async (path) => {
   if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
 
-// Claude's plugin tools: reload a plugin, report on it, or describe what's on screen.
+// Claude's Tinkr tools: reload and inspect plugins, change settings, turn plugins on or off.
 chat.setPluginRequestHandler(async (ask) => {
   await pluginsReady()
   return answerPluginTool(pluginLoader(), ask)

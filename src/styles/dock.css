@@ -1,102 +1,67 @@
-/* Dockview in Tinkr's colors and shapes: its CSS variables (--dv-*) mapped to Tinkr's
-   tokens (--tk-*), so the dock follows the light/dark scheme and any theme. Every
-   group of tabs is a rounded card with a gap around it; its tab bar is the card's
-   header and the tabs are pills, so a single tab reads as a title. */
+/* The dock (components/DockLayout.vue), in Tinkr's tokens, so it follows the light/dark
+   scheme and any theme. Every group of tabs is a rounded card with a gap around it; its
+   tab bar is the card's header and the tabs are pills, so a single tab reads as a title. */
 
-.dockview-theme-tinkr {
-  /* Sizes and spacing */
-  --dv-tabs-and-actions-container-font-size: 12.5px;
-  --dv-tabs-and-actions-container-height: 38px;
-  --dv-tab-font-size: inherit;
-  --dv-tab-margin: 0;
-  --dv-tab-close-icon-size: inherit;
-  --dv-border-radius: var(--tk-radius-card);
-  --dv-tab-border-radius: var(--tk-radius-sm);
-  --dv-sash-border-radius: 3px;
-  --dv-dropdown-border-radius: var(--tk-radius-sm);
-  --dv-spacing-padding: 0px;
-  --dv-overlay-z-index: 999;
-  --dv-edge-drop-strip-size: 8px;
-  --dv-floating-titlebar-height: 22px;
-  --dv-floating-group-dragging-opacity: 0.5;
+/* `isolation`: the layers inside the dock stay inside it. */
+.tk-dock { position: relative; overflow: hidden; isolation: isolate; }
 
-  /* Surfaces: the card paints the background, the header and tabs sit on it. */
-  --dv-group-view-background-color: var(--tk-bg);
-  --dv-tabs-and-actions-container-background-color: transparent;
-  --dv-activegroup-visiblepanel-tab-background-color: var(--tk-surface-2);
-  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--tk-surface-2);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-floating-titlebar-background-color: var(--tk-surface);
+/* The card. `!important`: DockLayout.vue places every card with left/top/width/height,
+   which only works while it's positioned absolutely. A theme or plugin may restyle a
+   card (`position: relative` to hold a ::after border is a natural thing to write), and
+   would otherwise push the other cards off the screen. Inside @layer tinkr, `!important`
+   beats any style outside the layer. */
+.tk-card { position: absolute !important; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--tk-radius-card); background: var(--tk-bg); }
+.tk-card-body { position: relative; flex: 1; min-height: 0; }
 
-  /* Text */
-  --dv-activegroup-visiblepanel-tab-color: var(--tk-text);
-  --dv-activegroup-hiddenpanel-tab-color: var(--tk-text-muted);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--tk-text);
-  --dv-inactivegroup-hiddenpanel-tab-color: var(--tk-text-muted);
-
-  /* Lines: none between cards, the gap separates them. */
-  --dv-tab-divider-color: transparent;
-  --dv-separator-border: transparent;
-  --dv-paneview-header-border-color: var(--tk-border);
-  --dv-floating-border: 1px solid var(--tk-border);
-  --dv-floating-titlebar-border-bottom: 1px solid var(--tk-border);
-  --dv-floating-group-border: 1px solid var(--tk-border);
-  --dv-floating-box-shadow: var(--tk-shadow);
-  --dv-sash-color: transparent;
-  /* The splitter lights up in the accent color while you hover or drag it. */
-  --dv-active-sash-color: var(--tk-accent);
-  --dv-active-sash-transition-duration: 0.1s;
-  --dv-active-sash-transition-delay: 0.3s;
-
-  /* Dragging */
-  --dv-drag-over-background-color: color-mix(in srgb, var(--tk-accent) 18%, transparent);
-  --dv-drag-over-border-color: var(--tk-accent);
-  --dv-drag-over-border: 2px solid var(--tk-accent);
-  --dv-edge-dock-indicator-color: var(--tk-accent);
-  --dv-paneview-active-outline-color: var(--tk-focus);
-  --dv-icon-hover-background-color: var(--tk-surface-2);
-  --dv-tabs-container-scrollbar-color: var(--tk-border);
-}
-
-/* The card. */
-.dockview-theme-tinkr .dv-groupview {
-  overflow: hidden;
-  border-radius: var(--tk-radius-card);
-  background: var(--tk-bg);
-}
-/* The content box would paint a second, see-through layer over the card's. */
-.dockview-theme-tinkr .dv-groupview > .dv-content-container { background: transparent; }
-
-/* See-through (a picture or the desktop behind): each card is tinted once, so neither
-   the dock under it nor what fills it may tint it again. */
-.tk-see-through .dv-dockview { background: transparent; }
-.tk-see-through .dv-groupview :is(.cm-editor, .terminal-view, .xterm-viewport) { background-color: transparent !important; }
+/* See-through (a picture or the desktop behind): each card is tinted once, so what fills
+   it may not tint it again. */
+.tk-see-through .tk-card :is(.cm-editor, .terminal-view, .xterm-viewport) { background-color: transparent !important; }
 /* The desktop behind the window: the bars are cards over the window's see-through color,
    like over a picture. */
 html.tk-desktop .titlebar,
 html.tk-desktop .rail { background: var(--tk-surface); }
 
 /* The header and its pills. */
-.dockview-theme-tinkr .dv-groupview > .dv-tabs-and-actions-container { align-items: center; padding-left: 6px; }
-.dockview-theme-tinkr .dv-tabs-container { align-items: center; gap: 2px; }
-.dockview-theme-tinkr .dv-tabs-container > .dv-tab {
+.tk-card-header { display: flex; flex: none; align-items: center; height: 38px; padding-left: 6px; font-size: 12.5px; user-select: none; }
+.tk-tabs { display: flex; flex: 1; min-width: 0; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tk-tab {
   display: flex;
+  flex: none;
   align-items: center;
+  gap: 4px;
   height: 26px;
   padding: 0 4px 0 10px;
   border-radius: var(--tk-radius-sm);
+  color: var(--tk-text-muted);
   font-weight: 600;
   cursor: grab;
 }
-.dockview-theme-tinkr .dv-tabs-container > .dv-tab:hover { color: var(--tk-text); }
+.tk-tab:hover { color: var(--tk-text); }
+.tk-tab[data-tk-state~='active'] { background: var(--tk-surface-2); color: var(--tk-text); }
+.tk-tab:focus-visible { outline-offset: -2px; }
 /* A tab's close button keeps its room, so tabs don't move as the pointer passes; it
    shows on the front tab and on the one under the pointer. */
-.dockview-theme-tinkr .dv-tab .tk-tab-close { visibility: hidden; }
-.dockview-theme-tinkr .dv-tab.dv-active-tab .tk-tab-close,
-.dockview-theme-tinkr .dv-tab:hover .tk-tab-close { visibility: visible; }
-/* dockview-vue's wrapper fills the pill's height: center the title in it. */
-.dockview-theme-tinkr .dv-tab > .dv-vue-part { display: flex; align-items: center; }
+.tk-tab .tk-tab-close { visibility: hidden; }
+.tk-tab[data-tk-state~='active'] .tk-tab-close,
+.tk-tab:hover .tk-tab-close { visibility: visible; }
+
+/* The sashes: the gaps between cards, which resize them. A little wider to the pointer
+   than the gap, and lit in the accent color while you hover or drag one. */
+.tk-sash { position: absolute; z-index: 2; border-radius: 3px; touch-action: none; transition: background-color 0.1s; }
+.tk-sash::before { content: ''; position: absolute; }
+.tk-sash.row { cursor: col-resize; }
+.tk-sash.row::before { inset: 0 -2px; }
+.tk-sash.column { cursor: row-resize; }
+.tk-sash.column::before { inset: -2px 0; }
+.tk-sash:hover { background: var(--tk-accent); transition-delay: 0.3s; }
+.tk-sash:focus-visible,
+.tk-sash.active { outline: none; background: var(--tk-accent); transition-delay: 0s; }
+
+/* Dragging a tab or a card: where it would go. */
+html.tk-gesture iframe { pointer-events: none; }
+.tk-drop-preview { position: absolute; z-index: 10; border: 2px solid var(--tk-accent); border-radius: var(--tk-radius-card); background: color-mix(in srgb, var(--tk-accent) 18%, transparent); pointer-events: none; }
+.tk-drop-line { position: absolute; z-index: 10; border-radius: 1px; background: var(--tk-accent); pointer-events: none; }
+.tk-drag-label { position: fixed; z-index: 999; max-width: 260px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); box-shadow: var(--tk-shadow); font-size: 12px; font-weight: 600; pointer-events: none; }
 
 /* Where the bars are painted (a picture or the desktop behind), they show as cards too,
    so they get the same gap as the dock's: around the window and between each other.
@@ -113,7 +78,7 @@ html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac) .window-controls .c
 /* Glass: a theme with a background, see-through panels and blur (src/theme/apply.ts adds
    `tk-glass` to <html> and sets --tk-blur; "Reduce effects" leaves it off). Both
    spellings of backdrop-filter, for WebKitGTK and WKWebView. */
-.tk-glass .dv-groupview,
+.tk-glass .tk-card,
 .tk-glass .titlebar,
 .tk-glass .rail {
   -webkit-backdrop-filter: blur(var(--tk-blur));

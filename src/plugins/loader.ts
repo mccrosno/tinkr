@@ -4,8 +4,8 @@
 //
 // A plugin Tinkr hasn't seen before doesn't run until the user approves it: plugins
 // are trusted code with access to the files, terminals and Claude. The answer is
-// remembered in settings.json. It's asked again if a plugin starts asking to run a
-// program the user hasn't agreed to.
+// remembered in settings.json. It's asked again if a plugin starts asking for a
+// permission the user hasn't agreed to.
 //
 // In safe mode (`plugins.safeMode`) no plugin on disk runs, except ones the user turns
 // on by hand to find the one causing trouble. Approvals aren't changed.
@@ -15,9 +15,10 @@
 import { usePlugins, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
-import { programsOf, type ApprovalRequest } from './approval'
+import { permissionsOf, type ApprovalRequest } from './approval'
 import { createApi, type PluginHandle } from './host'
 import { declaredSettings } from './settingsSchema'
+import { versionProblem } from './version'
 
 /** A plugin compiled into Tinkr. */
 export interface BuiltInPlugin {
@@ -42,7 +43,7 @@ export interface PluginSource {
   watch(onChange: (paths: string[]) => void): Promise<() => void>
 }
 
-/** Asks the user whether a plugin may run (and run the programs it asks for). */
+/** Asks the user whether a plugin may run, with the permissions it asks for. */
 export type Approve = (manifest: PluginManifest, dir: string, request: ApprovalRequest) => Promise<boolean>
 
 const VALID_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
@@ -196,17 +197,26 @@ export class PluginLoader {
       this.registry.setState(name, settings.approval(name) === false ? 'disabled' : 'paused')
       return
     }
+    const tooOld = versionProblem(manifest.minTinkr)
+    if (tooOld) return this.fail(name, tooOld)
     let approved = settings.approval(name)
-    const wanted = programsOf(manifest)
-    const unapproved = wanted.filter((p) => !settings.approvedPrograms(name).includes(p))
-    // Ask about a new plugin, and again when one that's on asks to run another program.
+    const wanted = permissionsOf(manifest)
+    let agreed = settings.approvedPermissions(name)
+    if (approved && !agreed) {
+      // Allowed before Tinkr recorded permissions (or just turned on in the Plugins panel,
+      // which lists them): take what it asks for now as agreed. Programs were always asked.
+      agreed = [...wanted.filter((p) => !p.startsWith('run:')), ...settings.approvedPrograms(name).map((p) => `run:${p}`)]
+      settings.setApproval(name, true, agreed)
+    }
+    const unapproved = wanted.filter((p) => !agreed?.includes(p))
+    // Ask about a new plugin, and again when one that's on asks for something more.
     if (approved === null || (approved && unapproved.length)) {
       this.registry.setState(name, 'awaiting-approval')
       if (this.deferApprovals) {
         this.awaiting.push(name)
         return
       }
-      approved = await this.approve(manifest, dir, { programs: unapproved, again: approved === true, source: settings.source(name) })
+      approved = await this.approve(manifest, dir, { permissions: unapproved, again: approved === true, source: settings.source(name) })
       settings.setApproval(name, approved, approved ? wanted : undefined)
     }
     if (!approved) {

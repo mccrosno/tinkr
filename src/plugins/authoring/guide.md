@@ -4,17 +4,17 @@
 
 This folder holds the user's Tinkr plugins. Tinkr is a desktop app (a chat with Claude, an
 editor and a terminal) that runs in a webview, and plugins are how it's extended: panels,
-commands, buttons, layout presets, themes and restyling. If `CLAUDE.local.md` exists here,
-read it too.
+commands, buttons, layout presets, themes, restyling, and things drawn over the window. If
+`CLAUDE.local.md` exists here, read it too.
 
 ## What's here
 
 | File | What |
 |---|---|
 | `tinkr-api.d.ts` | The whole plugin API, documented. Read it before using anything you're unsure of. |
-| `tinkr-parts.md` | The names of the pieces of Tinkr's window, for styling them. |
+| `tinkr-parts.md` | The names of the pieces of Tinkr's window, for styling and finding them. |
 | `tinkr-tokens.css` | Every theme color and size (`--tk-...`). Reference only; editing it does nothing. |
-| `.claude/skills/tinkr-plugin/` | A skill with an example of each thing a plugin can add. |
+| `.claude/skills/tinkr-plugin/` | A skill with an example of each thing a plugin can add, and whole example plugins (`examples.md`). |
 | `<name>/` | One plugin per folder. |
 
 ## How to write or change a plugin
@@ -166,7 +166,72 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 `api.themes.onDidChange`.
 
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
-Tinkr's panels aren't on screen yet.
+Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
+
+## Drawing over Tinkr and finding things on screen
+
+For anything that moves around the window (a pet, a ball, particles) or needs to know
+where something is, use `api.ui`. In `plugin.json`:
+
+```
+"minTinkr": "0.2.0",
+"permissions": ["ui"]
+```
+
+An **overlay** is a transparent layer of your own over the window, or over one part. Measure
+and draw with the same overlay: every rectangle it gives is in its own coordinates (pixels
+from its top-left), which are also its canvas's.
+
+```js
+const overlay = api.ui.overlay({ over: 'chat' })
+let box = null
+// Read positions when something changes...
+overlay.onDidChange(() => (box = overlay.rect('chat.composer')))
+// ...and draw every frame.
+overlay.onFrame((seconds) => {
+  const ctx = overlay.canvas()
+  ctx.clearRect(0, 0, overlay.width, overlay.height)
+  if (box) ctx.fillRect(box.x, box.y - 12, 12, 12) // a square sitting on the message box
+})
+```
+
+- **Create overlays in `activate`.** They appear by themselves once their part is on
+  screen, follow it, and hide while it's off screen (`width` is then 0, `rect` null).
+- **Pick the part to cover** by where you draw. A pet on the message box covers `chat`:
+  an overlay is cut off at its part's edges, so one over the message box itself would
+  hide whatever stands above it. `{ clip: false }` lets drawing spill out.
+- **Positions:** `rect(target)`, `rects(target)`, and `textRects(target, { by: 'line' | 'word' })`
+  for the text that can be seen (not text typed into a field, drawn on a canvas
+  or added by CSS). A target is a part name, `{ part, panel?, role? }`, such as
+  `{ part: 'chat.message', role: 'user' }`, or an element. All are the visible area only.
+- **Animate in `onFrame`**, moving by speed times `seconds`; no timers or
+  `requestAnimationFrame` of your own. Measure in `onDidChange`, not every frame.
+- **Canvas:** clear it before drawing. It's cleared and its settings reset when the overlay
+  changes size, so set `fillStyle`, `imageSmoothingEnabled` and so on each time. Colors:
+  `api.themes.token('accent')`.
+- **Elements:** you can instead add your own to `overlay.el` and move them with
+  `position: absolute` and `translate`.
+- **Clicks** pass through to Tinkr. `overlay.pointer()` tells you where the mouse is
+  without taking them. A child with `pointer-events: auto` takes clicks, and also the
+  wheel, dropped files and focus there, so keep it small.
+- Overlays sit above the panels and below menus, the command palette and notifications.
+  They can't cover the window buttons or a card waiting for the user's answer.
+
+Also in `api.ui`: `mount('chat.aboveComposer', (el) => cleanup)` adds content that takes
+up room above the message box; `watch(target, (el) => cleanup)` runs for each matching
+element as it appears; `findAll(target)` lists them. Add listeners to Tinkr's elements
+with `watch`, and remove them in what it returns.
+
+There's no way yet to move Tinkr's own elements or take its text off the page, and doing it
+by hand breaks when Tinkr redraws. A CSS `translate` through `api.styles` can shift a part
+visually.
+
+## Reacting to what's happening
+
+`api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |
+'tool' | 'waiting', tool? }`) and `onDidChangeActivity`, `onDidFinishTurn(({ outcome }) =>
+...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
+hold still or move gently when it's true.
 
 ## If a plugin breaks the window
 
@@ -183,8 +248,9 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   types. There is no Node.js: no `fs`, `path`, `process` or `require`.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`,
-  file access through `api.workspace` needs `"fs"`, and `api.programs.run('gh', ...)` needs
-  `"run:gh"` (one entry per program). Ask only for what the plugin uses.
+  file access through `api.workspace` needs `"fs"`, `api.ui` needs `"ui"`, and
+  `api.programs.run('gh', ...)` needs `"run:gh"` (one entry per program). Ask only for what
+  the plugin uses; the user is asked again whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with
   `api.programs` (`gh` for GitHub, `az`, `git`...) rather than asking them to paste a token.
   The user approves each program in a dialog, and is asked again if you add one.
@@ -192,7 +258,8 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Ids** you register are prefixed with the plugin name: panel `panel` in `notes` is
   `notes.panel`. Pass the full id to `api.layout.show`.
 - **Reloads must leave nothing behind.** Everything registered through `api` is removed for
-  you (stylesheets from `api.styles` too, so don't add `<style>` tags yourself). Timers,
+  you (stylesheets from `api.styles` and overlays too, so don't add `<style>` tags or your
+  own elements to `document.body`). Timers,
   listeners on `window` or `document` and observers are not: remove them in the function
   `mount` returns, or in `export function deactivate()`. Calls to `api` made after the
   plugin was unloaded do nothing.

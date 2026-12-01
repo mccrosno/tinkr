@@ -168,10 +168,11 @@ export function activate(api: TinkrApi) {
 - Panels use `mount(el, ctx) => cleanup`: framework-agnostic, no build step needed. `mount` runs once per registration; the dock moves the element, it never rebuilds it. Optional esbuild step for Vue/React plugins.
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
-- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`), programs (`run:<program>`), layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
+- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`), programs (`run:<program>`), the window (`api.ui`, permission `ui`), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
-- Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json.
+- Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json, with the permissions agreed to. A plugin that asks for another one later is asked about again (since 0.2.0; before, only for another program).
+- `minTinkr` in plugin.json names the oldest Tinkr a plugin works with; an older one that knows the field shows the plugin as failed, with the reason, without asking or running it.
 - **Lifecycle** (tightened in Milestone 12): whatever a plugin adds through `api` after it's been unloaded (from a timer, or a slow `activate`) is ignored and logged once. Errors from a plugin's callbacks are logged under its name. An `activate` that hasn't finished after 10 s is logged and no longer holds up the other plugins or the dock; if it fails later, the plugin fails then.
 - **Running programs** (added 2026-11-27, so a plugin can use a login the user already has, such as `gh`, instead of asking for a token): `api.programs.run(program, args, options)` starts a program without a shell and returns its exit code and output. plugin.json lists each program (`"permissions": ["run:gh"]`), by bare name. The approval dialog names them, and a plugin that's already on is asked about again before it may run one that isn't approved. Approval is per program, not per command: an approved program can be given any arguments. Output is capped at 10 MB, runs are stopped after 30 s by default (10 minutes at most), and the default folder is the home folder. Only the program Tinkr started is stopped on a timeout, not processes it started itself. On macOS, apps opened from the Dock get a short PATH, so programs from Homebrew may not be found (untested).
 
@@ -187,7 +188,7 @@ The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.
 - v1: local folder, and git URL (clone, pin commit/tag, update button).
 - **From git** (Plugins panel): a URL (`https://`, `ssh://`, `git@host:path`, `file://` or a folder) and optionally a tag, branch or commit; without one, the repository's main branch. The repository's top folder is the plugin, and `plugin.json`'s name is the folder name. Tinkr runs the user's own `git`, so saved logins work for private repositories; a URL carrying a user name or token is refused, since it would be saved and shown.
 - It's cloned into `~/.config/tinkr/staging`, checked, then moved into the plugins folder. An existing folder or a built-in of that name is never replaced, and an earlier plugin's approval and settings are dropped, so the new one is asked about. The question names the repository and version.
-- A branch moves on with "Check for update"; a tag or commit stays until another version is chosen. The new commits, changed files and any new programs are shown **before** anything changes, because the code runs as soon as it's there. Tracked files changed on this computer block an update.
+- A branch moves on with "Check for update"; a tag or commit stays until another version is chosen. The new commits, changed files and any new permissions are shown **before** anything changes, because the code runs as soon as it's there. Tracked files changed on this computer block an update.
 - "Delete" removes the folder, approval and settings. It's offered for every plugin on disk (changed 2026-11-30; it used to be only for ones installed from git). It asks first, saying there's no undo, and for a folder made by hand or by Claude that it may be the only copy.
 - Safety: no hooks, no `ext::` URLs, no file-system monitor, links checked out as plain files, no submodules, and Claude can't edit a plugin's `.git` folder. None of this makes a plugin safe to run: plugins are trusted code.
 - Later: static `registry.json` in a GitHub repo, shown as a "Browse plugins" tab that reuses git install. No server.
@@ -200,13 +201,14 @@ The goal (author, 2026-11-30): from a packaged build, with only what Tinkr write
 - **`api.styles.add(css)`** and **`api.themes.override(tokens)`** (laid over whatever theme is on), plus `api.themes.token(name)` for canvas colors and `api.themes.onDidChange`. A few component tokens (`--tk-send-bg`, `--tk-composer-border`, ...) restyle one piece without losing its hover and disabled looks.
 - **Safe mode** (see below).
 
-**2. Geometry, overlays and events** (planned)
-- A `"ui"` permission for `api.ui`, shown in the approval dialog and asked again when a plugin adds it (as is any new permission, not only a new program). **This is disclosure, not protection** (author's decision, 2026-11-30): a plugin can reach the same things through `document` without declaring it, and neither the dialog nor the guide may suggest otherwise. Styles and themes need no permission.
-- `minTinkr` in plugin.json, with a clear error.
+**2. Geometry, overlays and events** (built; see "Milestone 12 notes")
+- A `"ui"` permission for `api.ui`, shown in the approval dialog and asked again when a plugin adds it (as is any new permission, not only a new program). **This is disclosure, not protection** (author's decision, 2026-11-30): a plugin can reach the same things through `document` without declaring it, and neither the dialog nor the guide may suggest otherwise. Styles and themes need no permission. A plugin approved before permissions were recorded keeps what it listed then; its programs stay as approved.
+- `minTinkr` in plugin.json, with a clear error. Tinkr's version went to 0.2.0 so plugins can name it.
 - `api.ui`: `findAll(target)`, `watch(target, fn)`, `overlay({ over?, clip? })` and `mount('chat.aboveComposer', fn)`. A target is a part name, a part with a panel or role, or an element; an unknown part name throws.
 - All geometry comes from an overlay, in its own coordinates (CSS pixels from its top-left): the rectangles of parts, of visible text by line or word, and the pointer; a canvas; change and frame events.
 - Overlays attach by themselves once their part is on screen, follow it, are clipped to it unless asked otherwise, pause when off screen, sit above the dock and below menus, the palette, toasts and the window buttons, pass clicks through, and never cover a pending permission, question or plan card.
-- App events: Claude's activity, a finished turn, and the "reduce motion" setting. No chat content.
+- App events (`api.app`, no permission): Claude's activity, a finished turn, and the computer's "reduce motion" setting. No chat content.
+- Overlays: one frame loop for all (`onFrame` gets at most 0.1 s, a listener that throws five times in a row is stopped); changes are noticed from the page's mutations, scrolling, resizing and input and reported at most once per frame, ignoring plugins' own overlays and slots; the stacking and the holes are set inline so a stylesheet doesn't change them.
 
 **3. Letting Claude see the app** (planned): an `inspect_ui` tool beside `reload_plugin`, giving the parts on screen with their states and rectangles and the plugin's overlays, with no text and only an allowlist of attributes. `reload_plugin` also reports the plugin's styles and overlays, and selectors that match nothing.
 
@@ -246,7 +248,7 @@ The way out when a plugin breaks the window.
 9. Interface refresh: combined title bar, floating panel cards, a collapsible pinned-panel rail (see "Interface"). **Built** (see "Milestone 9 notes" below); the title bar's window behaviour still needs checking by hand.
 10. In-app plugin authoring by Claude. **Done** (see "Milestone 10 notes" below).
 11. Git install for plugins. **Done** (see "Milestone 11 notes" below).
-12. UI API for plugins (see "UI API for plugins"). **Step 1 of 4 built** (see "Milestone 12 notes" below).
+12. UI API for plugins (see "UI API for plugins"). **Steps 1 and 2 of 4 built** (see "Milestone 12 notes" below).
 
 Order changed after Milestone 3 (author's decision, 2026-11-25): Tinkr is meant to replace Claude Desktop first, so file editing with review and the Desktop chat features come before docking and plugins. Built-ins written before Milestone 7 move onto the plugin API then.
 
@@ -367,6 +369,13 @@ What shipped, and decisions made along the way:
 - **Linux:** `cargo clippy --all-targets -D warnings` is clean in WSL Ubuntu 24.04, so the non-Windows shell code compiles, but terminals haven't been run there yet: the e2e drives the window over CDP, which WebKitGTK doesn't offer. macOS is untested.
 
 ## Milestone 12 notes
+Step 2: overlays, positions, slots and app events (version 0.2.0; no protocol, Rust or capability change).
+
+- **Code:** `src/ui/` (`overlays.ts`, `targets.ts`, `visible.ts`, `textRects.ts`, `frame.ts`, `changes.ts`, `geometry.ts`, `uiApi.ts`), `stores/uiSlots.ts`, `components/PluginSlot.vue`, `plugins/version.ts`. The pet and ball are in `examples/plugins`, and reach plugin authors through `examples.md` in the kit, generated from those files.
+- **Beyond the plan:** whatever a plugin measures is also watched for size changes, because the message box grows when text is put into it without anything on the page changing.
+- **Checked** with unit tests, and in headless Edge with Tauri's calls faked (2026-12-01): the pet stood on the message box and followed it as it grew, as the window resized (also at 150% scale) and as the chat was hidden and shown; the ball bounced among 60 messages without entering a line of text; reading all visible text took at most 2.2 ms (95th percentile) with 60 messages, and a median of 2.9 ms with 600 and 6.4 ms with 2000, since the position of every message is still checked (over the 4 ms target in very long chats); a full-window clickable overlay left a pending card and the window buttons clickable; overlays sat below menus, and one attached to a menu sat above it; an idle animating overlay caused no repeated change events; unloading left nothing behind; and a production build succeeded.
+- **Not checked:** the real Tauri window beyond the author running the pet and ball without noticing lag (`e2e/ui.e2e.ts` is written and hasn't been run), Claude writing such a plugin from the kit alone, a see-through window, and Linux and macOS (`Element.checkVisibility` and `clip-path: path()` may differ in WebKitGTK).
+
 Step 1: restyling and safe mode (no protocol, Rust or capability change).
 
 - **Spikes first**, in headless Edge 158 (2026-11-30). The layer: a production build merges into one `@layer tinkr` block, and scoped selectors, keyframes and `?raw` imports are unaffected. Reading visible text while a reply streams (for step 2): at most 2.1 ms at the 95th percentile with 2000 entries, line or word at a time. Hiding a word with `::highlight` (step 4) works on plain text, links, inline code, bold and emoji without changing the DOM, but the range is lost when a message re-renders, so it has to be found again. WebKitGTK is unchecked for all three.

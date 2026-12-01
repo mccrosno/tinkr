@@ -11,7 +11,7 @@ import { useSettings } from '../stores/settings'
 import { usePlugins } from '../stores/plugins'
 import { joinPath } from '../workspace/fs'
 import type { PluginManifest } from './api'
-import { programsOf } from './approval'
+import { permissionsOf } from './approval'
 import { refProblem, urlProblem, type Git, type InstalledFrom, type Version } from './git'
 import { isPluginName, type PluginLoader } from './loader'
 
@@ -41,8 +41,8 @@ export type UpdatePlan =
       /** How many installed commits the new version doesn't have (going back to an older one). */
       dropped: number
       files: string[]
-      /** Programs the new version asks to run that the user hasn't agreed to. */
-      newPrograms: string[]
+      /** Permissions the new version asks for that the user hasn't agreed to. */
+      newPermissions: string[]
     }
 
 export interface InstallerParts {
@@ -190,7 +190,7 @@ export class PluginInstaller {
       }
       const manifest = readManifest(await repo.show(to.commit, 'plugin.json'))
       if (manifest.name !== name) throw new Error(`That version calls the plugin "${manifest.name}". Remove "${name}" and install it afresh.`)
-      const approved = useSettings().approvedPrograms(name)
+      const approved = useSettings().approvedPermissions(name) ?? []
       return {
         name,
         upToDate: false,
@@ -199,7 +199,7 @@ export class PluginInstaller {
         commits: await repo.newCommits(from, to.commit),
         dropped: await repo.count(to.commit, from),
         files: await repo.differences(from, to.commit),
-        newPrograms: programsOf(manifest).filter((p) => !approved.includes(p)),
+        newPermissions: permissionsOf(manifest).filter((p) => !approved.includes(p)),
       }
     })
   }

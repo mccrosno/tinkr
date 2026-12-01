@@ -118,11 +118,11 @@ describe('installing', () => {
 
   test("doesn't carry over an earlier plugin's approval or settings", async () => {
     const settings = useSettings()
-    settings.setApproval('notes', true, ['gh'])
+    settings.setApproval('notes', true, ['run:gh'])
     settings.setPluginValue('notes', 'token', 'secret')
     await installer.install((await plugin()).dir)
     expect(settings.approval('notes')).toBeNull()
-    expect(settings.approvedPrograms('notes')).toEqual([])
+    expect(settings.approvedPermissions('notes')).toBeUndefined()
     expect(settings.pluginValue('notes', 'token', null)).toBeNull()
   })
 
@@ -164,7 +164,7 @@ describe('updating', () => {
 
     const second = await repo.commit('Add a button', { 'plugin.json': manifest({ permissions: ['run:gh'] }), 'button.js': '1' })
     const plan = changed(await installer.check('notes'))
-    expect(plan).toMatchObject({ from: repo.first, to: { commit: second, ref: 'main' }, dropped: 0, newPrograms: ['gh'] })
+    expect(plan).toMatchObject({ from: repo.first, to: { commit: second, ref: 'main' }, dropped: 0, newPermissions: ['run:gh'] })
     expect(plan.commits[0]).toContain('Add a button')
     expect(plan.files).toEqual(['A button.js', 'M plugin.json'])
     expect(existsSync(join(plugins, 'notes', 'button.js'))).toBe(false) // looking changes nothing

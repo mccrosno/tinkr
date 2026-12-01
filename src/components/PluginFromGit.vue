@@ -82,7 +82,7 @@ function chooseVersion() {
       <pre v-if="plan.commits.length">{{ plan.commits.join('\n') }}</pre>
       <p class="muted">Files that change:</p>
       <pre>{{ plan.files.join('\n') || 'none' }}</pre>
-      <p v-if="plan.newPrograms.length" class="warn">It will also ask to run: {{ plan.newPrograms.join(', ') }}.</p>
+      <p v-if="plan.newPermissions.length" class="warn">It will also ask for: {{ plan.newPermissions.join(', ') }}.</p>
       <p class="muted">If the plugin is on, the new code runs as soon as you update.</p>
       <div class="actions">
         <button class="tk-button primary" :disabled="!!working" data-action="update" @click="update()">Update</button>

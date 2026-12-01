@@ -56,5 +56,5 @@ export function pluginToolServer(ask: AskApp): McpSdkServerConfigWithInstance {
 
 /** Added to the system prompt when there's a plugins folder. */
 export function pluginPrompt(pluginsDir: string) {
-  return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, and restyling any part of the window), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports.`
+  return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports.`
 }

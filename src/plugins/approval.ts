@@ -1,40 +1,53 @@
-// What the user is asked before a plugin runs, and again before it may run a program
-// they haven't agreed to.
+// What the user is asked before a plugin runs, and again when it asks for a permission
+// they haven't agreed to (a new program included). The list tells the user what a plugin
+// means to do; it doesn't hold a plugin to it, since plugins are trusted code.
 
 import type { PluginManifest } from './api'
 import { shortHash, type InstalledFrom } from './git'
 
 export interface ApprovalRequest {
-  /** Programs the plugin asks to run that the user hasn't agreed to yet. */
-  programs: string[]
-  /** True if the plugin itself is already allowed (or was just turned on), and only programs are in question. */
+  /** Permissions the plugin asks for that the user hasn't agreed to yet ("ui", "run:gh"). */
+  permissions: string[]
+  /** True if the plugin itself is already allowed (or was just turned on), and only new permissions are in question. */
   again: boolean
   /** Set for a plugin installed from a git repository. */
   source?: InstalledFrom
 }
 
-/** The programs a manifest asks to run: "run:gh" in `permissions` means "gh". */
-export function programsOf(manifest: PluginManifest): string[] {
+/** The permissions a manifest asks for (plugin.json is written by hand: check what's there). */
+export function permissionsOf(manifest: PluginManifest): string[] {
   const permissions: unknown = manifest.permissions
   if (!Array.isArray(permissions)) return []
-  return permissions.flatMap((p) => (typeof p === 'string' && p.startsWith('run:') ? [p.slice(4)] : []))
+  return [...new Set(permissions.filter((p): p is string => typeof p === 'string'))]
+}
+
+const MEANS: Record<string, string> = {
+  fs: 'read and write files in the open folder',
+  pty: "run commands in Tinkr's terminal",
+  agent: 'send messages to Claude and read the conversation',
+  ui: 'read what is on screen, including its text, and draw over Tinkr',
+}
+
+/** The permissions in words, one per line, then the programs. */
+function describe(permissions: string[]) {
+  const programs = permissions.filter((p) => p.startsWith('run:')).map((p) => p.slice(4))
+  const lines = permissions.filter((p) => !p.startsWith('run:')).map((p) => (Object.hasOwn(MEANS, p) ? `• ${MEANS[p]} (${p})` : `• use "${p}"`))
+  if (programs.length) {
+    lines.push(`• run these programs on your computer, as you and with your saved logins, with any arguments: ${programs.join(', ')}`)
+  }
+  return lines.join('\n')
 }
 
 export function approvalPrompt(manifest: PluginManifest, dir: string, request: ApprovalRequest) {
   const name = manifest.displayName ?? manifest.name
-  const programs = request.programs.length
-    ? `It asks to run these programs on your computer, as you and with your saved logins: ${request.programs.join(', ')}. ` +
-      `It can give them any arguments.`
-    : ''
+  const asks = request.permissions.length ? describe(request.permissions) : ''
   if (request.again) {
     return {
-      title: 'Plugin asks to run a program',
-      message: `The plugin "${name}", in\n${dir}\n\nwants something you haven't approved yet. ${programs}\n\nAllow it? If not, the plugin stays off.`,
+      title: 'Plugin asks for more',
+      message: `The plugin "${name}", in\n${dir}\n\nwants something you haven't approved yet. It asks to:\n${asks}\n\nAllow it? If not, the plugin stays off.`,
       okLabel: 'Allow',
     }
   }
-  const others = (Array.isArray(manifest.permissions) ? manifest.permissions : []).filter((p) => !String(p).startsWith('run:'))
-  const uses = others.length ? `\n\nIt asks to use: ${others.join(', ')}.` : ''
   const { source } = request
   const version = source && (source.refType === 'commit' ? `commit ${shortHash(source.commit)}` : `${source.refType} ${source.ref}, commit ${shortHash(source.commit)}`)
   const found = source
@@ -45,7 +58,7 @@ export function approvalPrompt(manifest: PluginManifest, dir: string, request: A
     message:
       `${found}\n\n` +
       `Plugins run inside Tinkr as trusted code: they can read and change your files, ` +
-      `run commands and talk to Claude. Only turn on plugins you trust.${uses}${programs ? `\n\n${programs}` : ''}\n\nTurn it on?`,
+      `run commands and talk to Claude. Only turn on plugins you trust.${asks ? `\n\nIt asks to:\n${asks}` : ''}\n\nTurn it on?`,
     okLabel: 'Turn on',
   }
 }

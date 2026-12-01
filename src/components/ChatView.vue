@@ -15,6 +15,7 @@ import ChangesBar from './ChangesBar.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import PickerMenu from './PickerMenu.vue'
+import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
@@ -223,6 +224,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
     </div>
 
     <ChangesBar />
+    <PluginSlot name="chat.aboveComposer" />
     <form class="composer" @submit.prevent="submit">
       <div class="box" data-tk-part="chat.composer" :data-tk-state="chat.busy ? 'busy' : undefined">
         <div v-if="chat.draftRefs.length" class="refs" data-testid="draft-refs">

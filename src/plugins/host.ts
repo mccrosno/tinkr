@@ -1,6 +1,6 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
-// registers is tracked so unloading removes it, and the "agent", "fs", "pty" and
+// registers is tracked so unloading removes it, and the "agent", "fs", "pty", "ui" and
 // "run:<program>" parts only work if plugin.json asks for them.
 
 import { watch } from 'vue'
@@ -17,6 +17,7 @@ import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
+import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import type { Disposable, Permission, PluginManifest, ProgramsApi, SettingsApi, TinkrApi } from './api'
 import { tauriRunner, type ProgramRunner } from './programs'
@@ -150,6 +151,15 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     return settingValue(setting, useSettings().pluginValue<unknown>(plugin.name, key, undefined))
   }
 
+  /** What `api.ui` and `api.app` need from here. */
+  const scope: PluginScope = {
+    plugin: plugin.name,
+    track,
+    guard,
+    error: (what, e) => log('error')(`${what}:`, e),
+    warn: log('warn'),
+  }
+
   const api: TinkrApi = {
     version: 1,
     plugin: { name: plugin.name, dir: plugin.dir, manifest: plugin.manifest, url: fileUrl },
@@ -185,6 +195,10 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     styles: {
       add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },
+
+    ui: needs('ui', 'ui', { ...createUiApi(scope) }),
+
+    app: createAppApi(scope),
 
     workspace: {
       root: () => useWorkspace().root,

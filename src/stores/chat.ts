@@ -255,6 +255,11 @@ export const useChat = defineStore('chat', () => {
     return streamingId.value !== null ? 'replying' : 'thinking'
   })
 
+  /** The tool running now (its name, e.g. "Bash"), while `activityKind` is "tool". */
+  const activityTool = computed(() =>
+    activityKind.value === 'tool' ? messages.value.findLast((m) => m.turnId === activeTurnId.value && m.tool?.status === 'running')?.tool?.name : undefined,
+  )
+
   /** For the working indicator; null when no turn is running. */
   const activity = computed<Activity | null>(() => {
     if (!busy.value) return null
@@ -706,6 +711,6 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    activityKind, setDraft, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, onAgentEvent, setPluginRequestHandler,
   }
 })

@@ -29,6 +29,8 @@ export type Permission =
   | 'pty'
   /** Talk to Claude: send messages, add references, read the conversation (`api.agent`). */
   | 'agent'
+  /** Read where things are on screen, including the text shown, and draw over Tinkr (`api.ui`). */
+  | 'ui'
   /**
    * Run one program, e.g. "run:gh" (`api.programs`). One entry per program, by bare
    * name. The user is asked to approve each program, with any arguments.
@@ -47,6 +49,11 @@ export interface PluginManifest {
    * plugin that only lists `themes`: without `main` it runs no code at all.
    */
   main?: string
+  /**
+   * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
+   * need). An older Tinkr that knows this field says so instead of running the plugin.
+   */
+  minTinkr?: string
   /** Theme files (JSON, see `ThemeFile`), relative to the folder. Loaded without any code. */
   themes?: string[]
   permissions?: Permission[]
@@ -261,6 +268,128 @@ export interface ThemesApi {
 }
 
 // ---------------------------------------------------------------------------
+// The window: where things are, drawing over it, adding to it
+// ---------------------------------------------------------------------------
+
+/**
+ * What to look for: a part by name, a part narrowed to one panel (by the panel's id) or
+ * one role (a chat message's), or an element you already have. An unknown part name throws.
+ */
+export type Target = PartName | { part: PartName; panel?: string; role?: string } | HTMLElement
+
+/** A rectangle in an overlay's coordinates: CSS pixels from its top-left, y downwards. */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** A line or a word of text on screen. */
+export interface TextBox extends Rect {
+  text: string
+}
+
+/**
+ * A layer of your own over Tinkr, or over one part of it. It follows that part around,
+ * hides while the part is off screen, and lets clicks through to what's under it.
+ * `dispose` removes it (unloading the plugin does too).
+ *
+ * Everything it measures is in its own coordinates, so a rectangle from `rect` can be
+ * drawn at those numbers on its canvas, or set as `left`/`top` of a child of `el`.
+ */
+export interface Overlay extends Disposable {
+  /**
+   * The layer's element, the size of what it covers. Add your own elements to it
+   * (`position: absolute`). A child that should be clickable needs
+   * `pointer-events: auto`; it then also takes the wheel, dropped files and focus.
+   */
+  readonly el: HTMLElement
+  /** The size of what it covers; 0 while it isn't `visible`. */
+  readonly width: number
+  readonly height: number
+  /** False until its part is on screen, and whenever it isn't. */
+  readonly visible: boolean
+  /** The visible area of the first match, or null (also while the overlay isn't visible). */
+  rect(target: Target): Rect | null
+  /** The visible area of every match. */
+  rects(target: Target): Rect[]
+  /**
+   * The text that can be seen inside the matches, one box per line (default) or word.
+   * Text scrolled out of view isn't included. Neither is text typed into a field, drawn
+   * on a canvas or added by CSS. The boxes are a snapshot: read them again on
+   * `onDidChange`, not every frame.
+   */
+  textRects(target: Target, options?: { by?: 'line' | 'word' }): TextBox[]
+  /** Where the mouse is, and whether a button is held; null while it's outside the window. */
+  pointer(): { x: number; y: number; down: boolean } | null
+  /**
+   * A canvas covering the overlay, in the same coordinates (sharp on high-DPI screens).
+   * Resizing the overlay clears it and resets its settings, so set things such as
+   * `imageSmoothingEnabled` (false for pixel art) each time you draw.
+   */
+  canvas(): CanvasRenderingContext2D
+  /**
+   * Something on screen may have changed: the layout, scrolling, the text, the overlay's
+   * own place or size. At most once per frame. Read rectangles again here.
+   */
+  onDidChange(listener: () => void): Disposable
+  /**
+   * Called before each frame while the overlay is visible, with the seconds since the
+   * last one (at most 0.1, so nothing leaps after a pause). Use it for animation instead
+   * of timers or your own requestAnimationFrame. A listener that keeps throwing is
+   * stopped.
+   */
+  onFrame(listener: (deltaSeconds: number) => void): Disposable
+}
+
+/** A place inside Tinkr where a plugin can add content that takes up room. */
+export type SlotName = 'chat.aboveComposer'
+
+/** Needs the "ui" permission. */
+export interface UiApi {
+  /** Every element matching now, on screen or not. */
+  findAll(target: Target): HTMLElement[]
+  /**
+   * Call `fn` for each matching element, those there now and those that appear later.
+   * What it returns is called when the element goes away or the plugin is unloaded.
+   * Don't move or remove Tinkr's own elements.
+   */
+  watch(target: Target, fn: (el: HTMLElement) => void | (() => void)): Disposable
+  /**
+   * Add an overlay. Without `over` it covers the window. `over` follows the first
+   * visible match; drawing is cut off at its edges unless `clip` is false. It can be
+   * created before the part exists. Overlays are above the panels and below menus, the
+   * command palette and notifications, and never cover the window buttons or a card
+   * waiting for the user's answer.
+   */
+  overlay(options?: { over?: Target; clip?: boolean }): Overlay
+  /**
+   * Add content inside Tinkr, in an element of your own in `slot`. `mount` may run again
+   * if that area is rebuilt; return a cleanup function.
+   */
+  mount(slot: SlotName, mount: (el: HTMLElement) => void | (() => void)): Disposable
+}
+
+/** What Claude is doing. `tool` is the tool's name ("Bash", "Edit") while one runs. */
+export interface Activity {
+  kind: 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
+  tool?: string
+}
+
+/** What's going on in the app. Nothing here includes what was said in the chat. */
+export interface AppApi {
+  /** What Claude is doing now. "waiting" means it needs the user's answer. */
+  activity(): Activity
+  onDidChangeActivity(listener: (activity: Activity) => void): Disposable
+  /** A reply ended. */
+  onDidFinishTurn(listener: (turn: { outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+  /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
+  reducedMotion(): boolean
+  onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
+}
+
+// ---------------------------------------------------------------------------
 // Themes
 // ---------------------------------------------------------------------------
 
@@ -467,6 +596,9 @@ export interface TinkrApi {
   layout: LayoutApi
   themes: ThemesApi
   styles: StylesApi
+  /** Throws unless plugin.json lists "ui" in `permissions`. */
+  ui: UiApi
+  app: AppApi
   workspace: WorkspaceApi
   editor: EditorApi
   /** Throws unless plugin.json lists "agent" in `permissions`. */

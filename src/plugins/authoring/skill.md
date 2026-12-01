@@ -1,6 +1,6 @@
 ---
 name: tinkr-plugin
-description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, or a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations). Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
+description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations), or something drawn or moving over the window (a pet, a bouncing ball, effects that react to text or to what Claude is doing). Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
 ---
 
 <!-- Written by Tinkr, and replaced when Tinkr updates it. To keep your own changes, delete this comment. -->
@@ -106,6 +106,35 @@ const colors = api.themes.override({ accent: '#3fb0c9', 'accent-hover': '#62c3d8
 
 Read "Changing how Tinkr looks" in `CLAUDE.md` before styling states, the terminal or the
 editor: they need more than a plain rule.
+
+## Overlays, widgets and animation
+
+`api.ui` (needs `"ui"` in `permissions`, and `"minTinkr": "0.2.0"`) draws over Tinkr and
+says where its parts and visible text are. Read "Drawing over Tinkr" in `CLAUDE.md`, and
+start from the whole plugins in `examples.md` beside this file: a pet that walks on the
+message box, and a ball that bounces off the chat's lines of text.
+
+```js
+export function activate(api) {
+  const overlay = api.ui.overlay({ over: 'chat' })
+  let lines = []
+  overlay.onDidChange(() => (lines = overlay.textRects('chat.messages')))
+  overlay.onFrame((seconds) => {
+    const ctx = overlay.canvas()
+    ctx.clearRect(0, 0, overlay.width, overlay.height)
+    // Draw in the same coordinates the rectangles are in.
+    ctx.strokeStyle = api.themes.token('accent')
+    for (const line of lines) ctx.strokeRect(line.x, line.y, line.width, line.height)
+  })
+
+  // Content that takes up room, above the message box.
+  api.ui.mount('chat.aboveComposer', (el) => {
+    el.textContent = 'Hello'
+  })
+
+  api.app.onDidChangeActivity(({ kind, tool }) => api.log.info(kind, tool ?? ''))
+}
+```
 
 ## Themes
 

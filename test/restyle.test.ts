@@ -122,6 +122,11 @@ describe('named parts', () => {
     const docs = ['src/plugins/authoring/guide.md', 'src/plugins/authoring/skill.md', 'examples/plugins/rgb-chat/index.js']
       .map(read)
       .join('\n')
+    // Part names given to api.ui in the docs and the other examples.
+    const code = ['examples/plugins/pet/index.js', 'examples/plugins/bouncing-ball/index.js'].map(read).join('\n')
+    const targets = [...(docs + code).matchAll(/(?:over: |part: |rects?\(|textRects\(|watch\(|findAll\()'([a-z]+(?:\.[a-zA-Z]+)*)'/g)].map((m) => m[1])
+    expect(targets.length).toBeGreaterThan(5)
+    expect(targets.filter((name) => !(name in PARTS))).toEqual([])
     const parts = [...docs.matchAll(/data-tk-part~="([^"]+)"/g)].map((m) => m[1])
     expect(parts.length).toBeGreaterThan(5)
     expect(parts.filter((name) => !(name in PARTS))).toEqual([])

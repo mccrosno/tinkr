@@ -17,7 +17,7 @@ const hint = computed(() => (props.panel === 'editor' || props.panel === 'termin
 </script>
 
 <template>
-  <div class="tk-tab">
+  <div class="tk-tab" :data-tk-tab="panel">
     <span class="title" :title="title">{{ title }}</span>
     <!-- `.prevent` on both: the dock then doesn't take the press as picking or dragging the tab. -->
     <button type="button" class="tk-tab-close" tabindex="-1" :aria-label="`Close ${title}`" :title="hint" @pointerdown.prevent @click.prevent="layout.close(panel)">

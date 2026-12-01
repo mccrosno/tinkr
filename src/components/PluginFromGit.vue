@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// For a plugin installed from git: where it came from, updating it (after showing what
-// would change) and removing it.
+// For a plugin installed from git: where it came from, and updating it (after showing
+// what would change).
 import { computed, ref } from 'vue'
 import { pluginInstaller } from '../plugins/boot'
 import { shortHash, type Version } from '../plugins/git'
@@ -15,7 +15,7 @@ const source = computed(() => useSettings().source(props.name))
 const label = (v: Version) => (v.refType === 'commit' ? `commit ${shortHash(v.commit)}` : `${v.refType} ${v.ref} (${shortHash(v.commit)})`)
 
 /** What's on screen under the buttons. */
-const step = ref<'idle' | 'version' | 'remove'>('idle')
+const step = ref<'idle' | 'version'>('idle')
 const wanted = ref('')
 const plan = ref<UpdatePlan | null>(null)
 const working = ref('')
@@ -54,13 +54,11 @@ function update() {
   })
 }
 
-function open(next: 'version' | 'remove') {
-  step.value = step.value === next ? 'idle' : next
+function chooseVersion() {
+  step.value = step.value === 'version' ? 'idle' : 'version'
   plan.value = null
   error.value = ''
 }
-
-const remove = () => run('Removing', (installer) => installer.uninstall(props.name))
 </script>
 
 <template>
@@ -68,8 +66,7 @@ const remove = () => run('Removing', (installer) => installer.uninstall(props.na
     <p class="from">From <code>{{ source.url }}</code>, {{ label(source) }}</p>
     <div class="actions">
       <button class="tk-button" :disabled="!!working" data-action="check" @click="check()">Check for update</button>
-      <button class="tk-button" :disabled="!!working" data-action="version" :aria-expanded="step === 'version'" @click="open('version')">Change version</button>
-      <button class="tk-button" :disabled="!!working" data-action="remove" :aria-expanded="step === 'remove'" @click="open('remove')">Remove</button>
+      <button class="tk-button" :disabled="!!working" data-action="version" :aria-expanded="step === 'version'" @click="chooseVersion()">Change version</button>
       <span v-if="working" class="muted" role="status">{{ working }}…</span>
     </div>
 
@@ -78,14 +75,6 @@ const remove = () => run('Removing', (installer) => installer.uninstall(props.na
       <button class="tk-button" :disabled="!!working || !wanted.trim()">Show changes</button>
     </form>
 
-    <div v-if="step === 'remove'" class="confirm">
-      <p>Remove this plugin? Its folder, including any changes made to it here, and its settings are deleted.</p>
-      <div class="actions">
-        <button class="tk-button primary" :disabled="!!working" data-action="confirm-remove" @click="remove()">Remove it</button>
-        <button class="tk-button" @click="step = 'idle'">Cancel</button>
-      </div>
-    </div>
-
     <p v-if="plan?.upToDate" class="muted" role="status">Up to date: {{ label(plan.to) }}.</p>
     <div v-else-if="plan" class="confirm" data-testid="update-plan">
       <p><strong>Update to {{ label(plan.to) }}?</strong></p>
@@ -93,7 +82,7 @@ const remove = () => run('Removing', (installer) => installer.uninstall(props.na
       <pre v-if="plan.commits.length">{{ plan.commits.join('\n') }}</pre>
       <p class="muted">Files that change:</p>
       <pre>{{ plan.files.join('\n') || 'none' }}</pre>
-      <p v-if="plan.newPrograms.length" class="warn">It will also ask to run: {{ plan.newPrograms.join(', ') }}.</p>
+      <p v-if="plan.newPermissions.length" class="warn">It will also ask for: {{ plan.newPermissions.join(', ') }}.</p>
       <p class="muted">If the plugin is on, the new code runs as soon as you update.</p>
       <div class="actions">
         <button class="tk-button primary" :disabled="!!working" data-action="update" @click="update()">Update</button>

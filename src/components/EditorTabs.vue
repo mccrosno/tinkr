@@ -9,7 +9,7 @@ defineEmits<{ hide: [] }>()
 </script>
 
 <template>
-  <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist" data-tk-part="editor.tabs">
     <div
       v-for="t in editor.tabs"
       :key="t.path"

@@ -17,7 +17,7 @@ function newTerminal() {
 </script>
 
 <template>
-  <section class="terminal-panel" data-testid="terminal-panel">
+  <section class="terminal-panel" data-testid="terminal-panel" data-tk-part="terminal">
     <header class="bar">
       <div class="tabs" role="tablist" aria-label="Terminals">
         <div

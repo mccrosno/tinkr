@@ -69,7 +69,7 @@ function toggleList() {
 </script>
 
 <template>
-  <nav class="rail" :class="{ over }" aria-label="Pinned panels" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <nav class="rail" :class="{ over }" data-tk-part="rail" aria-label="Pinned panels" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <button
       v-for="p in pinned"
       :key="p.id"
@@ -80,6 +80,9 @@ function toggleList() {
       :aria-pressed="p.shown"
       :aria-disabled="!p.enabled && !p.shown"
       :data-pin="p.id"
+      data-tk-part="rail.button"
+      :data-tk-panel="p.id"
+      :data-tk-state="p.shown ? 'active' : undefined"
       @click="press(p)"
     >
       <AppIcon :icon="p.icon" :title="p.title" :size="19" />

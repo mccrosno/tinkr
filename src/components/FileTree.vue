@@ -31,6 +31,8 @@ function activate(entry: DirEntry) {
         :style="{ paddingLeft: `${10 + row.depth * 14}px` }"
         :title="row.entry.path"
         :data-path="row.entry.path"
+        data-tk-part="files.row"
+        :data-tk-state="[row.entry.isDir ? 'folder' : '', row.entry.path === editor.activePath ? 'active' : ''].join(' ').trim() || undefined"
         tabindex="0"
         @click="activate(row.entry)"
         @keydown.enter.prevent="activate(row.entry)"

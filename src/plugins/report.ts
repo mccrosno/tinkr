@@ -1,9 +1,10 @@
-// Answers Claude's plugin tools (`reload_plugin`, `plugin_status`): reload a plugin if
-// asked, then describe it in text Claude can act on - its state, what it registered and
-// what it logged.
+// Answers Claude's plugin tools (`reload_plugin`, `plugin_status`, `inspect_ui`): reload
+// a plugin if asked, then describe it in text Claude can act on - its state, what it
+// registered, what it has on screen and what it logged - or describe the window.
 
 import { usePlugins, type LogEntry } from '../stores/plugins'
-import type { PluginAction } from '../agent/types'
+import type { PluginAsk } from '../agent/types'
+import { livePage, type PageView } from '../ui/inspectPage'
 import { isPluginName, type PluginLoader } from './loader'
 import { declaredSettings } from './settingsSchema'
 
@@ -11,6 +12,8 @@ import { declaredSettings } from './settingsSchema'
 const SETTLE_MS = 500
 const MAX_LINES = 30
 const MAX_LINE = 2000
+/** The longest answer about what's on screen. */
+const MAX_INSPECTION = 16_000
 
 export interface Report {
   text: string
@@ -18,6 +21,7 @@ export interface Report {
 }
 
 const failure = (text: string): Report => ({ text, isError: true })
+const badName = (name: string) => failure(`"${name}" can't be a plugin folder name: use letters, digits, "-", "_" and ".", not starting with a dot.`)
 
 const STATES = {
   loading: 'still loading',
@@ -25,6 +29,7 @@ const STATES = {
   error: 'failed to load',
   disabled: 'off (the user turned it off or declined it; ask them to turn it on in the Plugins panel)',
   'awaiting-approval': "waiting for the user's OK to run",
+  paused: 'off because Tinkr is in safe mode, which keeps plugins off (ask the user to leave safe mode, or to turn just this one on in the Plugins panel)',
 } as const
 
 /** "panels: notes.panel; commands: notes.open (ctrl+alt+n)", or "nothing". */
@@ -49,10 +54,16 @@ function lines(entries: LogEntry[]) {
   return [...(earlier > 0 ? [`(${earlier} earlier messages left out)`] : []), ...entries.slice(-MAX_LINES).map((l) => `[${l.level}] ${clip(l.text)}`)]
 }
 
-export async function reportPlugin(loader: PluginLoader | null, action: PluginAction, name: string, settleMs = SETTLE_MS): Promise<Report> {
+export async function reportPlugin(
+  loader: PluginLoader | null,
+  action: 'reload' | 'status',
+  name: string,
+  settleMs = SETTLE_MS,
+  page: PageView = livePage,
+): Promise<Report> {
   const registry = usePlugins()
   if (!loader || !registry.dir) return failure("Tinkr's plugins folder isn't available, so plugins can't be loaded.")
-  if (!isPluginName(name)) return failure(`"${name}" can't be a plugin folder name: use letters, digits, "-", "_" and ".", not starting with a dot.`)
+  if (!isPluginName(name)) return badName(name)
   if (registry.record(name)?.builtIn) return failure(`"${name}" is built into Tinkr, so it can't be reloaded or changed. Pick another folder name.`)
 
   /** Log ids only grow, so this marks where the reload's messages begin. */
@@ -73,12 +84,44 @@ export async function reportPlugin(loader: PluginLoader | null, action: PluginAc
   }
 
   const errors = action === 'reload' && log.some((l) => l.level === 'error')
+  const onScreen = record.state === 'active' ? page.plugin(name, false) : { lines: [], problem: false }
+  const trouble = errors ? ', but it logged errors' : onScreen.problem ? ', but there are problems below' : ''
   const text = [
-    `Plugin "${name}": ${STATES[record.state]}${record.state === 'active' && errors ? ', but it logged errors' : ''}`,
+    `Plugin "${name}": ${STATES[record.state]}${record.state === 'active' ? trouble : ''}`,
     ...(record.error ? [`Error: ${record.error}`] : []),
-    ...(record.state === 'active' ? [`Registered ${registered(name)}`] : []),
+    // "Registered nothing" would read as a failure above a list of what it has on screen.
+    ...(record.state === 'active' && !(onScreen.lines.length && registered(name) === 'nothing') ? [`Registered ${registered(name)}`] : []),
+    ...onScreen.lines,
     log.length ? `\n${action === 'reload' ? 'Logged during this load' : 'Recent log'}:` : '\nNothing logged.',
     ...lines(log),
   ].join('\n')
-  return { text, isError: errors || record.state !== 'active' }
+  return { text, isError: errors || onScreen.problem || record.state !== 'active' }
+}
+
+/** What `inspect_ui` answers: a plugin's things on screen, a part's insides, or an overview. */
+export function reportInspection({ name, part, panel }: { name?: string; part?: string; panel?: string }, page: PageView = livePage): Report {
+  const registry = usePlugins()
+  const sections: string[][] = []
+  if (name !== undefined) {
+    if (!isPluginName(name)) return badName(name)
+    const record = registry.record(name)
+    if (!record) return failure(`Tinkr hasn't loaded a plugin named "${name}". Call reload_plugin to load it.`)
+    const found = page.plugin(name, true).lines
+    sections.push([`Plugin "${name}": ${STATES[record.state]}`, ...(found.length ? found : ['It has no stylesheets, overlays or slots in the window.'])])
+  }
+  // With only a plugin asked about, the rest of the window is left out.
+  if (name === undefined || part !== undefined || panel !== undefined) {
+    try {
+      sections.push(page.window({ part, panel }))
+    } catch (e) {
+      return failure(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const text = sections.map((s) => s.join('\n')).join('\n\n')
+  return { text: text.length > MAX_INSPECTION ? `${text.slice(0, MAX_INSPECTION)}\n… cut off here: ask about a smaller part.` : text, isError: false }
+}
+
+/** Whatever one of the plugin tools asks for. */
+export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report> {
+  return ask.action === 'inspect' ? reportInspection(ask, page) : reportPlugin(loader, ask.action, ask.name, SETTLE_MS, page)
 }

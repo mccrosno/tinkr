@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // The Plugins panel: every plugin, built-in or on disk, with its state. Plugins on disk
-// can be turned on or off, reloaded, and (if broken) handed to Claude to fix. New ones
-// can be asked of Claude or installed from git; those can be updated and removed.
-import { computed } from 'vue'
+// can be turned on or off, reloaded, deleted, and (if broken) handed to Claude to fix.
+// New ones can be asked of Claude or installed from git; those can be updated.
+import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
-import { pluginLoader } from '../plugins/boot'
+import { pluginInstaller, pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
 import { declaredSettings } from '../plugins/settingsSchema'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
+import { useSettings } from '../stores/settings'
 import PluginFromGit from './PluginFromGit.vue'
 import PluginInstall from './PluginInstall.vue'
 
@@ -22,9 +23,39 @@ const STATE: Record<PluginRecord['state'], string> = {
   error: 'Error',
   disabled: 'Off',
   'awaiting-approval': 'Waiting for your OK',
+  paused: 'Off (safe mode)',
 }
 
+/** States with a "Turn on" button. */
+const isOff = (state: PluginRecord['state']) => state === 'disabled' || state === 'awaiting-approval' || state === 'paused'
+
 const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
+
+/** The plugin whose "Delete" is waiting for a yes. */
+const asking = ref<string | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
+
+function ask(name: string) {
+  asking.value = asking.value === name ? null : name
+  deleteError.value = ''
+}
+
+async function remove(name: string) {
+  const installer = pluginInstaller()
+  if (!installer || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await installer.uninstall(name)
+    asking.value = null
+  } catch (e) {
+    deleteError.value = e instanceof Error ? e.message : String(e)
+    plugins.addLog(name, 'warn', `deleting failed: ${deleteError.value}`)
+  } finally {
+    deleting.value = false
+  }
+}
 
 function openFolder() {
   const dir = plugins.dir
@@ -57,12 +88,24 @@ function openFolder() {
             <button
               class="tk-button"
               :disabled="p.state === 'loading'"
-              :aria-pressed="p.state !== 'disabled'"
-              @click="pluginLoader()?.setEnabled(p.name, p.state === 'disabled' || p.state === 'awaiting-approval')"
+              :aria-pressed="!isOff(p.state)"
+              @click="pluginLoader()?.setEnabled(p.name, isOff(p.state))"
             >
-              {{ p.state === 'disabled' || p.state === 'awaiting-approval' ? 'Turn on' : 'Turn off' }}
+              {{ isOff(p.state) ? 'Turn on' : 'Turn off' }}
             </button>
-            <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
+            <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'paused' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
+            <button class="tk-button" :disabled="p.state === 'loading' || deleting" data-action="remove" :aria-expanded="asking === p.name" @click="ask(p.name)">Delete</button>
+          </div>
+          <div v-if="asking === p.name" class="confirm">
+            <p>
+              Delete this plugin? Its folder and settings are removed, and this can't be undone.
+              {{ useSettings().source(p.name) ? 'Changes made to it on this computer are lost.' : 'This may be the only copy.' }}
+            </p>
+            <div class="actions">
+              <button class="tk-button primary" :disabled="deleting" data-action="confirm-remove" @click="remove(p.name)">{{ deleting ? 'Deleting…' : 'Delete it' }}</button>
+              <button class="tk-button" :disabled="deleting" @click="asking = null">Cancel</button>
+            </div>
+            <p v-if="deleteError" class="failed" role="alert">{{ deleteError }}</p>
           </div>
           <p v-if="p.manifest.description" class="desc">{{ p.manifest.description }}</p>
           <p v-if="p.manifest.permissions?.length" class="perms">Can use: {{ p.manifest.permissions.join(', ') }}</p>
@@ -105,6 +148,10 @@ li.error .state { color: var(--tk-danger); }
 .desc, .perms { margin: 4px 0 0; color: var(--tk-text-muted); }
 .error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
+.confirm { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }
+.confirm p { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.failed { color: var(--tk-danger); }
 .empty { color: var(--tk-text-muted); }
 code { font-family: var(--tk-font-mono); font-size: 12px; }
 </style>

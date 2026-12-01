@@ -22,7 +22,7 @@ async function rejectAll() {
 </script>
 
 <template>
-  <section v-if="review.count" class="changes" data-testid="changes" aria-label="Changes to review">
+  <section v-if="review.count" class="changes" data-testid="changes" data-tk-part="chat.changes" aria-label="Changes to review">
     <div class="column">
       <header>
         <button class="toggle" :aria-expanded="expanded" @click="expanded = !expanded">

@@ -20,7 +20,7 @@ import type {
   HistoryItem,
   ModelOption,
   PermissionDecision,
-  PluginAction,
+  PluginAsk,
   PluginEdit,
   Question,
   TurnOutcome,
@@ -84,6 +84,8 @@ export type FileEvent = Extract<AgentEvent, { type: 'fileWillChange' | 'fileChan
 export type Connection = 'connecting' | 'connected' | 'disconnected'
 
 /** What the running turn is doing. `waiting` = it can't go on until the user answers. */
+export type ActivityKind = 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
+
 export interface Activity {
   label: string
   waiting: boolean
@@ -109,10 +111,11 @@ const TOOL_ACTIVITY: Record<string, string> = {
   Agent: 'Waiting on a sub-agent',
   mcp__tinkr__reload_plugin: 'Loading the plugin',
   mcp__tinkr__plugin_status: 'Checking the plugin',
+  mcp__tinkr__inspect_ui: 'Looking at the window',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (action: PluginAction, name: string) => Promise<{ text: string; isError: boolean }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean }>
 
 let nextId = 1
 
@@ -245,6 +248,19 @@ export const useChat = defineStore('chat', () => {
   })
   const pendingPermissions = computed(() => messages.value.filter((m) => m.permission?.state === 'pending').length)
 
+  /** What the turn is doing, in one word (also `<html data-tk-activity>`). */
+  const activityKind = computed<ActivityKind>(() => {
+    if (!busy.value) return 'idle'
+    if (pendingPermissions.value) return 'waiting'
+    if (messages.value.some((m) => m.turnId === activeTurnId.value && m.tool?.status === 'running')) return 'tool'
+    return streamingId.value !== null ? 'replying' : 'thinking'
+  })
+
+  /** The tool running now (its name, e.g. "Bash"), while `activityKind` is "tool". */
+  const activityTool = computed(() =>
+    activityKind.value === 'tool' ? messages.value.findLast((m) => m.turnId === activeTurnId.value && m.tool?.status === 'running')?.tool?.name : undefined,
+  )
+
   /** For the working indicator; null when no turn is running. */
   const activity = computed<Activity | null>(() => {
     if (!busy.value) return null
@@ -351,7 +367,7 @@ export const useChat = defineStore('chat', () => {
         })
         break
       case 'pluginRequest':
-        void answerPluginRequest(e.requestId, e.action, e.name)
+        void answerPluginRequest(e)
         break
       case 'permissionCancelled': {
         const m = permissionMessage(e.requestId)
@@ -384,11 +400,11 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
-  async function answerPluginRequest(requestId: string, action: PluginAction, name: string) {
+  async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
     let report: { text: string; isError: boolean }
     try {
       if (!pluginRequestHandler) throw new Error('plugins are not available')
-      report = await pluginRequestHandler(action, name)
+      report = await pluginRequestHandler(ask)
     } catch (e) {
       report = { text: `Tinkr couldn't do that: ${errorText(e)}`, isError: true }
     }
@@ -696,6 +712,6 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    setDraft, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, onAgentEvent, setPluginRequestHandler,
   }
 })

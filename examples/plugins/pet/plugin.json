@@ -1,0 +1,9 @@
+{
+  "name": "pet",
+  "displayName": "Pet",
+  "version": "0.1.0",
+  "description": "A pixel cat that walks along the top of the message box, and hurries while Claude works.",
+  "minTinkr": "0.2.0",
+  "permissions": ["ui"],
+  "settings": [{ "key": "speed", "label": "Walking speed (pixels a second)", "type": "number", "default": 30, "min": 5, "max": 200 }]
+}

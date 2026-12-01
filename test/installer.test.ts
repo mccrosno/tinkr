@@ -118,11 +118,11 @@ describe('installing', () => {
 
   test("doesn't carry over an earlier plugin's approval or settings", async () => {
     const settings = useSettings()
-    settings.setApproval('notes', true, ['gh'])
+    settings.setApproval('notes', true, ['run:gh'])
     settings.setPluginValue('notes', 'token', 'secret')
     await installer.install((await plugin()).dir)
     expect(settings.approval('notes')).toBeNull()
-    expect(settings.approvedPrograms('notes')).toEqual([])
+    expect(settings.approvedPermissions('notes')).toBeUndefined()
     expect(settings.pluginValue('notes', 'token', null)).toBeNull()
   })
 
@@ -164,7 +164,7 @@ describe('updating', () => {
 
     const second = await repo.commit('Add a button', { 'plugin.json': manifest({ permissions: ['run:gh'] }), 'button.js': '1' })
     const plan = changed(await installer.check('notes'))
-    expect(plan).toMatchObject({ from: repo.first, to: { commit: second, ref: 'main' }, dropped: 0, newPrograms: ['gh'] })
+    expect(plan).toMatchObject({ from: repo.first, to: { commit: second, ref: 'main' }, dropped: 0, newPermissions: ['run:gh'] })
     expect(plan.commits[0]).toContain('Add a button')
     expect(plan.files).toEqual(['A button.js', 'M plugin.json'])
     expect(existsSync(join(plugins, 'notes', 'button.js'))).toBe(false) // looking changes nothing
@@ -237,10 +237,21 @@ describe('removing', () => {
     expect(useSettings().approval('notes')).toBeNull()
   })
 
-  test("only removes plugins Tinkr installed: another folder may be the only copy", async () => {
+  test('also deletes a folder made by hand or by Claude', async () => {
     await mkdir(join(plugins, 'mine'))
-    await expect(installer.uninstall('mine')).rejects.toThrow("wasn't installed")
-    expect(existsSync(join(plugins, 'mine'))).toBe(true)
+    useSettings().setApproval('mine', true)
+    await installer.uninstall('mine')
+    expect(existsSync(join(plugins, 'mine'))).toBe(false)
+    expect(useSettings().approval('mine')).toBeNull()
+  })
+
+  test('deletes nothing but a folder in the plugins folder', async () => {
+    await mkdir(join(plugins, 'chat'))
+    usePlugins().upsertPlugin({ name: 'chat', manifest: { name: 'chat' }, builtIn: true, dir: null, state: 'active' })
+    for (const name of ['chat', 'missing', '', '.', '..', '../plugins']) {
+      await expect(installer.uninstall(name)).rejects.toThrow('to delete')
+    }
+    expect(existsSync(join(plugins, 'chat'))).toBe(true)
   })
 })
 

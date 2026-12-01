@@ -1,4 +1,4 @@
-// Installing plugins from a git repository, updating them and removing them.
+// Installing plugins from a git repository and updating them, and deleting any plugin on disk.
 //
 // A new copy is cloned into a staging folder beside the plugins folder, checked, and
 // then moved into place, so a failed install leaves nothing behind. From there it's an
@@ -11,7 +11,7 @@ import { useSettings } from '../stores/settings'
 import { usePlugins } from '../stores/plugins'
 import { joinPath } from '../workspace/fs'
 import type { PluginManifest } from './api'
-import { programsOf } from './approval'
+import { permissionsOf } from './approval'
 import { refProblem, urlProblem, type Git, type InstalledFrom, type Version } from './git'
 import { isPluginName, type PluginLoader } from './loader'
 
@@ -41,8 +41,8 @@ export type UpdatePlan =
       /** How many installed commits the new version doesn't have (going back to an older one). */
       dropped: number
       files: string[]
-      /** Programs the new version asks to run that the user hasn't agreed to. */
-      newPrograms: string[]
+      /** Permissions the new version asks for that the user hasn't agreed to. */
+      newPermissions: string[]
     }
 
 export interface InstallerParts {
@@ -190,7 +190,7 @@ export class PluginInstaller {
       }
       const manifest = readManifest(await repo.show(to.commit, 'plugin.json'))
       if (manifest.name !== name) throw new Error(`That version calls the plugin "${manifest.name}". Remove "${name}" and install it afresh.`)
-      const approved = useSettings().approvedPrograms(name)
+      const approved = useSettings().approvedPermissions(name) ?? []
       return {
         name,
         upToDate: false,
@@ -199,7 +199,7 @@ export class PluginInstaller {
         commits: await repo.newCommits(from, to.commit),
         dropped: await repo.count(to.commit, from),
         files: await repo.differences(from, to.commit),
-        newPrograms: programsOf(manifest).filter((p) => !approved.includes(p)),
+        newPermissions: permissionsOf(manifest).filter((p) => !approved.includes(p)),
       }
     })
   }
@@ -217,10 +217,18 @@ export class PluginInstaller {
     })
   }
 
-  /** Delete an installed plugin: its folder, its approval and its settings. */
+  /**
+   * Delete a plugin on disk, however it got there: its folder, its approval and its
+   * settings. There's no undo, so the caller asks the user first.
+   */
   uninstall(name: string) {
     return this.alone(async () => {
-      this.sourceOf(name) // only what Tinkr installed: a folder made by hand may be the only copy
+      const { fs, pluginsDir } = this.parts
+      // Only ever a folder that's directly in the plugins folder, never a built-in.
+      const builtIn = usePlugins().plugins.some((p) => p.builtIn && p.name === name)
+      if (builtIn || !isPluginName(name) || !(await fs.list(pluginsDir)).includes(name)) {
+        throw new Error(`There's no plugin "${name}" in the plugins folder to delete.`)
+      }
       await this.parts.loader.uninstall(name, () => this.parts.fs.removeFolder(this.dirOf(name)))
       const settings = useSettings()
       settings.forgetPlugin(name)

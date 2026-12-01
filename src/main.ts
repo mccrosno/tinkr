@@ -1,11 +1,12 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { openFolder } from './app/workspace'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
-import { reportPlugin } from './plugins/report'
+import { answerPluginTool } from './plugins/report'
+import { watchSafeModeShortcut } from './plugins/safeMode'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
@@ -43,10 +44,10 @@ review.onChanged(async (path) => {
   if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
 
-// Claude's plugin tools: reload a plugin or report on it.
-chat.setPluginRequestHandler(async (action, name) => {
+// Claude's plugin tools: reload a plugin, report on it, or describe what's on screen.
+chat.setPluginRequestHandler(async (ask) => {
   await pluginsReady()
-  return reportPlugin(pluginLoader(), action, name)
+  return answerPluginTool(pluginLoader(), ask)
 })
 
 chat.connect(new ClaudeSidecarProvider())
@@ -54,6 +55,15 @@ void ws.init(async () => {
   await settingsReady()
   return prefs.reopenFolder.get()
 })
+// What Claude is doing, on <html>, so a theme or plugin stylesheet can react to it.
+watch(
+  () => chat.activityKind,
+  (kind) => (document.documentElement.dataset.tkActivity = kind),
+  { immediate: true },
+)
+
+// The way out if a plugin breaks the window. Listening starts before any plugin loads.
+watchSafeModeShortcut()
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
 void bootPlugins(onDiskChange)
 // The theme: once settings.json is read and the plugins' themes are registered.

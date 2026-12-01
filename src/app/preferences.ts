@@ -95,6 +95,8 @@ export const prefs = {
   terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
   terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
   cursorBlink: flag('terminal.cursorBlink', true),
+  /** Keep plugins on disk off (plugins/safeMode.ts). */
+  safeMode: flag('plugins.safeMode', false),
 }
 
 /** Should the editor open `path`, which Claude just changed? */

@@ -70,7 +70,7 @@ async function remove(id: string, title: string) {
 </script>
 
 <template>
-  <nav class="chats" aria-label="Chats">
+  <nav class="chats" data-tk-part="chat.list" aria-label="Chats">
     <button type="button" class="new-chat" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" :disabled="chat.busy" @click="emit('new-chat')">
       <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
       New chat

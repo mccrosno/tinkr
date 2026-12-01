@@ -1,0 +1,100 @@
+// The named parts of Tinkr's interface: the public contract themes and plugins style
+// by, `[data-tk-part~="chat.send"]`. Class names are internal and change freely; these
+// don't. Each name is put on its element in the component that draws it.
+//
+// Adding a part: add it to `PartName` (src/plugins/api.ts) and here, and put the
+// attribute on the element. Renaming one is a breaking change: keep the old name on the
+// element too for a release (`data-tk-part="new.name old.name"`).
+//
+// `partsDoc` writes this list into the plugins folder as tinkr-parts.md, so plugin
+// authors (Claude included) have it without Tinkr's source.
+
+import type { PartName } from '../plugins/api'
+
+export interface PartInfo {
+  /** The exact element that carries the name. */
+  element: string
+  /** There can be several on screen. */
+  repeats?: boolean
+  /** Words that may be in `data-tk-state`. */
+  states?: string[]
+  /** Other `data-tk-*` attributes on the element, and what they hold. */
+  attributes?: Record<string, string>
+}
+
+const PANEL_ID = { 'data-tk-panel': "the panel's id" }
+
+export const PARTS: Record<PartName, PartInfo> = {
+  window: { element: 'Everything inside the window' },
+  titlebar: { element: 'The title bar' },
+  'titlebar.search': { element: 'The "Search commands" button in the title bar' },
+  'window.controls': { element: 'The box holding minimize, maximize and close (not on macOS)' },
+  rail: { element: 'The strip of pinned panels left of the dock (absent while collapsed)' },
+  'rail.button': { element: "A pinned panel's button in the rail", repeats: true, states: ['active'], attributes: PANEL_ID },
+  dock: { element: 'The area holding the panel cards' },
+  card: { element: 'A rounded card holding one or more tabbed panels', repeats: true, attributes: { 'data-tk-panel': 'the id of the panel in front' } },
+  'card.header': { element: "A card's tab bar", repeats: true },
+  tab: { element: "A panel's tab (the pill in a card's header)", repeats: true, states: ['active'], attributes: PANEL_ID },
+  panel: { element: "A panel's content, built-in panels and plugins' alike", repeats: true, attributes: PANEL_ID },
+  chat: { element: 'The whole chat view' },
+  'chat.messages': { element: 'The scrolling area with the conversation' },
+  'chat.message': {
+    element: 'One entry in the conversation',
+    repeats: true,
+    states: ['streaming'],
+    attributes: { 'data-tk-role': 'user, assistant, tool, permission, notice or error', 'data-tk-key': "the entry's id, stable while the chat is open" },
+  },
+  'chat.bubble': { element: "The bubble around the user's text", repeats: true },
+  'chat.tool': { element: 'The one-line row for something Claude did (read a file, ran a command)', repeats: true, states: ['running', 'done', 'error'] },
+  'chat.composer': { element: 'The bordered box you type in, with its buttons', states: ['busy'] },
+  'chat.input': { element: 'The text field inside the box' },
+  'chat.toolbar': { element: "The box's row of buttons" },
+  'chat.attach': { element: 'The attach-files button' },
+  'chat.picker': { element: 'A mode, model or effort picker', repeats: true, attributes: { 'data-tk-picker': 'Mode, Model or Effort' } },
+  'chat.send': { element: 'The Send button (there while no reply is running)' },
+  'chat.stop': { element: 'The Stop button (there while a reply is running)' },
+  'chat.working': { element: 'The "Thinking..." line under the newest message', states: ['waiting'] },
+  'chat.permission': { element: 'A card where Claude asks permission, shows a plan or asks a question', repeats: true, states: ['pending'] },
+  'chat.changes': { element: 'The list of files Claude changed, above the message box (only while there are some)' },
+  'chat.list': { element: 'The Chats panel' },
+  'files.row': { element: 'A file or folder in the Files tree', repeats: true, states: ['folder', 'active'] },
+  editor: { element: 'The editor panel' },
+  'editor.tabs': { element: "The editor's row of open files" },
+  terminal: { element: 'The terminal panel (its text colors come from the --tk-term-* tokens)' },
+  menu: { element: 'A menu or popup', repeats: true },
+  palette: { element: 'The command palette' },
+  toast: { element: 'A message in the bottom-right corner', repeats: true, states: ['info', 'warn', 'error'] },
+}
+
+const row = (name: string, p: PartInfo) => {
+  const attributes = Object.entries(p.attributes ?? {}).map(([k, v]) => `\`${k}\`: ${v}`)
+  const extra = [...(p.states ? [`states: ${p.states.join(', ')}`] : []), ...attributes]
+  return `| \`${name}\` | ${p.element}${p.repeats ? ' (repeats)' : ''} | ${extra.join('; ')} |`
+}
+
+/** tinkr-parts.md for the plugins folder. `notice` says Tinkr wrote it (see authoring/write.ts). */
+export function partsDoc(notice: string) {
+  return `# Parts of Tinkr's interface
+
+<!-- ${notice} -->
+
+Style or find a piece of Tinkr by its part name, never by its class names (those change
+between versions without notice):
+
+\`\`\`css
+[data-tk-part~="chat.send"] { border-radius: 4px; }
+[data-tk-part~="chat.composer"][data-tk-state~="busy"] { border-color: var(--tk-warn); }
+[data-tk-part~="chat.message"][data-tk-role="user"] { opacity: 0.8; }
+[data-tk-part~="panel"][data-tk-panel="files"] { font-size: 15px; }
+\`\`\`
+
+Use \`~=\` (a word in the list), not \`=\`: an element can carry more than one name.
+
+\`<html data-tk-activity>\` says what Claude is doing, for styles that react to it:
+\`idle\`, \`thinking\`, \`replying\`, \`tool\` or \`waiting\` (for the user's answer).
+
+| Part | Element | States and attributes |
+|---|---|---|
+${Object.entries(PARTS).map(([name, p]) => row(name, p)).join('\n')}
+`
+}

@@ -5,7 +5,8 @@
 //
 // Shape: { "app": { "<key>": <json> },                       Tinkr's own (e.g. the theme)
 //          "plugins": { "approved": { "<name>": true|false },
-//                       "programs": { "<name>": ["gh"] },    programs it may run
+//                       "permissions": { "<name>": ["ui", "run:gh"] },  what was agreed to
+//                       "programs": { "<name>": ["gh"] },    older form of the "run:" ones
 //                       "sources": { "<name>": {...} } },    installed from git: url and version
 //          "plugin": { "<name>": { "<key>": <json> } } }        each plugin's own
 
@@ -16,7 +17,12 @@ import type { FileSystem } from '../workspace/fs'
 
 interface SettingsFile {
   app?: Record<string, unknown>
-  plugins?: { approved?: Record<string, boolean>; programs?: Record<string, string[]>; sources?: Record<string, InstalledFrom> }
+  plugins?: {
+    approved?: Record<string, boolean>
+    permissions?: Record<string, string[]>
+    programs?: Record<string, string[]>
+    sources?: Record<string, InstalledFrom>
+  }
   plugin?: Record<string, Record<string, unknown>>
 }
 
@@ -134,20 +140,26 @@ export const useSettings = defineStore('settings', () => {
     return data.value.plugins?.approved?.[plugin] ?? null
   }
 
-  /** `programs`, if given, replaces the list of programs the user let the plugin run. */
-  function setApproval(plugin: string, approved: boolean, programs?: string[]) {
+  /** `permissions`, if given, replaces the list the user agreed to for the plugin. */
+  function setApproval(plugin: string, approved: boolean, permissions?: string[]) {
     data.value.plugins ??= {}
     data.value.plugins.approved ??= {}
     data.value.plugins.approved[plugin] = approved
-    if (programs) {
-      data.value.plugins.programs ??= {}
-      if (programs.length) data.value.plugins.programs[plugin] = [...programs]
-      else delete data.value.plugins.programs[plugin]
+    if (permissions) {
+      data.value.plugins.permissions ??= {}
+      // Kept even when empty: it records that this plugin was agreed to asking for nothing.
+      data.value.plugins.permissions[plugin] = [...permissions]
+      delete data.value.plugins.programs?.[plugin]
     }
     scheduleWrite()
   }
 
-  /** The programs the user agreed the plugin may run. */
+  /** The permissions the user agreed to; undefined if none were ever recorded. */
+  function approvedPermissions(plugin: string): string[] | undefined {
+    return data.value.plugins?.permissions?.[plugin]
+  }
+
+  /** Programs agreed to before Tinkr recorded all permissions (before version 0.2.0). */
   function approvedPrograms(plugin: string): string[] {
     return data.value.plugins?.programs?.[plugin] ?? []
   }
@@ -204,11 +216,12 @@ export const useSettings = defineStore('settings', () => {
   /** Drop everything stored about a plugin (approval, source and settings), e.g. when it's removed. */
   function forgetPlugin(plugin: string) {
     delete data.value.plugins?.approved?.[plugin]
+    delete data.value.plugins?.permissions?.[plugin]
     delete data.value.plugins?.programs?.[plugin]
     delete data.value.plugins?.sources?.[plugin]
     delete data.value.plugin?.[plugin]
     scheduleWrite()
   }
 
-  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, approvedPermissions, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

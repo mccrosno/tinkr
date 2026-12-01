@@ -27,7 +27,7 @@ const picked = computed(() => configurable.value.find((e) => e.name === view.plu
 /** What the screen shows (a wide panel always shows one). */
 const current = computed(() => picked.value ?? configurable.value[0])
 
-const OFF: Partial<Record<PluginRecord['state'], string>> = { disabled: 'Off', error: 'Error', 'awaiting-approval': 'Waiting for your OK' }
+const OFF: Partial<Record<PluginRecord['state'], string>> = { disabled: 'Off', error: 'Error', 'awaiting-approval': 'Waiting for your OK', paused: 'Off' }
 
 function note(e: (typeof entries.value)[number]) {
   const count = e.settings.length

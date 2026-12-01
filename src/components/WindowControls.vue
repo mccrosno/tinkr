@@ -28,7 +28,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="window-controls">
+  <div class="window-controls" data-tk-part="window.controls">
     <button type="button" aria-label="Minimize" title="Minimize" data-window="minimize" @click="win.minimize()">
       <svg viewBox="0 0 11 11" aria-hidden="true"><path d="M1 5.5h9" /></svg>
     </button>

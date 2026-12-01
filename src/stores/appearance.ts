@@ -9,10 +9,11 @@ import { DEFAULT_GAP } from '../layout/gap'
 import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, type ResolvedTheme } from '../theme/apply'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
-import { amount, readChoices, resolveTransparency, type Backdrop } from '../theme/transparency'
+import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
 import { SLOW_FRAME_MS, measureFrames } from '../theme/probe'
 import type { ThemeFolder, UserThemes } from '../theme/userThemes'
 import { useNotifications } from './notifications'
+import { cleanTokens, usePluginStyles } from './pluginStyles'
 import { usePlugins } from './plugins'
 import { useSettings } from './settings'
 
@@ -27,6 +28,7 @@ const KEY_PANEL = 'appearance.panelTranslucency'
 export const useAppearance = defineStore('appearance', () => {
   const plugins = usePlugins()
   const settings = useSettings()
+  const styles = usePluginStyles()
 
   /** Every theme to choose from: System first, then what plugins registered. */
   const themes = computed<ResolvedTheme[]>(() => [SYSTEM_THEME, ...plugins.themes])
@@ -80,12 +82,41 @@ export const useAppearance = defineStore('appearance', () => {
     settings.setAppValue(KEY_REDUCE, on)
   }
 
+  /**
+   * What goes on the page: the chosen theme with plugins' token overrides on top. They're
+   * merged here, not into `theme`, so they stay out of the blur check and "Copy this
+   * theme to a file". In safe mode it's the System theme and nothing of the user's
+   * see-through choices, so the window is readable whatever a theme file says.
+   */
+  function shown(): { theme: ResolvedTheme; see: Transparency } {
+    const safe = !!plugins.safeMode
+    const base = safe ? SYSTEM_THEME : theme.value
+    const see = safe ? resolveTransparency(SYSTEM_THEME, { panel: {} }, supported) : transparency.value
+    // Both with full names, so "accent" and "--tk-accent" are one token.
+    const tokens = { ...cleanTokens(base.tokens), ...styles.tokens() }
+    return { theme: { ...base, tokens }, see }
+  }
+
   function apply() {
-    const applied = applyTheme(theme.value, reduceEffects.value === true, transparency.value)
+    const { theme: on, see } = shown()
+    const applied = applyTheme(on, reduceEffects.value === true, see)
     panelColors.value = applied.panels
     gap.value = applied.gap
-    void setBackdrop(transparency.value.backdrop, theme.value.kind)
+    void setBackdrop(see.backdrop, on.kind)
     revision.value++
+  }
+
+  /** Plugins may change styles many times in a row: apply once per frame. */
+  let waiting = false
+  function applySoon() {
+    if (waiting) return
+    waiting = true
+    const run = () => {
+      waiting = false
+      apply()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else queueMicrotask(run)
   }
 
   /**
@@ -119,7 +150,9 @@ export const useAppearance = defineStore('appearance', () => {
   /** Start following the settings: apply now and after every change. */
   function start() {
     // The transparency as text: it's a new object whenever any setting changes.
-    watch([theme, reduceEffects, () => JSON.stringify(transparency.value)], apply, { immediate: true })
+    watch([theme, reduceEffects, () => JSON.stringify(transparency.value), () => plugins.safeMode], apply, { immediate: true })
+    // Plugins' stylesheets and token overrides.
+    watch(() => styles.version, applySoon)
     // Re-apply when the OS switches light/dark (the System theme follows it; others read base colors).
     matchMedia('(prefers-color-scheme: light)').addEventListener('change', apply)
     watch(theme, () => setTimeout(() => void probeIfNeeded(), 1500), { immediate: true })

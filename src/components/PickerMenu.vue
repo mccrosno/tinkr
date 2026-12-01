@@ -50,6 +50,8 @@ function pick(value: string) {
     class="picker"
     :class="{ fixed }"
     :data-picker="label"
+    data-tk-part="chat.picker"
+    :data-tk-picker="label"
     :aria-label="`${label}: ${current}`"
     :title="title"
     aria-haspopup="menu"

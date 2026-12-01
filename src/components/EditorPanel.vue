@@ -9,7 +9,7 @@ const editor = useEditor()
 </script>
 
 <template>
-  <section class="editor-panel" data-testid="editor-panel">
+  <section class="editor-panel" data-testid="editor-panel" data-tk-part="editor">
     <EditorTabs @hide="editor.panelOpen = false" />
     <p v-if="editor.lastError" class="error" role="alert">{{ editor.lastError }}</p>
     <EditorPane class="editor" />

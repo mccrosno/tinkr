@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { createPinia, setActivePinia } from 'pinia'
 import type { PluginManifest, PluginModule, TinkrApi } from '../src/plugins/api'
 import { pluginFileUrl } from '../src/plugins/diskSource'
-import { approvalPrompt, programsOf, type ApprovalRequest } from '../src/plugins/approval'
+import { approvalPrompt, permissionsOf, type ApprovalRequest } from '../src/plugins/approval'
 import { createApi } from '../src/plugins/host'
 import type { ProgramRequest } from '../src/plugins/programs'
 import { PluginLoader, type PluginSource } from '../src/plugins/loader'
+import { versionProblem } from '../src/plugins/version'
 import { keybindingOf, normalizeKeybinding } from '../src/app/keys'
 import { usePlugins } from '../src/stores/plugins'
 import { useSettings } from '../src/stores/settings'
@@ -404,9 +405,9 @@ describe('running programs', () => {
     await expect(api.programs.run('git', [], { cwd: '/elsewhere' })).rejects.toThrow(/outside the open folder/)
   })
 
-  test('the programs are read from the manifest, and a bad permissions value is ignored', () => {
-    expect(programsOf({ name: 'p', permissions: ['fs', 'run:gh', 'run:az'] })).toEqual(['gh', 'az'])
-    expect(programsOf({ name: 'p', permissions: 'run:gh' as unknown as [] })).toEqual([])
+  test('permissions are read from the manifest, and a bad value is ignored', () => {
+    expect(permissionsOf({ name: 'p', permissions: ['fs', 'run:gh', 'fs', 7 as unknown as 'fs'] })).toEqual(['fs', 'run:gh'])
+    expect(permissionsOf({ name: 'p', permissions: 'run:gh' as unknown as [] })).toEqual([])
   })
 
   test('approval names the programs, and is asked again when a plugin wants another', async () => {
@@ -417,8 +418,8 @@ describe('running programs', () => {
     const module = { activate: () => void activated++ }
     source.add('prs', module, { permissions: ['run:gh'] })
     await boot()
-    expect(requests).toEqual([{ programs: ['gh'], again: false }])
-    expect(useSettings().approvedPrograms('prs')).toEqual(['gh'])
+    expect(requests).toEqual([{ permissions: ['run:gh'], again: false }])
+    expect(useSettings().approvedPermissions('prs')).toEqual(['run:gh'])
 
     await loader.reload('prs') // nothing new: no question
     expect(requests).toHaveLength(1)
@@ -426,16 +427,58 @@ describe('running programs', () => {
     source.add('prs', module, { permissions: ['run:gh', 'run:git'] })
     agree = false
     await loader.reload('prs')
-    expect(requests[1]).toEqual({ programs: ['git'], again: true })
+    expect(requests[1]).toEqual({ permissions: ['run:git'], again: true })
     expect(registry.record('prs')?.state).toBe('disabled')
     expect(activated).toBe(2) // the new version never ran
-    expect(useSettings().approvedPrograms('prs')).toEqual(['gh'])
+    expect(useSettings().approvedPermissions('prs')).toEqual(['run:gh'])
 
     agree = true
     await loader.setEnabled('prs', true) // turning it on asks again, rather than agreeing for the user
-    expect(requests[2]).toEqual({ programs: ['git'], again: true })
+    expect(requests[2]).toEqual({ permissions: ['run:git'], again: true })
     expect(registry.record('prs')?.state).toBe('active')
-    expect(useSettings().approvedPrograms('prs')).toEqual(['gh', 'git'])
+    expect(useSettings().approvedPermissions('prs')).toEqual(['run:gh', 'run:git'])
+  })
+
+  test('any new permission is asked about, not only a program', async () => {
+    const requests: ApprovalRequest[] = []
+    loader = new PluginLoader(source, async (_, __, request) => (requests.push(request), true), 5)
+    const module = { activate: () => {} }
+    source.add('pet', module)
+    await boot()
+    source.add('pet', module, { permissions: ['ui'] })
+    await loader.reload('pet')
+    expect(requests).toEqual([
+      { permissions: [], again: false },
+      { permissions: ['ui'], again: true },
+    ])
+  })
+
+  test('a plugin allowed before permissions were recorded keeps what it had, but not new programs', async () => {
+    // As an earlier Tinkr left settings.json.
+    useSettings().data = { plugins: { approved: { prs: true }, programs: { prs: ['gh'] } } }
+    const requests: ApprovalRequest[] = []
+    loader = new PluginLoader(source, async (_, __, request) => (requests.push(request), true), 5)
+    source.add('prs', { activate: () => {} }, { permissions: ['agent', 'run:gh', 'run:git'] })
+    await boot()
+    expect(requests).toEqual([{ permissions: ['run:git'], again: true }])
+    expect(useSettings().approvedPermissions('prs')).toEqual(['agent', 'run:gh', 'run:git'])
+    expect(useSettings().approvedPrograms('prs')).toEqual([])
+  })
+
+  test('a plugin that needs a newer Tinkr says so, without being asked about or run', async () => {
+    source.add('future', { activate: () => {} }, { minTinkr: '99.0.0' })
+    await boot()
+    expect(asked).toEqual([])
+    expect(source.imports).toEqual([])
+    expect(registry.record('future')).toMatchObject({ state: 'error', error: expect.stringContaining('needs Tinkr 99.0.0 or newer') })
+  })
+
+  test('minimum versions compare by number', () => {
+    expect(versionProblem(undefined, '0.2.0')).toBeNull()
+    for (const fine of ['0.2.0', '0.2', '0.1.9', '0.0.10']) expect(versionProblem(fine, '0.2.0')).toBeNull()
+    for (const newer of ['0.2.1', '0.10.0', '1.0']) expect(versionProblem(newer, '0.2.0')).toContain('or newer')
+    expect(versionProblem('0.10.0', '0.9.0')).toContain('or newer')
+    for (const nonsense of ['new', '2', 2]) expect(versionProblem(nonsense, '0.2.0')).toContain('should be a version')
   })
 
   test('a plugin turned on before it asked for programs is asked at the next start, not silently allowed', async () => {
@@ -449,14 +492,17 @@ describe('running programs', () => {
   })
 
   test('the question says what is being agreed to', () => {
-    const manifest: PluginManifest = { name: 'prs', displayName: 'PRs', permissions: ['agent', 'run:gh'] }
-    const first = approvalPrompt(manifest, '/p/prs', { programs: ['gh'], again: false })
-    expect(first.message).toContain('It asks to use: agent.')
-    expect(first.message).toContain('as you and with your saved logins: gh')
-    const again = approvalPrompt(manifest, '/p/prs', { programs: ['gh'], again: true })
+    const manifest: PluginManifest = { name: 'prs', displayName: 'PRs', permissions: ['agent', 'ui', 'run:gh'] }
+    const first = approvalPrompt(manifest, '/p/prs', { permissions: ['agent', 'ui', 'run:gh'], again: false })
+    expect(first.message).toContain('send messages to Claude and read the conversation (agent)')
+    expect(first.message).toContain('including its text, and draw over Tinkr (ui)')
+    expect(first.message).toContain('with your saved logins, with any arguments: gh')
+    expect(first.message).toContain('trusted code')
+    const again = approvalPrompt(manifest, '/p/prs', { permissions: ['ui'], again: true })
     expect(again).toMatchObject({ okLabel: 'Allow' })
     expect(again.message).toContain("you haven't approved yet")
-    expect(approvalPrompt({ name: 'x' }, '/p/x', { programs: [], again: false }).message).not.toContain('saved logins')
+    expect(again.message).not.toContain('saved logins')
+    expect(approvalPrompt({ name: 'x' }, '/p/x', { permissions: [], again: false }).message).not.toContain('It asks to')
   })
 })
 

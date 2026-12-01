@@ -1,6 +1,6 @@
 ---
 name: tinkr-plugin
-description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme. Use when the user asks to add to Tinkr, customize it, theme it, or fix one of its plugins.
+description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations), or something drawn or moving over the window (a pet, a bouncing ball, effects that react to text or to what Claude is doing). Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
 ---
 
 <!-- Written by Tinkr, and replaced when Tinkr updates it. To keep your own changes, delete this comment. -->
@@ -10,6 +10,8 @@ description: Write or change a plugin for Tinkr, the app this chat runs in - a n
 Plugins live in Tinkr's plugins folder (three folders up from this file). Read `CLAUDE.md`
 there first: it has the folder layout, the rules and the reload loop. `tinkr-api.d.ts`
 beside it is the full API. After any change, call `reload_plugin` with the folder name.
+`inspect_ui` shows what's on screen: call it before styling or measuring something (with
+`part` to look inside one), and afterwards with `name` to check what the plugin put there.
 
 Register everything inside `export function activate(api)`.
 
@@ -68,6 +70,74 @@ api.actions.register({
 
 `isActive`, `isEnabled` and `isVisible` are read on every redraw, so keep them cheap.
 
+## Restyling Tinkr
+
+Style pieces of the window by part name (`tinkr-parts.md` in the plugins folder lists
+them), through `api.styles`. This fades the message box's outline and the Send button
+between two colors:
+
+```js
+export function activate(api) {
+  api.styles.add(`
+    /* Registered, so the color fades instead of jumping. */
+    @property --glow-color { syntax: '<color>'; inherits: true; initial-value: transparent; }
+    @keyframes glow-fade { 0%, 100% { --glow-color: #ff4d4d; } 50% { --glow-color: #4de8ff; } }
+
+    [data-tk-part~="chat.composer"] {
+      animation: glow-fade 6s linear infinite;
+      --tk-composer-border: var(--glow-color);
+      --tk-composer-border-focus: var(--glow-color);
+    }
+    /* The button is inside the box, so it inherits the color. Setting its tokens keeps
+       Tinkr's hover and disabled looks. */
+    [data-tk-part~="chat.send"] {
+      --tk-send-bg: var(--glow-color);
+      --tk-send-bg-hover: color-mix(in srgb, var(--glow-color) 75%, white);
+      --tk-send-text: #111;
+    }
+  `)
+}
+```
+
+To change colors everywhere, lay tokens over the current theme instead:
+
+```js
+const colors = api.themes.override({ accent: '#3fb0c9', 'accent-hover': '#62c3d8' })
+// colors.set({ ... }) replaces them; colors.dispose() undoes them.
+```
+
+Read "Changing how Tinkr looks" in `CLAUDE.md` before styling states, the terminal or the
+editor: they need more than a plain rule.
+
+## Overlays, widgets and animation
+
+`api.ui` (needs `"ui"` in `permissions`, and `"minTinkr": "0.2.0"`) draws over Tinkr and
+says where its parts and visible text are. Read "Drawing over Tinkr" in `CLAUDE.md`, and
+start from the whole plugins in `examples.md` beside this file: a pet that walks on the
+message box, and a ball that bounces off the chat's lines of text.
+
+```js
+export function activate(api) {
+  const overlay = api.ui.overlay({ over: 'chat' })
+  let lines = []
+  overlay.onDidChange(() => (lines = overlay.textRects('chat.messages')))
+  overlay.onFrame((seconds) => {
+    const ctx = overlay.canvas()
+    ctx.clearRect(0, 0, overlay.width, overlay.height)
+    // Draw in the same coordinates the rectangles are in.
+    ctx.strokeStyle = api.themes.token('accent')
+    for (const line of lines) ctx.strokeRect(line.x, line.y, line.width, line.height)
+  })
+
+  // Content that takes up room, above the message box.
+  api.ui.mount('chat.aboveComposer', (el) => {
+    el.textContent = 'Hello'
+  })
+
+  api.app.onDidChangeActivity(({ kind, tool }) => api.log.info(kind, tool ?? ''))
+}
+```
+
 ## Themes
 
 A theme needs no code. List JSON files in `plugin.json` and leave `main` out:
@@ -103,7 +173,9 @@ follows the window's own corners).
 `kind` picks the base colors the tokens override (names are in `tinkr-tokens.css`, with or
 without `--tk-`). `background`, `translucency` (0 to 0.9, needs a picture), `blur` and
 `cssFile` are optional. Backgrounds may be PNG, JPEG, WebP, GIF or SVG, animated ones too.
-From code, use `api.themes.register` with `css` instead of `cssFile`. The user picks the
+In that CSS, style
+parts by name, as under "Restyling Tinkr". From code, use `api.themes.register` with `css`
+instead of `cssFile`. The user picks the
 theme in the Appearance panel.
 
 ## Layout presets

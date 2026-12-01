@@ -1,0 +1,9 @@
+{
+  "name": "bouncing-ball",
+  "displayName": "Bouncing ball",
+  "version": "0.1.0",
+  "description": "A ball that bounces around the conversation and off its lines of text. Click near it to kick it.",
+  "minTinkr": "0.2.0",
+  "permissions": ["ui"],
+  "settings": [{ "key": "gravity", "label": "Gravity", "type": "number", "default": 300, "min": 0, "max": 2000 }]
+}

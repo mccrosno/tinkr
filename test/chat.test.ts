@@ -122,6 +122,24 @@ describe('the working indicator', () => {
     await chat.respondToPermission('p1', 'allow')
     expect(chat.activity).toEqual({ label: 'Running a command…', waiting: false })
   })
+
+  // The same steps as one word, for `<html data-tk-activity>`.
+  test('the kind of activity, for styles', async () => {
+    expect(chat.activityKind).toBe('idle')
+    await chat.send('go')
+    expect(chat.activityKind).toBe('thinking')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Let me look.' })
+    expect(chat.activityKind).toBe('replying')
+    fake.emit({ type: 'toolUse', turnId: 'turn1', toolUseId: 'u1', name: 'Bash', summary: 'npm i' })
+    expect(chat.activityKind).toBe('tool')
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'Bash', summary: 'npm i' })
+    expect(chat.activityKind).toBe('waiting')
+    await chat.respondToPermission('p1', 'allow')
+    fake.emit({ type: 'toolResult', turnId: 'turn1', toolUseId: 'u1', isError: false })
+    expect(chat.activityKind).toBe('thinking')
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    expect(chat.activityKind).toBe('idle')
+  })
 })
 
 describe('plugin authoring', () => {
@@ -134,16 +152,22 @@ describe('plugin authoring', () => {
   })
 
   test('a plugin request is done by the handler and answered, errors included', async () => {
-    chat.setPluginRequestHandler(async (action, name) => {
-      if (name === 'bad') throw new Error('exploded')
-      return { text: `${action} ${name}`, isError: false }
+    const asked: unknown[] = []
+    chat.setPluginRequestHandler(async (ask) => {
+      asked.push(ask)
+      if (ask.name === 'bad') throw new Error('exploded')
+      return { text: `${ask.action} ${ask.name}`, isError: false }
     })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g1', action: 'reload', name: 'notes' })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g2', action: 'status', name: 'bad' })
+    fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g3', action: 'inspect', part: 'chat' })
     await tick()
+    // The handler gets what was asked, without the event's own fields.
+    expect(asked[2]).toEqual({ action: 'inspect', part: 'chat' })
     expect(fake.pluginAnswers).toEqual([
       ['g1', { text: 'reload notes', isError: false }],
       ['g2', { text: "Tinkr couldn't do that: exploded", isError: true }],
+      ['g3', { text: 'inspect undefined', isError: false }],
     ])
   })
 

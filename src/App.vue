@@ -10,6 +10,7 @@ import BackgroundLayer from './components/BackgroundLayer.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import DockLayout from './components/DockLayout.vue'
 import PanelRail from './components/PanelRail.vue'
+import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Toasts from './components/Toasts.vue'
 import { useKeybindings } from './stores/keybindings'
@@ -52,9 +53,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" data-tk-part="window">
     <BackgroundLayer />
     <TitleBar />
+    <SafeModeBar />
 
     <main class="main" :class="{ collapsed: rail.collapsed }">
       <PanelRail v-if="!rail.collapsed" />

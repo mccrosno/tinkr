@@ -80,7 +80,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
     case QUESTION_TOOL:
       return clip(toQuestions(i)[0]?.question ?? '')
     default:
-      return PLUGIN_TOOLS.has(name) ? clip(str('name')) : ''
+      // A plugin tool: the plugin it's about, and for inspect_ui the part looked at.
+      return PLUGIN_TOOLS.has(name) ? clip([str('name'), str('part'), str('panel')].filter(Boolean).join(' ')) : ''
   }
 }
 

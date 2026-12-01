@@ -197,6 +197,7 @@ describe('frame timing', () => {
     expect(stats).toMatchObject({ frames: 7, failures: 5, stopped: true, lastError: 'no floor' })
     expect(framesText(stats)).toContain('failed 5 times, last with "no floor" (stopped: it kept failing)')
     expect(framesText(newStats())).toContain("hasn't run yet")
+    expect(framesText({ ...newStats(), frames: 1, failures: 1, lastError: 'x' })).toBe('onFrame: ran 1 frame; failed 1 time, last with "x"')
   })
 })
 

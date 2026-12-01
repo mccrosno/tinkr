@@ -6,7 +6,7 @@ import type { Target } from '../plugins/api'
 import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useUiSlots } from '../stores/uiSlots'
-import { cleanValue, describeParts, describeTree, drawnArea, framesText, rectText, targetText, type Measure } from './inspect'
+import { cleanValue, count, describeParts, describeTree, drawnArea, framesText, rectText, targetText, type Measure } from './inspect'
 import { uiHost, type OverlayState } from './overlays'
 import { PARTS } from './parts'
 import { checkSelectors, selectorsIn } from './selectors'
@@ -75,7 +75,7 @@ function styleReport(name: string) {
   if (sheets.length) {
     const selectors = sheets.flatMap((s) => (s.sheet ? selectorsIn(s.sheet.cssRules) : []))
     const { unknown, unmatched } = checkSelectors(selectors, (q) => !!document.querySelector(q))
-    lines.push(`Stylesheets: ${sheets.length}, with ${selectors.length} selectors`)
+    lines.push(`Stylesheets: ${sheets.length}, with ${count(selectors.length, 'selector')}`)
     if (!selectors.length) lines.push('  No rule in them could be read: check the CSS for a syntax error.')
     if (unknown.length) {
       problem = true

@@ -289,13 +289,16 @@ export function drawnArea(data: ArrayLike<number>, width: number, height: number
   return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
 
+/** "1 selector", "3 selectors". */
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
 /** One `onFrame` listener: how often it has run, how long it takes and whether it fails. */
 export function framesText({ frames, totalMs, worstMs, failures, lastError, stopped }: FrameStats) {
   if (!frames) return "onFrame: hasn't run yet (frames run only while the overlay and the window are visible)"
   const worked = frames - failures
   const timing = worked ? `, ${(totalMs / worked).toFixed(1)} ms on average, worst ${worstMs.toFixed(1)} ms` : ''
-  const failed = failures ? `; failed ${failures} times, last with "${clip(lastError ?? '', 300)}"` : ''
-  return `onFrame: ran ${frames} frames${timing}${failed}${stopped ? ' (stopped: it kept failing)' : ''}`
+  const failed = failures ? `; failed ${count(failures, 'time')}, last with "${clip(lastError ?? '', 300)}"` : ''
+  return `onFrame: ran ${count(frames, 'frame')}${timing}${failed}${stopped ? ' (stopped: it kept failing)' : ''}`
 }
 
 /** What an overlay covers, as the plugin asked for it. */

@@ -163,9 +163,9 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 </script>
 
 <template>
-  <div ref="root" class="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <div ref="root" class="chat" data-tk-part="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop files to attach them</div>
-    <div ref="scroller" class="scroller">
+    <div ref="scroller" class="scroller" data-tk-part="chat.messages">
       <div class="column">
         <SetupNotice />
         <div v-if="chat.openingChat" class="thinking">Opening chat…</div>
@@ -180,17 +180,33 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             your code.
           </p>
         </div>
-        <article v-for="m in chat.messages" :key="m.id" :class="['msg', m.role]" :data-outcome="m.done?.outcome">
+        <article
+          v-for="m in chat.messages"
+          :key="m.id"
+          :class="['msg', m.role]"
+          :data-outcome="m.done?.outcome"
+          data-tk-part="chat.message"
+          :data-tk-role="m.role"
+          :data-tk-key="m.id"
+          :data-tk-state="m.id === chat.streamingId ? 'streaming' : undefined"
+        >
           <template v-if="m.role === 'user'">
             <div v-if="m.attachments" class="refs"><AttachmentChip v-for="(a, i) in m.attachments" :key="i" :file="a" /></div>
             <div v-if="m.refs" class="refs"><RefChip v-for="(r, i) in m.refs" :key="i" :ref-data="r" /></div>
-            <div v-if="m.text" class="bubble">{{ m.text }}</div>
+            <div v-if="m.text" class="bubble" data-tk-part="chat.bubble">{{ m.text }}</div>
           </template>
           <template v-else-if="m.role === 'assistant'">
             <MessageBody v-if="m.text" :text="m.text" :streaming="m.id === chat.streamingId" />
             <div v-if="m.done" class="meta">{{ formatMeta(m.done) }}</div>
           </template>
-          <div v-else-if="m.role === 'tool' && m.tool" class="tool" :class="m.tool.status" :data-tool="m.tool.name">
+          <div
+            v-else-if="m.role === 'tool' && m.tool"
+            class="tool"
+            :class="m.tool.status"
+            :data-tool="m.tool.name"
+            data-tk-part="chat.tool"
+            :data-tk-state="m.tool.status"
+          >
             <span class="status" aria-hidden="true" />
             <!-- Tinkr's own tools without the "mcp__tinkr__" Claude Code puts on them. -->
             <span class="name">{{ m.tool.name.replace(/^mcp__tinkr__/, '') }}</span>
@@ -208,7 +224,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 
     <ChangesBar />
     <form class="composer" @submit.prevent="submit">
-      <div class="box">
+      <div class="box" data-tk-part="chat.composer" :data-tk-state="chat.busy ? 'busy' : undefined">
         <div v-if="chat.draftRefs.length" class="refs" data-testid="draft-refs">
           <RefChip v-for="(r, i) in chat.draftRefs" :key="`${r.path}:${r.fromLine}-${r.toLine}`" :ref-data="r" removable @remove="chat.removeRef(i)" />
         </div>
@@ -223,10 +239,11 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           :placeholder="placeholder"
           :disabled="!!chat.blocker"
           aria-label="Message"
+          data-tk-part="chat.input"
           @keydown="onKeydown"
           @paste="onPaste"
         />
-        <div class="row">
+        <div class="row" data-tk-part="chat.toolbar">
           <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
           <button
             type="button"
@@ -234,6 +251,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             aria-label="Attach files"
             title="Attach images, PDFs or text files"
             data-testid="attach"
+            data-tk-part="chat.attach"
             :disabled="!!chat.blocker"
             @click="filePicker?.click()"
           >
@@ -266,10 +284,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           />
           <ActionSlot slot-name="chat-toolbar" />
           <span class="spacer" />
-          <button v-if="chat.busy" type="button" class="round" aria-label="Stop" title="Stop (Esc)" data-testid="stop" @click="chat.stop()">
+          <button v-if="chat.busy" type="button" class="round" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
             <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
           </button>
-          <button v-else type="submit" class="round" aria-label="Send" :title="`Send (${sendKey})`" data-testid="send" :disabled="!canSubmit">
+          <button v-else type="submit" class="round" aria-label="Send" :title="`Send (${sendKey})`" data-testid="send" data-tk-part="chat.send" :disabled="!canSubmit">
             <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
           </button>
         </div>
@@ -301,19 +319,19 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .tool .link { border: 0; padding: 0; background: none; color: inherit; }
 .tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
 @keyframes pulse { to { opacity: 0.3; } }
-.bubble { background: var(--tk-user-bubble); border-radius: var(--tk-radius); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.assistant { overflow-wrap: anywhere; }
 .meta { margin-top: 4px; font-size: 12px; color: var(--tk-text-muted); }
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }
 .thinking { color: var(--tk-text-muted); font-style: italic; }
 .composer { padding: 0 12px 12px; }
-.box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-border); border-radius: 14px; }
-.box:focus-within { border-color: var(--tk-accent); }
+.box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: 14px; }
+.box:focus-within { border-color: var(--tk-composer-border-focus); }
 /* Two lines, growing with the text where the webview supports `field-sizing`. */
 textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; border: 0; outline: none; padding: 2px 2px 0; }
 .row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .spacer { flex: 1; }
-.round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-accent); color: var(--tk-on-accent); }
-.round:hover:not(:disabled) { background: var(--tk-accent-hover); }
+.round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-send-bg); color: var(--tk-send-text); }
+.round:hover:not(:disabled) { background: var(--tk-send-bg-hover); }
 .round:disabled { background: var(--tk-surface-2); color: var(--tk-text-muted); }
 </style>

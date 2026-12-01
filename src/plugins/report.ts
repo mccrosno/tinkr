@@ -25,6 +25,7 @@ const STATES = {
   error: 'failed to load',
   disabled: 'off (the user turned it off or declined it; ask them to turn it on in the Plugins panel)',
   'awaiting-approval': "waiting for the user's OK to run",
+  paused: 'off because Tinkr is in safe mode, which keeps plugins off (ask the user to leave safe mode, or to turn just this one on in the Plugins panel)',
 } as const
 
 /** "panels: notes.panel; commands: notes.open (ctrl+alt+n)", or "nothing". */

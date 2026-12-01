@@ -15,7 +15,11 @@ import { resolveIcon, type Icon } from '../plugins/icons'
 import type { ResolvedTheme } from '../theme/apply'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
-export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval'
+/** "paused": kept off because Tinkr is in safe mode. */
+export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval' | 'paused'
+
+/** Why Tinkr is in safe mode: the user asked, or it twice didn't finish starting. */
+export type SafeModeReason = 'asked' | 'crashes'
 
 export interface PluginRecord {
   name: string
@@ -77,6 +81,8 @@ let nextLog = 1
 export const usePlugins = defineStore('plugins', () => {
   /** The plugins folder on disk; null until it's known (or if plugins on disk are off). */
   const dir = ref<string | null>(null)
+  /** Set while plugins on disk are kept off (the loader sets it). */
+  const safeMode = ref<SafeModeReason | null>(null)
   const plugins = ref<PluginRecord[]>([])
   const panels = shallowReactive(new Map<string, PanelEntry>())
   const commands = shallowReactive(new Map<string, CommandEntry>())
@@ -138,6 +144,8 @@ export const usePlugins = defineStore('plugins', () => {
     const el = document.createElement('div')
     el.className = 'tk-panel-root'
     el.dataset.panelRoot = id
+    el.dataset.tkPart = 'panel'
+    el.dataset.tkPanel = id
     const entry: PanelEntry = reactive({
       id,
       plugin,
@@ -302,7 +310,7 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   return {
-    dir, plugins, panels, commands, actions, presets, themes, log, errors,
+    dir, safeMode, plugins, panels, commands, actions, presets, themes, log, errors,
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
     registerPanel, unregisterPanel, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
     registerCommand, executeCommand,

@@ -21,7 +21,7 @@ const elapsed = computed(() => {
 </script>
 
 <template>
-  <div class="working" :class="{ waiting: activity.waiting }" data-testid="working">
+  <div class="working" :class="{ waiting: activity.waiting }" data-testid="working" data-tk-part="chat.working" :data-tk-state="activity.waiting ? 'waiting' : undefined">
     <span class="dots" aria-hidden="true"><i /><i /><i /></span>
     <!-- Only the label is announced; a ticking time would be read out every second. -->
     <span role="status">{{ activity.label }}</span>

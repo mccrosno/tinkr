@@ -3,15 +3,20 @@
 // registers is tracked so unloading removes it, and the "agent", "fs", "pty" and
 // "run:<program>" parts only work if plugin.json asks for them.
 
+import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
+import { useAppearance } from '../stores/appearance'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { useNotifications } from '../stores/notifications'
+import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
+import { tokenName } from '../theme/apply'
+import { cssColor } from '../theme/color'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import type { Disposable, Permission, PluginManifest, ProgramsApi, SettingsApi, TinkrApi } from './api'
 import { tauriRunner, type ProgramRunner } from './programs'
@@ -27,10 +32,17 @@ export interface PluginIdentity {
   fileUrl?: (path: string) => string
 }
 
+/** What a call made after unload gets back: there's nothing to undo or change. */
+const nothing: Disposable = { dispose: () => {} }
+
 /** The API plus the means to undo everything the plugin registered. */
 export interface PluginHandle {
   api: TinkrApi
-  /** Dispose everything registered through `api`, newest first. */
+  /**
+   * Dispose everything registered through `api`, newest first. From then on `api`
+   * registers nothing: code that's still running (a slow `activate`, a timer) would
+   * otherwise leave things behind that nothing removes.
+   */
   disposeAll(): void
 }
 
@@ -53,8 +65,34 @@ function isInside(path: string, root: string) {
 export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runner: ProgramRunner = tauriRunner): PluginHandle {
   const registry = usePlugins()
   const disposables: Disposable[] = []
-  const track = (d: Disposable) => (disposables.push(d), d)
-  const listen = (unsubscribe: () => void) => track({ dispose: unsubscribe })
+  let disposed = false
+  let warnedLate = false
+  /** Run `make` and remember its result for unloading; after unloading, don't run it. */
+  function track<T extends Disposable>(make: () => T, late: T): T {
+    if (disposed) {
+      if (!warnedLate) log('warn')('the api was used after the plugin was unloaded (a timer or a slow activate?); nothing was added')
+      warnedLate = true
+      return late
+    }
+    const made = make()
+    disposables.push(made)
+    return made
+  }
+  const register = (make: () => Disposable) => track(make, nothing)
+  /** A subscription; `subscribe` returns the function that ends it. */
+  const listen = (subscribe: () => () => void) => register(() => ({ dispose: subscribe() }))
+  /** A plugin's callback: its errors are logged under the plugin and stop nothing else. */
+  function guard<A extends unknown[]>(what: string, fn: (...args: A) => unknown) {
+    return (...args: A) => {
+      const failed = (e: unknown) => log('error')(`${what} failed:`, e)
+      try {
+        const result = fn(...args)
+        if (result instanceof Promise) result.catch(failed)
+      } catch (e) {
+        failed(e)
+      }
+    }
+  }
   /** Built-ins use bare ids ("chat"); plugins get "<plugin>.<id>" so they can't collide. */
   const fullId = (id: string) => (plugin.builtIn ? id : `${plugin.name}.${id}`)
   const granted = new Set<Permission>(plugin.manifest.permissions ?? [])
@@ -117,27 +155,35 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     plugin: { name: plugin.name, dir: plugin.dir, manifest: plugin.manifest, url: fileUrl },
 
     panels: {
-      register: (def) => track(registry.registerPanel(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => register(() => registry.registerPanel(plugin.name, fullId(def.id), def, fileUrl)),
     },
 
     commands: {
-      register: (def) => track(registry.registerCommand(plugin.name, fullId(def.id), def)),
+      register: (def) => register(() => registry.registerCommand(plugin.name, fullId(def.id), def)),
       execute: (id, ...args) => registry.executeCommand(id, ...args),
     },
 
     actions: {
-      register: (def) => track(registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
     },
 
     layout: {
       show: (id) => useLayout().show(id),
       hide: (id) => useLayout().hide(id),
       toggle: (id) => useLayout().toggle(id),
-      registerPreset: (p) => track(registry.registerPreset(plugin.name, `plugin:${fullId(p.id)}`, p.name, p.layout)),
+      registerPreset: (p) => register(() => registry.registerPreset(plugin.name, `plugin:${fullId(p.id)}`, p.name, p.layout)),
     },
 
     themes: {
-      register: (def) => track(registry.registerTheme(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => register(() => registry.registerTheme(plugin.name, fullId(def.id), def, fileUrl)),
+      override: (tokens) => track(() => usePluginStyles().addOverride(plugin.name, tokens), { ...nothing, set: () => {} }),
+      token: (name) => cssColor(tokenName(name)),
+      // The appearance store's `revision` grows after each time the look is applied.
+      onDidChange: (listener) => listen(() => watch(() => useAppearance().revision, guard('a themes.onDidChange listener', () => listener()))),
+    },
+
+    styles: {
+      add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },
 
     workspace: {
@@ -146,11 +192,12 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
         const ws = useWorkspace()
         let last = ws.root
         // The workspace store has no event of its own for this; Pinia's $subscribe fires on any change to it.
-        return listen(ws.$subscribe(() => {
-          if (ws.root !== last) listener((last = ws.root))
+        const tell = guard('a workspace.onDidChangeRoot listener', listener)
+        return listen(() => ws.$subscribe(() => {
+          if (ws.root !== last) tell((last = ws.root))
         }))
       },
-      onDidChangeFiles: (listener) => listen(useWorkspace().onFilesChanged(listener)),
+      onDidChangeFiles: (listener) => listen(() => useWorkspace().onFilesChanged(guard('a workspace.onDidChangeFiles listener', listener))),
       ...needs('fs', 'workspace', {
         readText: async (path: string) => fs.readText(projectPath(path)),
         writeText: async (path: string, text: string) => fs.writeText(projectPath(path), text),
@@ -174,10 +221,11 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
       },
       busy: () => useChat().busy,
       onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
-        return listen(
+        const tell = guard('an agent.onDidReceive listener', listener)
+        return listen(() =>
           useChat().onAgentEvent((e: AgentEvent) => {
-            if (e.type === 'text') listener({ type: 'text', text: e.text })
-            else if (e.type === 'turnFinished') listener({ type: 'done', outcome: e.outcome })
+            if (e.type === 'text') tell({ type: 'text', text: e.text })
+            else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
           }),
         )
       },
@@ -202,14 +250,9 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
       get: getSetting as SettingsApi['get'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
       onDidChange: (listener) =>
-        listen(useSettings().onPluginValueChange((p, key) => {
-          if (p !== plugin.name) return
+        listen(() => useSettings().onPluginValueChange((p, key) => {
           // A listener that throws mustn't stop the change, or the other listeners.
-          try {
-            listener(key)
-          } catch (e) {
-            log('error')(`settings listener failed for "${key}":`, e)
-          }
+          if (p === plugin.name) guard(`settings listener for "${key}"`, listener)(key)
         })),
     },
 
@@ -218,6 +261,7 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
   }
 
   function disposeAll() {
+    disposed = true
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

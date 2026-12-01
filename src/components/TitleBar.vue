@@ -53,7 +53,7 @@ function toggleProject() {
 </script>
 
 <template>
-  <header class="titlebar" :class="{ mac }" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
+  <header class="titlebar" :class="{ mac }" data-tk-part="titlebar" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
     <div class="start">
       <AppLogo />
       <button
@@ -78,7 +78,7 @@ function toggleProject() {
       </button>
       <ContextMenu v-if="projectAt" v-bind="projectAt" title="Folder" :items="projectItems" :anchor="projectButton" @close="projectAt = null" />
     </div>
-    <button type="button" class="search" data-testid="command-search" @click="run('commands.palette')">
+    <button type="button" class="search" data-testid="command-search" data-tk-part="titlebar.search" @click="run('commands.palette')">
       <span class="what">Search commands</span>
       <kbd v-if="keys.label('commands.palette')">{{ keys.label('commands.palette') }}</kbd>
     </button>

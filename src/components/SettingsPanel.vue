@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
+import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { useAppearance } from '../stores/appearance'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -102,6 +103,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="prefs.reopenFolder.reset()"
           >
             <input v-bind="bind" type="checkbox" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Safe mode"
+            :description="`Keeps plugins off and shows the System theme, for when one of them breaks Tinkr. ${SAFE_MODE_KEYS} does the same from anywhere.`"
+            :changed="!!plugins.safeMode"
+            @reset="setSafeMode(false)"
+          >
+            <input v-bind="bind" type="checkbox" data-testid="safe-mode-setting" :checked="!!plugins.safeMode" @change="setSafeMode(input($event).checked)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Show the side bar" description="The strip of pinned panels on the left." :changed="rail.collapsed" @reset="rail.toggleCollapsed()">
             <input v-bind="bind" type="checkbox" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />

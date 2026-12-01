@@ -7,6 +7,7 @@
 // `applyTheme` puts them on <html> and removes the previous theme's.
 
 import { DEFAULT_GAP, readGap } from '../layout/gap'
+import { PLUGIN_STYLE } from '../ui/styleSheets'
 import { MAX_TRANSLUCENCY, resolveTransparency, type Backdrop, type Transparency } from './transparency'
 
 export { MAX_TRANSLUCENCY }
@@ -127,7 +128,10 @@ export function applyTheme(theme: ResolvedTheme, reduceEffects: boolean, see: Tr
     if (!style) {
       style = document.createElement('style')
       style.id = 'tk-theme-css'
-      document.head.append(style)
+      // Before plugins' stylesheets (ui/styleSheets.ts), which are meant to win.
+      const plugins = document.head.querySelector(`style[${PLUGIN_STYLE}]`)
+      if (plugins) document.head.insertBefore(style, plugins)
+      else document.head.append(style)
     }
     style.textContent = theme.css
   } else style?.remove()

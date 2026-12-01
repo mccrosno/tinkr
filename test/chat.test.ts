@@ -122,6 +122,24 @@ describe('the working indicator', () => {
     await chat.respondToPermission('p1', 'allow')
     expect(chat.activity).toEqual({ label: 'Running a command…', waiting: false })
   })
+
+  // The same steps as one word, for `<html data-tk-activity>`.
+  test('the kind of activity, for styles', async () => {
+    expect(chat.activityKind).toBe('idle')
+    await chat.send('go')
+    expect(chat.activityKind).toBe('thinking')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Let me look.' })
+    expect(chat.activityKind).toBe('replying')
+    fake.emit({ type: 'toolUse', turnId: 'turn1', toolUseId: 'u1', name: 'Bash', summary: 'npm i' })
+    expect(chat.activityKind).toBe('tool')
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'Bash', summary: 'npm i' })
+    expect(chat.activityKind).toBe('waiting')
+    await chat.respondToPermission('p1', 'allow')
+    fake.emit({ type: 'toolResult', turnId: 'turn1', toolUseId: 'u1', isError: false })
+    expect(chat.activityKind).toBe('thinking')
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    expect(chat.activityKind).toBe('idle')
+  })
 })
 
 describe('plugin authoring', () => {

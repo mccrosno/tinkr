@@ -20,6 +20,7 @@ import type { RefPurpose } from '../chat/refs'
 import { useChat } from '../stores/chat'
 import { useEditor, type Tab } from '../stores/editor'
 import { useKeybindings } from '../stores/keybindings'
+import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
@@ -181,6 +182,12 @@ const stopFollowing = review.onChanged((path) => {
   if (view && shownPath && path === shownPath) requestAnimationFrame(() => view && goToNextChunk(view))
 })
 onBeforeUnmount(stopFollowing)
+
+// A theme or plugin may change the font: CodeMirror has to measure its text again.
+watch(
+  () => useAppearance().revision,
+  () => view?.requestMeasure(),
+)
 
 // A change in Settings applies to every open document.
 watch(

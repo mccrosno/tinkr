@@ -84,6 +84,8 @@ export type FileEvent = Extract<AgentEvent, { type: 'fileWillChange' | 'fileChan
 export type Connection = 'connecting' | 'connected' | 'disconnected'
 
 /** What the running turn is doing. `waiting` = it can't go on until the user answers. */
+export type ActivityKind = 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
+
 export interface Activity {
   label: string
   waiting: boolean
@@ -244,6 +246,14 @@ export const useChat = defineStore('chat', () => {
     return last?.role === 'assistant' && !last.done && last.turnId !== undefined && last.turnId === activeTurnId.value ? last.id : null
   })
   const pendingPermissions = computed(() => messages.value.filter((m) => m.permission?.state === 'pending').length)
+
+  /** What the turn is doing, in one word (also `<html data-tk-activity>`). */
+  const activityKind = computed<ActivityKind>(() => {
+    if (!busy.value) return 'idle'
+    if (pendingPermissions.value) return 'waiting'
+    if (messages.value.some((m) => m.turnId === activeTurnId.value && m.tool?.status === 'running')) return 'tool'
+    return streamingId.value !== null ? 'replying' : 'thinking'
+  })
 
   /** For the working indicator; null when no turn is running. */
   const activity = computed<Activity | null>(() => {
@@ -696,6 +706,6 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    setDraft, onAgentEvent, setPluginRequestHandler,
+    activityKind, setDraft, onAgentEvent, setPluginRequestHandler,
   }
 })

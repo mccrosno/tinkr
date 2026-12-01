@@ -4,13 +4,15 @@
 
 This folder holds the user's Tinkr plugins. Tinkr is a desktop app (a chat with Claude, an
 editor and a terminal) that runs in a webview, and plugins are how it's extended: panels,
-commands, buttons, layout presets and themes. If `CLAUDE.local.md` exists here, read it too.
+commands, buttons, layout presets, themes and restyling. If `CLAUDE.local.md` exists here,
+read it too.
 
 ## What's here
 
 | File | What |
 |---|---|
 | `tinkr-api.d.ts` | The whole plugin API, documented. Read it before using anything you're unsure of. |
+| `tinkr-parts.md` | The names of the pieces of Tinkr's window, for styling them. |
 | `tinkr-tokens.css` | Every theme color and size (`--tk-...`). Reference only; editing it does nothing. |
 | `.claude/skills/tinkr-plugin/` | A skill with an example of each thing a plugin can add. |
 | `<name>/` | One plugin per folder. |
@@ -107,6 +109,73 @@ left out, and `reload_plugin` says why. Values are saved as plain text, so don't
 passwords or tokens. A button in your panel can open your settings page with
 `api.commands.execute('view.pluginSettings', api.plugin.name)`.
 
+## Changing how Tinkr looks
+
+There are three ways, simplest first:
+
+1. A **theme** (colors, a background picture, a CSS file) that the user picks in the
+   Appearance panel. It needs no code; the skill has an example.
+2. **Token overrides** that lie on top of whatever theme is on:
+   `api.themes.override({ accent: '#3fb0c9' })`.
+3. A **stylesheet** for everything else: `api.styles.add(css)`.
+
+Name the pieces of Tinkr by their part names, listed in `tinkr-parts.md`:
+
+```js
+const style = api.styles.add(`
+  [data-tk-part~="chat.composer"] { border-radius: 4px; }
+  [data-tk-part~="chat.send"] { --tk-send-bg: hotpink; --tk-send-bg-hover: deeppink; }
+  html[data-tk-activity="thinking"] [data-tk-part~="chat.composer"] { border-style: dashed; }
+`)
+// style.set(newCss) replaces it; style.dispose() removes it.
+```
+
+Never use Tinkr's class names or `data-testid` attributes: they change without notice. If
+the thing you want has no part name, select it by element inside the nearest part
+(`[data-tk-part~="titlebar"] button`) and tell the user an update could break that.
+`<html data-tk-activity>` is `idle`, `thinking`, `replying`, `tool` or `waiting`.
+
+A one-part selector like those beats Tinkr's own styles. These are the exceptions and
+surprises:
+
+- **Hover and disabled looks.** A plain rule such as `[data-tk-part~="chat.send"] {
+  background: red }` also overrides how the button looks on hover and when disabled.
+  Either style `:hover:not(:disabled)` and `:disabled` too, or set the piece's own token
+  and leave Tinkr's rules in charge: `--tk-send-bg`, `--tk-send-bg-hover`,
+  `--tk-send-text`, `--tk-composer-border`, `--tk-composer-border-focus`,
+  `--tk-user-bubble`, `--tk-user-bubble-text`.
+- **Theme colors.** A theme sets its tokens directly on the window, so
+  `:root { --tk-accent: ... }` loses to it: use `api.themes.override`. (Setting a token on
+  a part, as above, does work.) A card whose see-through amount the user chose carries its
+  background colors the same way.
+- **The terminal** draws its own text. It takes colors from the `--tk-term-*`, `--tk-bg`,
+  `--tk-text`, `--tk-accent` and `--tk-selection` tokens and its font from
+  `--tk-font-mono` (set that one with `themes.override`). Other CSS rules don't reach it.
+- **The editor** (CodeMirror) adds styles of its own that a one-part selector doesn't
+  beat. Be more specific, as in `[data-tk-part~="editor"] .cm-editor .cm-gutters`.
+  Class names starting `.cm-` are CodeMirror's and stay the same.
+- **`!important`** in Tinkr's own styles (mostly the dock's sizing) can't be overridden,
+  even with `!important`.
+- **Broad selectors** such as `button {}` or `* {}` restyle all of Tinkr, including the
+  controls the user needs to turn your plugin off. Start every rule at a part or at a
+  class of your own.
+
+For anything that keeps moving or changing color, use CSS animations (`@keyframes`, and
+`@property` to fade a variable) rather than calling `set` over and over. To draw on a
+canvas in the theme's colors, read them with `api.themes.token('accent')` and redraw on
+`api.themes.onDidChange`.
+
+CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
+Tinkr's panels aren't on screen yet.
+
+## If a plugin breaks the window
+
+**Safe mode** (Ctrl+Alt+Shift+S, or the command or setting of that name) turns off every
+plugin in this folder and shows the System theme. The user can then turn plugins on one at
+a time in the Plugins panel to find the one at fault. Tinkr also starts in safe mode after
+two starts in a row that didn't finish. While it's on, `reload_plugin` reports a plugin as
+paused: ask the user to turn that plugin on, or to leave safe mode.
+
 ## Rules that matter
 
 - **Plain ES modules, no build step.** Imports must be relative paths to files in the plugin
@@ -123,13 +192,19 @@ passwords or tokens. A button in your panel can open your settings page with
 - **Ids** you register are prefixed with the plugin name: panel `panel` in `notes` is
   `notes.panel`. Pass the full id to `api.layout.show`.
 - **Reloads must leave nothing behind.** Everything registered through `api` is removed for
-  you. Timers, listeners on `window` or `document`, observers and added `<style>` tags are
-  not: remove them in the function `mount` returns, or in `export function deactivate()`.
+  you (stylesheets from `api.styles` too, so don't add `<style>` tags yourself). Timers,
+  listeners on `window` or `document` and observers are not: remove them in the function
+  `mount` returns, or in `export function deactivate()`. Calls to `api` made after the
+  plugin was unloaded do nothing.
+- **Return from `activate` quickly.** Tinkr stops waiting for it after 10 seconds.
 - **`mount` runs once per load.** The element is moved when the layout changes, not rebuilt.
 - **Colors come from tokens:** `var(--tk-text)`, `var(--tk-surface)`, `var(--tk-accent)`...
   so the panel follows every theme. Ready-made classes: `tk-button` (add `primary`),
   `tk-icon-button`, and `tk-fill` (take the rest of the panel; a panel is a flex column).
-- **Styles are global.** Prefix your class names with the plugin name.
+- **Styles are global.** Prefix your class names, animations and CSS variables with the
+  plugin name.
+- **Don't move or remove Tinkr's own elements** by hand. Tinkr redraws them, and classes
+  you add to them may be overwritten.
 - **Never put untrusted text into `innerHTML`** (file contents, replies, anything fetched).
   Use `textContent`: markup that runs in this window can do whatever Tinkr can.
 - Show failures to the user with `api.notifications` and details with `api.log`.

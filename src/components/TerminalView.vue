@@ -94,7 +94,13 @@ onMounted(async () => {
 
   // Follow the system light/dark switch.
   const scheme = matchMedia('(prefers-color-scheme: light)')
-  const recolor = () => t && (t.options.theme = terminalColors(host.value))
+  const recolor = () => {
+    t.options.theme = terminalColors(host.value)
+    const font = terminalFont()
+    if (t.options.fontFamily === font) return
+    t.options.fontFamily = font
+    refit() // other letter widths: another number of columns
+  }
   scheme.addEventListener('change', recolor)
   cleanups.push(() => scheme.removeEventListener('change', recolor))
   // ...and the theme (Appearance panel).

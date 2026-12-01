@@ -7,7 +7,7 @@ const notes = useNotifications()
 
 <template>
   <div class="toasts" aria-live="polite">
-    <div v-for="t in notes.toasts" :key="t.id" :class="['toast', t.level]" role="status" data-testid="toast">
+    <div v-for="t in notes.toasts" :key="t.id" :class="['toast', t.level]" role="status" data-testid="toast" data-tk-part="toast" :data-tk-state="t.level">
       <div class="body">
         <strong v-if="t.source">{{ t.source }}</strong>
         <span>{{ t.text }}</span>

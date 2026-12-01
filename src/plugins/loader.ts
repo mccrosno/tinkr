@@ -7,9 +7,12 @@
 // remembered in settings.json. It's asked again if a plugin starts asking to run a
 // program the user hasn't agreed to.
 //
+// In safe mode (`plugins.safeMode`) no plugin on disk runs, except ones the user turns
+// on by hand to find the one causing trouble. Approvals aren't changed.
+//
 // Disk access and `import()` go through `PluginSource`, so tests can feed plugins in.
 
-import { usePlugins } from '../stores/plugins'
+import { usePlugins, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
 import { programsOf, type ApprovalRequest } from './approval'
@@ -46,6 +49,19 @@ const VALID_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 /** Can a plugin folder be called this? (Letters, digits, `-`, `_`, `.`, not starting with a dot.) */
 export const isPluginName = (name: string) => VALID_NAME.test(name)
 
+/** How long `activate` may take before Tinkr stops waiting for it (and `deactivate` before it unloads anyway). */
+const ACTIVATE_TIMEOUT_MS = 10_000
+
+/** True if `work` is still going after `ms`. Rejects if it fails before that. */
+async function isSlow(work: Promise<unknown>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([work.then(() => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(true), ms)))])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 interface Loaded {
   handle: PluginHandle
   module: PluginModule | null
@@ -65,6 +81,8 @@ export class PluginLoader {
    */
   private deferApprovals = true
   private awaiting: string[] = []
+  /** Plugins the user turned on during safe mode. */
+  private tried = new Set<string>()
   /** Told which files changed under the plugins folder (editor tabs and reviews follow them). */
   private fileListeners = new Set<(paths: string[]) => void>()
 
@@ -72,6 +90,7 @@ export class PluginLoader {
     private source: PluginSource | null,
     private approve: Approve,
     private reloadDelayMs = 250,
+    private activateTimeoutMs = ACTIVATE_TIMEOUT_MS,
   ) {}
 
   private get registry() {
@@ -172,6 +191,11 @@ export class PluginLoader {
     for (const problem of declaredSettings(manifest).problems) this.registry.addLog(name, 'warn', problem)
 
     const settings = useSettings()
+    // Safe mode: nothing runs, and nothing is asked, unless the user turned this one on.
+    if (this.registry.safeMode && !this.tried.has(name)) {
+      this.registry.setState(name, settings.approval(name) === false ? 'disabled' : 'paused')
+      return
+    }
     let approved = settings.approval(name)
     const wanted = programsOf(manifest)
     const unapproved = wanted.filter((p) => !settings.approvedPrograms(name).includes(p))
@@ -221,7 +245,18 @@ export class PluginLoader {
       const module = await source.importModule(name, manifest.main ?? 'index.js', version)
       if (typeof module.activate !== 'function') throw new Error(`${manifest.main ?? 'index.js'} doesn't export an activate(api) function`)
       this.loaded.set(name, { handle, module })
-      await module.activate(handle.api)
+      const work = Promise.resolve(module.activate(handle.api))
+      if (await isSlow(work, this.activateTimeoutMs)) {
+        // Carry on without it, so one plugin can't hold up the window.
+        this.registry.addLog(name, 'warn', `activate() hasn't finished after ${this.activateTimeoutMs / 1000} s; Tinkr stopped waiting for it`)
+        work.catch((e) =>
+          this.serial(name, async () => {
+            if (this.loaded.get(name)?.handle !== handle) return // reloaded or unloaded since
+            await this.deactivate(name)
+            this.fail(name, e)
+          }),
+        )
+      }
       this.registry.setState(name, 'active')
       this.registry.addLog(name, 'info', `loaded${manifest.version ? ` (version ${manifest.version})` : ''}`)
     } catch (e) {
@@ -237,7 +272,9 @@ export class PluginLoader {
     if (!entry) return
     this.loaded.delete(name)
     try {
-      await entry.module?.deactivate?.()
+      if (await isSlow(Promise.resolve(entry.module?.deactivate?.()), this.activateTimeoutMs)) {
+        this.registry.addLog(name, 'warn', "deactivate() didn't finish; unloaded anyway")
+      }
     } catch (e) {
       this.registry.addLog(name, 'warn', `deactivate() failed: ${String(e)}`)
     }
@@ -284,9 +321,39 @@ export class PluginLoader {
     })
   }
 
+  /**
+   * Start or end safe mode. Starting unloads every plugin on disk; ending loads the
+   * ones it paused. (What a plugin did outside the API stays until Tinkr is restarted.)
+   */
+  async setSafeMode(reason: SafeModeReason | null) {
+    const was = this.registry.safeMode
+    this.registry.safeMode = reason
+    if (!!was === !!reason) return
+    this.tried.clear()
+    this.awaiting.length = 0
+    const names = this.registry.plugins.filter((p) => !p.builtIn).map((p) => p.name)
+    for (const name of names) {
+      await this.serial(name, async () => {
+        const state = this.registry.record(name)?.state
+        if (reason) {
+          await this.deactivate(name)
+          if (state && state !== 'disabled') this.registry.setState(name, 'paused')
+        } else if (state === 'paused') await this.discover(name)
+      })
+    }
+  }
+
   /** The user turned a plugin on or off (Plugins panel). */
   setEnabled(name: string, enabled: boolean) {
-    useSettings().setApproval(name, enabled)
+    const settings = useSettings()
+    const safe = !!this.registry.safeMode
+    if (safe) {
+      if (enabled) this.tried.add(name)
+      else this.tried.delete(name)
+    }
+    // In safe mode "Turn on" also shows for plugins nobody has been asked about yet:
+    // don't take it as the answer, so the question about trusting them still comes up.
+    if (!(safe && enabled && settings.approval(name) === null)) settings.setApproval(name, enabled)
     return this.serial(name, async () => {
       if (enabled) await this.discover(name)
       else {

@@ -9,6 +9,7 @@ import { closeFolder, openChatIn, openFolder } from '../app/workspace'
 import { closeFile } from '../editor/closeFile'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate } from '../plugins/chatRequests'
+import { SAFE_MODE_KEYS, toggleSafeMode } from '../plugins/safeMode'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import { useChat } from '../stores/chat'
@@ -189,11 +190,14 @@ function activate(api: TinkrApi) {
     command({ id: `view.${id}`, title: `View: ${title}`, run: () => layout.show(id) })
   }
   command({ id: 'plugins.create', title: 'Plugins: create a plugin with Claude', run: () => askClaudeToCreate() })
+  // Its shortcut is fixed and handled before any other (plugins/safeMode.ts), so it's
+  // named here rather than bound.
+  command({ id: 'plugins.safeMode', title: `Plugins: turn safe mode on or off (${SAFE_MODE_KEYS})`, run: () => toggleSafeMode() })
   command({
     id: 'plugins.reloadAll',
     title: 'Plugins: reload all',
     run: async () => {
-      for (const p of plugins.plugins) if (!p.builtIn && p.state !== 'disabled' && p.state !== 'awaiting-approval') await pluginLoader()?.reload(p.name)
+      for (const p of plugins.plugins) if (!p.builtIn && p.state !== 'disabled' && p.state !== 'awaiting-approval' && p.state !== 'paused') await pluginLoader()?.reload(p.name)
     },
   })
   command({ id: 'plugins.reload', title: 'Reload a plugin', hidden: true, run: (name) => pluginLoader()?.reload(String(name)) })

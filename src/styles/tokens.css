@@ -57,6 +57,14 @@
   --tk-term-bright-cyan: #9adbd8;
   --tk-term-bright-white: #f2f3f5;
 
+  /* Single pieces, for restyling one without the rest. By default they follow the colors above. */
+  --tk-send-bg: var(--tk-accent);
+  --tk-send-bg-hover: var(--tk-accent-hover);
+  --tk-send-text: var(--tk-on-accent);
+  --tk-composer-border: var(--tk-border);
+  --tk-composer-border-focus: var(--tk-accent);
+  --tk-user-bubble-text: var(--tk-text);
+
   --tk-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --tk-font-mono: ui-monospace, 'Cascadia Code', Consolas, 'DejaVu Sans Mono', monospace;
   --tk-radius: 8px;

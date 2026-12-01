@@ -1,6 +1,6 @@
 ---
 name: tinkr-plugin
-description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme. Use when the user asks to add to Tinkr, customize it, theme it, or fix one of its plugins.
+description: Write or change a plugin for Tinkr, the app this chat runs in - a new panel, command, keyboard shortcut, button, selection-menu action, layout preset or theme, or a change to how any part of the window looks (colors, outlines, the Send button, the message box, animations). Use when the user asks to add to Tinkr, customize, restyle or theme it, or fix one of its plugins.
 ---
 
 <!-- Written by Tinkr, and replaced when Tinkr updates it. To keep your own changes, delete this comment. -->
@@ -68,6 +68,45 @@ api.actions.register({
 
 `isActive`, `isEnabled` and `isVisible` are read on every redraw, so keep them cheap.
 
+## Restyling Tinkr
+
+Style pieces of the window by part name (`tinkr-parts.md` in the plugins folder lists
+them), through `api.styles`. This fades the message box's outline and the Send button
+between two colors:
+
+```js
+export function activate(api) {
+  api.styles.add(`
+    /* Registered, so the color fades instead of jumping. */
+    @property --glow-color { syntax: '<color>'; inherits: true; initial-value: transparent; }
+    @keyframes glow-fade { 0%, 100% { --glow-color: #ff4d4d; } 50% { --glow-color: #4de8ff; } }
+
+    [data-tk-part~="chat.composer"] {
+      animation: glow-fade 6s linear infinite;
+      --tk-composer-border: var(--glow-color);
+      --tk-composer-border-focus: var(--glow-color);
+    }
+    /* The button is inside the box, so it inherits the color. Setting its tokens keeps
+       Tinkr's hover and disabled looks. */
+    [data-tk-part~="chat.send"] {
+      --tk-send-bg: var(--glow-color);
+      --tk-send-bg-hover: color-mix(in srgb, var(--glow-color) 75%, white);
+      --tk-send-text: #111;
+    }
+  `)
+}
+```
+
+To change colors everywhere, lay tokens over the current theme instead:
+
+```js
+const colors = api.themes.override({ accent: '#3fb0c9', 'accent-hover': '#62c3d8' })
+// colors.set({ ... }) replaces them; colors.dispose() undoes them.
+```
+
+Read "Changing how Tinkr looks" in `CLAUDE.md` before styling states, the terminal or the
+editor: they need more than a plain rule.
+
 ## Themes
 
 A theme needs no code. List JSON files in `plugin.json` and leave `main` out:
@@ -103,7 +142,9 @@ follows the window's own corners).
 `kind` picks the base colors the tokens override (names are in `tinkr-tokens.css`, with or
 without `--tk-`). `background`, `translucency` (0 to 0.9, needs a picture), `blur` and
 `cssFile` are optional. Backgrounds may be PNG, JPEG, WebP, GIF or SVG, animated ones too.
-From code, use `api.themes.register` with `css` instead of `cssFile`. The user picks the
+In that CSS, style
+parts by name, as under "Restyling Tinkr". From code, use `api.themes.register` with `css`
+instead of `cssFile`. The user picks the
 theme in the Appearance panel.
 
 ## Layout presets

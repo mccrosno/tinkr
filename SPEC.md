@@ -71,7 +71,7 @@ A built-in Settings panel (Ctrl+,), saved in `settings.json`. A setting left at 
 
 | Section | Settings (key under `app`) |
 |---|---|
-| General | Reopen the last folder (`app.reopenLastFolder`), show the side bar (`rail.collapsed`) |
+| General | Reopen the last folder (`app.reopenLastFolder`), show the side bar (`rail.collapsed`), safe mode (`plugins.safeMode`) |
 | Chat | Default mode (`chat.defaultMode`), model and effort (`chat.model`, `chat.effort`; the same choice as the message box), send with Enter or Ctrl+Enter (`chat.sendKey`; Ctrl+Enter always sends), text size (`chat.fontSize`), cost estimates (`chat.showCost`) |
 | Editor | Open when Claude changes a file (`editor.openOnChange`: Always, Not for plugin files, Never; changed files are listed above the message box either way), font size, indent, wrap long lines (`editor.fontSize`, `editor.indentSize`, `editor.wordWrap`) |
 | Terminal | Font size, scrollback, blinking cursor (`terminal.fontSize`, `terminal.scrollback`, `terminal.cursorBlink`) |
@@ -98,6 +98,7 @@ The Settings panel has two pages, **Tinkr** (the sections above) and **Plugin se
 - `settings.json`: settings, plugin approvals and plugins' own settings. Read at startup and **again whenever it changes**, so it can be edited by hand (also in Tinkr's editor). While it can't be parsed, the last good values stay in use and nothing is written over it. The `plugins` section (approvals, allowed programs, sources) is only read at startup: a write to the file while Tinkr runs can't turn a plugin on. Claude's edit tools still can't change it.
 - `layouts.json`: layout presets and their arrangements (read at startup).
 - `themes/`: the user's own themes (see "Theming").
+- `startup.json`: how many starts in a row didn't finish (see "Safe mode"). Its own file because it has to be written before any plugin loads, even while `settings.json` can't be parsed.
 - Layouts, model, effort and "All folders" were in the webview's `localStorage`; they're copied over once (`app.storage.movedFromBrowser`) and the old entries are left alone.
 
 ## Selection menu ("Ask Claude")
@@ -171,6 +172,7 @@ export function activate(api: TinkrApi) {
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json.
+- **Lifecycle** (tightened in Milestone 12): whatever a plugin adds through `api` after it's been unloaded (from a timer, or a slow `activate`) is ignored and logged once. Errors from a plugin's callbacks are logged under its name. An `activate` that hasn't finished after 10 s is logged and no longer holds up the other plugins or the dock; if it fails later, the plugin fails then.
 - **Running programs** (added 2026-11-27, so a plugin can use a login the user already has, such as `gh`, instead of asking for a token): `api.programs.run(program, args, options)` starts a program without a shell and returns its exit code and output. plugin.json lists each program (`"permissions": ["run:gh"]`), by bare name. The approval dialog names them, and a plugin that's already on is asked about again before it may run one that isn't approved. Approval is per program, not per command: an approved program can be given any arguments. Output is capped at 10 MB, runs are stopped after 30 s by default (10 minutes at most), and the default folder is the home folder. Only the program Tinkr started is stopped on a timeout, not processes it started itself. On macOS, apps opened from the Dock get a short PATH, so programs from Homebrew may not be found (untested).
 
 ### Claude-authored plugins
@@ -190,11 +192,41 @@ The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.
 - Safety: no hooks, no `ext::` URLs, no file-system monitor, links checked out as plain files, no submodules, and Claude can't edit a plugin's `.git` folder. None of this makes a plugin safe to run: plugins are trusted code.
 - Later: static `registry.json` in a GitHub repo, shown as a "Browse plugins" tab that reuses git install. No server.
 
+## UI API for plugins (Milestone 12)
+The goal (author, 2026-11-30): from a packaged build, with only what Tinkr writes into the plugins folder, Claude can write plugins that restyle the app, bounce a ball off the chat's text and knock words loose, or walk a pixel pet along the message box. Plugins could already change anything in the window; what they lacked was a contract that survives updates. All of it is additive (`api.version` stays 1). It's built in four steps.
+
+**1. Restyling** (built; see "Milestone 12 notes")
+- **Named parts.** The pieces of the interface carry `data-tk-part` (a space-separated list, selected with `~=`, so a renamed part can keep its old name for a release), some with `data-tk-state`, `data-tk-panel`, `data-tk-role` and `data-tk-key`. `<html data-tk-activity>` is `idle`, `thinking`, `replying`, `tool` or `waiting`. Part names are public; class names and `data-testid`s aren't. The list is `src/ui/parts.ts` (typed against `PartName` in `api.ts`), written into the plugins folder as `tinkr-parts.md`.
+- **`api.styles.add(css)`** and **`api.themes.override(tokens)`** (laid over whatever theme is on), plus `api.themes.token(name)` for canvas colors and `api.themes.onDidChange`. A few component tokens (`--tk-send-bg`, `--tk-composer-border`, ...) restyle one piece without losing its hover and disabled looks.
+- **Safe mode** (see below).
+
+**2. Geometry, overlays and events** (planned)
+- A `"ui"` permission for `api.ui`, shown in the approval dialog and asked again when a plugin adds it (as is any new permission, not only a new program). **This is disclosure, not protection** (author's decision, 2026-11-30): a plugin can reach the same things through `document` without declaring it, and neither the dialog nor the guide may suggest otherwise. Styles and themes need no permission.
+- `minTinkr` in plugin.json, with a clear error.
+- `api.ui`: `findAll(target)`, `watch(target, fn)`, `overlay({ over?, clip? })` and `mount('chat.aboveComposer', fn)`. A target is a part name, a part with a panel or role, or an element; an unknown part name throws.
+- All geometry comes from an overlay, in its own coordinates (CSS pixels from its top-left): the rectangles of parts, of visible text by line or word, and the pointer; a canvas; change and frame events.
+- Overlays attach by themselves once their part is on screen, follow it, are clipped to it unless asked otherwise, pause when off screen, sit above the dock and below menus, the palette, toasts and the window buttons, pass clicks through, and never cover a pending permission, question or plan card.
+- App events: Claude's activity, a finished turn, and the "reduce motion" setting. No chat content.
+
+**3. Letting Claude see the app** (planned): an `inspect_ui` tool beside `reload_plugin`, giving the parts on screen with their states and rectangles and the plugin's overlays, with no text and only an allowlist of attributes. `reload_plugin` also reports the plugin's styles and overlays, and selectors that match nothing.
+
+**4. Moving Tinkr's things** (planned; the author wants plugins to push text and move elements, not only read them): `api.ui.modify(target, styles)` restyles or moves real elements and puts them back when disposed; `overlay.grab(box)` hides a word without touching the DOM (CSS Custom Highlight API) and gives the plugin a copy to move. Both refuse anything inside permission, question and plan cards, and are undone by safe mode and unloading. Tinkr's layout doesn't reflow.
+
+Deferred: drawing behind a panel's content, an element picker, more mount slots, floating panels.
+
+### Safe mode
+The way out when a plugin breaks the window.
+- Ctrl+Alt+Shift+S (fixed, not remappable, and listened for before any plugin loads), the command "Plugins: turn safe mode on or off", or the setting.
+- Unloads the plugins on disk without changing approvals, shows the System theme with no see-through (a user theme's CSS can hide the window too), and shows a bar to leave it. Turning one plugin on in the Plugins panel loads just that one, to find the culprit.
+- Unloading can't undo what a plugin did outside `api`; closing and reopening Tinkr does. There's no restart button, since reloading the window would drop unsaved edits.
+- **Crash loop:** each start is counted in `startup.json` before any plugin on disk loads, and the count is cleared after 10 s or a normal close. After two starts that didn't finish, Tinkr starts in safe mode and stays in it until the user leaves.
+
 ## Theming
 - CSS variables as design tokens. A theme is JSON plus optional CSS: a `kind` (dark or light base set), token overrides, an optional background picture, how see-through the panels are over it (`translucency`) and the blur behind them. Plugins add themes from code (`api.themes.register`) or as JSON files listed in plugin.json (`themes`), with no code at all.
 - **The user's own themes** (added 2026-11-30): each `.json` file in `~/.config/tinkr/themes` is a theme in the same format, with pictures and CSS files named relative to that folder (not outside it). No plugin and no approval, since it runs no code. The folder is watched. "Copy this theme to a file" in Appearance writes the current theme there, switches to it and opens it in the editor. The built-in themes stay compiled in, so there's always a working one to go back to. The "themes" built-in registers them through `api.themes.register`; pictures become data URLs (capability `fs:allow-read-file`).
 - Background layer: image (PNG, JPG, WebP, GIF) and SVG (static or animated). Video and shaders are later plugins.
 - Menus and popups stay opaque (`--tk-popup`), whatever the panels do.
+- **Cascade layer** (Milestone 12): all of Tinkr's bundled CSS (its own, dockview's and xterm.js's) is wrapped in `@layer tinkr` at build time (`vite/cssLayer.ts`). Theme CSS and plugins' stylesheets are outside it, so a one-part selector beats Tinkr's styles. The order is Tinkr, the theme's CSS, then plugins' stylesheets sorted by plugin name. Still stronger: tokens a theme or panel color sets directly on an element, CodeMirror's injected theme, and `!important` inside the layer. **Behaviour changes:** theme CSS that used to lose to Tinkr's styles now wins, and a bare `button {}` in a theme or plugin restyles every button.
 - **See-through window** (added 2026-11-30): the desktop can show behind Tinkr. A theme asks with `backdrop` (`clear`, `blur`, `acrylic`, `mica`) and sets amounts: `translucency` (panels and bars), `windowTranslucency` (the window's color behind them) and `panelTranslucency` (single panels by id). The user overrides any of these in Settings or Appearance (`appearance.backdrop`, `.translucency`, `.frameTranslucency`, `.panelTranslucency`); the user's "all panels" beats a theme's single panels, and their single panels beat both. Unset, the window's amount follows the theme, never the user's panel amount (changed 2026-11-30: one slider at 90% also faded the theme's picture to 10%, leaving nearly none of its color). The built-in "Glass" theme uses it. **The desktop is tinted by the theme** (changed 2026-11-30; the gaps used to be left open, which showed Windows' plain grey blur): the window's color is painted over it at `windowTranslucency`, and a theme's picture takes that place, at the same strength (a theme with both a picture and a `backdrop` keeps the picture's own opacity). Panels and bars are tinted on top of that, so what shows through a panel is its amount times the window's.
   - The window is always created `transparent`; a solid page background hides that. The effect is set from TypeScript with Tauri's window effects (no new Rust; capabilities `core:window:allow-set-effects` and `allow-set-theme`). The first change after the page loads always reaches the window, even "none", since an effect outlives a reload.
   - Windows: all four. Acrylic and mica add Windows' own grey, which theme colors fade into as see-through goes up (seen in the author's screenshot, 2026-11-30: acrylic over a near-black page was mid grey), and are solid while the window isn't active or "Transparency effects" are off. `blur` adds no color, but uses an undocumented call that window-vibrancy says lags on current Windows 11; it was briefly mapped to acrylic for that, then offered again, labelled, so the user chooses. Linux: clear only (untested). macOS: not offered, since it needs private APIs.
@@ -214,6 +246,7 @@ The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.
 9. Interface refresh: combined title bar, floating panel cards, a collapsible pinned-panel rail (see "Interface"). **Built** (see "Milestone 9 notes" below); the title bar's window behaviour still needs checking by hand.
 10. In-app plugin authoring by Claude. **Done** (see "Milestone 10 notes" below).
 11. Git install for plugins. **Done** (see "Milestone 11 notes" below).
+12. UI API for plugins (see "UI API for plugins"). **Step 1 of 4 built** (see "Milestone 12 notes" below).
 
 Order changed after Milestone 3 (author's decision, 2026-11-25): Tinkr is meant to replace Claude Desktop first, so file editing with review and the Desktop chat features come before docking and plugins. Built-ins written before Milestone 7 move onto the plugin API then.
 
@@ -332,6 +365,15 @@ What shipped, and decisions made along the way:
 - **Focus fix:** the chat used to move focus to its input whenever a reply ended, even if the user had moved to the editor or terminal. It now does so only if focus was still in the chat.
 - **Tests:** unit tests for the terminal store (spawn, I/O, resize, numbered titles, clean and failing exits, closing tabs and the closing-while-starting race, spawn failure) and the theme mapping, using a fake `PtyHost`. `e2e/terminal.e2e.ts` drives the real window: Ctrl+` opens a focused shell in the project folder, commands print, ANSI colors render, panel resize reaches the shell, Ctrl+C interrupts, hide/show keeps output, tabs have separate shells and closing one kills only it, `exit 3` keeps the tab, `exit` closes it, and closing all kills every shell (checked by process id).
 - **Linux:** `cargo clippy --all-targets -D warnings` is clean in WSL Ubuntu 24.04, so the non-Windows shell code compiles, but terminals haven't been run there yet: the e2e drives the window over CDP, which WebKitGTK doesn't offer. macOS is untested.
+
+## Milestone 12 notes
+Step 1: restyling and safe mode (no protocol, Rust or capability change).
+
+- **Spikes first**, in headless Edge 158 (2026-11-30). The layer: a production build merges into one `@layer tinkr` block, and scoped selectors, keyframes and `?raw` imports are unaffected. Reading visible text while a reply streams (for step 2): at most 2.1 ms at the 95th percentile with 2000 entries, line or word at a time. Hiding a word with `::highlight` (step 4) works on plain text, links, inline code, bold and emoji without changing the DOM, but the range is lost when a message re-renders, so it has to be found again. WebKitGTK is unchecked for all three.
+- **Code:** `vite/cssLayer.ts`; `src/ui/parts.ts` and `styleSheets.ts`; `stores/pluginStyles.ts`; `theme/color.ts`; `plugins/safeMode.ts` and `startupGuard.ts`; `components/SafeModeBar.vue`. Cards and their headers are built by dockview, so `DockLayout.vue` names them (`layout/cardParts.ts`).
+- **Token overrides** are merged in the appearance store's `apply`, not into the theme, so they stay out of the blur check and "Copy this theme to a file". Style changes apply at most once a frame.
+- **Checked** with unit tests, and by running the UI served by Vite in headless Edge with Tauri's calls faked (2026-11-30): computed styles of all 408 elements, including the editor with a diff and a terminal with output, were identical with and without the layer, both at rest and with hover, focus and active forced on; the `examples/plugins/rgb-chat` plugin colored the message box and Send button, kept the disabled look, and left nothing behind when unloaded; and the safe mode shortcut showed and removed the bar.
+- **Not checked** in the real app: any of this in the Tauri window (including a start in safe mode after a crash), the parts `chat.stop`, `chat.working` and `files.row` on screen, a production build's looks, and Linux and macOS.
 
 ## Milestone 11 notes
 Installing plugins from git.

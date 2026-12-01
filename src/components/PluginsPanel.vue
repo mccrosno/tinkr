@@ -22,7 +22,11 @@ const STATE: Record<PluginRecord['state'], string> = {
   error: 'Error',
   disabled: 'Off',
   'awaiting-approval': 'Waiting for your OK',
+  paused: 'Off (safe mode)',
 }
+
+/** States with a "Turn on" button. */
+const isOff = (state: PluginRecord['state']) => state === 'disabled' || state === 'awaiting-approval' || state === 'paused'
 
 const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
 
@@ -57,12 +61,12 @@ function openFolder() {
             <button
               class="tk-button"
               :disabled="p.state === 'loading'"
-              :aria-pressed="p.state !== 'disabled'"
-              @click="pluginLoader()?.setEnabled(p.name, p.state === 'disabled' || p.state === 'awaiting-approval')"
+              :aria-pressed="!isOff(p.state)"
+              @click="pluginLoader()?.setEnabled(p.name, isOff(p.state))"
             >
-              {{ p.state === 'disabled' || p.state === 'awaiting-approval' ? 'Turn on' : 'Turn off' }}
+              {{ isOff(p.state) ? 'Turn on' : 'Turn off' }}
             </button>
-            <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
+            <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'paused' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
           </div>
           <p v-if="p.manifest.description" class="desc">{{ p.manifest.description }}</p>
           <p v-if="p.manifest.permissions?.length" class="perms">Can use: {{ p.manifest.permissions.join(', ') }}</p>

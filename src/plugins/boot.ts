@@ -5,7 +5,9 @@
 
 import { ask } from '@tauri-apps/plugin-dialog'
 import { exists, mkdir, remove, rename } from '@tauri-apps/plugin-fs'
+import { watch } from 'vue'
 import { openConfigFolder } from '../app/configFolder'
+import { prefs } from '../app/preferences'
 import { BUILT_IN_PLUGINS } from '../builtins'
 import { usePlugins } from '../stores/plugins'
 import { joinPath, parentOf, tauriFs } from '../workspace/fs'
@@ -18,6 +20,8 @@ import { Git } from './git'
 import { PluginInstaller, type InstallFs } from './installer'
 import { PluginLoader, type PluginSource } from './loader'
 import { tauriRunner } from './programs'
+import { onLeaveCrashMode } from './safeMode'
+import { StartupGuard } from './startupGuard'
 import { watchUncaughtErrors } from './uncaught'
 
 let loader: PluginLoader | null = null
@@ -71,6 +75,8 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   }
   loader = new PluginLoader(source, approveDialog)
   loader.onFilesChanged(onFilesChanged)
+  const guard = source ? new StartupGuard(tauriFs, joinPath(parentOf(source.dir), 'startup.json')) : null
+  await startSafeMode(loader, guard)
   if (source) {
     // Beside the plugins folder, so a finished clone can be moved in without copying.
     const stagingDir = joinPath(parentOf(source.dir), 'staging')
@@ -79,9 +85,34 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   try {
     await loader.loadBuiltIns(BUILT_IN_PLUGINS)
     await loader.loadFromDisk()
+    guard?.loaded()
   } finally {
     resolveReady()
   }
+}
+
+/**
+ * Decide whether this start is in safe mode (the user's choice, or a crash loop), and
+ * follow the choice from then on. Before any plugin on disk loads.
+ */
+async function startSafeMode(loader: PluginLoader, guard: StartupGuard | null) {
+  const registry = usePlugins()
+  const crashed = await guard?.begin().catch((e) => {
+    registry.addLog('tinkr', 'warn', `couldn't record this start, so a crash loop won't be noticed: ${String(e)}`)
+    return false
+  })
+  // A window closed in the first seconds isn't a crash.
+  window.addEventListener('beforeunload', () => void guard?.finished().catch(() => {}))
+  onLeaveCrashMode(() => {
+    void guard?.reset().catch(() => {})
+    void loader.setSafeMode(null)
+  })
+  watch(
+    () => prefs.safeMode.get(),
+    (on) => void loader.setSafeMode(on ? 'asked' : registry.safeMode === 'crashes' ? 'crashes' : null),
+  )
+  await loader.setSafeMode(crashed ? 'crashes' : prefs.safeMode.get() ? 'asked' : null)
+  if (crashed) registry.addLog('tinkr', 'warn', "started in safe mode: the last two starts didn't finish")
 }
 
 /** After the window is laid out: ask about plugins found at startup that are new. */

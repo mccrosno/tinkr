@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAppearance } from '../src/stores/appearance'
+import { usePluginStyles } from '../src/stores/pluginStyles'
 import { usePlugins } from '../src/stores/plugins'
 import { useSettings } from '../src/stores/settings'
 import { SYSTEM_THEME, themeVars, tokenName, type ResolvedTheme } from '../src/theme/apply'
@@ -83,6 +84,54 @@ describe('appearance store', () => {
     d.dispose()
     expect(a.theme.id).toBe('system')
     expect(a.selectedId).toBe('sunset.sunset') // still the user's choice
+  })
+
+  test("plugins' token overrides lie over the theme; safe mode shows System", async () => {
+    // What applying a theme touches of the page. Bun has no DOM.
+    const vars = new Map<string, string>()
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: { setProperty: (n: string, v: string) => vars.set(n, v), removeProperty: (n: string) => vars.delete(n) },
+      classList: { toggle() {} },
+    }
+    const page = {
+      document: { documentElement: root, getElementById: () => null, querySelector: () => null },
+      getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      matchMedia: () => ({ addEventListener() {} }),
+    }
+    const globals = globalThis as unknown as Record<string, unknown>
+    const before = Object.keys(page).map((name) => [name, globals[name]] as const)
+    Object.assign(globals, page)
+    try {
+      const a = useAppearance()
+      const plugins = usePlugins()
+      plugins.registerTheme('themes', 'midnight', { id: 'midnight', name: 'Midnight', kind: 'dark', tokens: { '--tk-accent': 'navy', text: 'white' } }, (p) => p)
+      a.select('midnight')
+      a.start()
+      const frame = () => new Promise((r) => setTimeout(r, 40))
+      expect(vars.get('--tk-accent')).toBe('navy')
+
+      const override = usePluginStyles().addOverride('p', { accent: 'hotpink' })
+      await frame()
+      expect(vars.get('--tk-accent')).toBe('hotpink')
+      expect(vars.get('--tk-text')).toBe('white')
+      expect(a.theme.tokens['--tk-accent']).toBe('navy') // the theme itself is untouched
+
+      plugins.safeMode = 'asked'
+      await frame()
+      expect(vars.has('--tk-text')).toBe(false)
+      expect(root.dataset.tkScheme).toBeUndefined()
+      expect(a.selectedId).toBe('midnight')
+      // An override left now is from a plugin turned on by hand, so it shows.
+      expect(vars.get('--tk-accent')).toBe('hotpink')
+
+      override.dispose()
+      plugins.safeMode = null
+      await frame()
+      expect(vars.get('--tk-accent')).toBe('navy')
+    } finally {
+      for (const [name, value] of before) globals[name] = value
+    }
   })
 
   test('reduce effects is undecided until set', () => {

@@ -56,7 +56,7 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <div v-if="ui.paletteOpen" class="backdrop" @mousedown.self="close">
-    <div class="palette" role="dialog" aria-label="Commands" data-testid="palette">
+    <div class="palette" role="dialog" aria-label="Commands" data-testid="palette" data-tk-part="palette">
       <input ref="input" v-model="query" placeholder="Type a command" aria-label="Command" @keydown="onKeydown" />
       <ul role="listbox">
         <li

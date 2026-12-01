@@ -172,6 +172,95 @@ export interface ActionDefinition {
 }
 
 // ---------------------------------------------------------------------------
+// Restyling: parts and stylesheets
+// ---------------------------------------------------------------------------
+
+/**
+ * A named part of Tinkr's interface. Style it with `[data-tk-part~="chat.send"]`; class
+ * names are internal and change. What each one is, with its states and attributes:
+ * tinkr-parts.md in the plugins folder.
+ */
+export type PartName =
+  | 'window'
+  | 'titlebar'
+  | 'titlebar.search'
+  | 'window.controls'
+  | 'rail'
+  | 'rail.button'
+  | 'dock'
+  | 'card'
+  | 'card.header'
+  | 'tab'
+  | 'panel'
+  | 'chat'
+  | 'chat.messages'
+  | 'chat.message'
+  | 'chat.bubble'
+  | 'chat.tool'
+  | 'chat.composer'
+  | 'chat.input'
+  | 'chat.toolbar'
+  | 'chat.attach'
+  | 'chat.picker'
+  | 'chat.send'
+  | 'chat.stop'
+  | 'chat.working'
+  | 'chat.permission'
+  | 'chat.changes'
+  | 'chat.list'
+  | 'files.row'
+  | 'editor'
+  | 'editor.tabs'
+  | 'terminal'
+  | 'menu'
+  | 'palette'
+  | 'toast'
+
+/** A stylesheet a plugin added. `dispose` removes it (unloading the plugin does too). */
+export interface StyleHandle extends Disposable {
+  /** Replace its CSS. */
+  set(css: string): void
+}
+
+export interface StylesApi {
+  /**
+   * Add CSS to the window. It beats Tinkr's own styles however simple the selector is,
+   * and theme CSS at equal specificity. Style parts (`PartName`), with tokens
+   * (var(--tk-...)) for colors, and your own elements with class names prefixed by the
+   * plugin's name. A bare `button {}` restyles every button in Tinkr.
+   */
+  add(css: string): StyleHandle
+}
+
+/** Token changes a plugin laid over the current theme. */
+export interface TokenOverride extends Disposable {
+  /** Replace the whole set. */
+  set(tokens: Record<string, string>): void
+}
+
+export interface ThemesApi {
+  /** Add a theme to the Appearance panel. Its `background.image` may be a path inside the plugin's folder. */
+  register(theme: ThemeDefinition): Disposable
+  /**
+   * Change design tokens on top of whatever theme is on ({ "accent": "#0ff" }), without
+   * adding a theme. Use this, not `:root {}` in a stylesheet: the theme sets its tokens
+   * directly on the window, which a stylesheet can't beat. Each change repaints the whole
+   * window, so animate colors with CSS rather than calling `set` over and over.
+   */
+  override(tokens: Record<string, string>): TokenOverride
+  /**
+   * A color token's current value as "rgba(r, g, b, a)", for drawing on a canvas. Only
+   * for colors: a token that holds a size or a font comes back as black.
+   */
+  token(name: string): string
+  /**
+   * The look changed (a theme, an override, a stylesheet, light or dark), including when
+   * it's first applied at startup, which is after plugins load.
+   */
+  onDidChange(listener: () => void): Disposable
+}
+
+// ---------------------------------------------------------------------------
 // Themes
 // ---------------------------------------------------------------------------
 
@@ -376,10 +465,8 @@ export interface TinkrApi {
   }
   actions: { register(action: ActionDefinition): Disposable }
   layout: LayoutApi
-  themes: {
-    /** Add a theme to the Appearance panel. Its `background.image` may be a path inside the plugin's folder. */
-    register(theme: ThemeDefinition): Disposable
-  }
+  themes: ThemesApi
+  styles: StylesApi
   workspace: WorkspaceApi
   editor: EditorApi
   /** Throws unless plugin.json lists "agent" in `permissions`. */

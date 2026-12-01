@@ -9,7 +9,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "tauri": "tauri",
     "app": "tauri dev",
-    "typecheck": "vue-tsc --noEmit && bun run --cwd sidecar typecheck",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit && bun run --cwd sidecar typecheck",
     "test": "bun test",
     "e2e": "bun e2e/chat.e2e.ts",
     "build:sidecar": "bun run --cwd sidecar build",
@@ -48,6 +48,7 @@
     "@types/bun": "latest",
     "@types/markdown-it": "^14",
     "@vitejs/plugin-vue": "^6.0.7",
+    "postcss": "^8.5.32",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
     "vue-tsc": "^3.3.5"

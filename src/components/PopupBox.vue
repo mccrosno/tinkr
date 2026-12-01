@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div ref="box" v-bind="$attrs" class="tk-menu popup" :role="role" :aria-label="label" :style="{ left: `${pos.left}px`, top: `${pos.top}px` }" @keydown="onKeydown">
+    <div ref="box" v-bind="$attrs" class="tk-menu popup" data-tk-part="menu" :role="role" :aria-label="label" :style="{ left: `${pos.left}px`, top: `${pos.top}px` }" @keydown="onKeydown">
       <slot />
     </div>
   </Teleport>

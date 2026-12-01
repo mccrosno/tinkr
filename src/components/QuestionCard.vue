@@ -38,7 +38,7 @@ function onEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="card" :class="request.state" data-testid="question" role="group" :aria-label="`Claude asks ${title}`">
+  <div class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
     <div class="head">
       <span>Claude asks <strong>{{ title }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>

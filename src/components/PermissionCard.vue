@@ -52,7 +52,7 @@ const outcome = computed(() => {
 </script>
 
 <template>
-  <div class="card" :class="request.state" data-testid="permission" role="group" :aria-label="`Permission: ${verb}`">
+  <div class="card" :class="request.state" data-testid="permission" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Permission: ${verb}`">
     <div class="head">
       <span>Claude wants to <strong>{{ verb }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>

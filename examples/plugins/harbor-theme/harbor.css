@@ -1,2 +1,3 @@
-/* Extra CSS that's on while the theme is. Use the tokens (var(--tk-...)) for colors. */
-.titlebar .project { color: var(--tk-accent); }
+/* Extra CSS that's on while the theme is. Name pieces of Tinkr by their parts
+   (tinkr-parts.md in the plugins folder), and use the tokens (var(--tk-...)) for colors. */
+[data-tk-part~="tab"][data-tk-state~="active"] { color: var(--tk-accent); }

@@ -9,6 +9,7 @@ import { DockviewVue, type DockviewApi, type DockviewReadyEvent, type DockviewTh
 import 'dockview-vue/dist/styles/dockview.css'
 import { BUILT_IN_PANELS, Dock } from '../layout/dock'
 import { paintPanels } from '../layout/panelColors'
+import { stampCard } from '../layout/cardParts'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
 import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
@@ -52,7 +53,27 @@ async function onReady(e: DockviewReadyEvent) {
   watch(() => appearance.gap, () => e.api.layout(e.api.width, e.api.height, true), { flush: 'post' })
   keepTitles(e.api)
   keepColors(e.api)
+  keepParts(e.api)
   await askAboutNewPlugins()
+}
+
+/** Dockview builds the cards, headers and tabs, so their part names are put on here. */
+function keepParts(api: DockviewApi) {
+  let waiting = false
+  const stamp = () => {
+    waiting = false
+    for (const g of api.groups) stampCard(g.element, g.activePanel?.id)
+  }
+  // After dockview and the tab components have drawn what changed.
+  const soon = () => {
+    if (waiting) return
+    waiting = true
+    requestAnimationFrame(stamp)
+  }
+  api.onDidLayoutChange(soon)
+  api.onDidActivePanelChange(soon)
+  api.onDidAddPanel(soon)
+  soon()
 }
 
 /** Panels with their own amount of see-through keep their colors as they move (layout/panelColors.ts). */
@@ -86,7 +107,7 @@ function keepTitles(api: DockviewApi) {
 
 <template>
   <!-- The wrapper carries the size: DockviewVue doesn't pass `class` through to its element. -->
-  <div class="dock">
+  <div class="dock" data-tk-part="dock">
     <DockviewVue class="dock-inner" :theme="theme" @ready="onReady">
       <!-- Every panel is a "host" component; its id is in params. -->
       <template #panel-host="props">

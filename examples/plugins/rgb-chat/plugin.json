@@ -1,0 +1,30 @@
+{
+  "name": "rgb-chat",
+  "displayName": "RGB chat",
+  "version": "1.0.0",
+  "description": "An RGB fade on the message box outline and the Send button.",
+  "main": "index.js",
+  "settings": [
+    {
+      "key": "speed",
+      "label": "Fade speed",
+      "description": "Higher is faster. At 1, a full fade takes 8 seconds; at 4, it takes 2 seconds.",
+      "type": "number",
+      "default": 1,
+      "min": 0.25,
+      "max": 10,
+      "step": 0.25
+    },
+    {
+      "key": "color",
+      "label": "Custom color",
+      "description": "A hex code or color name to fade in that color only. Leave empty for the RGB rainbow.",
+      "type": "text",
+      "default": "",
+      "placeholder": "e.g. #00c8ff or hotpink"
+    }
+  ],
+  "contributes": {
+    "commands": ["RGB chat: settings"]
+  }
+}

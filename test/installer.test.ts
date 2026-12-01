@@ -237,10 +237,21 @@ describe('removing', () => {
     expect(useSettings().approval('notes')).toBeNull()
   })
 
-  test("only removes plugins Tinkr installed: another folder may be the only copy", async () => {
+  test('also deletes a folder made by hand or by Claude', async () => {
     await mkdir(join(plugins, 'mine'))
-    await expect(installer.uninstall('mine')).rejects.toThrow("wasn't installed")
-    expect(existsSync(join(plugins, 'mine'))).toBe(true)
+    useSettings().setApproval('mine', true)
+    await installer.uninstall('mine')
+    expect(existsSync(join(plugins, 'mine'))).toBe(false)
+    expect(useSettings().approval('mine')).toBeNull()
+  })
+
+  test('deletes nothing but a folder in the plugins folder', async () => {
+    await mkdir(join(plugins, 'chat'))
+    usePlugins().upsertPlugin({ name: 'chat', manifest: { name: 'chat' }, builtIn: true, dir: null, state: 'active' })
+    for (const name of ['chat', 'missing', '', '.', '..', '../plugins']) {
+      await expect(installer.uninstall(name)).rejects.toThrow('to delete')
+    }
+    expect(existsSync(join(plugins, 'chat'))).toBe(true)
   })
 })
 

@@ -1,4 +1,4 @@
-// Installing plugins from a git repository, updating them and removing them.
+// Installing plugins from a git repository and updating them, and deleting any plugin on disk.
 //
 // A new copy is cloned into a staging folder beside the plugins folder, checked, and
 // then moved into place, so a failed install leaves nothing behind. From there it's an
@@ -217,10 +217,18 @@ export class PluginInstaller {
     })
   }
 
-  /** Delete an installed plugin: its folder, its approval and its settings. */
+  /**
+   * Delete a plugin on disk, however it got there: its folder, its approval and its
+   * settings. There's no undo, so the caller asks the user first.
+   */
   uninstall(name: string) {
     return this.alone(async () => {
-      this.sourceOf(name) // only what Tinkr installed: a folder made by hand may be the only copy
+      const { fs, pluginsDir } = this.parts
+      // Only ever a folder that's directly in the plugins folder, never a built-in.
+      const builtIn = usePlugins().plugins.some((p) => p.builtIn && p.name === name)
+      if (builtIn || !isPluginName(name) || !(await fs.list(pluginsDir)).includes(name)) {
+        throw new Error(`There's no plugin "${name}" in the plugins folder to delete.`)
+      }
       await this.parts.loader.uninstall(name, () => this.parts.fs.removeFolder(this.dirOf(name)))
       const settings = useSettings()
       settings.forgetPlugin(name)

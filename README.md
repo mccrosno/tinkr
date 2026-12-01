@@ -75,7 +75,7 @@ Plugins are trusted code: they run inside Tinkr with access to your files, termi
 
 ## Installing a plugin
 
-In the Plugins panel, under "Install from git", enter a repository's URL and, if you want a particular one, a tag, branch or commit. The repository's top folder is the plugin (`plugin.json` and its code). Tinkr uses your own `git`, so repositories you can clone yourself work. Later, "Check for update" or "Change version" shows the new commits and changed files before anything is updated, and "Remove" deletes the plugin and its settings.
+In the Plugins panel, under "Install from git", enter a repository's URL and, if you want a particular one, a tag, branch or commit. The repository's top folder is the plugin (`plugin.json` and its code). Tinkr uses your own `git`, so repositories you can clone yourself work. Later, "Check for update" or "Change version" shows the new commits and changed files before anything is updated. Any plugin in the list, installed this way or not, has a "Delete" button that removes its folder and settings after asking.
 
 ## Roadmap
 

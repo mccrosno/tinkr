@@ -8,6 +8,7 @@
 
 import type { Rect, Target } from '../plugins/api'
 import type { FrameStats } from './frame'
+import type { ModificationState } from './modify'
 
 /** The attributes an element is described by. Anything else is never read. */
 export const ATTRIBUTES = [
@@ -18,6 +19,8 @@ export const ATTRIBUTES = [
   'data-tk-key',
   'data-tk-picker',
   'data-tk-slot',
+  // Marks the copy of a grabbed word (its text isn't read).
+  'data-tk-grab',
   'role',
   'type',
   'disabled',
@@ -291,6 +294,20 @@ export function drawnArea(data: ArrayLike<number>, width: number, height: number
 
 /** "1 selector", "3 selectors". */
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+/**
+ * The styles a plugin set, as it wrote them. A custom property's value and anything in
+ * quotes are left out: a plugin could have put text from the screen there.
+ */
+function stylesText(styles: [string, string][]) {
+  return styles.map(([name, value]) => (name.startsWith('--') ? name : `${name}: ${cleanValue(value.replace(/"[^"]*"|'[^']*'/g, '"…"'))}`)).join('; ')
+}
+
+export function modificationText({ target, styles, elements, leftAlone }: ModificationState) {
+  const on = elements ? `on ${count(elements, 'element')}` : 'on no element right now'
+  const alone = leftAlone ? ` (${leftAlone} left alone: a card where Claude asks the user, or what holds a waiting one)` : ''
+  return `${targetText(target)}: ${on}${alone}; ${stylesText(styles) || 'no styles'}`
+}
 
 /** One `onFrame` listener: how often it has run, how long it takes and whether it fails. */
 export function framesText({ frames, totalMs, worstMs, failures, lastError, stopped }: FrameStats) {

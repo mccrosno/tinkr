@@ -29,7 +29,7 @@ export type Permission =
   | 'pty'
   /** Talk to Claude: send messages, add references, read the conversation (`api.agent`). */
   | 'agent'
-  /** Read where things are on screen, including the text shown, and draw over Tinkr (`api.ui`). */
+  /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
   /**
    * Run one program, e.g. "run:gh" (`api.programs`). One entry per program, by bare
@@ -51,7 +51,8 @@ export interface PluginManifest {
   main?: string
   /**
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
-   * need). An older Tinkr that knows this field says so instead of running the plugin.
+   * need; `ui.modify` and `overlay.grab` need "0.3.0"). An older Tinkr that knows this
+   * field says so instead of running the plugin.
    */
   minTinkr?: string
   /** Theme files (JSON, see `ThemeFile`), relative to the folder. Loaded without any code. */
@@ -341,6 +342,43 @@ export interface Overlay extends Disposable {
    * stopped.
    */
   onFrame(listener: (deltaSeconds: number) => void): Disposable
+  /**
+   * Take a word "off the page" to move it: the real one stops being drawn (Tinkr's
+   * elements aren't changed) and you get a copy in this overlay. Pass a box from
+   * `textRects(target, { by: 'word' })`, the object itself. Null if it can't be taken:
+   * it's gone or already grabbed, it's broken over two lines, it's in a card where
+   * Claude asks the user, you hold 100, or this system can't hide text.
+   * `textRects` leaves grabbed words out. Since 0.3.0.
+   */
+  grab(box: TextBox): Grab | null
+}
+
+/** A word taken off the page. `dispose` puts it back (so does unloading the plugin). */
+export interface Grab extends Disposable {
+  /**
+   * The copy, in the overlay, with the word's font and color. It's kept on the real
+   * word's place; offset it with `el.style.translate` (don't set `left` or `top`).
+   */
+  readonly el: HTMLElement
+  /** Where the real word is now, in the overlay's coordinates; it moves as that scrolls. */
+  readonly home: Rect
+  /**
+   * Tinkr put the word back by itself: its text changed or left the page, its panel or
+   * the overlay was hidden, or you removed `el`. Not called for your own `dispose`.
+   */
+  onDidRelease(listener: () => void): Disposable
+}
+
+/**
+ * CSS to keep on elements: `{ translate: '0 -4px', borderRadius: '8px' }`. Names may be
+ * written either way, a value may end in `!important`, and an empty one is skipped.
+ */
+export type Styles = Record<string, string>
+
+/** Styles kept on Tinkr's elements. `dispose` puts back what they had (so does unloading). */
+export interface Modification extends Disposable {
+  /** Replace the whole set. */
+  set(styles: Styles): void
 }
 
 /** A place inside Tinkr where a plugin can add content that takes up room. */
@@ -364,6 +402,15 @@ export interface UiApi {
    * waiting for the user's answer.
    */
   overlay(options?: { over?: Target; clip?: boolean }): Overlay
+  /**
+   * Move or restyle Tinkr's own elements, every match, including those that appear
+   * later. The layout around them doesn't reflow for a `translate`, `rotate` or
+   * `scale`, and a moved element is still cut off by its card. Cards where Claude asks
+   * the user are left alone, as is anything holding one that's waiting. A property or
+   * value the window doesn't understand throws. Prefer `api.styles` for looks that a
+   * selector can express. Since 0.3.0.
+   */
+  modify(target: Target, styles: Styles): Modification
   /**
    * Add content inside Tinkr, in an element of your own in `slot`. `mount` may run again
    * if that area is rebuilt; return a cleanup function.

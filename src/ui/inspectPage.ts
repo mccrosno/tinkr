@@ -1,12 +1,12 @@
 // The real page for the plugin tools (plugins/report.ts): what's on screen, and what one
-// plugin has put there. The text is made in inspect.ts, which says what may be reported;
+// plugin has put there or changed. The text is made in inspect.ts, which says what may be reported;
 // nothing here may read an element's text either.
 
 import type { Target } from '../plugins/api'
 import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useUiSlots } from '../stores/uiSlots'
-import { cleanValue, count, describeParts, describeTree, drawnArea, framesText, rectText, targetText, type Measure } from './inspect'
+import { cleanValue, count, describeParts, describeTree, drawnArea, framesText, modificationText, rectText, targetText, type Measure } from './inspect'
 import { uiHost, type OverlayState } from './overlays'
 import { PARTS } from './parts'
 import { checkSelectors, selectorsIn } from './selectors'
@@ -16,8 +16,8 @@ import { visibleRect } from './visible'
 /** What the plugin tools can see of the window (tests pass their own). */
 export interface PageView {
   /**
-   * The stylesheets, overlays and slots one plugin has, as lines of text; none if it has
-   * nothing. `problem`: something there can't work. `detail` also lists the contents.
+   * The stylesheets, overlays, modifications and slots one plugin has, as lines of text;
+   * none if it has nothing. `problem`: something there can't work. `detail` also lists the contents.
    */
   plugin(name: string, detail: boolean): { lines: string[]; problem: boolean }
   /** The named parts on screen, or what's inside one. Throws for an unknown part name. */
@@ -96,16 +96,25 @@ function overlayLines(overlay: OverlayState, number: number, detail: boolean) {
   const where = area ? `at ${rectText(area)} in the window` : 'not on screen now'
   const lines = [`  ${number}. over ${targetText(overlay.over)}${overlay.clip ? '' : ' (not clipped to it)'}: ${where}; onDidChange listeners: ${overlay.changeListeners}`]
   lines.push(...indent(overlay.frames.length ? overlay.frames.map(framesText) : ['no onFrame listener']))
+  if (overlay.grabs) lines.push(`    holding ${count(overlay.grabs, 'grabbed word')} (the real ones are hidden, with copies in the overlay)`)
   const contents = Array.from(overlay.el.children)
   if (!detail) {
     for (const canvas of overlay.el.querySelectorAll('canvas')) lines.push(`    ${canvasNote(canvas)}`)
-    if (contents.some((el) => !(el instanceof HTMLCanvasElement))) lines.push('    it has elements of its own (inspect_ui with the plugin name lists them)')
+    // The copies of grabbed words are Tinkr's, and are counted above.
+    const own = contents.some((el) => !(el instanceof HTMLCanvasElement) && !el.hasAttribute('data-tk-grab'))
+    if (own) lines.push('    it has elements of its own (inspect_ui with the plugin name lists them)')
   } else if (contents.length) {
     lines.push("    contents, positions in the overlay's coordinates:")
     const options = { origin: area ?? undefined, budget: CONTENT_BUDGET, parent: measure.style(overlay.el) }
     lines.push(...indent(describeTree(contents, measure, options)))
   } else lines.push('    nothing in it (no canvas, no elements)')
   return lines
+}
+
+function modificationReport(name: string) {
+  const changes = uiHost().modifications.of(name)
+  if (!changes.length) return []
+  return [`Elements changed with ui.modify: ${changes.length}`, ...changes.map((c, i) => `  ${i + 1}. ${modificationText(c)}`)]
 }
 
 function slotReport(name: string, detail: boolean) {
@@ -132,6 +141,7 @@ export const livePage: PageView = {
       lines: [
         ...styles.lines,
         ...(overlays.length ? [`Overlays: ${overlays.length}`, ...overlays.flatMap((o, i) => overlayLines(o, i + 1, detail))] : []),
+        ...modificationReport(name),
         ...slotReport(name, detail),
       ],
       problem: styles.problem || overlays.some((o) => o.frames.some((f) => f.stopped)),
@@ -153,12 +163,14 @@ export const livePage: PageView = {
     const root = document.documentElement
     const scheme = root.getAttribute('data-tk-scheme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     const drawing = uiHost().overlayPlugins()
+    const changing = uiHost().modifications.plugins()
     return [
       `Window ${window.innerWidth}×${window.innerHeight} CSS pixels, display scale ${devicePixelRatio}, ${scheme} colors, data-tk-activity="${root.getAttribute('data-tk-activity') ?? 'idle'}".`,
       ...(usePlugins().safeMode ? ['Safe mode is on, so plugins in the folder are off.'] : []),
       'Named parts on screen (visible area: left,top width×height):',
       ...describeParts(Object.keys(PARTS), (part) => findElements(parseTarget(part as Target), document), measure),
       ...(drawing.length ? [`Plugins with an overlay: ${drawing.join(', ')} (pass \`name\` to look at one)`] : []),
+      ...(changing.length ? [`Plugins changing elements: ${changing.join(', ')}`] : []),
     ]
   },
 }

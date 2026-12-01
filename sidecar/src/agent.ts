@@ -3,10 +3,13 @@
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Answers, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import type { Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
-import { PLUGIN_TOOLS, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, permissionDetail, readBaseline, toQuestions } from './tools'
+import { TaskTracker } from './tasks'
+import { TurnEnd } from './turnEnd'
+import { carryArtifacts, saveArtifact } from './artifactStore'
+import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -22,7 +25,7 @@ type PermissionRequest = Extract<SidecarEvent, { type: 'permissionRequest' }>
 export const chatFolder = (project: string | undefined) => project ?? homedir()
 
 /** Options shared by every SDK call (the login check uses only these). */
-function baseOptions(cliPath: string, cwd: string = homedir()): Options {
+export function baseOptions(cliPath: string, cwd: string = homedir()): Options {
   return {
     pathToClaudeCodeExecutable: cliPath,
     // Claude Code stores sessions per working directory, so resume needs the same cwd:
@@ -94,6 +97,7 @@ export async function readAccount(cliPath: string): Promise<{ auth: AuthStatus; 
 interface RunningTurn {
   abort: () => void
   setMode: (mode: ChatMode) => Promise<void>
+  stopTask: (taskId: string) => Promise<void>
 }
 
 /** What a turn is sent with, besides its text. */
@@ -147,15 +151,25 @@ export class Agent {
   /** The permission mode each turn is in now. */
   private modes = new Map<string, ChatMode>()
 
+  /** The tool calls that show something and haven't shown it yet, per turn, oldest first: a card belongs to the first. */
+  private pendingShows = new Map<string, string[]>()
+
   constructor(
     private cliPath: () => string | null,
     private emit: Emit,
+    /** Where cards Claude showed are kept so a reopened chat has them; undefined = not kept (tests). */
+    private artifactsDir?: string,
   ) {}
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
     const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false } = input
     const started = Date.now()
-    const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) =>
+    const tasks = new TaskTracker()
+    const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) => {
+      this.pendingShows.delete(turnId)
+      // Anything still running when the turn ends was cut off: say so before the end, so the
+      // Tasks panel doesn't keep it "running" (events after `turnFinished` are dropped).
+      for (const task of tasks.settle()) this.emit({ type: 'task', turnId, task })
       this.emit({
         type: 'turnFinished',
         turnId,
@@ -165,6 +179,7 @@ export class Agent {
         costUsd: extra.costUsd,
         message: extra.message,
       })
+    }
 
     let sessionId: string | null = resumeSessionId
     const cliPath = this.cliPath()
@@ -195,7 +210,12 @@ export class Agent {
       options: {
         ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits),
         includePartialMessages: true,
+        // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
+        agentProgressSummaries: true,
         abortController,
+        // Makes the CLI report when it is idle, which is how a turn with background work is
+        // told from a finished one (see `TurnEnd`).
+        env: { ...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
         // "default" is Claude Code's own default; leaving the option out means the same.
         ...(model && model !== 'default' ? { model } : {}),
         ...(effort ? { effort } : {}),
@@ -210,36 +230,78 @@ export class Agent {
         setTimeout(() => abortController.abort(), 3000).unref?.()
       },
       setMode: (next) => q.setPermissionMode(next),
+      stopTask: (taskId) => q.stopTask(taskId),
     })
 
+    // One turn can be several rounds in the CLI: after Claude answers, background work it
+    // started (an agent, a long command) can finish, and the CLI then wakes up and answers
+    // again. `TurnEnd` says when nothing more is coming; until then the stream stays open.
+    const end = new TurnEnd()
+    let announced = false
+    let anyText = false
+    let roundEnded = false
+    let reportedTasks = 0
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
         if (m.type === 'system' && m.subtype === 'init') {
+          // A resumed chat can come back under a new id: its cards move with it.
+          if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})
           sessionId = m.session_id
-          // Claude Code can start in another mode than asked for (no auto mode for this model).
-          const started = toChatMode(m.permissionMode) ?? mode
-          this.modes.set(turnId, started)
-          this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model, mode: started })
+          // Every round starts with an init message; only the first one starts the turn.
+          if (!announced) {
+            announced = true
+            // Claude Code can start in another mode than asked for (no auto mode for this model).
+            const started = toChatMode(m.permissionMode) ?? mode
+            this.modes.set(turnId, started)
+            this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model, mode: started })
+          }
         } else if (m.type === 'system' && m.subtype === 'status') {
           // Claude Code reports mode changes it makes itself (e.g. Claude entering plan mode).
           const next = toChatMode(m.permissionMode)
           if (next) this.noteMode(turnId, next)
+        } else if (m.type === 'system' && m.subtype === 'thinking_tokens') {
+          this.emit({ type: 'thinkingTokens', turnId, tokens: m.estimated_tokens })
+        } else if (m.type === 'system' && (m.subtype === 'task_started' || m.subtype === 'task_progress' || m.subtype === 'task_updated' || m.subtype === 'task_notification')) {
+          const task = tasks.take(m)
+          if (task) this.emit({ type: 'task', turnId, task })
         } else if (m.type === 'stream_event') {
           // Skip text from sub-agents (the Task tool): only Claude's own reply goes in the chat.
           const ev = m.event
-          if (m.parent_tool_use_id === null && ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
-            this.emit({ type: 'textDelta', turnId, text: ev.delta.text })
+          if (m.parent_tool_use_id === null && ev.type === 'content_block_delta' && ev.delta.type === 'thinking_delta') {
+            if (ev.delta.thinking) this.emit({ type: 'thinkingDelta', turnId, text: ev.delta.thinking })
+          } else if (m.parent_tool_use_id === null && ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
+            // A later round's text is a new paragraph, not a continuation of the last word.
+            const text = roundEnded && anyText ? `
+
+${ev.delta.text}` : ev.delta.text
+            roundEnded = false
+            anyText = true
+            this.emit({ type: 'textDelta', turnId, text })
           }
         } else if (m.type === 'assistant' && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
             if (block.type !== 'tool_use') continue
+            if (block.name === SCREENSHOT_TOOL || block.name === SHOW_TOOL) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
             this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
           }
+        } else if (m.type === 'assistant' && m.parent_tool_use_id !== null) {
+          // A sub-agent's work: kept as steps of its task, so the Tasks panel can show it.
+          const parent = m.parent_tool_use_id
+          m.message.content.forEach((block, i) => {
+            if (block.type === 'tool_use') {
+              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: block.id, kind: 'tool', name: block.name, summary: describeTool(block.name, block.input, cwd), status: 'running' } })
+            } else if (block.type === 'text' && block.text.trim()) {
+              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: `${m.uuid}-${i}`, kind: 'text', summary: block.text.slice(0, 4000) } })
+            }
+          })
         } else if (m.type === 'user' && Array.isArray(m.message.content)) {
           // Tool results come back as a "user" message. A result for an edit we took a
           // baseline for means the edit is done (or failed): tell the UI to look at the file.
           for (const block of m.message.content) {
             if (block.type !== 'tool_result') continue
+            // The call is over: if it showed nothing (it failed), a later card isn't its.
+            const waiting = this.pendingShows.get(turnId)
+            if (waiting?.includes(block.tool_use_id)) this.pendingShows.set(turnId, waiting.filter((id) => id !== block.tool_use_id))
             const edited = this.editsInFlight.get(block.tool_use_id)
             if (edited) {
               this.editsInFlight.delete(block.tool_use_id)
@@ -247,17 +309,33 @@ export class Agent {
             }
             if (m.parent_tool_use_id === null) {
               this.emit({ type: 'toolResult', turnId, toolUseId: block.tool_use_id, isError: block.is_error === true })
+            } else {
+              this.emit({ type: 'subagentStep', turnId, toolUseId: m.parent_tool_use_id, step: { id: block.tool_use_id, status: block.is_error === true ? 'error' : 'done' } })
             }
           }
         } else if (m.type === 'result') {
           sessionId = m.session_id
+          roundEnded = true
           if (aborted) return finish('aborted', { costUsd: m.total_cost_usd })
-          if (m.subtype === 'success' && !m.is_error) return finish('success', { costUsd: m.total_cost_usd })
-          const message = m.subtype === 'success' ? m.result : m.errors.join('\n') || m.subtype
-          return finish('error', { costUsd: m.total_cost_usd, message })
+        }
+
+        const over = end.take(m)
+        // Tell the app while Claude is only waiting on background work, so the chat says so.
+        if (end.background !== reportedTasks) {
+          reportedTasks = end.background
+          this.emit({ type: 'backgroundTasks', turnId, count: reportedTasks })
+        }
+        if (over) {
+          const result = end.outcome
+          if (!result || result.success) return finish('success', { costUsd: result?.costUsd })
+          return finish('error', { costUsd: result.costUsd, message: result.error })
         }
       }
-      // The stream ended without a result message (e.g. killed after an abort).
+      // The stream ended before the turn was over (e.g. killed after an abort).
+      const result = end.outcome
+      if (!aborted && result) {
+        return result.success ? finish('success', { costUsd: result.costUsd }) : finish('error', { costUsd: result.costUsd, message: result.error })
+      }
       finish(aborted ? 'aborted' : 'error', { message: aborted ? undefined : 'the agent stopped without a result' })
     } catch (e) {
       finish(aborted ? 'aborted' : 'error', { message: aborted ? undefined : e instanceof Error ? e.message : String(e) })
@@ -266,6 +344,15 @@ export class Agent {
       this.running.delete(turnId)
       this.modes.delete(turnId)
       this.cancelWaiting(turnId)
+    }
+  }
+
+  /** Stop one background task or sub-agent of a running turn. */
+  async stopTask(turnId: string, taskId: string) {
+    try {
+      await this.running.get(turnId)?.stopTask(taskId)
+    } catch (e) {
+      this.emit({ type: 'error', message: `couldn't stop task ${taskId}: ${e instanceof Error ? e.message : String(e)}` })
     }
   }
 
@@ -299,7 +386,7 @@ export class Agent {
     this.permissions.get(requestId)?.resolve({ decision, answers })
   }
 
-  /** The app's report for a plugin tool call. */
+  /** The app's report for a call to one of Tinkr's tools. */
   answerPluginRequest(requestId: string, report: PluginReport) {
     this.pluginRequests.get(requestId)?.resolve(report)
   }
@@ -310,7 +397,7 @@ export class Agent {
     for (const p of this.pluginRequests.values()) if (p.turnId === turnId) p.resolve({ text: 'The user stopped this turn.', isError: true })
   }
 
-  /** Pass a plugin tool call to the app and wait for its report. */
+  /** Pass a call to one of Tinkr's tools to the app and wait for its report. */
   async askApp(turnId: string, ask: PluginAsk): Promise<PluginReport> {
     const requestId = `${turnId}-g${++this.nextPluginRequest}`
     // No time limit: loading a new plugin waits for the user to answer a dialog.
@@ -329,7 +416,7 @@ export class Agent {
   private async askUser(
     turnId: string,
     signal: AbortSignal,
-    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'plan' | 'questions'>,
+    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'appChange' | 'plan' | 'questions'>,
   ) {
     const requestId = `${turnId}-p${++this.nextPermission}`
     const reply = await new Promise<Reply>((resolveReply) => {
@@ -340,6 +427,15 @@ export class Agent {
     this.permissions.delete(requestId)
     if (reply.decision === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
     return reply
+  }
+
+  /** A card for the chat, kept for when the chat is opened again. */
+  private showArtifact(turnId: string, sessionId: string | null, artifact: Artifact) {
+    this.emit({ type: 'artifact', turnId, artifact })
+    const after = this.pendingShows.get(turnId)?.shift() ?? null
+    if (!this.artifactsDir || !sessionId) return
+    // Never a problem for the turn: the card is on screen either way.
+    void saveArtifact(this.artifactsDir, sessionId, { after, artifact }).catch(() => {})
   }
 
   /**
@@ -392,6 +488,20 @@ export class Agent {
       return { behavior: 'allow', updatedInput: { ...input, answers } }
     }
 
+    // A change to a setting or to whether a plugin is on. "For this chat" covers the
+    // ordinary ones; a guarded one is asked about every time.
+    const askChange = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const { appChange, line } = await describeChange(toolName, input, pluginsDir)
+      // A picture and a setting change are allowed "for this chat" separately.
+      const grant = `${sessionId()}:${toolName === SCREENSHOT_TOOL ? 'screenshot' : 'settings'}`
+      if (!appChange.once && this.editGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
+      const { decision: answer } = await this.askUser(turnId, signal, { toolName, summary: line, detail: line, appChange })
+      if (answer === 'cancelled') return stopped
+      if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+      if (!appChange.once && answer === 'allowForChat') this.editGrants.add(grant)
+      return { behavior: 'allow', updatedInput: input }
+    }
+
     // Claude Code asks for permission: allow or deny by Tinkr's rules, or ask the user.
     const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions }) => {
       if (toolName === PLAN_TOOL) return reviewPlan(input, signal)
@@ -399,6 +509,7 @@ export class Agent {
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
+      if (policy.appChange) return askChange(toolName, input, signal)
       const { pluginEdit, projectEdit } = policy
       // What "for this chat" covers for an edit: one plugin, or the project's files.
       // Tinkr remembers it itself: Claude Code's own suggestion would change the mode.
@@ -460,8 +571,23 @@ export class Agent {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } }
     }
 
-    // Tinkr's own tools never need an answer, whatever the mode (auto mode would
-    // otherwise have its classifier judge them).
+    // Runs before a tool that changes a setting or turns a plugin on or off. Ordinary
+    // changes go through in auto mode. The rest go to the permission check, whatever
+    // allow rules the user's Claude Code settings have.
+    const beforeChange: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse') return {}
+      const policy = decide(input.tool_name, input.tool_input, project, pluginsDir, planning() || input.permission_mode === 'plan')
+      if (policy.kind === 'deny') {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: policy.message } }
+      }
+      const { appChange } = await describeChange(input.tool_name, input.tool_input, pluginsDir)
+      // As for plugin edits: Tinkr and Claude Code must both say it's auto mode now.
+      const unasked = !appChange.once && !appChange.askInAuto && this.modes.get(turnId) === 'auto' && input.permission_mode === 'auto'
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } }
+    }
+
+    // Tinkr's tools that only look never need an answer, whatever the mode (auto mode
+    // would otherwise have its classifier judge them).
     const allowPluginTool: HookCallback = async (input) =>
       input.hook_event_name === 'PreToolUse' && PLUGIN_TOOLS.has(input.tool_name)
         ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
@@ -485,7 +611,12 @@ export class Agent {
             // Claude can read the plugins folder without asking, and the skill in its
             // .claude/skills folder is offered in every chat.
             additionalDirectories: [pluginsDir],
-            mcpServers: { tinkr: pluginToolServer((ask) => this.askApp(turnId, ask)) },
+            mcpServers: {
+              tinkr: pluginToolServer((ask) => this.askApp(turnId, ask), {
+                roots: { project, pluginsDir },
+                show: (artifact) => this.showArtifact(turnId, sessionId(), artifact),
+              }),
+            },
           }
         : {}),
       permissionMode: mode,
@@ -493,7 +624,12 @@ export class Agent {
       hooks: {
         PreToolUse: [
           { matcher: [...EDIT_TOOLS].join('|'), hooks: [beforeEdit] },
-          ...(pluginsDir ? [{ matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] }] : []),
+          ...(pluginsDir
+            ? [
+                { matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] },
+                { matcher: [...CHANGE_TOOLS].join('|'), hooks: [beforeChange] },
+              ]
+            : []),
         ],
       },
     }

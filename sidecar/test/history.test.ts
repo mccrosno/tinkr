@@ -55,6 +55,20 @@ describe('toHistory', () => {
     ])
   })
 
+  test("the CLI's own bookkeeping is left out: background-task notices and its filler reply", () => {
+    const filler = { ...entry('assistant', [{ type: 'text', text: 'No response requested.' }]), message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }
+    const items = toHistory([
+      entry('user', '<task-notification><task-id>b1</task-id><status>stopped</status></task-notification>'),
+      filler,
+      entry('user', 'Hello?'),
+      entry('assistant', [{ type: 'text', text: 'Here.' }]),
+    ])
+    expect(items).toEqual([
+      { kind: 'user', text: 'Hello?', attachments: [] },
+      { kind: 'assistant', text: 'Here.' },
+    ])
+  })
+
   test('a plain-string prompt, and attachments (images keep their data)', () => {
     const items = toHistory([
       entry('user', 'plain'),

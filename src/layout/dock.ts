@@ -1,35 +1,57 @@
-// The docking layout (dockview): the built-in presets and the rules for showing,
-// hiding, closing and moving panels. `Dock` wraps dockview's API behind the small
-// `DockHost` interface the layout store uses, so the store is unit-tested with a fake.
+// Tinkr's docking layout: the built-in presets and the rules for showing, hiding, closing
+// and moving panels. `Dock` holds the arrangement (a tree, tree.ts) behind two faces: the
+// small `DockHost` interface the layout store uses (unit-tested with a fake), and what
+// DockLayout.vue needs to draw it and handle dragging. It never touches the page.
 //
 // Panels come from the plugin registry (the built-in ones are plugins too): the dock
-// asks it for a panel's title and default location (`PanelInfo`).
+// asks it for a panel's default location (`PanelInfo`).
 //
 // Two ways for a panel to leave the screen:
-// - Hiding hides its whole group (`group.api.setVisible(false)`), so it comes back in
-//   the same place and size.
+// - Hiding hides its whole card, so it comes back in the same place and size.
 // - Closing takes the one panel out of the layout. Where it was is recorded first
-//   (places.ts) and saved with the layout, so it comes back there.
+//   (`Place`, saved with the layout), so it comes back there.
 
-import type { AddPanelOptions, DockviewApi, IDockviewPanel } from 'dockview-vue'
 import type { PanelLocation } from '../plugins/api'
-import { DEFAULT_GAP, withGapShares } from './gap'
-import { findSide, type Place } from './places'
+import { DEFAULT_GAP } from './gap'
+import { applyLengths, arrange, dragLengths, minLength, visibleChildren, type Box, type Sash } from './geometry'
+import { readLayout, writeLayout, type Place } from './saved'
+import {
+  card,
+  cards,
+  findCard,
+  findNode,
+  insert,
+  isRow,
+  isVisible,
+  move,
+  nodeAround,
+  normalize,
+  panelsIn,
+  parentOf,
+  row,
+  setSize,
+  sizeOf,
+  weightOf,
+  type Card,
+  type DragSource,
+  type DropTarget,
+  type Node,
+  type PanelId,
+  type Side,
+  type Size,
+  type Sized,
+} from './tree'
 
 /** A panel's id: a built-in one below, or "<plugin>.<id>". */
-export type PanelId = string
+export type { PanelId }
 
 /** The built-in panels the presets are made of. */
 export const BUILT_IN_PANELS = ['chats', 'files', 'chat', 'editor', 'terminal'] as const
 
 /** What the dock needs to know about a panel. */
 export interface PanelInfo {
-  title: string
   location: PanelLocation
 }
-
-/** dockview's component for every panel; DockLayout.vue renders it as a PanelHost. */
-export const HOST_COMPONENT = 'host'
 
 /** The built-in presets. Their ids are stable: saved arrangements are stored under them. */
 export const BUILT_IN_PRESETS = [
@@ -39,19 +61,19 @@ export const BUILT_IN_PRESETS = [
 
 export type BuiltInPresetId = (typeof BUILT_IN_PRESETS)[number]['id']
 
-/** Which half of its group a panel splits off into. */
-export type SplitSide = 'left' | 'right' | 'top' | 'bottom'
+/** Which half of its card a panel splits off into. */
+export type SplitSide = Side
 /** An outer edge of the whole dock. */
 export type DockEdge = 'left' | 'right' | 'bottom'
 
 /** What the layout store needs from the dock. */
 export interface DockHost {
-  /** Make a panel visible and (by default) its group's active tab. A closed one comes back to its last place. */
+  /** Make a panel visible and (by default) its card's front tab. A closed one comes back to its last place. */
   show(id: PanelId, options?: { activate?: boolean }): void
-  /** Hide the panel's group, keeping its place and size. */
+  /** Hide the panel's card, keeping its place and size. */
   hide(id: PanelId): void
   /**
-   * Put panels away without taking others with them: a group holding only these is
+   * Put panels away without taking others with them: a card holding only these is
    * hidden; one holding other panels too just has these closed.
    */
   retract(ids: PanelId[]): void
@@ -63,21 +85,23 @@ export interface DockHost {
   putAway(id: PanelId): void
   /** Take a panel out of the layout, remembering where it was. */
   close(id: PanelId): void
-  /** Move a panel out of its group into a new one on that side of it. */
+  /** Move a panel out of its card into a new one on that side of it. */
   split(id: PanelId, side: SplitSide): void
-  /** Move a panel into a new group along an edge of the dock. */
+  /** Move a panel into a new card along an edge of the dock. */
   toEdge(id: PanelId, edge: DockEdge): void
-  /** Visible and the active tab of its group. */
+  /** Switch the card a panel is on between keeping its length and sharing the room. */
+  toggleKeepSize(id: PanelId): void
+  /** Visible and the front tab of its card. */
   isShown(id: PanelId): boolean
-  /** In the layout and in a visible group (it may be a background tab). */
+  /** In the layout and on a visible card (it may be a background tab). */
   isVisible(id: PanelId): boolean
   /** The ids of the panels in the layout. */
   panelIds(): PanelId[]
   /** The front panel of the card last worked in, if that card is on screen. */
   activePanel(): PanelId | null
-  /** The arrangement as JSON (dockview's own format, plus closed panels' places), to save. */
+  /** The arrangement as JSON (saved.ts), to save. */
   snapshot(): unknown
-  /** Load a saved arrangement. Returns false if it couldn't be used (the dock is then rebuilt). */
+  /** Load a saved arrangement. Returns false if it isn't one (nothing changes then). */
   restore(saved: unknown): boolean
   /** Lay out a built-in preset from scratch. */
   build(preset: BuiltInPresetId): void
@@ -87,32 +111,55 @@ export interface DockHost {
   onChange(listener: () => void): () => void
 }
 
-/** Default sizes (px), used when a preset is built. The editor's default is a share of the window. */
+/** A card as it's drawn. */
+export interface CardView {
+  id: string
+  tabs: PanelId[]
+  front: PanelId
+  hidden: boolean
+  box: Box
+  /** Whether the card keeps its length along its row; null if it isn't in one. */
+  keep: { axis: 'width' | 'height'; on: boolean } | null
+}
+
+export interface DockView {
+  cards: CardView[]
+  sashes: Sash[]
+}
+
+/** Default lengths (px). */
 const SIDEBAR_WIDTH = 240
 const RIGHT_WIDTH = 360
-const TERMINAL_HEIGHT = 260
+const BOTTOM_HEIGHT = 260
 const CHAT_WIDTH_IN_EDITOR_PRESET = 420
-const editorWidth = () => Math.round(window.innerWidth * 0.4)
-/** Smaller than this when shown again = unusable (dockview squeezes hidden groups down to its 100px minimum); the default size is used instead. */
-const MIN_BOTTOM_HEIGHT = 150
-const MIN_EDITOR_WIDTH = 280
-const MIN_WIDTH = 140
+/** The part of the shared room the editor asks for. */
+const EDITOR_SHARE = 0.5
 
-/** The other sidebar panel (Chats and Files share a group by default). */
+const NOWHERE: Box = { x: 0, y: 0, width: 0, height: 0 }
+
+/** The other sidebar panel (Chats and Files share a card by default). */
 const sibling = (id: 'chats' | 'files') => (id === 'chats' ? 'files' : 'chats')
 
+/** Where to put a panel: on a card as a tab, or on a side of a node (none = the dock's edge). */
+type Spot = { tab: Card } | { side: Side; target?: Node; size?: Size; targetSize?: Sized }
+
 export class Dock implements DockHost {
-  /** Which built-in preset's rules decide where a never-placed panel is added. */
-  private homeRules: BuiltInPresetId = 'agent'
+  private root: Node | null = null
   /** Where each closed panel was. Saved with the layout. */
   private places = new Map<PanelId, Place>()
+  /** The card last worked in. */
+  private active: string | null = null
+  /** Which built-in preset's rules decide where a never-placed panel is added. */
+  private homeRules: BuiltInPresetId = 'agent'
+  /** The size of the area the dock fills. */
+  private area = { width: 0, height: 0 }
+  private listeners = new Set<() => void>()
 
   /**
    * `info` is the registry's view of a panel; undefined = not registered (yet). `gap`
    * is the space between cards in px (the theme's, so it can change).
    */
   constructor(
-    private api: DockviewApi,
     private info: (id: PanelId) => PanelInfo | undefined,
     private gap: () => number = () => DEFAULT_GAP,
   ) {}
@@ -121,19 +168,45 @@ export class Dock implements DockHost {
     this.homeRules = preset
   }
 
-  private panel(id: PanelId): IDockviewPanel | undefined {
-    return this.api.getPanel(id)
+  onChange(listener: () => void) {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
   }
 
-  private add(id: PanelId, position: AddPanelOptions['position'], extra: Partial<AddPanelOptions> = {}) {
-    return this.api.addPanel({
-      id,
-      component: HOST_COMPONENT,
-      params: { panel: id },
-      title: this.info(id)?.title ?? id,
-      ...(position ? { position } : {}),
-      ...extra,
-    } as AddPanelOptions)
+  private changed() {
+    for (const listener of this.listeners) listener()
+  }
+
+  // --- Drawing ----------------------------------------------------------------
+
+  setArea(width: number, height: number) {
+    this.area = { width, height }
+  }
+
+  private geometry(root = this.root) {
+    return arrange(root, this.area.width, this.area.height, this.gap())
+  }
+
+  view(): DockView {
+    const { boxes, sashes } = this.geometry()
+    const views = cards(this.root).map((c): CardView => {
+      const parent = parentOf(this.root, c.id)
+      return {
+        id: c.id,
+        tabs: [...c.tabs],
+        front: c.front,
+        hidden: !!c.hidden,
+        box: boxes.get(c.id) ?? NOWHERE,
+        keep: parent ? { axis: parent.direction === 'row' ? 'width' : 'height', on: c.px !== undefined } : null,
+      }
+    })
+    return { cards: views, sashes }
+  }
+
+  // --- Showing and hiding -------------------------------------------------------
+
+  private card(id: PanelId) {
+    return findCard(this.root, id)
   }
 
   /** Does the panel belong along the bottom (so its height is what matters)? */
@@ -141,234 +214,291 @@ export class Dock implements DockHost {
     return id === 'terminal' || this.info(id)?.location === 'bottom'
   }
 
-  private defaultSize(id: PanelId): { initialWidth?: number; initialHeight?: number } {
-    if (this.isBottom(id)) return { initialHeight: TERMINAL_HEIGHT }
-    if (id === 'editor') return { initialWidth: editorWidth() }
+  /** The room a panel asks for when it gets a card of its own. */
+  private defaultSize(id: PanelId): Size | undefined {
+    if (this.isBottom(id)) return { px: BOTTOM_HEIGHT }
+    if (id === 'editor') return { share: EDITOR_SHARE }
     const location = this.info(id)?.location
-    if (location === 'center') return {}
-    return { initialWidth: location === 'right' ? RIGHT_WIDTH : SIDEBAR_WIDTH }
+    if (location === 'center') return undefined // an equal share
+    return { px: location === 'right' ? RIGHT_WIDTH : SIDEBAR_WIDTH }
+  }
+
+  /** The room a panel asks for when it's moved to an edge of the dock. */
+  private sizeAtEdge(id: PanelId, side: Side): Size {
+    if (side === 'top' || side === 'bottom') return { px: BOTTOM_HEIGHT }
+    if (id === 'editor') return { share: EDITOR_SHARE }
+    return { px: side === 'left' ? SIDEBAR_WIDTH : RIGHT_WIDTH }
   }
 
   /** Where a closed panel goes back to, if what it was next to is still there. */
-  private lastPlace(id: PanelId): { position: AddPanelOptions['position']; size: Partial<AddPanelOptions> } | null {
+  private lastPlace(id: PanelId): Spot | null {
     const place = this.places.get(id)
     if (!place) return null
-    const mate = place.mates.find((m) => this.panel(m))
-    if (mate) return { position: { referencePanel: mate, direction: 'within' }, size: {} }
-    const side = place.side
-    if (!side || (side.panel && !this.panel(side.panel))) return null
-    const sideways = side.direction === 'left' || side.direction === 'right'
-    return {
-      position: side.panel ? { referencePanel: side.panel, direction: side.direction } : { direction: side.direction },
-      size: sideways ? { initialWidth: place.width } : { initialHeight: place.height },
+    for (const mate of place.mates) {
+      const found = this.card(mate)
+      if (found) return { tab: found }
     }
+    if (!place.side) return null
+    const target = nodeAround(this.root, place.beside ?? [])
+    if (place.beside?.length && !target) return null
+    return { side: place.side, target, size: place.size ?? this.defaultSize(id), targetSize: place.besideSize }
   }
 
   /**
    * Where a panel goes when it has no last place: next to a panel that is in the
    * layout, following the current preset's shape.
    */
-  private home(id: PanelId): AddPanelOptions['position'] {
-    const has = (p: PanelId) => !!this.panel(p)
+  private home(id: PanelId): Spot {
+    const size = this.defaultSize(id)
+    const edge = (side: Side): Spot => ({ side, size })
+    const beside = (panel: PanelId, side: Side): Spot => ({ side, target: this.card(panel), size })
+    const tabOn = (panel: PanelId): Spot => ({ tab: this.card(panel)! })
+    const has = (panel: PanelId) => !!this.card(panel)
     const editorPreset = this.homeRules === 'editor'
-    if (id === 'chat') {
-      if (has('editor')) return { referencePanel: 'editor', direction: editorPreset ? 'right' : 'left' }
-      return this.api.panels.length ? { direction: 'right' } : undefined
-    }
-    if (id === 'chats' || id === 'files') {
-      if (has(sibling(id))) return { referencePanel: sibling(id), direction: 'within' }
-      return { direction: 'left' } // the left edge of the whole layout
-    }
-    if (id === 'editor') {
-      if (has('chat')) return { referencePanel: 'chat', direction: editorPreset ? 'left' : 'right' }
-      return { direction: 'right' }
-    }
-    if (id === 'terminal') {
-      // Under the editor in the Editor preset, else along the whole bottom.
-      if (editorPreset && has('editor')) return { referencePanel: 'editor', direction: 'below' }
-      return { direction: 'below' }
-    }
+    if (id === 'chat') return has('editor') ? beside('editor', editorPreset ? 'right' : 'left') : edge('right')
+    if (id === 'chats' || id === 'files') return has(sibling(id)) ? tabOn(sibling(id)) : edge('left')
+    if (id === 'editor') return has('chat') ? beside('chat', editorPreset ? 'left' : 'right') : edge('right')
+    // Under the editor in the Editor preset, else along the whole bottom.
+    if (id === 'terminal') return editorPreset && has('editor') ? beside('editor', 'bottom') : edge('bottom')
     // A plugin's panel: by its declared location, next to the built-in panel that lives there.
     switch (this.info(id)?.location ?? 'right') {
       case 'left':
-        return has('files') ? { referencePanel: 'files', direction: 'within' } : { direction: 'left' }
+        return has('files') ? tabOn('files') : edge('left')
       case 'bottom':
-        return has('terminal') ? { referencePanel: 'terminal', direction: 'within' } : { direction: 'below' }
+        return has('terminal') ? tabOn('terminal') : edge('bottom')
       case 'center':
-        return has('chat') ? { referencePanel: 'chat', direction: 'within' } : undefined
+        return has('chat') ? tabOn('chat') : edge('right')
       default:
-        return has('chat') ? { referencePanel: 'chat', direction: 'right' } : { direction: 'right' }
+        return has('chat') ? beside('chat', 'right') : edge('right')
     }
   }
 
   show(id: PanelId, { activate = true } = {}) {
-    const existing = this.panel(id)
-    if (existing) {
-      const group = existing.group.api
-      if (!group.isVisible) {
-        group.setVisible(true)
-        // A hidden group comes back at its old size, which can be next to nothing (it was
-        // squeezed while hidden, or saved that way). Below a usable size, use the default.
-        const { initialWidth, initialHeight } = this.defaultSize(id)
-        if (this.isBottom(id)) {
-          if (group.height < MIN_BOTTOM_HEIGHT) group.setSize({ height: initialHeight })
-        } else if (group.width < (id === 'editor' ? MIN_EDITOR_WIDTH : MIN_WIDTH) && initialWidth) {
-          group.setSize({ width: initialWidth })
-        }
+    let on = this.card(id)
+    if (on) {
+      if (activate) on.front = id
+    } else {
+      const spot = this.lastPlace(id) ?? this.home(id)
+      if ('tab' in spot) {
+        on = spot.tab
+        on.tabs.push(id)
+        if (activate) on.front = id
+      } else {
+        on = card([id])
+        this.root = normalize(insert(this.root, on, spot.side, spot.target?.id, spot.size, spot.targetSize))
       }
-      if (activate) existing.api.setActive()
-      return
+      this.places.delete(id)
     }
-    const last = this.lastPlace(id)
-    const added = this.add(id, last ? last.position : this.home(id), { ...(last ? last.size : this.defaultSize(id)), inactive: !activate })
-    this.places.delete(id)
-    // The panel it was put next to may be hidden; a new panel should be seen.
-    if (!added.group.api.isVisible) added.group.api.setVisible(true)
+    delete on.hidden
+    if (activate || !this.active) this.active = on.id
+    this.changed()
   }
 
   hide(id: PanelId) {
-    this.panel(id)?.group.api.setVisible(false)
+    const on = this.card(id)
+    if (!on) return
+    on.hidden = true
+    this.changed()
   }
 
   retract(ids: PanelId[]) {
     for (const id of ids) {
-      const p = this.panel(id)
-      if (!p || !p.group.api.isVisible) continue
-      if (p.group.panels.every((x) => ids.includes(x.id))) p.group.api.setVisible(false)
+      const on = this.card(id)
+      if (!on || on.hidden) continue
+      if (on.tabs.every((tab) => ids.includes(tab))) this.hide(id)
       else this.close(id)
     }
   }
 
   putAway(id: PanelId) {
     if (!this.isShown(id)) return
-    const group = this.panel(id)!.group
-    if (id !== 'chat' && group.panels.some((p) => p.id === 'chat')) this.close(id)
-    else group.api.setVisible(false)
+    if (id !== 'chat' && this.card(id)!.tabs.includes('chat')) this.close(id)
+    else this.hide(id)
   }
 
-  private placeOf(panel: IDockviewPanel): Place {
-    const group = panel.group
-    const mates = group.panels.filter((p) => p.id !== panel.id).map((p) => p.id)
-    const mine = group.element.getBoundingClientRect()
-    // A hidden group has no box to describe.
-    if (!group.api.isVisible || !mine.width) return { mates, width: 0, height: 0 }
-    const others = this.api.groups
-      .filter((g) => g !== group && g.api.isVisible && g.panels.length)
-      .map((g) => ({ panel: (g.activePanel ?? g.panels[0]).id, box: g.element.getBoundingClientRect() }))
-    // The sizes a card is added with include its share of the gaps, which its box doesn't.
-    const size = (px: number) => Math.round(px + this.gap() / 2)
-    return { mates, side: findSide(mine, others), width: size(mine.width), height: size(mine.height) }
+  // --- Closing and moving --------------------------------------------------------
+
+  /** Describe where a panel is, for `lastPlace`; null if it's the only thing in the dock. */
+  private placeOf(id: PanelId, on: Card): Place | null {
+    const mates = on.tabs.filter((tab) => tab !== id)
+    const parent = parentOf(this.root, on.id)
+    if (!parent) return mates.length ? { mates } : null
+    const index = parent.children.indexOf(on)
+    // It's put back after the neighbor before it, or before the one after it.
+    const after = index > 0
+    const neighbor = parent.children[after ? index - 1 : 1]
+    const side: Side = parent.direction === 'row' ? (after ? 'right' : 'left') : after ? 'bottom' : 'top'
+    const flexible = parent.children.filter((c) => c.px === undefined && (c === on || isVisible(c)))
+    const size: Size = on.px !== undefined ? { px: on.px } : { share: weightOf(on) / flexible.reduce((total, c) => total + weightOf(c), 0) }
+    // With one neighbor, closing this card takes their row away, and the neighbor's size in it.
+    const alone = !mates.length && parent.children.length === 2
+    return { mates, side, beside: panelsIn(neighbor), size, ...(alone ? { besideSize: sizeOf(neighbor) } : {}) }
   }
 
   close(id: PanelId) {
-    const p = this.panel(id)
-    if (!p) return
-    const place = this.placeOf(p)
-    if (place.mates.length || place.side) this.places.set(id, place)
-    p.api.close()
+    const on = this.card(id)
+    if (!on) return
+    const place = this.placeOf(id, on)
+    if (place) this.places.set(id, place)
+    const index = on.tabs.indexOf(id)
+    on.tabs.splice(index, 1)
+    if (on.front === id) on.front = on.tabs[Math.min(index, on.tabs.length - 1)]
+    this.root = normalize(this.root)
+    if (this.active && !findNode(this.root, this.active)) this.active = cards(this.root).find((c) => !c.hidden)?.id ?? null
+    this.changed()
+  }
+
+  /** The move a drop would make, with the room an edge drop asks for filled in. */
+  private moved(source: DragSource, target: DropTarget) {
+    const panel = 'panel' in source ? source.panel : cards(this.root).find((c) => c.id === source.card)?.front
+    if (panel === undefined) return null
+    const to = target.to === 'edge' && !target.size ? { ...target, size: this.sizeAtEdge(panel, target.side) } : target
+    const root = move(this.root, source, to)
+    return root && { root, panel }
+  }
+
+  /** The box the dragged panel would end up in if dropped there; null if the drop would do nothing. */
+  preview(source: DragSource, target: DropTarget): Box | null {
+    const result = this.moved(source, target)
+    if (!result) return null
+    return this.geometry(result.root).boxes.get(findCard(result.root, result.panel)!.id) ?? null
+  }
+
+  drop(source: DragSource, target: DropTarget) {
+    const result = this.moved(source, target)
+    if (!result) return false
+    this.root = result.root
+    this.active = findCard(this.root, result.panel)!.id
+    this.changed()
+    return true
   }
 
   split(id: PanelId, side: SplitSide) {
-    const p = this.panel(id)
-    // A panel alone in its group has nothing to split off from.
-    if (!p || p.group.panels.length < 2) return
-    p.api.moveTo({ group: p.group, position: side })
+    const on = this.card(id)
+    // A panel alone on its card has nothing to split off from.
+    if (on && on.tabs.length > 1) this.drop({ panel: id }, { to: 'beside', card: on.id, side })
   }
 
   toEdge(id: PanelId, edge: DockEdge) {
-    const p = this.panel(id)
-    if (!p) return
-    const group = this.api.addGroup({ direction: edge === 'bottom' ? 'below' : edge })
-    p.api.moveTo({ group, position: 'center' })
-    if (edge === 'bottom') p.group.api.setSize({ height: TERMINAL_HEIGHT })
-    else p.group.api.setSize({ width: id === 'editor' ? editorWidth() : edge === 'left' ? SIDEBAR_WIDTH : RIGHT_WIDTH })
-    p.api.setActive()
+    if (this.card(id)) this.drop({ panel: id }, { to: 'edge', side: edge })
   }
 
+  // --- Sizes ---------------------------------------------------------------------
+
+  /**
+   * Start dragging the sash after a row's `index`th visible child. The function returned
+   * takes the distance moved since the start.
+   */
+  resizer(rowId: string, index: number): (delta: number) => void {
+    const found = findNode(this.root, rowId)
+    if (!found || !isRow(found)) return () => {}
+    const children = visibleChildren(found)
+    const { boxes } = this.geometry()
+    const before = children.map((c) => boxes.get(c.id)![found.direction === 'row' ? 'width' : 'height'])
+    const mins = children.map((c) => minLength(c, found.direction, this.gap()))
+    const sizes = children.map(sizeOf)
+    return (delta) => {
+      // Always from the starting sizes, so a drag out and back changes nothing.
+      children.forEach((c, i) => setSize(c, sizes[i]))
+      const after = dragLengths(before, mins, index, Math.round(delta))
+      if (after.some((length, i) => length !== before[i])) applyLengths(children, before, after)
+      this.changed()
+    }
+  }
+
+  /** Make the card a panel is on `length` px along its row, by moving one of its sashes. */
+  resizePanel(id: PanelId, length: number) {
+    const on = this.card(id)
+    const parent = on && parentOf(this.root, on.id)
+    if (!on || !parent || on.hidden) return
+    const children = visibleChildren(parent)
+    if (children.length < 2) return
+    const index = children.indexOf(on)
+    const box = this.geometry().boxes.get(on.id)!
+    const delta = length - box[parent.direction === 'row' ? 'width' : 'height']
+    // The last child has its sash before it, where moving back makes it longer.
+    if (index === children.length - 1) this.resizer(parent.id, index - 1)(-delta)
+    else this.resizer(parent.id, index)(delta)
+  }
+
+  toggleKeepSize(id: PanelId) {
+    const on = this.card(id)
+    const parent = on && parentOf(this.root, on.id)
+    if (!on || !parent || on.hidden) return
+    const { boxes } = this.geometry()
+    const length = (n: Node) => boxes.get(n.id)![parent.direction === 'row' ? 'width' : 'height']
+    if (on.px === undefined) setSize(on, { px: length(on) })
+    else {
+      // A weight that gives it the length it has now.
+      const flexible = visibleChildren(parent).filter((c) => c.px === undefined)
+      const weight = flexible.reduce((total, c) => total + weightOf(c), 0)
+      const room = flexible.reduce((total, c) => total + length(c), 0)
+      setSize(on, { weight: weight && room ? (weight * length(on)) / room : 1 })
+    }
+    this.changed()
+  }
+
+  // --- Asking ----------------------------------------------------------------------
+
   isShown(id: PanelId) {
-    const p = this.panel(id)
-    return !!p && p.group.api.isVisible && p.group.activePanel?.id === id
+    const on = this.card(id)
+    return !!on && !on.hidden && on.front === id
   }
 
   isVisible(id: PanelId) {
-    const p = this.panel(id)
-    return !!p && p.group.api.isVisible
+    const on = this.card(id)
+    return !!on && !on.hidden
   }
 
   panelIds() {
-    return this.api.panels.map((p) => p.id)
+    return panelsIn(this.root)
+  }
+
+  /** The user is working in this card. */
+  focus(cardId: string) {
+    this.active = cardId
   }
 
   activePanel() {
-    const p = this.api.activePanel
-    return p && p.group.api.isVisible ? p.id : null
+    const on = cards(this.root).find((c) => c.id === this.active)
+    return on && !on.hidden ? on.front : null
   }
 
+  // --- Whole layouts ---------------------------------------------------------------
+
   snapshot() {
-    const layout = this.api.toJSON()
-    const root = withGapShares(layout.grid.root, this.gap()) // see gap.ts
-    return { ...layout, grid: { ...layout.grid, root }, tinkrPlaces: Object.fromEntries(this.places) }
+    return writeLayout({ root: this.root, places: this.places })
   }
 
   restore(saved: unknown) {
-    if (!saved || typeof saved !== 'object' || !('grid' in saved)) return false
-    let tinkrPlaces: Record<string, Place> | undefined
-    try {
-      // A copy through JSON: the store hands over Vue's reactive objects, which
-      // `structuredClone` refuses.
-      const copy = JSON.parse(JSON.stringify(saved)) as Record<string, unknown> & { tinkrPlaces?: Record<string, Place> }
-      const { tinkrPlaces: places, ...layout } = copy
-      tinkrPlaces = places
-      // Layouts saved before the interface refresh gave the chat a tab component that's gone.
-      for (const p of Object.values((layout.panels ?? {}) as Record<string, { tabComponent?: string }>)) delete p.tabComponent
-      this.api.fromJSON(layout as unknown as Parameters<DockviewApi['fromJSON']>[0])
-    } catch {
-      return false
-    }
-    this.places = new Map(Object.entries(tinkrPlaces ?? {}))
-    // Panels nothing has registered (a plugin that's gone or disabled) are dropped.
-    for (const p of [...this.api.panels]) if (!this.info(p.id)) p.api.close()
+    const layout = readLayout(saved, this.info)
+    if (!layout) return false
+    this.root = layout.root
+    this.places = layout.places
+    this.active = null
+    this.changed()
     return true
   }
 
   build(preset: BuiltInPresetId) {
     this.homeRules = preset
     this.places.clear()
-    this.api.clear()
+    const bottom = () => card(['terminal'], { px: BOTTOM_HEIGHT })
+    let chat: Card
     if (preset === 'agent') {
       // [ Chats | Files ] [ Chat ] [ Editor ]
       // [ Terminal, along the bottom        ]
-      this.add('chat', undefined)
-      this.add('chats', { referencePanel: 'chat', direction: 'left' }, { initialWidth: SIDEBAR_WIDTH })
-      this.add('files', { referencePanel: 'chats', direction: 'within' }, { inactive: true })
-      this.add('editor', { referencePanel: 'chat', direction: 'right' }, { initialWidth: editorWidth(), inactive: true })
-      this.add('terminal', { direction: 'below' }, { initialHeight: TERMINAL_HEIGHT, inactive: true })
-      this.panel('chats')?.api.setActive()
+      chat = card(['chat'])
+      const sidebar = card(['chats', 'files'], { px: SIDEBAR_WIDTH })
+      this.root = row('column', [row('row', [sidebar, chat, card(['editor'])]), bottom()])
     } else {
       // [ Files | Chats ] [ Editor   ] [ Chat ]
       //                   [ Terminal ]
-      this.add('editor', undefined)
-      this.add('files', { referencePanel: 'editor', direction: 'left' }, { initialWidth: SIDEBAR_WIDTH })
-      this.add('chats', { referencePanel: 'files', direction: 'within' }, { inactive: true })
-      this.add('chat', { referencePanel: 'editor', direction: 'right' }, { initialWidth: CHAT_WIDTH_IN_EDITOR_PRESET })
-      this.add('terminal', { referencePanel: 'editor', direction: 'below' }, { initialHeight: TERMINAL_HEIGHT, inactive: true })
-      this.panel('files')?.api.setActive()
+      chat = card(['chat'], { px: CHAT_WIDTH_IN_EDITOR_PRESET })
+      const sidebar = card(['files', 'chats'], { px: SIDEBAR_WIDTH })
+      this.root = row('row', [sidebar, row('column', [card(['editor']), bottom()]), chat])
     }
-    // New splits come out at odd sizes (spike 2), so set the fixed ones again.
-    this.panel('chats')?.group.api.setSize({ width: SIDEBAR_WIDTH })
-    this.panel('terminal')?.group.api.setSize({ height: TERMINAL_HEIGHT })
-    if (preset === 'agent') this.panel('editor')?.group.api.setSize({ width: editorWidth() })
-    else this.panel('chat')?.group.api.setSize({ width: CHAT_WIDTH_IN_EDITOR_PRESET })
-    this.panel('chat')?.api.setActive()
-  }
-
-  onChange(listener: () => void) {
-    const subs = [
-      this.api.onDidLayoutChange(listener),
-      this.api.onDidActivePanelChange(listener),
-      this.api.onDidRemovePanel(listener),
-      this.api.onDidAddPanel(listener),
-    ]
-    return () => subs.forEach((s) => s.dispose())
+    this.active = chat.id
+    this.changed()
   }
 }

@@ -48,7 +48,9 @@ describe('policy for the plugins folder', () => {
   })
 
   test("Tinkr's plugin tools run without asking", () => {
-    expect([...PLUGIN_TOOLS]).toEqual(['mcp__tinkr__reload_plugin', 'mcp__tinkr__plugin_status', 'mcp__tinkr__inspect_ui'])
+    expect([...PLUGIN_TOOLS]).toEqual(
+      ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'show'].map((name) => `mcp__tinkr__${name}`),
+    )
     for (const name of PLUGIN_TOOLS) expect(decide(name, { name: 'notes' }, undefined, plugins)).toEqual({ kind: 'allow' })
     expect(decide('mcp__other__reload_plugin', {}, undefined, plugins)).toEqual({ kind: 'ask' })
     expect(describeTool('mcp__tinkr__reload_plugin', { name: 'notes' })).toBe('notes')
@@ -170,6 +172,6 @@ describe('a turn with a plugins folder', () => {
     agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'tab', isError: false })
     expect(await answer).toEqual({ text: 'tab', isError: false })
     // The app and the sidecar must agree on what a pluginRequest looks like.
-    expect(PROTOCOL_VERSION).toBe(8)
+    expect(PROTOCOL_VERSION).toBe(10)
   })
 })

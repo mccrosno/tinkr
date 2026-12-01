@@ -2,9 +2,10 @@
 // the permission check and removes everything when the plugin is unloaded.
 
 import { watch } from 'vue'
-import type { AppApi, Disposable, Modification, Overlay, UiApi } from '../plugins/api'
+import type { AppApi, Disposable, Modification, Overlay, UiApi, Viewer } from '../plugins/api'
 import { useChat } from '../stores/chat'
 import { useUiSlots } from '../stores/uiSlots'
+import { imageItem, useViewer, type ShownViewer } from '../stores/viewer'
 import { uiHost, type Callbacks } from './overlays'
 
 /** What host.ts lends: tracking for unloading, and the plugin's callback wrappers. */
@@ -16,6 +17,8 @@ export interface PluginScope extends Callbacks {
 
 const nothing: Disposable = { dispose: () => {} }
 const noModification: Modification = { set: () => {}, dispose: () => {} }
+/** What `showViewer` gives a plugin that has already been unloaded. */
+const noViewer: Viewer = { close: () => {}, onDidClose: () => nothing, dispose: () => {} }
 
 /** What `overlay()` gives a plugin that's already been unloaded: an overlay that's nowhere. */
 function noOverlay(): Overlay {
@@ -46,6 +49,51 @@ export function createUiApi(scope: PluginScope): UiApi {
       return made ?? noOverlay()
     },
     modify: (target, styles) => scope.track(() => uiHost().modify(scope.plugin, target, styles, scope), noModification),
+    showViewer(options) {
+      if (!options || typeof options.mount !== 'function') throw new Error('showViewer needs { mount(el) }.')
+      const viewer = useViewer()
+      const closeListeners = new Set<() => void>()
+      let shown: ShownViewer | null = null
+      const handle: Viewer = {
+        close: () => void (shown && viewer.current === shown && viewer.close()),
+        onDidClose(listener) {
+          const tell = scope.guard('a viewer onDidClose listener', listener)
+          closeListeners.add(tell)
+          return { dispose: () => void closeListeners.delete(tell) }
+        },
+        dispose: () => handle.close(),
+      }
+      return scope.track(() => {
+        shown = viewer.open({
+          title: typeof options.title === 'string' && options.title ? options.title : 'Viewer',
+          ...(typeof options.note === 'string' && options.note ? { note: options.note } : {}),
+          owner: scope.plugin,
+          size: options.size === 'fit' ? 'fit' : 'fill',
+          mount(el) {
+            let tidy: unknown
+            scope.guard('a viewer mount function', () => {
+              tidy = options.mount(el, handle)
+            })()
+            return typeof tidy === 'function' ? scope.guard('a viewer cleanup', tidy as () => void) : undefined
+          },
+          onClose: () => closeListeners.forEach((tell) => tell()),
+        })
+        return handle
+      }, noViewer)
+    },
+    showImage(image) {
+      const item = imageItem(image, scope.plugin) // throws for a source that isn't allowed
+      const viewer = useViewer()
+      return scope.track(() => {
+        const shown = viewer.open(item)
+        const handle: Viewer = {
+          close: () => void (viewer.current === shown && viewer.close()),
+          onDidClose: () => nothing,
+          dispose: () => handle.close(),
+        }
+        return handle
+      }, noViewer)
+    },
     mount: (slot, mount) =>
       scope.track(
         () =>

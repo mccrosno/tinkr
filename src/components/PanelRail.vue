@@ -3,10 +3,10 @@
 // to hide the card it's on), "+" for every panel, plugins' "statusbar" buttons, the
 // button that collapses the rail, and the agent status dot. Drag a panel's tab onto it
 // to pin the panel.
-import { getPanelData } from 'dockview-vue'
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
+import { overPinTarget } from '../layout/drag'
 import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
@@ -36,28 +36,6 @@ function press(p: { id: PanelId; enabled: boolean; shown: boolean }) {
   else if (p.enabled) layout.show(p.id)
 }
 
-// --- Dropping a tab to pin it ----------------------------------------------------
-// Dockview keeps what's being dragged in `getPanelData()` (null for anything else).
-const over = ref(false)
-
-function onDragOver(e: DragEvent) {
-  if (!getPanelData()?.panelId) return
-  e.preventDefault() // allows the drop
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-  over.value = true
-}
-function onDragLeave(e: DragEvent) {
-  // dragleave also fires when moving onto a child element; only the rail's own edge counts.
-  if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) over.value = false
-}
-function onDrop(e: DragEvent) {
-  over.value = false
-  const id = getPanelData()?.panelId
-  if (!id) return
-  e.preventDefault()
-  rail.pin(id)
-}
-
 // --- "+" ---------------------------------------------------------------------------
 const addButton = ref<HTMLButtonElement>()
 const list = ref<{ x: number; y: number } | null>(null)
@@ -69,7 +47,8 @@ function toggleList() {
 </script>
 
 <template>
-  <nav class="rail" :class="{ over }" data-tk-part="rail" aria-label="Pinned panels" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <!-- `data-pin-target`: the dock pins a tab dragged here (layout/drag.ts). -->
+  <nav class="rail" :class="{ over: overPinTarget }" data-tk-part="rail" data-pin-target aria-label="Pinned panels">
     <button
       v-for="p in pinned"
       :key="p.id"

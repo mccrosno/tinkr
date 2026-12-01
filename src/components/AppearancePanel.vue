@@ -142,7 +142,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 .appearance { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 16px; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 14px 0 8px; }
-.themes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.themes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .card { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); text-align: left; }
 .card[aria-checked='true'] { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); }
 .swatch { position: relative; height: 70px; border-radius: var(--tk-radius-sm); overflow: hidden; border: 1px solid var(--tk-border); }

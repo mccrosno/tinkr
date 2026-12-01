@@ -1,4 +1,4 @@
-// A PostCSS plugin that puts all of Tinkr's bundled CSS (ours, dockview's, xterm.js's)
+// A PostCSS plugin that puts all of Tinkr's bundled CSS (ours and xterm.js's)
 // in one cascade layer, `@layer tinkr`. Styles outside any layer beat layered ones
 // however specific the selectors are, so a theme or a plugin can restyle a part with
 // `[data-tk-part~="chat.send"] { ... }` instead of out-specifying Vue's scoped styles.

@@ -72,6 +72,7 @@ pub fn run() {
             config::get_config,
             config::open_project,
             config::close_project,
+            config::capture_window,
             plugins::plugins_dir_path,
             programs::run_program,
             pty::pty_spawn,

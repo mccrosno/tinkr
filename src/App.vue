@@ -13,6 +13,7 @@ import PanelRail from './components/PanelRail.vue'
 import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Toasts from './components/Toasts.vue'
+import ViewerOverlay from './components/ViewerOverlay.vue'
 import { useKeybindings } from './stores/keybindings'
 import { useLayout } from './stores/layout'
 import { usePlugins } from './stores/plugins'
@@ -61,6 +62,8 @@ onBeforeUnmount(() => {
     <main class="main" :class="{ collapsed: rail.collapsed }">
       <PanelRail v-if="!rail.collapsed" />
       <DockLayout class="dock-area" />
+      <!-- Over the panels only, so the title bar and its window buttons stay usable. -->
+      <ViewerOverlay />
     </main>
 
     <!-- Panel content waits here (hidden) while its panel isn't in the layout. -->
@@ -72,7 +75,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app { display: flex; flex-direction: column; height: 100%; }
-.main { flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
+.main { position: relative; flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
 .main.collapsed { padding-left: var(--tk-gap); }
 .dock-area { flex: 1; min-width: 0; }
 .parking { display: none; }

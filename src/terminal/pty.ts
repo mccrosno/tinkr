@@ -22,8 +22,18 @@ export interface PtySession {
   kill(): Promise<void>
 }
 
+export interface PtyOptions {
+  cwd: string
+  cols: number
+  rows: number
+  /** Full paths of scripts for PowerShell to run before its first prompt (other shells ignore them). */
+  startup?: string[]
+  /** Environment variables to add to the shell's. */
+  env?: Record<string, string>
+}
+
 export interface PtyHost {
-  spawn(options: { cwd: string; cols: number; rows: number }, handlers: PtyHandlers): Promise<PtySession>
+  spawn(options: PtyOptions, handlers: PtyHandlers): Promise<PtySession>
 }
 
 /** What `pty_spawn` returns (Rust struct `Spawned`). */
@@ -34,7 +44,7 @@ interface Spawned {
 }
 
 export const tauriPty: PtyHost = {
-  async spawn({ cwd, cols, rows }, handlers) {
+  async spawn({ cwd, cols, rows, startup = [], env = {} }, handlers) {
     // One channel per terminal: output arrives as ArrayBuffers, then a single
     // `{ exitCode }` object when the shell exits (in that order; channels are ordered).
     const onEvent = new Channel<ArrayBuffer | { exitCode: number }>()
@@ -42,7 +52,7 @@ export const tauriPty: PtyHost = {
       if (message instanceof ArrayBuffer) handlers.onData(new Uint8Array(message))
       else handlers.onExit(message.exitCode)
     }
-    const { id, pid, shellName } = await invoke<Spawned>('pty_spawn', { cwd, cols, rows, onEvent })
+    const { id, pid, shellName } = await invoke<Spawned>('pty_spawn', { cwd, cols, rows, startup: { scripts: startup, env }, onEvent })
     return {
       id,
       pid,

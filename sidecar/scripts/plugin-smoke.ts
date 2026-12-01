@@ -49,8 +49,8 @@ const agent = new Agent(
     }
     if (e.type === 'toolUse') console.log('  tool:', e.name, e.summary)
     if (e.type === 'pluginRequest') {
-      if (e.action === 'inspect') {
-        queueMicrotask(() => agent.answerPluginRequest(e.requestId, { text: "There's no window to look at in this check.", isError: true }))
+      if (e.action !== 'reload' && e.action !== 'status') {
+        queueMicrotask(() => agent.answerPluginRequest(e.requestId, { text: "There's no app to ask in this check.", isError: true }))
         return
       }
       const ok = existsSync(join(plugins, e.name, 'plugin.json'))

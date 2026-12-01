@@ -40,12 +40,29 @@ can't see a picture of the window, so say what they should check.
 What the user controls:
 - A plugin Tinkr hasn't seen before runs only after the user approves it in a dialog. This
   can appear as soon as `plugin.json` is written.
-- If the user turned a plugin off, leave it off and ask them to turn it on (Plugins panel).
+- Leave a plugin that's off as it is, unless the user asks you to turn it on (see "Changing
+  settings and plugins").
 - Tinkr asks the user before you edit files here, because plugin code runs inside Tinkr.
   (They can turn that off for auto mode, so don't count on being stopped.)
-- Don't edit `../settings.json`; Tinkr manages it.
+- Don't edit `../settings.json`; Tinkr manages it. To change a setting, use the tool below.
 - A plugin with a `.git` folder may have been installed from a repository. Changing its files
   stops the user updating it until the changes are undone, so say so first. Never edit `.git`.
+
+## Changing settings and plugins
+
+When the user asks you to change how Tinkr is set up, these tools do it. Plugins can't:
+`api` has nothing that changes the app's settings or another plugin.
+
+- `list_settings` shows Tinkr's settings (theme, see-through, chat, editor, terminal,
+  keyboard shortcuts) with their values and what each takes; with `plugin`, that plugin's.
+- `change_setting` sets one, for example `{ "key": "appearance.theme", "value":
+  "harbor-theme.harbor" }`. Leave out `value` for the default.
+- `list_plugins` and `set_plugin_enabled` show and turn plugins on or off.
+
+The user may be asked to allow a change: always for turning a plugin on, for safe mode, for
+the two settings about what Claude may do, and for the settings of a plugin that can run
+commands. If they decline, don't look for another way. Change only what they asked for.
+After writing a theme, set it only if they asked to see it on.
 
 ## A complete plugin
 
@@ -91,6 +108,45 @@ export function activate(api) {
 }
 ```
 
+## Panels at any size
+
+You don't know what shape a panel will be. `location` only says where it first appears: the
+user can then drag it into a narrow column at the side, a wide and short strip along the
+bottom, the large middle of the window, or a tab beside another panel, and resize it at any
+moment. A card can be as small as 100px in either direction. Lay out every panel to be
+fluid in both width and height: comfortable from about 200px, and not broken below that.
+
+```css
+/* The panel's outer element, which the queries below measure. */
+.notes { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: size; }
+.notes-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+/* Buttons move to the next line instead of being squeezed or cut off. */
+.notes-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+/* One part scrolls. Its columns follow the room there is, down to one. */
+.notes-list { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); }
+.notes-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wide and short, as along the bottom: the bar goes beside the list to save height. */
+@container (min-width: 500px) and (max-height: 240px) {
+  .notes-layout { flex-direction: row; }
+  .notes-bar { flex-direction: column; flex-wrap: nowrap; overflow: auto; }
+}
+```
+
+- **Measure the panel, not the window.** Use `@container` queries; `@media` queries and
+  `vw` or `vh` units follow the window, which says nothing about your card. A query styles
+  what's inside the container, never the container itself.
+- **No fixed widths or heights** for layout. Use flex and grid, `min()`, `max-width: 100%`,
+  and `min-width: 0` (or `min-height: 0`) on flex children that have to shrink.
+- **Nothing may overlap or fall off the edge.** Let rows wrap. Give long names, paths and
+  URLs an ellipsis or `overflow-wrap: anywhere`. Don't float buttons over text.
+- **Short panels need scrolling.** Don't let a header, a form and a footer take all the
+  height; every control must still be reachable.
+- **Code that draws** (a canvas, a chart) follows its element with a `ResizeObserver`,
+  disconnected in what `mount` returns. `mount` runs once, so a size read there goes stale.
+- **Check it.** `inspect_ui` with `{ "panel": "notes.panel" }` shows the sizes at this
+  moment only. Ask the user to try it narrow, and docked along the bottom.
+
 ## Settings the user can change
 
 List them in `plugin.json`, and Tinkr draws them in Settings > Plugin settings. Don't
@@ -121,6 +177,12 @@ There are three ways, simplest first:
 2. **Token overrides** that lie on top of whatever theme is on:
    `api.themes.override({ accent: '#3fb0c9' })`.
 3. A **stylesheet** for everything else: `api.styles.add(css)`.
+
+A plugin can also add a theme from code, for example one built from its settings.
+`api.themes.register(def)` returns a handle: `set(newDef)` (same `id`; `"minTinkr":
+"0.4.0"`) changes it in place, so a theme in use doesn't flash another one in between, as
+disposing and registering again would. `api.themes.current()` (also 0.4.0) is the id of the
+theme in use, such as `"dusk"` or `"<plugin>.<id>"`.
 
 Name the pieces of Tinkr by their part names, listed in `tinkr-parts.md`:
 
@@ -157,8 +219,9 @@ surprises:
 - **The editor** (CodeMirror) adds styles of its own that a one-part selector doesn't
   beat. Be more specific, as in `[data-tk-part~="editor"] .cm-editor .cm-gutters`.
   Class names starting `.cm-` are CodeMirror's and stay the same.
-- **`!important`** in Tinkr's own styles (mostly the dock's sizing) can't be overridden,
-  even with `!important`.
+- **`!important`** in Tinkr's own styles (mostly what keeps panels laid out) can't be overridden,
+  even with `!important`. A card's `position: absolute` is one of these, and it's all a
+  `::before` or `::after` layer on a card needs: don't set `position` on a card.
 - **Broad selectors** such as `button {}` or `* {}` restyle all of Tinkr, including the
   controls the user needs to turn your plugin off. Start every rule at a part or at a
   class of your own.
@@ -308,12 +371,118 @@ reply is running, so the Stop button is there instead of Send.
 `reload_plugin` reports a part name that doesn't exist as an error. Selectors that match
 nothing are only a note: fix the ones that should have matched.
 
+## Seeing and showing the result
+
+Don't guess how a plugin looks from positions: call `screenshot` (the user is asked first).
+With `panel: "<plugin>.<panel>"` it captures just that panel, which must be on screen, so
+open it first and call `reload_plugin` before. The picture comes back to you and is shown
+in the chat. With `save_to: "docs/notes.png"` it is also saved as a PNG in the project: use
+that for a plugin's README, then link it with `![Notes panel](docs/notes.png)`. It
+captures the real window, so themes and blur show up. It only takes Tinkr's own window.
+
+`show` puts something in the chat for the user without asking: `image_path` (a picture
+file in the project) or `html` / `html_path` (a small page, drawn in a sandboxed frame:
+scripts and styles inline, pictures as data URLs, nothing from the network). Use it to
+preview a design before writing the plugin.
+
+### A floating viewer
+
+`api.ui.showViewer({ title, note?, size?, mount })` opens a frame over the panels (not
+the title bar) with a title and a Close button, and calls `mount(el, viewer)` so you draw
+into `el` as a panel does. It's for showing something bigger than its place allows: a
+panel's small graph, opened large when the user clicks it.
+
+```js
+const open = () =>
+  api.ui.showViewer({
+    title: 'Altitude, last 24 h',
+    mount(el) {
+      const stop = drawGraph(el) // fills el; draw again on resize
+      return stop // called when the viewer closes
+    },
+  })
+```
+
+`size: 'fill'` (default) makes `el` the whole area, for a graph or a page that scales;
+`'fit'` makes it as big as its content, centered. The area follows the window, so redraw on
+resize (a `ResizeObserver` on `el`). The user closes it with Escape, a click on the empty
+space around the content or the button; `viewer.close()` does it from code and
+`viewer.onDidClose(fn)` hears it however it ended. One viewer is open at a time: opening
+another closes the first. It's closed when the plugin unloads. Needs the "ui" permission.
+
+`api.ui.showImage({ src, title?, note? })` is the same for one picture, as large as fits
+with its proportions kept. `src` must be a `data:image/...;base64,` or `blob:` URL; files
+and web addresses aren't loaded. For a canvas: `showImage({ src: canvas.toDataURL('image/png') })`.
+
+## Slash commands
+
+A slash command is something the user types in the message box: "/", a name, then
+arguments. Typing "/" opens a list. `api.slashCommands.register` adds one, in two forms
+(exactly one of `run` and `prompt`):
+
+```js
+// Runs code in the app. Nothing is sent to Claude. Needs no permission.
+api.slashCommands.register({
+  name: 'build', description: 'Show the build status', argumentHint: '[branch]',
+  async run(args, ctx) { ctx.reply(`Branch **${args || 'main'}** is green.`) }, // Markdown; or just return a string
+})
+// Becomes a message to Claude, like a skill. Needs "agent" in permissions.
+api.slashCommands.register({ name: 'standup', description: 'Write my standup', prompt: (args) => `Write a standup from today's commits. ${args}` })
+```
+
+Names are letters, digits and `_ - . :`, and must not be taken (`/model`, `/clear`, `/usage`,
+`/btw`, `/help` and others are Tinkr's). Every panel is also a command that opens it
+(`/files`, `/<plugin>.<panel>`), and Claude Code's own skills and commands appear in the
+list by themselves and are sent to Claude as typed. A plugin can't add a Claude Code
+skill through the API: a skill is a `SKILL.md` in a skills folder that Claude Code reads.
+A command's output is shown in the chat and never sent to Claude. An error thrown by `run` is
+shown there and logged in the Console.
+
 ## Reacting to what's happening
 
 `api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |
 'tool' | 'waiting', tool? }`) and `onDidChangeActivity`, `onDidFinishTurn(({ outcome }) =>
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
+
+## The terminal
+
+`api.terminal` needs `"pty"`. Handles and startup need `"minTinkr": "0.4.0"`.
+
+```js
+const terminal = await api.terminal.create() // resolves once its shell has started
+await terminal.sendText('npm test\r') // that terminal, whichever tab is in front
+api.terminal.onDidStart((t) => api.log.info(`${t.shell} started in ${t.cwd}`))
+```
+
+`api.terminal.sendText` types into the terminal in front. Neither can read what comes back.
+
+To have every new terminal show or set up something, don't type into it: register a startup.
+It needs its own permission, `"pty:startup"`.
+
+```js
+api.terminal.registerStartup({
+  powershell: 'startup.ps1', // a file in this plugin's folder
+  env: { MYPLUGIN_COLOR: 'lavender' },
+})
+```
+
+- The script runs in PowerShell (`pwsh` or Windows PowerShell), after the user's profile
+  and before the first prompt, so what it prints stays at the top. Other shells ignore it
+  (they still get `env`). On a machine whose execution policy blocks scripts, the terminal
+  shows a warning; never suggest bypassing the policy in your plugin.
+- It runs in a scope of its own: use `function global:name` to define something that stays.
+  Keep it quick, because the prompt waits for it, and don't have it ask for input.
+- Registering affects terminals opened afterwards. To change what it does, either have the
+  script read a file or an environment variable, or dispose and register again.
+- Shells in Tinkr have `TERM_PROGRAM=tinkr` set, so a script the user runs from their own
+  profile can tell where it is.
+
+## Other plugins
+
+`api.plugins.list()` names the installed plugins and their state, and
+`api.plugins.onDidChange(...)` says when that changes (`"minTinkr": "0.4.0"`, no
+permission). It's read only.
 
 ## If a plugin breaks the window
 
@@ -329,10 +498,11 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   (`./lib/a.js`). A bare import like `'vue'` fails. No TypeScript or JSX; use JSDoc for
   types. There is no Node.js: no `fs`, `path`, `process` or `require`.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
-  through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`,
-  file access through `api.workspace` needs `"fs"`, `api.ui` needs `"ui"`, and
-  `api.programs.run('gh', ...)` needs `"run:gh"` (one entry per program). Ask only for what
-  the plugin uses; the user is asked again whenever you add one.
+  through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
+  (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
+  needs `"fs"`, `api.ui` needs `"ui"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
+  (one entry per program). Ask only for what the plugin uses; the user is asked again
+  whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with
   `api.programs` (`gh` for GitHub, `az`, `git`...) rather than asking them to paste a token.
   The user approves each program in a dialog, and is asked again if you add one.

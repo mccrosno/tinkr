@@ -9,6 +9,9 @@ import { PluginLoader, type PluginSource } from '../src/plugins/loader'
 import { versionProblem } from '../src/plugins/version'
 import { keybindingOf, normalizeKeybinding } from '../src/app/keys'
 import { usePlugins } from '../src/stores/plugins'
+import { startupEnv, startupScript } from '../src/plugins/terminalStartup'
+import type { PtyHandlers, PtyOptions } from '../src/terminal/pty'
+import { useTerminal } from '../src/stores/terminal'
 import { useSettings } from '../src/stores/settings'
 import { useWorkspace } from '../src/stores/workspace'
 import { FakeFs } from './fakeFs'
@@ -572,5 +575,231 @@ describe('plugins installed from git', () => {
     source.touch('notes')
     await tick()
     expect(useSettings().source('notes')).toBeUndefined()
+  })
+})
+
+describe('the terminal for plugins', () => {
+  const spawned: PtyOptions[] = []
+  const written: string[] = []
+  let exit: (code: number) => void = () => {}
+
+  /** A terminal store whose shells start at once, as the terminal's view would have them. */
+  function terminals() {
+    const term = useTerminal()
+    spawned.length = written.length = 0
+    term.configure({
+      pty: {
+        async spawn(options: PtyOptions, handlers: PtyHandlers) {
+          spawned.push(options)
+          exit = handlers.onExit
+          return { id: 1, pid: 2, shellName: 'powershell', write: async (data) => void written.push(data), resize: async () => {}, kill: async () => {} }
+        },
+      },
+    })
+    return term
+  }
+  const startActive = () => useTerminal().start(useTerminal().activeKey!, { cols: 80, rows: 24 }, { onData() {}, onExit() {} })
+  const apiFor = (permissions: PluginManifest['permissions'], dir: string | null = '/home/me/.config/tinkr/plugins/fetch') =>
+    createApi({ name: 'fetch', manifest: { name: 'fetch', permissions }, dir, builtIn: false })
+
+  test('create() gives a handle that types into its own terminal, until that closes', async () => {
+    const term = terminals()
+    useWorkspace().root = '/proj'
+    const { api } = apiFor(['pty'])
+    const created = api.terminal.create()
+    await startActive()
+    const handle = await created
+    expect(handle).toMatchObject({ cwd: '/proj', shell: 'powershell' })
+
+    term.create('/proj') // another tab in front
+    await handle.sendText('ls\r')
+    expect(written).toEqual(['ls\r'])
+
+    exit(1)
+    await expect(handle.sendText('more')).rejects.toThrow(/closed, or its shell has exited/)
+    term.close(handle.id)
+    await expect(handle.sendText('more')).rejects.toThrow(/closed/)
+  })
+
+  test('onDidStart hears of every terminal until the plugin is unloaded', async () => {
+    const term = terminals()
+    const handle = apiFor(['pty'])
+    const heard: string[] = []
+    handle.api.terminal.onDidStart((t) => heard.push(t.cwd))
+    term.create('/by-hand')
+    await startActive()
+    handle.disposeAll()
+    term.create('/later')
+    await startActive()
+    expect(heard).toEqual(['/by-hand'])
+  })
+
+  test('startup needs its own permission, and "pty" alone doesn’t give it', () => {
+    terminals()
+    expect(() => apiFor(['pty']).api.terminal.registerStartup({ env: { A: 'b' } })).toThrow(/"pty:startup"/)
+    const only = apiFor(['pty:startup']).api
+    expect(() => only.terminal.sendText('x')).toThrow(/"pty"/)
+    expect(() => only.terminal.onDidStart(() => {})).toThrow(/"pty"/)
+    only.terminal.registerStartup({ env: { A: 'b' } })
+  })
+
+  test('a registered startup reaches new shells, is logged, and goes when the plugin does', async () => {
+    const term = terminals()
+    const handle = apiFor(['pty:startup'])
+    handle.api.terminal.registerStartup({ powershell: 'scripts/hello.ps1', env: { FETCH: 'on' } })
+    expect(registry.log.map((l) => l.text)).toContain('runs scripts/hello.ps1 in new PowerShell terminals')
+    term.create('/p')
+    await startActive()
+    expect(spawned[0]).toMatchObject({ startup: ['/home/me/.config/tinkr/plugins/fetch/scripts/hello.ps1'], env: { FETCH: 'on' } })
+
+    handle.disposeAll()
+    handle.api.terminal.registerStartup({ env: { LATE: '1' } }) // after unload: ignored
+    term.create('/p')
+    await startActive()
+    expect(spawned[1]).toMatchObject({ startup: [], env: {} })
+  })
+
+  test('a startup script has to be a .ps1 file inside the plugin’s folder', () => {
+    expect(startupScript('C:\\p\\fetch', './a/b.PS1')).toBe('C:\\p\\fetch\\a\\b.PS1')
+    for (const bad of ['../x.ps1', 'a/../../x.ps1', '/x.ps1', '\\x.ps1', 'C:\\x.ps1', 'C:x.ps1', 'a\nb.ps1', 'x.sh', 'x.ps1/..', '', 5]) {
+      expect(() => startupScript('/p/fetch', bad)).toThrow(/registerStartup/)
+    }
+    expect(() => startupScript(null, 'a.ps1')).toThrow(/folder/)
+  })
+
+  test('variables need a usable name and a text value, and are copied', () => {
+    const env = { A: '1', B: '' }
+    const copy = startupEnv(env)
+    env.A = 'changed'
+    expect(copy).toEqual({ A: '1', B: '' })
+    expect(startupEnv(undefined)).toEqual({})
+    for (const bad of [{ '': 'x' }, { 'A=B': 'x' }, { A: 5 }, { A: 'x\0y' }, ['A'], 'A=1', null]) {
+      expect(() => startupEnv(bad)).toThrow(/registerStartup/)
+    }
+  })
+
+  test('the approval question explains the startup permission', () => {
+    const prompt = approvalPrompt({ name: 'fetch' }, '/p/fetch', { permissions: ['pty:startup'], again: false })
+    expect(prompt.message).toContain('every terminal you open')
+    expect(prompt.message).toContain('(pty:startup)')
+  })
+})
+
+describe('themes a plugin changes', () => {
+  const make = () => createApi({ name: 'p', manifest: { name: 'p' }, dir: null, builtIn: false })
+
+  test('set() replaces the theme where it was; after dispose it does nothing', () => {
+    const { api } = make()
+    const first = api.themes.register({ id: 'a', name: 'A', kind: 'dark', tokens: { accent: '#111' } })
+    api.themes.register({ id: 'b', name: 'B', kind: 'dark' })
+    const ids = () => registry.themes.map((t) => t.id)
+    first.set({ id: 'a', name: 'A2', kind: 'light', tokens: { accent: '#222' } })
+    expect(ids()).toEqual(['p.a', 'p.b'])
+    expect(registry.themes[0]).toMatchObject({ name: 'A2', kind: 'light', tokens: { accent: '#222' } })
+
+    expect(() => first.set({ id: 'c', name: 'C', kind: 'dark' })).toThrow(/can't change a theme's id/)
+    expect(() => first.set({ id: 'a', name: 'A3', kind: 'blue' as 'dark' })).toThrow(/"kind"/)
+    expect(registry.themes[0].name).toBe('A2') // a refused change leaves it as it was
+
+    first.dispose()
+    first.set({ id: 'a', name: 'gone', kind: 'dark' })
+    expect(ids()).toEqual(['p.b'])
+    // The old handle can't remove a theme registered under the same id since.
+    api.themes.register({ id: 'a', name: 'again', kind: 'dark' })
+    first.dispose()
+    expect(ids()).toEqual(['p.b', 'p.a'])
+  })
+
+  test('current() is the theme in use, and "system" while the chosen one isn’t there or in safe mode', () => {
+    const { api } = make()
+    useSettings().setAppValue('appearance.theme', 'p.a')
+    expect(api.themes.current()).toBe('system')
+    api.themes.register({ id: 'a', name: 'A', kind: 'dark' })
+    expect(api.themes.current()).toBe('p.a')
+    registry.safeMode = 'asked'
+    expect(api.themes.current()).toBe('system')
+  })
+})
+
+describe('seeing other plugins', () => {
+  test('lists them without any permission, and says when that changes', async () => {
+    let seen: TinkrApi | null = null
+    let changes = 0
+    source.add('watcher', {
+      activate(api) {
+        seen = api
+        api.plugins.onDidChange(() => changes++)
+      },
+    })
+    await boot()
+    await tick()
+    expect(seen!.plugins.list()).toEqual([{ name: 'watcher', displayName: 'watcher', builtIn: false, state: 'active' }])
+
+    changes = 0
+    source.add('notes', { activate: () => {} }, { displayName: 'Notes', version: '1.0.0', description: 7 as unknown as string, permissions: ['agent'] })
+    await loader.reload('notes')
+    await tick()
+    expect(changes).toBeGreaterThan(0)
+    // Only these fields: no permissions, folders, errors or settings, and only text from plugin.json.
+    expect(seen!.plugins.list()[1]).toEqual({ name: 'notes', displayName: 'Notes', version: '1.0.0', builtIn: false, state: 'active' })
+
+    changes = 0
+    registry.addLog('notes', 'info', 'nothing a plugin can see')
+    await tick()
+    expect(changes).toBe(0)
+    await loader.setEnabled('notes', false)
+    await tick()
+    expect(changes).toBeGreaterThan(0)
+  })
+})
+
+describe('turning a plugin on for Claude', () => {
+  const requests: ApprovalRequest[] = []
+  let agree = true
+  beforeEach(() => {
+    requests.length = 0
+    agree = true
+    loader = new PluginLoader(source, async (_, __, request) => (requests.push(request), agree), 5)
+    source.add('prs', { activate: () => {} }, { permissions: ['run:gh'] })
+  })
+
+  test('one the user declined gets the approval dialog again, and can be declined again', async () => {
+    agree = false
+    await boot()
+    await loader.turnOn('prs')
+    expect(requests).toEqual([
+      { permissions: ['run:gh'], again: false },
+      { permissions: ['run:gh'], again: false },
+    ])
+    expect(registry.record('prs')?.state).toBe('disabled')
+    expect(source.imports).toEqual([])
+    agree = true
+    await loader.turnOn('prs')
+    expect(registry.record('prs')?.state).toBe('active')
+  })
+
+  test('one turned off after being allowed comes back without a question', async () => {
+    await boot()
+    await loader.setEnabled('prs', false)
+    await loader.turnOn('prs')
+    expect(requests).toHaveLength(1)
+    expect(registry.record('prs')?.state).toBe('active')
+  })
+
+  test('a "yes" with no record of what it covered is asked again, programs and all', async () => {
+    useSettings().data = { plugins: { approved: { prs: false } } }
+    await boot()
+    expect(requests).toEqual([])
+    await loader.turnOn('prs')
+    expect(requests).toEqual([{ permissions: ['run:gh'], again: false }])
+  })
+
+  test('in safe mode it is the one plugin that runs', async () => {
+    source.add('other', { activate: () => {} })
+    await boot()
+    await loader.setSafeMode('asked')
+    await loader.turnOn('prs')
+    expect(registry.record('prs')?.state).toBe('active')
+    expect(registry.record('other')?.state).toBe('paused')
   })
 })

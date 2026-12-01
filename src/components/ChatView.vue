@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
+import { submitComposer, refreshClaudeCommands } from '../app/composer'
+import { replyTexts } from '../chat/copy'
+import { groupRuns, summarizeTools } from '../chat/progress'
+import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
 import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
-import { useEditor } from '../stores/editor'
 import { useKeybindings } from '../stores/keybindings'
+import { useSlash } from '../stores/slash'
 import { useWorkspace } from '../stores/workspace'
-import { joinPath } from '../workspace/fs'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
 import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
+import ArtifactCard from './ArtifactCard.vue'
 import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
+import CopyButton from './CopyButton.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import PickerMenu from './PickerMenu.vue'
@@ -19,10 +24,12 @@ import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
+import SlashMenu from './SlashMenu.vue'
+import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 
 const chat = useChat()
-const editor = useEditor()
+const slash = useSlash()
 const ws = useWorkspace()
 const keys = useKeybindings()
 const scroller = ref<HTMLElement>()
@@ -64,6 +71,9 @@ function onPicked() {
   if (input) input.value = '' // so picking the same file again still fires `change`
 }
 
+/** Finished replies, by the row that gets their Copy button. */
+const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
+
 const modeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.mode)?.description)
 
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
@@ -87,10 +97,36 @@ function modelName(id: string | undefined) {
   return m?.displayName ?? id
 }
 
-const canSubmit = computed(() => chat.canSend && !!(chat.draft.trim() || chat.draftRefs.length || chat.draftAttachments.length))
+// A message can be written while Claude replies: it is queued and sent when the turn ends.
+const hasContent = computed(() => !!(chat.draft.trim() || chat.draftRefs.length || chat.draftAttachments.length))
+const canSubmit = computed(() => !chat.blocker && !chat.openingChat && hasContent.value)
 
 async function submit() {
-  if (await chat.send(chat.draft)) chat.draft = ''
+  if (await submitComposer()) chat.draft = ''
+}
+
+// Slash commands: typing "/" at the start opens a list; the arrows, Tab and Enter pick from it.
+const typed = computed(() => typedName(chat.draft))
+const menuItems = computed(() => (typed.value === null ? [] : matchCommands(slash.entries, typed.value).slice(0, 60)))
+const menuIndex = ref(0)
+/** Esc closes the list until the text changes. */
+const menuDismissed = ref(false)
+const menuOpen = computed(() => menuItems.value.length > 0 && !menuDismissed.value)
+let lastRefresh = 0
+watch(typed, (now, before) => {
+  menuIndex.value = 0
+  menuDismissed.value = false
+  // Skills can be added while Tinkr runs: look again when the list opens, at most every 30 s.
+  if (now !== null && before === null && Date.now() - lastRefresh > 30_000) {
+    lastRefresh = Date.now()
+    void refreshClaudeCommands()
+  }
+})
+
+/** Put the picked command in the box, ready for its arguments. */
+function pickCommand(e: SlashEntry) {
+  chat.draft = `/${e.name} `
+  nextTick(() => input.value?.focus())
 }
 
 /** The key that sends, as Settings has it. */
@@ -99,6 +135,26 @@ const sendKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Enter' : 'Ctr
 function onKeydown(e: KeyboardEvent) {
   // Ctrl+Enter sends either way; plain Enter only if Settings says so (else it's a new line).
   const sends = e.ctrlKey || e.metaKey || (prefs.sendKey.get() === 'enter' && !e.shiftKey)
+  if (menuOpen.value && !e.isComposing) {
+    const n = menuItems.value.length
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      menuIndex.value = (menuIndex.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+      return
+    }
+    const chosen = menuItems.value[menuIndex.value]
+    // Enter completes the highlighted command; once the name is complete it sends, as usual.
+    if (e.key === 'Tab' || (e.key === 'Enter' && sends && chosen && chosen.name !== typed.value)) {
+      e.preventDefault()
+      if (chosen) pickCommand(chosen)
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      menuDismissed.value = true
+      return
+    }
+  }
   if (e.key === 'Enter' && sends && !e.isComposing) {
     e.preventDefault()
     submit()
@@ -128,17 +184,24 @@ const placeholder = computed(() => {
   if (last?.purpose === 'change') return `Describe the change you want (${sendKey.value} to send)`
   if (last) return `Ask about the selected code (${sendKey.value} to send)`
   if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
-  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line)`
+  if (chat.busy) return `Claude is working: ${sendKey.value} queues this for the next turn, or type / for a command`
+  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands)`
 })
 
-const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
-/** Tool calls on project files link to the file (the summary is its relative path). */
-function toolFile(m: ChatMessage) {
-  const t = m.tool
-  // Absolute summaries are files outside the project; those don't get a link.
-  if (!t || !ws.root || !(EDIT_TOOLS.has(t.name) || t.name === 'Read') || !t.summary || /^([a-zA-Z]:|[\\/])/.test(t.summary)) return null
-  return joinPath(ws.root, ws.root.includes('\\') ? t.summary.replaceAll('/', '\\') : t.summary)
+// With step-by-step progress on, two or more tool calls in a row fold into one line.
+// `opened` holds the groups the user unfolded (by the id of their first call).
+const rows = computed(() =>
+  prefs.progressDetail.get()
+    ? groupRuns<ChatMessage>(chat.messages, (m) => m.role === 'tool' && !!m.tool, (m) => m.id)
+    : chat.messages.map((message) => ({ kind: 'message' as const, message })),
+)
+const opened = ref(new Set<number>())
+function toggleGroup(id: number) {
+  const next = new Set(opened.value)
+  if (!next.delete(id)) next.add(id)
+  opened.value = next
 }
+const groupState = (tools: ChatMessage[]) => (tools.some((t) => t.tool?.status === 'running') ? 'running' : tools.some((t) => t.tool?.status === 'error') ? 'error' : 'done')
 
 // Put the cursor back in the box when a turn ends, but only if the user is still in
 // the chat (or nowhere). If they moved to the editor or a terminal meanwhile, taking
@@ -181,9 +244,27 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             your code.
           </p>
         </div>
-        <article
-          v-for="m in chat.messages"
-          :key="m.id"
+        <template v-for="row in rows" :key="row.kind === 'tools' ? `group-${row.id}` : row.message.id">
+          <div
+            v-if="row.kind === 'tools'"
+            class="tool-group"
+            data-tk-part="chat.toolGroup"
+            :data-tk-state="groupState(row.tools) === 'done' ? undefined : groupState(row.tools)"
+          >
+            <button class="group-head" :aria-expanded="opened.has(row.id)" @click="toggleGroup(row.id)">
+              <span class="chevron" aria-hidden="true">{{ opened.has(row.id) ? '▾' : '▸' }}</span>
+              <span class="status" :class="groupState(row.tools)" aria-hidden="true" />
+              {{ summarizeTools(row.tools.map((t) => t.tool!.name)) }}
+            </button>
+            <div v-if="opened.has(row.id)" class="group-body">
+              <ToolLine v-for="t in row.tools" :key="t.id" :message="t" />
+            </div>
+            <ToolLine v-else-if="groupState(row.tools) === 'running'" :message="row.tools.findLast((t) => t.tool?.status === 'running')!" />
+          </div>
+          <template v-else>
+          <article
+            v-for="m in [row.message]"
+            :key="m.id"
           :class="['msg', m.role]"
           :data-outcome="m.done?.outcome"
           data-tk-part="chat.message"
@@ -198,34 +279,45 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </template>
           <template v-else-if="m.role === 'assistant'">
             <MessageBody v-if="m.text" :text="m.text" :streaming="m.id === chat.streamingId" />
-            <div v-if="m.done" class="meta">{{ formatMeta(m.done) }}</div>
+            <div v-if="m.done || replies.has(m.id)" class="meta">
+              <CopyButton v-if="replies.has(m.id)" :text="replies.get(m.id)!" label="Copy reply" />
+              <span v-if="m.done">{{ formatMeta(m.done) }}</span>
+            </div>
           </template>
-          <div
-            v-else-if="m.role === 'tool' && m.tool"
-            class="tool"
-            :class="m.tool.status"
-            :data-tool="m.tool.name"
-            data-tk-part="chat.tool"
-            :data-tk-state="m.tool.status"
-          >
-            <span class="status" aria-hidden="true" />
-            <!-- Tinkr's own tools without the "mcp__tinkr__" Claude Code puts on them. -->
-            <span class="name">{{ m.tool.name.replace(/^mcp__tinkr__/, '') }}</span>
-            <button v-if="toolFile(m)" class="summary link" :title="toolFile(m)!" @click="editor.open(toolFile(m)!)">{{ m.tool.summary }}</button>
-            <span v-else class="summary">{{ m.tool.summary }}</span>
-          </div>
+          <ToolLine v-else-if="m.role === 'tool' && m.tool" :message="m" />
           <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
+          <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact" :artifact="m.artifact" />
+          <div v-else-if="m.role === 'local'" class="local" data-tk-part="chat.local">
+            <div v-if="m.command" class="command">{{ m.command }}</div>
+            <MessageBody v-if="m.text" :text="m.text" :streaming="false" />
+            <div v-else-if="m.pending" class="meta">Thinking…</div>
+          </div>
           <div v-else class="error-box">{{ m.text }}</div>
-        </article>
-        <WorkingIndicator v-if="chat.activity" :activity="chat.activity" />
+          </article>
+          </template>
+        </template>
+        <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :detail="chat.activityDetail" />
       </div>
     </div>
 
     <ChangesBar />
     <PluginSlot name="chat.aboveComposer" />
     <form class="composer" @submit.prevent="submit">
+      <SlashMenu v-if="menuOpen" :entries="menuItems" :active="menuIndex" @pick="pickCommand" />
+      <div v-if="chat.queue.length" class="queue" data-tk-part="chat.queue" data-testid="queue">
+        <div v-for="q in chat.queue" :key="q.id" class="queued">
+          <span class="label">{{ chat.busy ? 'Queued' : 'Waiting' }}</span>
+          <span class="text">{{ q.text || (q.files.length ? `${q.files.length} file${q.files.length === 1 ? '' : 's'}` : 'Code references') }}</span>
+          <button type="button" class="link" title="Take it back into the message box to edit it" @click="chat.unqueue(q.id)">Edit</button>
+          <button type="button" class="link" @click="chat.dropQueued(q.id)">Remove</button>
+        </div>
+        <div v-if="!chat.busy" class="queued-actions">
+          <button type="button" class="link" data-testid="queue-send" @click="chat.sendQueuedNow()">Send now</button>
+          <button type="button" class="link" @click="chat.clearQueue()">Clear</button>
+        </div>
+      </div>
       <div class="box" data-tk-part="chat.composer" :data-tk-state="chat.busy ? 'busy' : undefined">
         <div v-if="chat.draftRefs.length" class="refs" data-testid="draft-refs">
           <RefChip v-for="(r, i) in chat.draftRefs" :key="`${r.path}:${r.fromLine}-${r.toLine}`" :ref-data="r" removable @remove="chat.removeRef(i)" />
@@ -286,6 +378,16 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           />
           <ActionSlot slot-name="chat-toolbar" />
           <span class="spacer" />
+          <button
+            v-if="chat.busy && canSubmit"
+            type="submit"
+            class="round queue-button"
+            aria-label="Queue message"
+            :title="`Queue for the next turn (${sendKey})`"
+            data-testid="queue-add"
+          >
+            <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
+          </button>
           <button v-if="chat.busy" type="button" class="round" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
             <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
           </button>
@@ -311,29 +413,44 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .msg.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .refs { display: flex; flex-wrap: wrap; gap: 4px; }
 .msg.tool, .msg.permission { margin-top: -6px; }
-.tool { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--tk-text-muted); min-width: 0; }
-.tool .status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-text-muted); }
-.tool.running .status { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
-.tool.done .status { background: var(--tk-ok); }
-.tool.error .status { background: var(--tk-danger); }
-.tool .name { color: var(--tk-text); }
-.tool .summary { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool .link { border: 0; padding: 0; background: none; color: inherit; }
-.tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
+.msg.artifact { max-width: 100%; }
+.tool-group { margin-top: -6px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--tk-text-muted); }
+.tool-group .group-head { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; }
+.tool-group .group-head:hover { color: var(--tk-text); }
+.tool-group .chevron { width: 10px; flex: none; }
+.tool-group .status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-ok); }
+.tool-group .status.running { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.tool-group .status.error { background: var(--tk-danger); }
+.tool-group .group-body, .tool-group > .tool { padding-left: 18px; }
+.tool-group .group-body { display: flex; flex-direction: column; gap: 4px; }
 @keyframes pulse { to { opacity: 0.3; } }
+.local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
+.local .command { font-family: var(--tk-font-mono); font-size: 12px; color: var(--tk-text-muted); margin-bottom: 2px; }
+.queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: 12.5px; color: var(--tk-text-muted); }
+.queued { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.queued .label { flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
+.queued-actions { display: flex; gap: 12px; }
+.queue .link { border: 0; padding: 0; background: none; color: var(--tk-text-muted); font-size: inherit; text-decoration: underline; }
+.queue .link:hover { color: var(--tk-accent); }
+.queue-button { margin-left: auto; }
+.queue-button + .round { margin-left: 0; }
 .bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.assistant { overflow-wrap: anywhere; }
 .meta { margin-top: 4px; font-size: 12px; color: var(--tk-text-muted); }
+/* The icon, not its button, lines up with the reply's left edge. */
+.msg.assistant .meta { display: flex; align-items: center; gap: 4px; margin-left: -5px; }
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }
 .thinking { color: var(--tk-text-muted); font-style: italic; }
-.composer { padding: 0 12px 12px; }
+.composer { position: relative; padding: 0 12px 12px; }
 .box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: 14px; }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
 /* Two lines, growing with the text where the webview supports `field-sizing`. */
 textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; border: 0; outline: none; padding: 2px 2px 0; }
-.row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* In a narrow card the pickers wrap onto more lines, and Send stays at the right. */
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .spacer { flex: 1; }
-.round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-send-bg); color: var(--tk-send-text); }
+.round { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-send-bg); color: var(--tk-send-text); }
 .round:hover:not(:disabled) { background: var(--tk-send-bg-hover); }
 .round:disabled { background: var(--tk-surface-2); color: var(--tk-text-muted); }
 </style>

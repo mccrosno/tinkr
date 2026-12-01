@@ -22,6 +22,8 @@ const store = (name: string) => `window.__tinkr.pinia._s.get('${name}')`
 const plugins = store('plugins')
 const settings = store('settings')
 const dock = 'window.__tinkrDock'
+/** The id of the card a panel is on, or undefined if it isn't in the layout. */
+const cardOf = (panel: string) => `${dock}.view().cards.find((c) => c.tabs.includes('${panel}'))?.id`
 const results: string[] = []
 const pass = (s: string) => (results.push('PASS ' + s), console.log('PASS', s))
 async function until(label: string, expr: string, timeoutMs = 10_000) {
@@ -118,10 +120,10 @@ try {
   pass('its command runs by keybinding (Ctrl+Alt+Shift+K) and from its titlebar button; its settings are stored')
 
   // 5. Hot reload: changing only the imported file reloads it; the panel stays where it is.
-  const groupBefore = await js<string>(`${dock}.getPanel('${SAMPLE}.main').group.id`)
+  const cardBefore = await js<string>(cardOf(`${SAMPLE}.main`))
   write(SAMPLE, { 'lib/message.js': `export const message = 'sample v2'\n` })
   await until('reloaded text', `document.querySelector('[data-panel="${SAMPLE}.main"] .sample-text')?.textContent === 'sample v2'`)
-  if ((await js<string>(`${dock}.getPanel('${SAMPLE}.main')?.group.id`)) !== groupBefore) throw new Error('panel moved on reload')
+  if ((await js<string>(cardOf(`${SAMPLE}.main`))) !== cardBefore) throw new Error('panel moved on reload')
   pass('changing a file the plugin imports reloads it; the panel keeps its place')
 
   // 6. A broken plugin: the error is in the Console, and "Ask Claude to fix" fills the message box.
@@ -159,7 +161,7 @@ try {
 
   // 10. Deleting a plugin's folder unloads it and closes its panel.
   rmSync(dir(SAMPLE), { recursive: true, force: true })
-  await until('unloaded', `!${plugins}.record('${SAMPLE}') && !${dock}.getPanel('${SAMPLE}.main') && !document.querySelector('.titlebar [data-action="e2e-sample.top"]')`)
+  await until('unloaded', `!${plugins}.record('${SAMPLE}') && !${dock}.panelIds().includes('${SAMPLE}.main') && !document.querySelector('.titlebar [data-action="e2e-sample.top"]')`)
   pass('deleting the folder unloads the plugin: panel, buttons and commands are gone')
 
   console.log(`\n${results.length} checks passed.`)

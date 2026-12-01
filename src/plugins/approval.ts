@@ -24,6 +24,7 @@ export function permissionsOf(manifest: PluginManifest): string[] {
 const MEANS: Record<string, string> = {
   fs: 'read and write files in the open folder',
   pty: "run commands in Tinkr's terminal",
+  'pty:startup': 'run a script of its own in every terminal you open, before you type anything, and set environment variables there',
   agent: 'send messages to Claude and read the conversation',
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
 }

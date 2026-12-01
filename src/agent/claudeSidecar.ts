@@ -3,11 +3,12 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type ChatMode, type ChatSummary, type HistoryItem, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type ChatMode, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentProvider, Answers, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' }>
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'commandList' | 'usageReport' | 'sideAnswer' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'commandList', 'usageReport', 'sideAnswer'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -27,6 +28,12 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'turnFinished':
     case 'toolUse':
     case 'toolResult':
+    case 'backgroundTasks':
+    case 'artifact':
+    case 'task':
+    case 'subagentStep':
+    case 'thinkingDelta':
+    case 'thinkingTokens':
     case 'fileWillChange':
     case 'fileChanged':
     case 'permissionRequest':
@@ -39,6 +46,9 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'chatList':
     case 'chatHistory':
     case 'requestDone':
+    case 'commandList':
+    case 'usageReport':
+    case 'sideAnswer':
       return null // answers to requests; the provider resolves them (see `ask`)
   }
 }
@@ -70,7 +80,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async connect() {
     await listen<string>('sidecar://line', ({ payload }) => {
       const e = parseLine<SidecarEvent>(payload)
-      if (e && (e.type === 'chatList' || e.type === 'chatHistory' || e.type === 'requestDone')) return this.settle(e)
+      if (e && REPLY_TYPES.has(e.type)) return this.settle(e as Reply)
       const mapped = e ? toAgentEvent(e) : { type: 'log' as const, message: `unreadable sidecar line: ${payload}` }
       if (mapped) this.dispatch(mapped)
     })
@@ -147,6 +157,26 @@ export class ClaudeSidecarProvider implements AgentProvider {
     await this.ask({ type: 'deleteChat', sessionId, cwd })
   }
 
+  async listCommands(cwd?: string): Promise<SlashCommandInfo[]> {
+    const r = await this.ask({ type: 'listCommands', cwd })
+    return r.type === 'commandList' ? r.commands : []
+  }
+
+  async getUsage(cwd?: string): Promise<UsageReport> {
+    const r = await this.ask({ type: 'getUsage', cwd })
+    if (r.type !== 'usageReport') throw new Error('the agent sent no usage report')
+    return r.report
+  }
+
+  async sideQuestion(text: string, sessionId: string | null, options: { cwd?: string; model?: string } = {}) {
+    const r = await this.ask({ type: 'sideQuestion', text, sessionId, ...options })
+    return r.type === 'sideAnswer' ? r.text : ''
+  }
+
+  stopTask(turnId: string, taskId: string) {
+    return this.request({ type: 'stopTask', turnId, taskId })
+  }
+
   abort(turnId: string) {
     return this.request({ type: 'abort', turnId })
   }
@@ -159,8 +189,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'permissionResponse', requestId, decision, answers })
   }
 
-  respondToPluginRequest(requestId: string, { text, isError }: { text: string; isError: boolean }) {
-    return this.request({ type: 'pluginResponse', requestId, text, isError })
+  respondToPluginRequest(requestId: string, { text, isError, image }: { text: string; isError: boolean; image?: ReportImage }) {
+    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}) })
   }
 
   async restart() {

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 8
+export const PROTOCOL_VERSION = 10
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -22,8 +22,8 @@ export type SidecarRequest =
    * (edits are only reviewable inside a project or the plugins folder). `model` and
    * `effort` omitted = Claude Code's defaults.
    * `pluginsDir` is Tinkr's plugins folder. With it, Claude can write plugins: it may
-   * read the folder, edit it (after asking the user), and use the plugin tools (see
-   * `pluginRequest`). `mode` omitted = manual ("default").
+   * read the folder, edit it (after asking the user), and use Tinkr's own tools, for
+   * plugins and settings (see `pluginRequest`). `mode` omitted = manual ("default").
    * `autoPluginEdits` is the user's setting that lets auto mode change plugin files
    * without asking; omitted = every plugin edit is asked about.
    */
@@ -40,6 +40,8 @@ export type SidecarRequest =
       mode?: ChatMode
       autoPluginEdits?: boolean
     }
+  /** Stop one background task or sub-agent of a running turn. Its `task` event follows. */
+  | { type: 'stopTask'; turnId: string; taskId: string }
   /** Change a running turn's permission mode. Answered with `modeChanged`. */
   | { type: 'setMode'; turnId: string; mode: ChatMode }
   /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). */
@@ -51,9 +53,10 @@ export type SidecarRequest =
   | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers }
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
-   * `isError` says the plugin isn't working.
+   * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
+   * (the `screenshot` tool).
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -66,6 +69,95 @@ export type SidecarRequest =
   | { type: 'loadChat'; requestId: string; sessionId: string; cwd?: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
   | { type: 'deleteChat'; requestId: string; sessionId: string; cwd?: string }
+  /**
+   * The slash commands Claude Code offers in a folder: its skills, and its own commands that
+   * work outside a terminal. Answered with `commandList`.
+   */
+  | { type: 'listCommands'; requestId: string; cwd?: string }
+  /** What `/usage` shows: this account's plan limits. Answered with `usageReport`. */
+  | { type: 'getUsage'; requestId: string; cwd?: string }
+  /**
+   * A quick question about a chat (`/btw`): answered from a copy of it, so it isn't added
+   * to the chat and doesn't wait for a running turn. Answered with `sideAnswer`.
+   */
+  | { type: 'sideQuestion'; requestId: string; text: string; sessionId: string | null; cwd?: string; model?: string }
+
+/** One of Claude Code's slash commands (a skill, or a command of its own that works here). */
+export interface SlashCommandInfo {
+  /** Without the leading slash. */
+  name: string
+  description: string
+  /** What follows the name, e.g. "<file>"; empty if it takes nothing. */
+  argumentHint: string
+  aliases: string[]
+}
+
+/** A background task or sub-agent of a turn. */
+export interface TaskInfo {
+  id: string
+  /** The `toolUse` that started it; the key of its `subagentStep`s. */
+  toolUseId?: string
+  /** "local_agent" (a sub-agent), "local_bash" (a background command), or something else Claude Code adds. */
+  kind: string
+  /** For a sub-agent: its type, e.g. "Explore". */
+  agentType?: string
+  description: string
+  /** What it was asked to do (a sub-agent's prompt). */
+  prompt?: string
+  status: 'running' | 'paused' | 'completed' | 'failed' | 'stopped'
+  /** False while Claude is waiting for it; true once it runs on its own. */
+  background: boolean
+  /** The sub-agent that started it, if any. */
+  parentTaskId?: string
+  /** Milliseconds since the epoch. */
+  startedAt: number
+  endedAt?: number
+  tokens?: number
+  toolUses?: number
+  /** The latest tool it used. */
+  lastTool?: string
+  /** A one-line status, or how it ended. */
+  summary?: string
+  error?: string
+}
+
+/** A change to one step of a sub-agent's work: sent when it starts and again when it ends. */
+export interface StepUpdate {
+  id: string
+  kind?: 'tool' | 'text'
+  /** The tool's name. */
+  name?: string
+  /** A tool's target, or the text a sub-agent wrote. */
+  summary?: string
+  status?: 'running' | 'done' | 'error'
+}
+
+/** The plan limits `/usage` shows. A window's `used` is a percentage, 0 to 100. */
+export interface UsageReport {
+  /** "pro", "max", ...; null when signed in with an API key. */
+  plan: string | null
+  /** False for an API key or a cloud provider: there are no plan limits to show. */
+  limitsAvailable: boolean
+  windows: { label: string; used: number | null; resetsAt: string | null }[]
+  /** Extra usage (credits), when the plan has it on. */
+  extra?: { used: number | null; limit: number | null; currency?: string }
+}
+
+/** A picture in an answer to a tool call. */
+export interface ReportImage {
+  /** "image/png". */
+  mediaType: string
+  /** The bytes, base64-encoded. */
+  data: string
+}
+
+/**
+ * Something Claude shows the user in the chat, outside its text: a picture (a screenshot, or
+ * an image file in the project) or a small web page, drawn in a sandbox with no access to Tinkr.
+ */
+export type Artifact =
+  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'html'; title: string; html: string }
 
 /** How much thinking Claude does (the API's effort levels). */
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -143,15 +235,50 @@ export interface QuestionOption {
 export type Answers = Record<string, string>
 
 /**
- * What Claude's plugin tools ask the app to do. "reload": load a plugin afresh and
+ * What Tinkr's own tools ask the app to do. "reload": load a plugin afresh and
  * report. "status": just report. "inspect": describe what's on screen, without any of
  * its text: inside one `part` (narrowed to a `panel`), and/or what the plugin `name`
  * has put in the window. With none of the three, an overview of the named parts.
+ * "listPlugins": every plugin and its state. "listSettings": Tinkr's settings, or with
+ * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
+ * default). "setPluginEnabled": turn a plugin on or off. The sidecar has asked the user,
+ * where needed, before a change is sent.
  */
 export type PluginAsk =
   | { action: 'reload'; name: string }
   | { action: 'status'; name: string }
   | { action: 'inspect'; name?: string; part?: string; panel?: string }
+  | { action: 'listPlugins' }
+  /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
+  | { action: 'screenshot'; panel?: string }
+  | { action: 'listSettings'; name?: string }
+  | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
+  | { action: 'setPluginEnabled'; name: string; enabled: boolean }
+
+/** What a setting can be set to. A list is for settings such as the pinned panels. */
+export type SettingValue = string | number | boolean | string[] | null
+
+/**
+ * Tinkr settings that widen what Claude or plugins may do. The user is asked before
+ * Claude changes one, in every mode.
+ */
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode']
+
+/** Set on a permission request to change a setting or turn a plugin on or off. */
+export interface AppChange {
+  /** Finishes "Claude wants to ...", e.g. "turn on the plugin notes". */
+  verb: string
+  /** Only this one change can be allowed: there's no "for this chat". */
+  once: boolean
+  /** Why it deserves a look, shown under the change. */
+  note?: string
+  /**
+   * Asked about in auto mode too, though "for this chat" is offered (what the screenshot
+   * tool does: a picture can show anything on screen). `allowHint` says what that covers.
+   */
+  askInAuto?: boolean
+  allowHint?: string
+}
 
 /** A model the user can pick (from Claude Code's list, so it follows the user's plan). */
 export interface ModelOption {
@@ -189,6 +316,8 @@ export type HistoryItem =
   | { kind: 'user'; text: string; attachments: AttachmentPreview[] }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; toolUseId: string; name: string; summary: string; isError: boolean }
+  /** A card Claude showed (kept by Tinkr; Claude Code's transcript doesn't have it), after the tool call that made it. */
+  | { kind: 'artifact'; artifact: Artifact }
 
 export type SidecarEvent =
   /** First line the sidecar writes. */
@@ -208,6 +337,22 @@ export type SidecarEvent =
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
   /**
+   * How many background tasks (agents, commands run in the background) Claude has going.
+   * Claude may have finished writing while they run; the turn stays open until they're
+   * done and Claude has answered again. Sent when the number changes; 0 = none.
+   */
+  | { type: 'backgroundTasks'; turnId: string; count: number }
+  /** A task or sub-agent started, made progress or ended: its whole state, to replace what the app has. */
+  | { type: 'task'; turnId: string; task: TaskInfo }
+  /** A step of a sub-agent's work (see `TaskInfo.toolUseId`). */
+  | { type: 'subagentStep'; turnId: string; toolUseId: string; step: StepUpdate }
+  /** Claude shows the user something in the chat (see `Artifact`). */
+  | { type: 'artifact'; turnId: string; artifact: Artifact }
+  /** Claude's own thinking, as it streams (what Claude Code lets out of it; may be empty). */
+  | { type: 'thinkingDelta'; turnId: string; text: string }
+  /** About how many tokens Claude has thought so far in this step. */
+  | { type: 'thinkingTokens'; turnId: string; tokens: number }
+  /**
    * A file-editing tool is about to change `path` (absolute). `before` is its current
    * text, or null if the file doesn't exist yet. Sent before the change is applied, so
    * the UI can keep it as the baseline for review. Files Tinkr can't diff (over 2 MB,
@@ -220,12 +365,12 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; plan?: string; questions?: Question[] }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**
-   * Claude used one of its plugin tools. Plugins run in the app, not the sidecar, so
-   * the app does the work and answers with `pluginResponse`.
+   * Claude used one of Tinkr's tools. Plugins and settings live in the app, not the
+   * sidecar, so the app does the work and answers with `pluginResponse`.
    */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
   | {
@@ -241,6 +386,9 @@ export type SidecarEvent =
   /** Answers to the history requests (see `listChats` and friends). */
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }
   | { type: 'chatHistory'; requestId: string; items: HistoryItem[] }
+  | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
+  | { type: 'usageReport'; requestId: string; report: UsageReport }
+  | { type: 'sideAnswer'; requestId: string; text: string }
   /** A history request finished; `error` is set if it failed. */
   | { type: 'requestDone'; requestId: string; error?: string }
   /** A problem not tied to a turn, e.g. a malformed request. */

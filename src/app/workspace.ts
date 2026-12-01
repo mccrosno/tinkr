@@ -69,7 +69,6 @@ export async function closeFolder() {
 export async function openChatIn(folder: string | null, sessionId: string) {
   const chat = useChat()
   const ws = useWorkspace()
-  if (chat.busy) return
   if (folder === null) await closeFolder()
   else await openFolder(folder, { showFiles: false })
   const arrived = folder === null ? ws.root === null : !!ws.root && samePath(ws.root, folder)

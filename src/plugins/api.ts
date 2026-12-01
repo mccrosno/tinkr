@@ -25,8 +25,13 @@ export interface Disposable {
 export type Permission =
   /** Read and write files in the open project folder (`api.workspace` file access). */
   | 'fs'
-  /** Run commands in Tinkr's terminal (`api.terminal`). */
+  /** Run commands in Tinkr's terminal (`api.terminal`, except `registerStartup`). */
   | 'pty'
+  /**
+   * Run a script in every new terminal and set its environment variables
+   * (`api.terminal.registerStartup`). Since 0.4.0.
+   */
+  | 'pty:startup'
   /** Talk to Claude: send messages, add references, read the conversation (`api.agent`). */
   | 'agent'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
@@ -51,8 +56,9 @@ export interface PluginManifest {
   main?: string
   /**
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
-   * need; `ui.modify` and `overlay.grab` need "0.3.0"). An older Tinkr that knows this
-   * field says so instead of running the plugin.
+   * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
+   * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"). An older
+   * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
   /** Theme files (JSON, see `ThemeFile`), relative to the folder. Loaded without any code. */
@@ -138,6 +144,31 @@ export interface CommandDefinition {
   run(...args: unknown[]): unknown
 }
 
+/** What a slash command's `run` can do besides its own work. */
+export interface SlashContext {
+  /** Show text (Markdown) in the chat as the command's output. It is never sent to Claude. */
+  reply(markdown: string): void
+}
+
+/**
+ * A command typed in the message box as "/name arguments". Give it `run` to do something in
+ * the app (the way /model and /usage do, with no call to Claude), or `prompt` to turn what
+ * was typed into a message for Claude (a skill-like command; needs the "agent" permission).
+ * Exactly one of the two. A returned string from `run` is shown like `ctx.reply`.
+ */
+export interface SlashCommandDefinition {
+  /** Without the slash: letters, digits and `_ - . :`. Must not be taken by another command. */
+  name: string
+  /** Shown in the list that opens when "/" is typed. */
+  description?: string
+  /** What follows the name, e.g. "<question>". Shown in the list. */
+  argumentHint?: string
+  /** Other names for the same command. */
+  aliases?: string[]
+  run?(args: string, ctx: SlashContext): unknown
+  prompt?(args: string): string
+}
+
 /**
  * Where an action's button appears.
  * - "titlebar": an icon button in the title bar, beside the layout menu.
@@ -213,6 +244,14 @@ export type PartName =
   | 'chat.send'
   | 'chat.stop'
   | 'chat.working'
+  | 'chat.toolGroup'
+  | 'chat.queue'
+  | 'viewer'
+  | 'viewer.content'
+  | 'chat.artifact'
+  | 'chat.slashMenu'
+  | 'chat.local'
+  | 'tasks'
   | 'chat.permission'
   | 'chat.changes'
   | 'chat.list'
@@ -246,9 +285,25 @@ export interface TokenOverride extends Disposable {
   set(tokens: Record<string, string>): void
 }
 
+/** A theme a plugin added. `dispose` removes it (unloading the plugin does too). */
+export interface ThemeHandle extends Disposable {
+  /**
+   * Replace the theme, keeping the same `id`: if it's in use, the window changes to the
+   * new one without showing another theme in between. Since 0.4.0.
+   */
+  set(theme: ThemeDefinition): void
+}
+
 export interface ThemesApi {
   /** Add a theme to the Appearance panel. Its `background.image` may be a path inside the plugin's folder. */
-  register(theme: ThemeDefinition): Disposable
+  register(theme: ThemeDefinition): ThemeHandle
+  /**
+   * The id of the theme in use: "system", or "<plugin>.<id>" ("<id>" for a built-in one).
+   * It's "system" while the chosen theme isn't registered. At startup other plugins may
+   * not have added theirs yet; `onDidChange` is called once the look is applied.
+   * Since 0.4.0.
+   */
+  current(): string
   /**
    * Change design tokens on top of whatever theme is on ({ "accent": "#0ff" }), without
    * adding a theme. Use this, not `:root {}` in a stylesheet: the theme sets its tokens
@@ -384,6 +439,30 @@ export interface Modification extends Disposable {
 /** A place inside Tinkr where a plugin can add content that takes up room. */
 export type SlotName = 'chat.aboveComposer'
 
+/** What `ui.showViewer` takes. */
+export interface ViewerOptions {
+  /** Shown above the content. Default "Viewer". */
+  title?: string
+  /** Smaller text beside the title. */
+  note?: string
+  /**
+   * "fill" (default): `el` is the whole area, for a graph, a page or a canvas that scales
+   * with it. "fit": `el` is as big as what's in it, centered, never bigger than the area.
+   * The area follows the window's size: use `ResizeObserver` if you draw at a fixed size.
+   */
+  size?: 'fill' | 'fit'
+  /** Draw into `el`. Return a function to tidy up when the viewer closes or is replaced. */
+  mount(el: HTMLElement, viewer: Viewer): void | (() => void)
+}
+
+/** A viewer a plugin opened. `dispose` is the same as `close`. */
+export interface Viewer extends Disposable {
+  /** Close it. Does nothing once it has closed or been replaced. */
+  close(): void
+  /** It closed: the user closed it, you did, another viewer replaced it, or the plugin unloaded. */
+  onDidClose(listener: () => void): Disposable
+}
+
 /** Needs the "ui" permission. */
 export interface UiApi {
   /** Every element matching now, on screen or not. */
@@ -416,6 +495,25 @@ export interface UiApi {
    * if that area is rebuilt; return a cleanup function.
    */
   mount(slot: SlotName, mount: (el: HTMLElement) => void | (() => void)): Disposable
+  /**
+   * Open a floating viewer over the panels (not the title bar): a frame with a title and
+   * a Close button that you fill with anything you can draw, like a panel that floats. Use
+   * it to show something bigger than its place allows, such as a panel's graph. Nothing
+   * about the content is limited: `mount` gets an element and draws into it, as a panel
+   * does. The user closes it with Escape, a click on the empty space around the content
+   * or the button; you can close it too (`close`), and `onDidClose` says when it closed
+   * whichever way. One viewer is open at a time: opening another closes this one. Unloading
+   * the plugin closes its viewer. Since 0.4.0.
+   */
+  showViewer(options: ViewerOptions): Viewer
+  /**
+   * `showViewer` for one picture: as large as fits, proportions kept. `src` must be a
+   * `data:image/...;base64,` or `blob:` URL (png, jpeg, gif, webp or svg): files and web
+   * addresses aren't loaded, so showing a picture can't send anything anywhere. Throws
+   * for a source that isn't allowed. For a canvas: `{ src: canvas.toDataURL('image/png') }`.
+   * Since 0.4.0.
+   */
+  showImage(image: { src: string; title?: string; note?: string }): Viewer
 }
 
 /** What Claude is doing. `tool` is the tool's name ("Bash", "Edit") while one runs. */
@@ -528,7 +626,7 @@ export interface EditorApi {
 
 /** Needs the "agent" permission. */
 export interface AgentApi {
-  /** Send a message to Claude in the current chat, as if typed. False if it couldn't be sent (busy, not ready). */
+  /** Send a message to Claude in the current chat, as if typed. If Claude is busy it is queued for the next turn. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
   setDraft(text: string): void
@@ -540,12 +638,86 @@ export interface AgentApi {
   onDidReceive(listener: (event: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
 }
 
-/** Needs the "pty" permission. */
-export interface TerminalApi {
-  /** Open a new terminal tab in the project folder and show the terminal. */
-  create(): Promise<void>
-  /** Type text into the terminal in front (add "\r" to press Enter). */
+/** One terminal tab. */
+export interface TerminalHandle {
+  readonly id: number
+  /** The folder its shell started in. */
+  readonly cwd: string
+  /** The shell's short name, e.g. "pwsh", "powershell" or "zsh". */
+  readonly shell: string
+  /** Type into this terminal, whether or not it's in front. Rejects once it's closed or its shell has exited. */
   sendText(text: string): Promise<void>
+}
+
+/** What new terminals start with. */
+export interface TerminalStartup {
+  /**
+   * A .ps1 file in the plugin's folder, run by PowerShell ("pwsh" or Windows
+   * PowerShell) after the user's profile and before the first prompt. Other shells
+   * ignore it. It runs in a scope of its own: define `function global:name` to leave
+   * something behind. It delays the prompt, so keep it quick, and Windows PowerShell
+   * needs an execution policy that allows scripts (Tinkr doesn't change or bypass it;
+   * the terminal shows a warning instead).
+   */
+  powershell?: string
+  /**
+   * Environment variables for new shells, of every kind. Tinkr's own (`TERM`,
+   * `COLORTERM`, `TERM_PROGRAM`) can't be replaced. Where two plugins set one name, the
+   * later plugin name wins.
+   */
+  env?: Record<string, string>
+}
+
+/**
+ * Tinkr's terminal. Needs the "pty" permission, except `registerStartup`, which needs
+ * "pty:startup". Shells in it have `TERM_PROGRAM=tinkr` set, so a script or shell
+ * profile can tell it's running inside Tinkr.
+ */
+export interface TerminalApi {
+  /**
+   * Open a new terminal tab in the project folder and show the terminal. Resolves once
+   * its shell has started (since 0.4.0); rejects if it couldn't, or was closed first.
+   */
+  create(): Promise<TerminalHandle>
+  /**
+   * Type text into the terminal in front (add "\r" to press Enter). If its shell is
+   * still starting, the text is sent once it has. To type into one particular terminal,
+   * use its handle: the user may switch tabs.
+   */
+  sendText(text: string): Promise<void>
+  /** A terminal's shell started, however the terminal was opened. Since 0.4.0. */
+  onDidStart(listener: (terminal: TerminalHandle) => void): Disposable
+  /**
+   * Apply to every terminal opened from now on, until disposed (unloading the plugin
+   * does that). Terminals already open aren't affected. Since 0.4.0.
+   */
+  registerStartup(startup: TerminalStartup): Disposable
+}
+
+/** Where a plugin is: "paused" = off because Tinkr is in safe mode. */
+export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval' | 'paused'
+
+/** Another plugin (or this one), as `api.plugins` shows it. */
+export interface PluginInfo {
+  name: string
+  /** `displayName`, or the name. */
+  displayName: string
+  version?: string
+  description?: string
+  /** Part of Tinkr. */
+  builtIn: boolean
+  state: PluginState
+}
+
+/**
+ * Which plugins there are. Read only: turning plugins on and off, and changing settings
+ * and the theme, are the user's (and, with their OK, Claude's). No permission needed.
+ * Since 0.4.0.
+ */
+export interface PluginsApi {
+  list(): PluginInfo[]
+  /** A plugin was added or removed, or one's state or description changed. */
+  onDidChange(listener: () => void): Disposable
 }
 
 /** What a finished program left behind. */
@@ -588,8 +760,13 @@ export interface LayoutApi {
   hide(panelId: string): void
   toggle(panelId: string): void
   /**
-   * Add a layout preset to the Layout menu. `layout` is a dockview layout (JSON); get
-   * one by arranging panels and running the "Copy layout as JSON" command.
+   * Add a layout preset to the Layout menu. `layout` is a Tinkr layout (JSON): write it
+   * by hand, or arrange panels and run the "Layout: copy as JSON" command.
+   * `{ tinkrLayout: 1, root }`, where `root` is a card, `{ tabs: [panelId, ...] }`, or a
+   * row of them, `{ direction: "row" | "column", children: [...] }`. A card or row may
+   * have `px` (a fixed length along its row) or `weight` (its part of the room left,
+   * default 1), and a card `front` (the tab showing) and `hidden`. Panels that aren't
+   * registered are left out. Layouts saved by Tinkr 0.4 and older still load.
    */
   registerPreset(preset: { id: string; name: string; layout: unknown }): Disposable
 }
@@ -634,6 +811,13 @@ export interface TinkrApi {
     url(path: string): string
   }
   panels: { register(panel: PanelDefinition): Disposable }
+  /**
+   * Slash commands for the message box. Every panel is also a command that opens it, and
+   * Claude Code's own skills and commands are listed too, without any code from a plugin.
+   * A plugin can't offer a Claude Code skill itself: put a SKILL.md in a skills folder
+   * Claude Code reads. `prompt` commands throw unless plugin.json lists "agent".
+   */
+  slashCommands: { register(command: SlashCommandDefinition): Disposable }
   commands: {
     register(command: CommandDefinition): Disposable
     /** Run any command by its full id (e.g. "workspace.openFolder", "notes.refresh"). */
@@ -650,8 +834,9 @@ export interface TinkrApi {
   editor: EditorApi
   /** Throws unless plugin.json lists "agent" in `permissions`. */
   agent: AgentApi
-  /** Throws unless plugin.json lists "pty" in `permissions`. */
+  /** Throws unless plugin.json lists "pty" (or, for `registerStartup`, "pty:startup"). */
   terminal: TerminalApi
+  plugins: PluginsApi
   /** `run` rejects unless plugin.json lists "run:<program>" in `permissions`. */
   programs: ProgramsApi
   settings: SettingsApi

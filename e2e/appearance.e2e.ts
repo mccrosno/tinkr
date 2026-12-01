@@ -58,7 +58,7 @@ try {
   await js(`${card('dusk')}.click()`)
   await until('dusk', `!!document.querySelector('[data-testid=background]') && ${root}.classList.contains('tk-glass')`)
   if (!(await cssVar('--tk-bg')).startsWith('color-mix(')) throw new Error('panels not see-through')
-  const blur = await js<string>(`getComputedStyle(document.querySelector('.dv-groupview')).backdropFilter`)
+  const blur = await js<string>(`getComputedStyle(document.querySelector('.tk-card')).backdropFilter`)
   if (!blur.includes('blur(18px)')) throw new Error('no blur on panels: ' + blur)
   const popup = await cssVar('--tk-popup')
   if (popup.includes('color-mix')) throw new Error('popups should stay opaque')

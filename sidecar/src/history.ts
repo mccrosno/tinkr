@@ -5,6 +5,7 @@
 
 import { deleteSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AttachmentPreview, ChatSummary, HistoryItem } from '../../shared/protocol'
+import { defaultArtifactsDir, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
 import { resolve } from 'node:path'
 import { describeTool } from './tools'
 
@@ -49,6 +50,7 @@ function isBookkeeping(text: string) {
   const t = text.trimStart()
   return (
     t.startsWith('[Request interrupted by user') ||
+    t.startsWith('<task-notification>') || // background work finishing: Claude Code tells Claude, the user didn't write it
     t.startsWith('<command-name>') ||
     t.startsWith('<command-message>') ||
     t.startsWith('<local-command-') ||
@@ -98,12 +100,14 @@ function previewOf(block: Block, index: number): AttachmentPreview | null {
  * Claude's text, and its tool calls with whether they failed. Sub-agent messages and
  * thinking are left out, as they are in a live chat.
  */
-export function toHistory(messages: SessionMessage[], cwd?: string): HistoryItem[] {
+export function toHistory(messages: SessionMessage[], cwd?: string, cards: StoredArtifact[] = []): HistoryItem[] {
   const items: HistoryItem[] = []
   const tools = new Map<string, Extract<HistoryItem, { kind: 'tool' }>>()
 
   for (const m of messages) {
     if (m.parent_tool_use_id !== null) continue // a sub-agent's work
+    // Claude Code's own filler ("No response requested.") after an interrupted turn.
+    if ((m.message as { model?: unknown } | null)?.model === '<synthetic>') continue
     const blocks = blocksOf(m.message)
 
     if (m.type === 'user') {
@@ -135,7 +139,20 @@ export function toHistory(messages: SessionMessage[], cwd?: string): HistoryItem
       }
     }
   }
-  return items
+  return withCards(items, cards)
+}
+
+/**
+ * Put the cards Claude showed back: each right after the tool call that made it. A card
+ * whose tool call isn't in the transcript (or was never known) goes at the end.
+ */
+function withCards(items: HistoryItem[], cards: StoredArtifact[]): HistoryItem[] {
+  if (!cards.length) return items
+  const toolIds = new Set(items.flatMap((i) => (i.kind === 'tool' ? [i.toolUseId] : [])))
+  const after = (id: string) => cards.filter((c) => c.after === id).map((c): HistoryItem => ({ kind: 'artifact', artifact: c.artifact }))
+  const out = items.flatMap((item) => (item.kind === 'tool' ? [item, ...after(item.toolUseId)] : [item]))
+  for (const c of cards) if (c.after === null || !toolIds.has(c.after)) out.push({ kind: 'artifact', artifact: c.artifact })
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -160,8 +177,9 @@ export async function listChats(dir: string | null, home: string): Promise<ChatS
     .map((s) => toSummary(s, folderOf(s)))
 }
 
-export async function loadChat(sessionId: string, dir: string, project?: string): Promise<HistoryItem[]> {
-  return toHistory(await getSessionMessages(sessionId, { dir }), project)
+export async function loadChat(sessionId: string, dir: string, project?: string, artifactsDir: string = defaultArtifactsDir()): Promise<HistoryItem[]> {
+  const [messages, cards] = await Promise.all([getSessionMessages(sessionId, { dir }), readArtifacts(artifactsDir, sessionId)])
+  return toHistory(messages, project, cards)
 }
 
 export async function renameChat(sessionId: string, title: string, dir: string) {
@@ -170,6 +188,7 @@ export async function renameChat(sessionId: string, title: string, dir: string) 
   await renameSession(sessionId, t, { dir })
 }
 
-export async function deleteChat(sessionId: string, dir: string) {
+export async function deleteChat(sessionId: string, dir: string, artifactsDir: string = defaultArtifactsDir()) {
   await deleteSession(sessionId, { dir })
+  await removeArtifacts(artifactsDir, sessionId)
 }

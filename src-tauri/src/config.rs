@@ -1,5 +1,5 @@
-//! Window and config (SPEC.md Rust core module 1): Tinkr's settings file and
-//! opening a project folder.
+//! Window and config (SPEC.md Rust core module 1): Tinkr's settings file,
+//! opening a project folder, and taking a picture of Tinkr's own window.
 //!
 //! The webview reads and writes files through Tauri's fs plugin, which only allows
 //! paths inside its *scope*. Opening a project adds that folder to the scope, so the
@@ -88,4 +88,115 @@ pub fn close_project(app: AppHandle) -> Result<(), String> {
     let mut config = load(&app);
     config.last_project = None;
     save(&app, &config)
+}
+
+/// Where the page (the window's inside, without the frame) is on the screen, in physical
+/// pixels. The numbers can be negative: a monitor to the left of or above the main one
+/// has an origin below zero.
+#[derive(Clone, Copy)]
+struct ScreenRect {
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+}
+
+/// A picture of Tinkr's own window, as PNG bytes, for Claude's `screenshot` tool and the
+/// chat's image cards. It captures the real pixels (blur, see-through panels and the
+/// theme's background included), which the webview can't draw itself.
+///
+/// The `window` parameter is filled in by Tauri with the window that called the command
+/// (no JavaScript argument). Its position is read here, on the command's own thread,
+/// because the blocking thread below shouldn't talk to the window.
+///
+/// `async` + `spawn_blocking`: capturing takes a second or more, and a command that
+/// blocks would freeze the window. `spawn_blocking` runs the closure on a thread meant
+/// for slow work, and `.await` waits for it without holding up anything else.
+///
+/// `tauri::ipc::Response` sends the bytes to JavaScript as they are (an `ArrayBuffer`),
+/// instead of as a JSON list of numbers, which would be several times bigger.
+#[tauri::command]
+pub async fn capture_window(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    if window.is_minimized().map_err(|e| e.to_string())? || !window.is_visible().map_err(|e| e.to_string())? {
+        return Err("Tinkr's window is minimized or hidden, so there is nothing to capture.".into());
+    }
+    // `inner_*` is the page itself, so the picture lines up with what the page measures.
+    // `?` returns early with the error as text if Tauri can't say.
+    let pos = window.inner_position().map_err(|e| e.to_string())?;
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let rect = ScreenRect { x: pos.x, y: pos.y, w: size.width, h: size.height };
+    // The second `?` passes on an error from the capture itself; the first turns a failed
+    // thread (`JoinError`) into our `String` error.
+    let png = tauri::async_runtime::spawn_blocking(move || capture_screen_rect(rect))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(png))
+}
+
+/// Encode a picture as PNG in memory. `Cursor` lets a `Vec<u8>` be written to like a file.
+#[cfg(any(windows, target_os = "macos"))]
+fn encode_png(image: &xcap::image::RgbaImage) -> Result<Vec<u8>, String> {
+    use std::io::Cursor;
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), xcap::image::ImageFormat::Png)
+        .map_err(|e| format!("couldn't encode the picture: {e}"))?;
+    Ok(png)
+}
+
+/// Windows: capture the monitor the page is on and cut the page out of it.
+///
+/// Not the window itself: xcap leaves out every window of the calling process on purpose
+/// (reading titles of your own windows can deadlock), so inside Tinkr it never lists
+/// Tinkr's window. Capturing the screen doesn't have that rule. The cost: a window that
+/// covers part of Tinkr is in the picture too.
+#[cfg(windows)]
+fn capture_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("couldn't list monitors: {e}"))?;
+    // The monitor under the page's center. Monitor positions are in the same coordinates
+    // as the window's (the virtual desktop, so the second monitor may start at a negative x or y).
+    let (cx, cy) = (i64::from(rect.x) + i64::from(rect.w) / 2, i64::from(rect.y) + i64::from(rect.h) / 2);
+    let monitor = monitors
+        .iter()
+        .find(|m| {
+            let (x, y) = (i64::from(m.x().unwrap_or(0)), i64::from(m.y().unwrap_or(0)));
+            let (w, h) = (i64::from(m.width().unwrap_or(0)), i64::from(m.height().unwrap_or(0)));
+            cx >= x && cx < x + w && cy >= y && cy < y + h
+        })
+        .ok_or("couldn't tell which monitor Tinkr's window is on.")?;
+    let screen = monitor.capture_image().map_err(|e| format!("couldn't capture the screen: {e}"))?;
+
+    // The picture is in physical pixels; if it isn't the monitor's size, scale the window's place to match.
+    let scale = f64::from(screen.width()) / f64::from(monitor.width().unwrap_or(screen.width()).max(1));
+    let left = ((f64::from(rect.x) - f64::from(monitor.x().unwrap_or(0))) * scale).round() as i64;
+    let top = ((f64::from(rect.y) - f64::from(monitor.y().unwrap_or(0))) * scale).round() as i64;
+    // Keep what is on this monitor (a window can reach over onto the next one).
+    let x0 = left.max(0);
+    let y0 = top.max(0);
+    let x1 = (left + (f64::from(rect.w) * scale).round() as i64).min(i64::from(screen.width()));
+    let y1 = (top + (f64::from(rect.h) * scale).round() as i64).min(i64::from(screen.height()));
+    if x1 <= x0 || y1 <= y0 {
+        return Err("Tinkr's window is outside the screen.".into());
+    }
+    let cut = xcap::image::imageops::crop_imm(&screen, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image();
+    encode_png(&cut)
+}
+
+/// macOS: find the window by process id and capture it (xcap lists a process's own windows there).
+#[cfg(target_os = "macos")]
+fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
+    let me = std::process::id();
+    let windows = xcap::Window::all().map_err(|e| format!("couldn't list windows: {e}"))?;
+    let window = windows
+        .iter()
+        .filter(|w| w.pid().ok() == Some(me) && !w.is_minimized().unwrap_or(true))
+        .max_by_key(|w| u64::from(w.width().unwrap_or(0)) * u64::from(w.height().unwrap_or(0)))
+        .ok_or("couldn't find Tinkr's window to capture.")?;
+    let image = window.capture_image().map_err(|e| format!("couldn't capture the window: {e}"))?;
+    encode_png(&image)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
+    Err("Taking a picture of the window isn't supported on this system yet (Windows and macOS only).".into())
 }

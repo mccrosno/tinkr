@@ -6,8 +6,8 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
-import type { PluginEdit, Question } from '../../shared/protocol'
-import { PLUGIN_TOOLS } from './pluginTools'
+import { GUARDED_SETTINGS, type AppChange, type PluginEdit, type Question } from '../../shared/protocol'
+import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -79,9 +79,14 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
       return clip(str('description'))
     case QUESTION_TOOL:
       return clip(toQuestions(i)[0]?.question ?? '')
+    case SCREENSHOT_TOOL:
+      return str('panel') ? `${str('panel')} panel` : "Tinkr's window"
+    case SHOW_TOOL:
+      return clip(str('image_path') || str('html_path') || str('title') || 'a page')
     default:
-      // A plugin tool: the plugin it's about, and for inspect_ui the part looked at.
-      return PLUGIN_TOOLS.has(name) ? clip([str('name'), str('part'), str('panel')].filter(Boolean).join(' ')) : ''
+      if (CHANGE_TOOLS.has(name)) return clip(changeLine(name, i))
+      // A tool that looks: the plugin it's about, and for inspect_ui the part looked at.
+      return PLUGIN_TOOLS.has(name) ? clip([str('name'), str('plugin'), str('part'), str('panel')].filter(Boolean).join(' ')) : ''
   }
 }
 
@@ -137,9 +142,10 @@ export type PolicyDecision =
   | { kind: 'deny'; message: string }
   /**
    * Ask the user in the chat. `pluginEdit` is set for an edit in the plugins folder,
-   * `projectEdit` for one in the open project.
+   * `projectEdit` for one in the open project, `appChange` for a change to a setting or
+   * to whether a plugin is on (see `describeChange`).
    */
-  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true }
+  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true; appChange?: true }
 
 /** Tinkr's own settings file, beside the plugins folder. It records which plugins the user turned on. */
 const settingsFile = (pluginsDir: string) => join(dirname(pluginsDir), 'settings.json')
@@ -161,7 +167,11 @@ export function isClaudeOwnFile(path: string, configDir = process.env.CLAUDE_CON
  * every edit (the `PreToolUse` hook, so no mode or allow rule can get around a "deny"),
  * and when Claude Code asks for permission (`canUseTool`). What gets asked about is
  * up to the mode: manual asks about every edit, auto only when it can't decide.
- * - Tinkr's plugin tools: allow. A new plugin still needs the user's OK to run.
+ * - Tinkr's tools that only look, and reload_plugin: allow. A new plugin still needs
+ *   the user's OK to run.
+ * - Tinkr's tools that change settings or turn plugins on and off: deny while
+ *   planning, otherwise ask. The `PreToolUse` hook lets ordinary changes through in
+ *   auto mode; guarded ones (see `describeChange`) are asked about in every mode.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
  * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
@@ -172,6 +182,12 @@ export function isClaudeOwnFile(path: string, configDir = process.env.CLAUDE_CON
  */
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
   if (PLUGIN_TOOLS.has(toolName)) return { kind: 'allow' }
+  if (toolName === SCREENSHOT_TOOL) return { kind: 'ask', appChange: true } // even while planning: it only looks
+  if (CHANGE_TOOLS.has(toolName)) {
+    return planning
+      ? { kind: 'deny', message: "This chat is in plan mode: don't change settings or plugins until the user approves your plan." }
+      : { kind: 'ask', appChange: true }
+  }
   const target = editTarget(toolName, input)
   if (target === null && !EDIT_TOOLS.has(toolName)) return { kind: 'ask' }
 
@@ -196,6 +212,77 @@ export function decide(toolName: string, input: unknown, project: string | undef
       ? `Tinkr only lets Claude edit files inside the open project folder (${project})${pluginsDir ? ` and the plugins folder (${pluginsDir})` : ''}.`
       : `No project folder is open in Tinkr, so Claude cannot edit files in this chat${pluginsDir ? ` outside the plugins folder (${pluginsDir})` : ''}.`,
   }
+}
+
+/** What a change tool would do, in one line: `appearance.theme → "dusk"`. */
+function changeLine(toolName: string, input: unknown) {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  if (toolName === SCREENSHOT_TOOL) {
+    return `${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
+  }
+  if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
+  const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
+  return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
+}
+
+/** A plugin asking for one of these can run commands, so its settings may end up in one. */
+const runsCommands = (permission: unknown) => typeof permission === 'string' && /^(pty(:startup)?$|run:)/.test(permission)
+
+/** Does the plugin in this folder run commands? True too if that can't be told. */
+async function pluginRunsCommands(name: string, pluginsDir: string | undefined) {
+  // Only a plain folder name: nothing that would read a file elsewhere.
+  if (!pluginsDir || !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) return true
+  try {
+    const manifest = JSON.parse(await readFile(join(pluginsDir, name, 'plugin.json'), 'utf8'))
+    const permissions: unknown = manifest?.permissions
+    return Array.isArray(permissions) && permissions.some(runsCommands)
+  } catch {
+    return true // if in doubt, ask
+  }
+}
+
+export interface ChangeRequest {
+  /** What the permission card says. `once` = it's guarded: asked about in every mode. */
+  appChange: AppChange
+  /** The change in one line. */
+  line: string
+}
+
+/**
+ * How to ask about one of the change tools, and whether the change is guarded. Guarded:
+ * turning a plugin on, the settings in `GUARDED_SETTINGS`, and the settings of a plugin
+ * that runs commands. Everything else follows the chat's mode.
+ */
+export async function describeChange(toolName: string, input: unknown, pluginsDir?: string): Promise<ChangeRequest> {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const line = changeLine(toolName, i)
+  // A change with a note is a guarded one.
+  if (toolName === SCREENSHOT_TOOL) {
+    return {
+      line,
+      appChange: {
+        verb: 'take a picture of the Tinkr window',
+        once: false,
+        askInAuto: true,
+        note: 'The picture goes to Claude and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so keep other windows off Tinkr while it is taken.',
+        allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
+      },
+    }
+  }
+  const ask = (verb: string, note?: string): ChangeRequest => ({ appChange: { verb, once: note !== undefined, ...(note ? { note } : {}) }, line })
+  if (toolName === SET_PLUGIN_TOOL) {
+    const name = typeof i.name === 'string' ? i.name : ''
+    return i.enabled === true
+      ? ask(`turn on the plugin ${name}`, 'Plugin code runs inside Tinkr, with access to your files, terminals and Claude.')
+      : ask(`turn off the plugin ${name}`)
+  }
+  if (typeof i.plugin === 'string' && i.plugin) {
+    const commands = await pluginRunsCommands(i.plugin, pluginsDir)
+    return ask(`change a setting of the plugin ${i.plugin}`, commands ? 'This plugin can run commands, and may use its settings in them.' : undefined)
+  }
+  const guarded = typeof i.key === 'string' && GUARDED_SETTINGS.includes(i.key)
+  return ask('change a Tinkr setting', guarded ? 'This setting controls what Claude or plugins may do.' : undefined)
 }
 
 /** Where `path` really leads once links are followed; the end of it needn't exist yet. */

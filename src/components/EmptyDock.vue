@@ -40,7 +40,6 @@ const run = (command: string, ...args: unknown[]) => plugins.executeCommand(comm
           class="resume"
           data-empty="resume"
           :title="last.title"
-          :disabled="chat.busy && last.sessionId !== chat.sessionId"
           @click="run('chat.open', last.sessionId)"
         >
           <span class="what">

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 // The Plugins panel: every plugin, built-in or on disk, with its state. Plugins on disk
-// can be turned on or off, reloaded, deleted, and (if broken) handed to Claude to fix.
-// New ones can be asked of Claude or installed from git; those can be updated.
+// can be turned on or off, reloaded, deleted, opened in the file manager, and (if
+// broken) handed to Claude to fix. New ones can be asked of Claude or installed from git; those can be updated.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { pluginInstaller, pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
+import { openPluginFolder } from '../plugins/folder'
 import { declaredSettings } from '../plugins/settingsSchema'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
+import { joinPath } from '../workspace/fs'
 import PluginFromGit from './PluginFromGit.vue'
 import PluginInstall from './PluginInstall.vue'
 
@@ -83,18 +85,20 @@ function openFolder() {
             <strong>{{ p.manifest.displayName ?? p.name }}</strong>
             <span v-if="p.manifest.version" class="version">{{ p.manifest.version }}</span>
             <span class="state">{{ STATE[p.state] }}</span>
-            <span class="spacer" />
-            <button v-if="declaredSettings(p.manifest).settings.length" class="tk-button" data-testid="plugin-settings-button" @click="showSettings(p.name)">Settings</button>
-            <button
-              class="tk-button"
-              :disabled="p.state === 'loading'"
-              :aria-pressed="!isOff(p.state)"
-              @click="pluginLoader()?.setEnabled(p.name, isOff(p.state))"
-            >
-              {{ isOff(p.state) ? 'Turn on' : 'Turn off' }}
-            </button>
-            <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'paused' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
-            <button class="tk-button" :disabled="p.state === 'loading' || deleting" data-action="remove" :aria-expanded="asking === p.name" @click="ask(p.name)">Delete</button>
+            <div class="tools">
+              <button v-if="declaredSettings(p.manifest).settings.length" class="tk-button" data-testid="plugin-settings-button" @click="showSettings(p.name)">Settings</button>
+              <button
+                class="tk-button"
+                :disabled="p.state === 'loading'"
+                :aria-pressed="!isOff(p.state)"
+                @click="pluginLoader()?.setEnabled(p.name, isOff(p.state))"
+              >
+                {{ isOff(p.state) ? 'Turn on' : 'Turn off' }}
+              </button>
+              <button class="tk-button" :disabled="p.state === 'disabled' || p.state === 'paused' || p.state === 'loading'" @click="pluginLoader()?.reload(p.name)">Reload</button>
+              <button class="tk-button" data-action="open-folder" :title="plugins.dir ? joinPath(plugins.dir, p.name) : undefined" @click="openPluginFolder(p.name)">Open folder</button>
+              <button class="tk-button" :disabled="p.state === 'loading' || deleting" data-action="remove" :aria-expanded="asking === p.name" @click="ask(p.name)">Delete</button>
+            </div>
           </div>
           <div v-if="asking === p.name" class="confirm">
             <p>
@@ -144,7 +148,8 @@ li.error { border-color: var(--tk-danger); }
 .version, .state { color: var(--tk-text-muted); font-size: 12px; }
 li.active .state { color: var(--tk-ok); }
 li.error .state { color: var(--tk-danger); }
-.spacer { flex: 1; }
+/* The buttons keep together: beside the name, or on their own lines below it. */
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .desc, .perms { margin: 4px 0 0; color: var(--tk-text-muted); }
 .error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }

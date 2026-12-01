@@ -1,0 +1,307 @@
+// Every setting of Tinkr's own that Claude can see and change (its list_settings and
+// change_setting tools), by key: what each accepts, and how to read, set and reset it.
+// The Settings and Appearance panels change the same values through the same stores.
+// A new setting needs an entry here (a test checks the ones in preferences.ts).
+//
+// Left out on purpose: which plugins are approved and what they may do, and each chat's
+// own mode. Those answers are the user's to give.
+
+import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
+import { useAppearance } from '../stores/appearance'
+import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
+import { useKeybindings } from '../stores/keybindings'
+import { usePlugins } from '../stores/plugins'
+import { useRail } from '../stores/rail'
+import { useSettings } from '../stores/settings'
+import { MAX_TRANSLUCENCY } from '../theme/transparency'
+import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
+import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
+
+export type Accepts =
+  | { kind: 'boolean' }
+  | { kind: 'number'; min: number; max: number }
+  | { kind: 'choice'; options: readonly (string | number)[] }
+  /** A list holding any of `options`. */
+  | { kind: 'list'; options: readonly string[] }
+  /** A keyboard shortcut such as "Ctrl+Alt+K", or "none". */
+  | { kind: 'shortcut' }
+
+export interface CatalogSetting {
+  key: string
+  label: string
+  accepts: Accepts
+  /** The value in effect; null = it has none of its own (it follows the theme, say). */
+  value(): unknown
+  /** Someone chose it: it isn't the default. */
+  changed(): boolean
+  /** Set a value that fits `accepts`. Throws, saying why, if it still can't be done. */
+  set(value: unknown): void
+  /** Back to the default. */
+  reset(): void
+}
+
+const quoted = (options: readonly (string | number)[]) => options.map((o) => JSON.stringify(o)).join(', ')
+
+export function describeAccepts(accepts: Accepts) {
+  switch (accepts.kind) {
+    case 'boolean':
+      return 'true or false'
+    case 'number':
+      return `a number from ${accepts.min} to ${accepts.max}`
+    case 'choice':
+      return `one of ${quoted(accepts.options)}`
+    case 'list':
+      return `a list of any of ${quoted(accepts.options)}`
+    case 'shortcut':
+      return 'a shortcut such as "Ctrl+Alt+K", or "none"'
+  }
+}
+
+/** Why `value` can't be used, or null if it can. */
+export function problemWith(accepts: Accepts, value: unknown): string | null {
+  const fits = (() => {
+    switch (accepts.kind) {
+      case 'boolean':
+        return typeof value === 'boolean'
+      case 'number':
+        return typeof value === 'number' && value >= accepts.min && value <= accepts.max
+      case 'choice':
+        return accepts.options.includes(value as string | number)
+      case 'list':
+        return Array.isArray(value) && value.every((v) => accepts.options.includes(v))
+      case 'shortcut':
+        return typeof value === 'string'
+    }
+  })()
+  return fits ? null : `it takes ${describeAccepts(accepts)}, not ${JSON.stringify(value)}`
+}
+
+/** Is anything saved under this key? */
+const saved = (key: string) => useSettings().appValue<unknown>(key, undefined) !== undefined
+const forget = (key: string) => useSettings().setAppValue(key, undefined)
+
+/** A setting that preferences.ts already describes. */
+function preference<T>(pref: Preference<T>, label: string, accepts: Accepts): CatalogSetting {
+  return {
+    key: pref.key,
+    label,
+    accepts,
+    value: () => pref.get(),
+    changed: () => !pref.isDefault(),
+    set: (v) => pref.set(v as T),
+    reset: () => pref.reset(),
+  }
+}
+
+const flag = (pref: Preference<boolean>, label: string) => preference(pref, label, { kind: 'boolean' })
+const number = (pref: NumberPreference, label: string) => preference(pref, label, { kind: 'number', min: pref.min, max: pref.max })
+const choice = <T extends string | number>(pref: Preference<T>, label: string, options: { value: T }[]) =>
+  preference(pref, label, { kind: 'choice', options: options.map((o) => o.value) })
+
+const AMOUNT: Accepts = { kind: 'number', min: 0, max: MAX_TRANSLUCENCY }
+
+/** Everything with a fixed key. Built afresh each time: the choices (themes, models) change. */
+function fixedSettings(): CatalogSetting[] {
+  const appearance = useAppearance()
+  const chat = useChat()
+  const rail = useRail()
+  const plugins = usePlugins()
+  return [
+    {
+      key: 'appearance.theme',
+      label: 'Theme',
+      accepts: { kind: 'choice', options: appearance.themes.map((t) => t.id) },
+      value: () => appearance.selectedId,
+      changed: () => saved('appearance.theme'),
+      set: (v) => appearance.select(v as string),
+      reset: () => appearance.select('system'),
+    },
+    {
+      key: 'appearance.reduceEffects',
+      label: 'Reduce effects, which turns blur off (null = not decided yet)',
+      accepts: { kind: 'boolean' },
+      value: () => appearance.reduceEffects,
+      changed: () => saved('appearance.reduceEffects'),
+      set: (v) => appearance.setReduceEffects(v as boolean),
+      reset: () => forget('appearance.reduceEffects'),
+    },
+    {
+      key: 'appearance.backdrop',
+      label: 'Show the desktop behind the window (null follows the theme)',
+      accepts: { kind: 'choice', options: ['off', ...appearance.supported] },
+      value: () => appearance.choices.backdrop ?? null,
+      changed: () => appearance.choices.backdrop !== undefined,
+      set: (v) => appearance.setBackdrop(v as never),
+      reset: () => appearance.setBackdrop(undefined),
+    },
+    {
+      key: 'appearance.translucency',
+      label: 'How see-through all panels are (null follows the theme)',
+      accepts: AMOUNT,
+      value: () => appearance.choices.panels ?? null,
+      changed: () => appearance.choices.panels !== undefined,
+      set: (v) => appearance.setPanels(v as number),
+      reset: () => appearance.setPanels(undefined),
+    },
+    {
+      key: 'appearance.frameTranslucency',
+      label: "How see-through the window's color behind the panels is (null follows the theme)",
+      accepts: AMOUNT,
+      value: () => appearance.choices.frame ?? null,
+      changed: () => appearance.choices.frame !== undefined,
+      set: (v) => appearance.setFrame(v as number),
+      reset: () => appearance.setFrame(undefined),
+    },
+    flag(prefs.reopenFolder, 'Reopen the last folder at startup'),
+    {
+      key: 'rail.collapsed',
+      label: 'Hide the side bar',
+      accepts: { kind: 'boolean' },
+      value: () => rail.collapsed,
+      changed: () => rail.collapsed,
+      set: (v) => {
+        if (rail.collapsed !== v) rail.toggleCollapsed()
+      },
+      reset: () => {
+        if (rail.collapsed) rail.toggleCollapsed()
+      },
+    },
+    {
+      key: 'rail.pins',
+      label: 'Panels pinned to the side bar, top to bottom',
+      accepts: { kind: 'list', options: [...new Set([...plugins.panels.keys(), ...rail.pins])] },
+      value: () => rail.pins,
+      changed: () => saved('rail.pins'),
+      set: (v) => useSettings().setAppValue('rail.pins', [...new Set(v as string[])]),
+      reset: () => forget('rail.pins'),
+    },
+    {
+      key: prefs.safeMode.key,
+      label: `Safe mode: every plugin on disk off (also ${SAFE_MODE_KEYS})`,
+      accepts: { kind: 'boolean' },
+      // It can be on without being saved, after a crash loop.
+      value: () => !!plugins.safeMode,
+      changed: () => !!plugins.safeMode,
+      set: (v) => setSafeMode(v as boolean),
+      reset: () => setSafeMode(false),
+    },
+    {
+      key: KEY_DEFAULT_MODE,
+      label: 'The mode new chats start in',
+      accepts: { kind: 'choice', options: CHAT_MODES.map((m) => m.value) },
+      value: () => chat.defaultMode,
+      changed: () => saved(KEY_DEFAULT_MODE),
+      set: (v) => useSettings().setAppValue(KEY_DEFAULT_MODE, v),
+      reset: () => forget(KEY_DEFAULT_MODE),
+    },
+    {
+      key: 'chat.model',
+      label: 'The model, from the next message on',
+      accepts: { kind: 'choice', options: [...new Set(['default', ...chat.models.map((m) => m.value)])] },
+      value: () => chat.model,
+      changed: () => chat.model !== 'default',
+      set: (v) => chat.setModel(v as string),
+      reset: () => chat.setModel('default'),
+    },
+    {
+      key: 'chat.effort',
+      label: "How much Claude thinks (null is the model's default)",
+      accepts: { kind: 'choice', options: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      value: () => chat.effort,
+      changed: () => chat.effort !== null,
+      set: (v) => chat.setEffort(v as never),
+      reset: () => chat.setEffort(null),
+    },
+    choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
+    number(prefs.chatFontSize, 'Chat text size'),
+    flag(prefs.showCost, 'Show cost estimates'),
+    flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
+    flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
+    choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
+    number(prefs.editorFontSize, 'Editor font size'),
+    choice(prefs.indentSize, 'Editor indent', INDENT_SIZES),
+    flag(prefs.wordWrap, 'Wrap long lines in the editor'),
+    number(prefs.terminalFontSize, 'Terminal font size'),
+    number(prefs.terminalScrollback, 'Terminal scrollback lines'),
+    flag(prefs.cursorBlink, 'Blinking terminal cursor'),
+  ]
+}
+
+/** One panel's own see-through amount. */
+function panelAmount(panel: string): CatalogSetting {
+  const appearance = useAppearance()
+  return {
+    key: `${PANEL_PREFIX}${panel}`,
+    label: `How see-through the "${panel}" panel is`,
+    accepts: AMOUNT,
+    value: () => appearance.choices.panel[panel] ?? null,
+    changed: () => appearance.choices.panel[panel] !== undefined,
+    set: (v) => appearance.setPanel(panel, v as number),
+    reset: () => appearance.setPanel(panel, undefined),
+  }
+}
+
+/** Names a key can end in, besides a single character and F1 to F24. */
+const NAMED_KEYS = /^(enter|escape|tab|space|plus|backspace|delete|insert|home|end|pageup|pagedown|arrow(up|down|left|right)|f([1-9]|1[0-9]|2[0-4]))$/
+
+/** A command's (or the editor's) keyboard shortcut. */
+function shortcut(id: string, title: string): CatalogSetting {
+  const keys = useKeybindings()
+  const now = () => keys.shortcuts.find((s) => s.id === id)
+  /** The Settings panel asks before taking a binding from something else; here it's refused. */
+  function mustBeFree(binding: string) {
+    const others = keys.usersOf(binding, id)
+    if (!others.length) return
+    const names = others.map((o) => `"${o.title}" (${SHORTCUT_PREFIX}${o.id})`).join(' and ')
+    throw new Error(`${formatKeybinding(binding)} is used by ${names}. Tell the user, and if they want it moved, set that one to "none" first.`)
+  }
+  return {
+    key: `${SHORTCUT_PREFIX}${id}`,
+    label: title,
+    accepts: { kind: 'shortcut' },
+    value: () => {
+      const binding = now()?.binding
+      return binding ? formatKeybinding(binding) : 'none'
+    },
+    changed: () => !!now()?.custom,
+    set(value) {
+      const text = value as string
+      if (text.toLowerCase() === 'none') return keys.assign(id, null)
+      const why = bindingProblem(text)
+      if (why) throw new Error(why)
+      const binding = normalizeKeybinding(text)
+      if (!NAMED_KEYS.test(binding.split('+').pop()!) && binding.split('+').pop()!.length !== 1) throw new Error(`"${text}" doesn't end in a key Tinkr knows`)
+      if (binding === normalizeKeybinding(SAFE_MODE_KEYS)) throw new Error(`${SAFE_MODE_KEYS} is kept for safe mode`)
+      mustBeFree(binding)
+      keys.assign(id, binding)
+    },
+    reset() {
+      const original = now()?.defaultBinding
+      if (original) mustBeFree(original)
+      keys.reset(id)
+    },
+  }
+}
+
+export const PANEL_PREFIX = 'appearance.panelTranslucency.'
+export const SHORTCUT_PREFIX = 'keybindings.'
+
+/** Every setting to list: single panels only where an amount was chosen. */
+export function catalogSettings(): CatalogSetting[] {
+  return [
+    ...fixedSettings(),
+    ...Object.keys(useAppearance().choices.panel).map(panelAmount),
+    ...useKeybindings().shortcuts.map((s) => shortcut(s.id, s.title)),
+  ]
+}
+
+/** The setting with exactly this key, or null. */
+export function findSetting(key: string): CatalogSetting | null {
+  if (key.startsWith(PANEL_PREFIX)) {
+    const panel = key.slice(PANEL_PREFIX.length)
+    // A panel whose plugin is off can still have its amount reset.
+    const known = usePlugins().panels.has(panel) || Object.hasOwn(useAppearance().choices.panel, panel)
+    return known ? panelAmount(panel) : null
+  }
+  return catalogSettings().find((s) => s.key === key) ?? null
+}

@@ -1,8 +1,12 @@
-// Answers Claude's plugin tools (`reload_plugin`, `plugin_status`, `inspect_ui`): reload
-// a plugin if asked, then describe it in text Claude can act on - its state, what it
-// registered, what it has on screen and what it logged - or describe the window.
+// Answers Claude's calls to Tinkr's tools. For the plugin ones (`reload_plugin`,
+// `plugin_status`, `inspect_ui`): reload a plugin if asked, then describe it in text
+// Claude can act on - its state, what it registered, what it has on screen and what it
+// logged - or describe the window. The ones that manage the app are in app/manage.ts.
 
+import { takeScreenshot } from '../app/screenshot'
+import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { usePlugins, type LogEntry } from '../stores/plugins'
+import { useTerminal } from '../stores/terminal'
 import type { PluginAsk } from '../agent/types'
 import { livePage, type PageView } from '../ui/inspectPage'
 import { isPluginName, type PluginLoader } from './loader'
@@ -15,10 +19,7 @@ const MAX_LINE = 2000
 /** The longest answer about what's on screen. */
 const MAX_INSPECTION = 16_000
 
-export interface Report {
-  text: string
-  isError: boolean
-}
+export type { Report }
 
 const failure = (text: string): Report => ({ text, isError: true })
 const badName = (name: string) => failure(`"${name}" can't be a plugin folder name: use letters, digits, "-", "_" and ".", not starting with a dot.`)
@@ -27,7 +28,7 @@ const STATES = {
   loading: 'still loading',
   active: 'on',
   error: 'failed to load',
-  disabled: 'off (the user turned it off or declined it; ask them to turn it on in the Plugins panel)',
+  disabled: 'off (the user turned it off or declined it; leave it off unless they ask for it on)',
   'awaiting-approval': "waiting for the user's OK to run",
   paused: 'off because Tinkr is in safe mode, which keeps plugins off (ask the user to leave safe mode, or to turn just this one on in the Plugins panel)',
 } as const
@@ -44,6 +45,7 @@ function registered(name: string) {
     ['themes', mine(r.themes).map((t) => t.id)],
     ['layout presets', mine(r.presets).map((p) => p.name)],
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
+    ['terminal startup', useTerminal().startupSummary(name)],
   ] as const
   return parts.flatMap(([what, ids]) => (ids.length ? [`${what}: ${ids.join(', ')}`] : [])).join('; ') || 'nothing'
 }
@@ -121,7 +123,39 @@ export function reportInspection({ name, part, panel }: { name?: string; part?: 
   return { text: text.length > MAX_INSPECTION ? `${text.slice(0, MAX_INSPECTION)}\n… cut off here: ask about a smaller part.` : text, isError: false }
 }
 
-/** Whatever one of the plugin tools asks for. */
+/** Take the picture the screenshot tool asked for, and say what it shows. */
+async function screenshotReport(panel?: string): Promise<Report> {
+  try {
+    const shot = await takeScreenshot(panel)
+    const of = panel ? `the "${panel}" panel` : "Tinkr's window"
+    return { text: `Took a picture of ${of} (${shot.width} x ${shot.height} pixels).`, isError: false, image: shot.image }
+  } catch (e) {
+    return failure(`Couldn't take the picture: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+/** Whatever one of Tinkr's tools asks for. */
 export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report> {
-  return ask.action === 'inspect' ? reportInspection(ask, page) : reportPlugin(loader, ask.action, ask.name, SETTLE_MS, page)
+  switch (ask.action) {
+    case 'inspect':
+      return reportInspection(ask, page)
+    case 'reload':
+    case 'status':
+      return reportPlugin(loader, ask.action, ask.name, SETTLE_MS, page)
+    case 'screenshot':
+      return screenshotReport(ask.panel)
+    case 'listPlugins':
+      return listPlugins()
+    case 'listSettings':
+      return listSettings(ask.name)
+    case 'changeSetting':
+      return changeSetting(ask.key, ask.value, ask.name)
+    case 'setPluginEnabled': {
+      const failed = await setPluginEnabled(loader, ask.name, ask.enabled)
+      if (failed) return failed
+      // Off is what was asked for, so it isn't the failure a status report would make it.
+      if (!ask.enabled) return { text: `The plugin "${ask.name}" is off.`, isError: false }
+      return reportPlugin(loader, 'status', ask.name, SETTLE_MS, page)
+    }
+  }
 }

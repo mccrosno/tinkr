@@ -1,6 +1,5 @@
 // layouts.json in the config folder: the layout presets and how each was last arranged.
-// Kept apart from settings.json because dockview's arrangements are long and not meant
-// to be edited by hand. The layout store works with string keys and values (as with
+// Kept apart from settings.json because arrangements are long and change all the time. The layout store works with string keys and values (as with
 // localStorage), so this translates: arrangements are stored as real JSON, not as JSON
 // inside a string.
 

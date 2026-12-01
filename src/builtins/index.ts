@@ -12,7 +12,9 @@ import EditorPanel from '../components/EditorPanel.vue'
 import FilesPanel from '../components/FilesPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
 import SettingsPanel from '../components/SettingsPanel.vue'
+import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
+import { isLive } from '../chat/tasks'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
@@ -68,6 +70,11 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('console', 'Console', (api) => {
     const badge = () => usePlugins().log.some((l) => l.level === 'error')
     api.panels.register({ id: 'console', title: 'Console', location: 'bottom', icon: icon.console, badge, mount: vueMount(ConsolePanel) })
+  }),
+  builtIn('tasks', 'Tasks', (api) => {
+    // A dot while something is running: a sub-agent or a background command is worth a look.
+    const badge = () => useChat().tasks.some(isLive)
+    api.panels.register({ id: 'tasks', title: 'Tasks', location: 'right', icon: icon.tasks, badge, mount: vueMount(TasksPanel) })
   }),
   builtIn('plugins', 'Plugin manager', (api) => {
     api.panels.register({ id: 'plugins', title: 'Plugins', location: 'right', icon: icon.plugins, mount: vueMount(PluginsPanel) })

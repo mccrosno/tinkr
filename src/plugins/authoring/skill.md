@@ -20,6 +20,11 @@ Register everything inside `export function activate(api)`.
 A dockable card the user can drag anywhere; it appears in the "+" panel list and can be
 pinned to the side rail.
 
+It can end up as a narrow column, a wide and short strip or the whole middle of the window,
+whatever `location` says, so make the layout fluid in both directions: container queries
+(not `@media`), rows that wrap, one part that scrolls, no fixed sizes, nothing overlapping
+at 200px. Read "Panels at any size" in `CLAUDE.md` before building one.
+
 ```js
 api.panels.register({
   id: 'panel',
@@ -48,6 +53,24 @@ function key) reach commands.
 ```js
 api.commands.register({ id: 'refresh', title: 'Build status: refresh', keybinding: 'Ctrl+Alt+R', run: refresh })
 ```
+
+## Looking at the result
+
+`screenshot` takes a picture of Tinkr's window (or one panel with `panel`; show it first) and
+shows it to the user and you; `save_to: "docs/x.png"` also saves it in the project, for a
+README. The user is asked each time. `show` puts a project picture or a small HTML page in the
+chat for the user (no asking).
+
+`api.ui.showViewer({ title, size?, mount(el, viewer) })` (permission "ui") opens a floating viewer over the panels that the plugin draws into, like a panel that floats (a small graph opened large); it returns `{ close, onDidClose }`, and `mount` may return a cleanup. `api.ui.showImage({ src, title? })` is the same for one picture (`src` is a `data:image/...;base64,` or `blob:` URL).
+
+## Slash commands
+
+`api.slashCommands.register({ name, description?, argumentHint?, aliases?, run?(args, ctx), prompt?(args) })`:
+the user types "/name arguments" in the message box. `run` does something in the app
+(`ctx.reply(markdown)` shows output in the chat; a returned string does too); nothing goes
+to Claude. `prompt` returns the message to send to Claude (needs "agent" in permissions).
+Give exactly one. Panels are commands automatically, and Claude Code's skills are listed by
+themselves.
 
 ## Actions (buttons and menu items)
 
@@ -195,14 +218,56 @@ parts by name, as under "Restyling Tinkr". From code, use `api.themes.register` 
 instead of `cssFile`. The user picks the
 theme in the Appearance panel.
 
-## Layout presets
-
-An arrangement offered in the Layout menu. The `layout` is JSON that's hard to write by
-hand: ask the user to arrange the panels, run "Layout: copy as JSON" and paste it.
+From code, the same call returns a handle, so a theme built from settings can change in
+place (`"minTinkr": "0.4.0"`):
 
 ```js
-api.layout.registerPreset({ id: 'writing', name: 'Writing', layout: savedJson })
+const theme = api.themes.register(build())
+api.settings.onDidChange(() => theme.set(build())) // same id
+const on = api.themes.current() === `${api.plugin.name}.mine`
 ```
+
+## The terminal
+
+`"pty"` to open and type into terminals; `"pty:startup"` to have each new one run a script
+of the plugin's. Both with `"minTinkr": "0.4.0"` for what's shown here. Read "The terminal"
+in `CLAUDE.md`.
+
+```js
+const terminal = await api.terminal.create() // its shell has started
+await terminal.sendText('npm test\r')
+api.terminal.onDidStart((t) => api.log.info(t.shell))
+
+// Instead of typing into new terminals: a .ps1 in this folder, run before the first prompt.
+api.terminal.registerStartup({ powershell: 'startup.ps1', env: { MYPLUGIN_ON: '1' } })
+```
+
+## Layout presets
+
+An arrangement offered in the Layout menu. Write the JSON yourself, or ask the user to
+arrange the panels, run "Layout: copy as JSON" and paste it.
+
+```js
+api.layout.registerPreset({
+  id: 'writing',
+  name: 'Writing',
+  layout: {
+    tinkrLayout: 1,
+    root: {
+      direction: 'row', // side by side; 'column' stacks
+      children: [
+        { tabs: ['chats', 'files'], px: 240 }, // a fixed width
+        { tabs: ['editor'], weight: 2 }, // two thirds of what's left
+        { tabs: ['chat'], weight: 1 },
+      ],
+    },
+  },
+})
+```
+
+`px` is a fixed length along the row and `weight` a part of the room left (default 1).
+A card may also have `front` (the tab showing) and `hidden: true`. Use full panel ids
+(`my-plugin.panel`); ones that aren't registered are left out.
 
 ## Settings
 
@@ -239,8 +304,7 @@ api.workspace.onDidChangeFiles((paths) => {})
 await api.editor.open('src/main.ts')
 await api.agent.send('Run the tests') // "agent"; false if Claude is busy
 api.agent.onDidReceive((e) => {}) // { type: 'text', text } or { type: 'done', outcome }
-await api.terminal.create() // "pty"
-await api.terminal.sendText('npm test\r')
+api.plugins.list() // [{ name, displayName, state, ... }], read only
 api.settings.set('key', value) // the plugin's own data, per plugin, survives restarts
 api.notifications.info('Done')
 api.log.warn('details for the Console panel')

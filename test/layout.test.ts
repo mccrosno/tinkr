@@ -45,6 +45,9 @@ class FakeDock implements DockHost {
   toEdge(id: PanelId, edge: DockEdge) {
     this.moves.push(`${id} to ${edge}`)
   }
+  toggleKeepSize(id: PanelId) {
+    this.moves.push(`${id} keeps its size`)
+  }
   isShown(id: PanelId) {
     return this.isVisible(id) && (this.front === id || id === 'chat')
   }

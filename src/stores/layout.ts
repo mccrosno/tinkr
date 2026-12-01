@@ -217,7 +217,7 @@ export const useLayout = defineStore('layout', () => {
     store.removeItem(keyState(id))
   }
 
-  /** The current arrangement in dockview's JSON (for "copy layout as JSON" / plugin presets). */
+  /** The current arrangement as JSON (for "copy layout as JSON" / plugin presets). */
   const snapshot = () => host.value?.snapshot() ?? null
 
   /** The preset for Ctrl+Alt+<n> (1-based, in menu order). */
@@ -258,6 +258,9 @@ export const useLayout = defineStore('layout', () => {
     host.value?.toEdge(id, edge)
     refreshShown()
   }
+  function toggleKeepSize(id: PanelId) {
+    host.value?.toggleKeepSize(id)
+  }
   /**
    * The panel the user means by "this one": `focused` (the panel the keyboard is in) if
    * it's on screen, else the front panel of the card last worked in.
@@ -278,7 +281,7 @@ export const useLayout = defineStore('layout', () => {
 
   return {
     presets, active, activeId, shown, visible, empty,
-    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, current, state,
+    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, current, state,
     onApplied, saveNow, flush,
   }
 })

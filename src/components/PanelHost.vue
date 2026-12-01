@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// The inside of one dock panel. Dockview creates and destroys these as panels are
-// added, dragged between groups or the layout changes. The panel's content is a
-// separate, persistent element (created once by the plugin registry and filled by the
+// The inside of one dock panel. The dock creates and destroys these as panels are
+// added and moved between cards. The panel's content is a separate, persistent element (created once by the plugin registry and filled by the
 // panel's `mount`), which is moved in here, and moved back to the hidden "parking" box
 // when this host goes away. So content is never rebuilt by the dock: a chat draft, a
 // shell's screen or the editor's undo history survive any layout change.

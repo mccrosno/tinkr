@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
-import type { AgentEvent, AgentProvider, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions } from '../src/agent/types'
+import type { AgentEvent, AgentProvider, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions, SlashCommandInfo, UsageReport } from '../src/agent/types'
 import type { ChatMode } from '../src/agent/types'
 import { opensOnChange, prefs } from '../src/app/preferences'
 import { useSettings } from '../src/stores/settings'
@@ -8,7 +8,11 @@ import { formatPrompt, parsePrompt, type CodeRef } from '../src/chat/refs'
 import type { FileEvent } from '../src/stores/chat'
 import { toAgentEvent } from '../src/agent/claudeSidecar'
 import { KEY_DEFAULT_MODE, useChat } from '../src/stores/chat'
+import { useNotifications } from '../src/stores/notifications'
 import { usePlugins } from '../src/stores/plugins'
+import { useSlash } from '../src/stores/slash'
+import { submitComposer } from '../src/app/composer'
+import { registerSlashCommands } from '../src/builtins/slash'
 
 /** A provider the test drives by hand. */
 class FakeProvider implements AgentProvider {
@@ -21,7 +25,7 @@ class FakeProvider implements AgentProvider {
   historyCalls: string[] = []
   aborted: string[] = []
   answers: [string, PermissionDecision][] = []
-  pluginAnswers: [string, { text: string; isError: boolean }][] = []
+  pluginAnswers: [string, { text: string; isError: boolean; image?: { mediaType: string; data: string } }][] = []
   private listener: (e: AgentEvent) => void = () => {}
   private n = 0
   emit(e: AgentEvent) {
@@ -73,10 +77,26 @@ class FakeProvider implements AgentProvider {
     this.answers.push([requestId, decision])
     if (answers) this.questionAnswers.push(answers)
   }
-  async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean }) {
+  async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: { mediaType: string; data: string } }) {
     this.pluginAnswers.push([requestId, report])
   }
   async restart() {}
+  stopped: [string, string][] = []
+  async stopTask(turnId: string, taskId: string) {
+    this.stopped.push([turnId, taskId])
+  }
+  commands: SlashCommandInfo[] = []
+  async listCommands() {
+    return this.commands
+  }
+  async getUsage(): Promise<UsageReport> {
+    return { plan: 'max', limitsAvailable: true, windows: [{ label: 'Current session (5 hours)', used: 12, resetsAt: null }] }
+  }
+  sideQuestions: [string, string | null][] = []
+  async sideQuestion(text: string, sessionId: string | null) {
+    this.sideQuestions.push([text, sessionId])
+    return 'A side answer.'
+  }
 }
 
 const MODELS: ModelOption[] = [
@@ -97,6 +117,8 @@ beforeEach(async () => {
 
 describe('the working indicator', () => {
   const label = () => chat.activity?.label
+  // These are the short labels of the plain setting; the step-by-step ones are tested below.
+  beforeEach(() => prefs.progressDetail.set(false))
 
   test('follows a turn from step to step, and goes away when it ends', async () => {
     expect(chat.activity).toBeNull()
@@ -112,6 +134,21 @@ describe('the working indicator', () => {
     expect(label()).toBe('Using mcp__other__thing…')
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
     expect(chat.activity).toBeNull()
+  })
+
+  test('says when Claude is only waiting on background work, and clears it when the turn ends', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Started an agent.' })
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn1', count: 1 })
+    expect(label()).toBe('Waiting for a background task…')
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn1', count: 2 })
+    expect(label()).toBe('Waiting for 2 background tasks…')
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn1', count: 0 })
+    expect(label()).toBe('Working…')
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn1', count: 1 })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await chat.send('next')
+    expect(label()).toBe('Thinking…') // not left over from the turn before
   })
 
   test('says when it is waiting for the user', async () => {
@@ -155,8 +192,9 @@ describe('plugin authoring', () => {
     const asked: unknown[] = []
     chat.setPluginRequestHandler(async (ask) => {
       asked.push(ask)
-      if (ask.name === 'bad') throw new Error('exploded')
-      return { text: `${ask.action} ${ask.name}`, isError: false }
+      const name = 'name' in ask ? ask.name : undefined
+      if (name === 'bad') throw new Error('exploded')
+      return { text: `${ask.action} ${name}`, isError: false }
     })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g1', action: 'reload', name: 'notes' })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g2', action: 'status', name: 'bad' })
@@ -175,6 +213,13 @@ describe('plugin authoring', () => {
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g1', action: 'reload', name: 'notes' })
     await tick()
     expect(fake.pluginAnswers[0][1].isError).toBe(true)
+  })
+
+  test('a permission card knows it is about a setting', async () => {
+    await chat.send('go')
+    const appChange = { verb: 'turn on the plugin notes', once: true, note: 'Plugin code runs inside Tinkr.' }
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'mcp__tinkr__set_plugin_enabled', summary: 'notes: turn on', appChange })
+    expect(chat.messages.at(-1)?.permission?.appChange).toEqual(appChange)
   })
 
   test('a permission card knows it is about a plugin', async () => {
@@ -232,10 +277,12 @@ describe('chat store', () => {
     expect(chat.streamingId).toBeNull()
   })
 
-  test('cannot send twice while a turn runs', async () => {
+  test('a message sent while a turn runs waits in the queue instead of starting a second turn', async () => {
     await chat.send('one')
-    expect(await chat.send('two')).toBe(false)
+    expect(await chat.send('two')).toBe(true)
     expect(fake.sent).toHaveLength(1)
+    expect(chat.queue.map((q) => q.text)).toEqual(['two'])
+    expect(chat.messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['one']) // shown once it is sent
   })
 
   test('a turn that finishes before send() returns does not stay busy', async () => {
@@ -270,20 +317,70 @@ describe('chat store', () => {
     expect(fake.sent[0].cwd).toBe('/proj')
   })
 
-  test('switching folders stops the running reply and starts a fresh chat', async () => {
+  test('switching folders starts a fresh chat and leaves the running reply going in the background', async () => {
     await chat.setProject('/a')
     await chat.send('long')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
     await chat.setProject('/b')
-    expect(fake.aborted).toEqual(['turn1'])
+    expect(fake.aborted).toEqual([]) // nothing was stopped
     expect(chat.messages).toHaveLength(0)
     expect(chat.sessionId).toBeNull()
     expect(chat.busy).toBe(false)
-    // Late events from the old folder's turn don't leak into the new chat.
-    fake.emit({ type: 'text', turnId: 'turn1', text: 'late' })
-    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'aborted', durationMs: 5 })
+    expect(chat.liveStatus).toEqual({ s1: 'running' })
+    expect(chat.liveElsewhere.map((c) => [c.sessionId, c.folder])).toEqual([['s1', '/a']])
+    // The old folder's turn keeps its own events, which don't leak into the new chat...
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'still going' })
     expect(chat.messages).toHaveLength(0)
-    expect(chat.sessionId).toBeNull()
+    // ...and the chat is there when its folder is opened again.
+    await chat.setProject('/a')
+    expect(chat.liveElsewhere).toEqual([])
+    expect(await chat.openChat('s1')).toBe(true)
+    expect(chat.busy).toBe(true)
+    expect(chat.messages.map((m) => m.text)).toEqual(['long', 'still going'])
+  })
+
+  test('chats without a folder keep running when a folder is opened', async () => {
+    await chat.send('one')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    chat.newChat()
+    await chat.send('two')
+    fake.emit({ type: 'turnStarted', turnId: 'turn2', sessionId: 's2', model: 'm' })
+    await chat.setProject('/proj') // e.g. picking a chat that belongs to a folder
+    expect(fake.aborted).toEqual([])
+    expect(chat.liveStatus).toEqual({ s1: 'running', s2: 'running' })
+    // A message sent here goes to the open folder; the others stay in no folder.
+    await chat.send('three')
+    expect(fake.sent.map((m) => m.cwd)).toEqual([undefined, undefined, '/proj'])
+  })
+
+  test("edits made in another folder wait until that folder is open, so review isn't confused", async () => {
+    const seen: string[] = []
+    chat.onFileEvent((e) => seen.push(`${e.type} ${e.path}`))
+    await chat.setProject('/a')
+    await chat.send('edit')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'fileWillChange', turnId: 'turn1', toolUseId: 'u1', path: '/a/x.ts', before: 'old' })
+    expect(seen).toEqual(['fileWillChange /a/x.ts']) // its folder is open: shown at once
+    await chat.setProject('/b')
+    fake.emit({ type: 'fileChanged', turnId: 'turn1', toolUseId: 'u1', path: '/a/x.ts' })
+    fake.emit({ type: 'fileWillChange', turnId: 'turn1', toolUseId: 'u2', path: '/a/y.ts', before: null })
+    expect(seen).toHaveLength(1) // held
+    await chat.setProject('/a')
+    expect(seen).toEqual(['fileWillChange /a/x.ts', 'fileChanged /a/x.ts', 'fileWillChange /a/y.ts'])
+    fake.emit({ type: 'fileChanged', turnId: 'turn1', toolUseId: 'u2', path: '/a/y.ts' })
+    expect(seen).toHaveLength(4)
+  })
+
+  test("edits in the plugins folder are shown whichever folder is open", async () => {
+    usePlugins().dir = '/home/.config/tinkr/plugins'
+    const seen: string[] = []
+    chat.onFileEvent((e) => seen.push(e.path))
+    await chat.send('make a plugin') // a chat without a folder
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    await chat.setProject('/proj')
+    fake.emit({ type: 'fileWillChange', turnId: 'turn1', toolUseId: 'u1', path: '/home/.config/tinkr/plugins/p/index.js', before: null })
+    fake.emit({ type: 'fileWillChange', turnId: 'turn1', toolUseId: 'u2', path: '/home/notes.txt', before: null })
+    expect(seen).toEqual(['/home/.config/tinkr/plugins/p/index.js'])
   })
 
   test('blocked when signed out or the agent stops', () => {
@@ -607,11 +704,105 @@ describe('history', () => {
     expect(chat.chatsError).toMatch(/no such chat/)
   })
 
-  test('no chat can be opened while a reply is running', async () => {
-    fake.transcripts.set('s2', [])
+  test('opening another chat while a reply is running leaves the first one running', async () => {
+    fake.transcripts.set('s2', [{ kind: 'assistant', text: 'earlier' }])
     await chat.send('long')
-    expect(await chat.openChat('s2')).toBe(false)
-    expect(fake.historyCalls.some((c) => c.startsWith('load'))).toBe(false)
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    expect(await chat.openChat('s2')).toBe(true)
+    expect(chat.sessionId).toBe('s2')
+    expect(chat.busy).toBe(false) // the chat on screen isn't the one that's running
+    expect(chat.canSend).toBe(true)
+    expect(chat.liveStatus).toEqual({ s1: 'running' })
+    // The running chat still gets its events, and shows them when it comes back.
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'still working' })
+    expect(chat.messages.map((m) => m.text)).toEqual(['earlier'])
+    expect(await chat.openChat('s1')).toBe(true)
+    expect(chat.busy).toBe(true)
+    expect(chat.messages.map((m) => m.text)).toEqual(['long', 'still working'])
+    expect(fake.historyCalls.filter((c) => c.startsWith('load s1'))).toEqual([]) // it wasn't reloaded
+  })
+
+  // Parallel chats: several can run at once, and the one on screen is only one of them.
+  const started = (turnId: string, sessionId: string) => fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'm' })
+
+  test('a new chat can start while another is replying, and each gets only its own events', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    expect(chat.messages).toEqual([])
+    expect(chat.busy).toBe(false)
+    await chat.send('second')
+    started('turn2', 's2')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'answer one' })
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'answer two' })
+    expect(chat.messages.map((m) => m.text)).toEqual(['second', 'answer two'])
+    expect(chat.liveStatus).toEqual({ s1: 'running', s2: 'running' })
+    // Each one is continued in its own session.
+    expect(fake.sent.map((m) => m.sessionId)).toEqual([null, null])
+
+    fake.emit({ type: 'turnFinished', turnId: 'turn2', sessionId: 's2', outcome: 'success', durationMs: 1 })
+    expect(chat.busy).toBe(false)
+    expect(chat.liveStatus).toEqual({ s1: 'running' })
+    await chat.openChat('s1')
+    expect(chat.messages.map((m) => m.text)).toEqual(['first', 'answer one'])
+    expect(chat.busy).toBe(true)
+  })
+
+  test('a chat that needs an answer while out of sight is flagged and can be answered when opened', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'Bash', summary: 'npm i' })
+    expect(chat.liveStatus).toEqual({ s1: 'waiting' })
+    expect(chat.messages).toEqual([]) // nothing leaks into the chat on screen
+    expect(chat.pendingPermissions).toBe(0)
+    const toasts = useNotifications().toasts
+    expect(toasts.length).toBe(1)
+    expect(toasts[0]!.text).toContain('first')
+    expect(toasts[0]!.text).toContain('waiting for your answer')
+
+    await chat.openChat('s1')
+    expect(chat.pendingPermissions).toBe(1)
+    await chat.respondToPermission('p1', 'allow')
+    expect(fake.answers).toEqual([['p1', 'allow']])
+  })
+
+  test('a chat that finishes out of sight is marked until it is opened, then forgotten once idle', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    expect(chat.liveStatus).toEqual({ s1: 'unseen' })
+    expect(useNotifications().toasts.at(-1)?.text).toContain('has finished')
+    await chat.openChat('s1')
+    expect(chat.liveStatus).toEqual({})
+    expect(chat.messages.at(-1)?.done?.outcome).toBe('success')
+    chat.newChat() // idle now, so it is dropped rather than kept...
+    fake.transcripts.set('s1', [{ kind: 'assistant', text: 'from history' }])
+    await chat.openChat('s1') // ...and loaded from history when asked for again
+    expect(chat.messages.map((m) => m.text)).toEqual(['from history'])
+  })
+
+  test('stopping a chat that is out of sight, and not deleting one that is running', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    await chat.stopChat('s1')
+    expect(fake.aborted).toEqual(['turn1'])
+    await chat.deleteChat('s1')
+    expect(fake.historyCalls.some((c) => c.startsWith('delete'))).toBe(false)
+  })
+
+  test('background tasks and the working label belong to the chat on screen', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    await chat.send('second')
+    started('turn2', 's2')
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn1', count: 2 })
+    expect(chat.activity?.label).not.toContain('background') // that is the other chat's
+    fake.emit({ type: 'backgroundTasks', turnId: 'turn2', count: 1 })
+    expect(chat.activity?.label).toBe('Waiting for a background task…')
   })
 
   test('all folders: one list for every folder; chats of other folders are renamed and deleted in their own', async () => {
@@ -638,7 +829,7 @@ describe('history', () => {
     await chat.send('long')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
     await Promise.all([chat.setProject('/x'), chat.setProject('/x')])
-    expect(fake.aborted).toEqual(['turn1'])
+    expect(chat.liveElsewhere.map((c) => c.sessionId)).toEqual(['s1']) // parked once, not twice
     expect(fake.historyCalls.filter((c) => c === 'list /x')).toHaveLength(1)
   })
 
@@ -662,5 +853,258 @@ describe('parsePrompt', () => {
     expect(parsePrompt(formatPrompt('why?', [r]), (rel) => `/p/${rel}`)).toEqual({ text: 'why?', refs: [r] })
     expect(parsePrompt(formatPrompt('', [r]))).toMatchObject({ text: '' })
     expect(parsePrompt('just text')).toEqual({ text: 'just text', refs: [] })
+  })
+})
+
+describe('queued messages', () => {
+  const finish = (turnId: string, outcome: 'success' | 'error' | 'aborted' = 'success') =>
+    fake.emit({ type: 'turnFinished', turnId, sessionId: 's1', outcome, durationMs: 1 })
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+
+  test('are sent one at a time, each when the turn before it ends', async () => {
+    await chat.send('one')
+    await chat.send('two')
+    await chat.send('three')
+    finish('turn1')
+    await tick()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', 'two'])
+    expect(fake.sent[1].sessionId).toBe('s1') // it continues the conversation
+    expect(chat.queue.map((q) => q.text)).toEqual(['three'])
+    finish('turn2')
+    await tick()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', 'two', 'three'])
+    expect(chat.queue).toEqual([])
+  })
+
+  test('wait after a stop, for the user to decide', async () => {
+    await chat.send('one')
+    await chat.send('two')
+    finish('turn1', 'aborted')
+    await tick()
+    expect(fake.sent).toHaveLength(1)
+    expect(chat.queue).toHaveLength(1)
+    await chat.sendQueuedNow()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', 'two'])
+  })
+
+  test('can be taken back into the message box, or dropped', async () => {
+    await chat.send('one')
+    await chat.send('two')
+    await chat.send('three')
+    chat.unqueue(chat.queue[0].id)
+    expect(chat.draft).toBe('two')
+    chat.dropQueued(chat.queue[0].id)
+    expect(chat.queue).toEqual([])
+  })
+
+  test('stay with their chat when you switch away', async () => {
+    await chat.send('one')
+    await chat.send('two')
+    finish('turn1', 'error')
+    chat.newChat()
+    expect(chat.queue).toEqual([]) // this is the new chat's
+    expect(await chat.openChat('s1')).toBe(true)
+    expect(chat.queue.map((q) => q.text)).toEqual(['two'])
+  })
+})
+
+describe('step-by-step progress', () => {
+  test('names the file or command in progress', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'toolUse', turnId: 'turn1', toolUseId: 'u1', name: 'Read', summary: 'src/main.ts' })
+    expect(chat.activity?.label).toBe('Reading src/main.ts…')
+    fake.emit({ type: 'toolResult', turnId: 'turn1', toolUseId: 'u1', isError: false })
+    fake.emit({ type: 'toolUse', turnId: 'turn1', toolUseId: 'u2', name: 'Bash', summary: 'bun test' })
+    expect(chat.activity?.label).toBe('Running bun test…')
+  })
+
+  test('shows the end of the thinking, until Claude acts or writes', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'thinkingDelta', turnId: 'turn1', text: 'I should check the ' })
+    fake.emit({ type: 'thinkingDelta', turnId: 'turn1', text: 'config loader first.' })
+    expect(chat.activityDetail?.thinking).toBe('I should check the config loader first.')
+    fake.emit({ type: 'toolUse', turnId: 'turn1', toolUseId: 'u1', name: 'Grep', summary: 'loadConfig' })
+    expect(chat.activityDetail?.thinking).toBe('')
+    expect(chat.activityDetail?.summary).toBe('Searched 1 time')
+  })
+
+  test('lists the sub-agents that are running, and what each is up to', async () => {
+    await chat.send('go')
+    fake.emit({
+      type: 'task',
+      turnId: 'turn1',
+      task: { id: 'a1', toolUseId: 'u1', kind: 'local_agent', agentType: 'Explore', description: 'find the loader', status: 'running', background: false, startedAt: 1, lastTool: 'Grep' },
+    })
+    expect(chat.activityDetail?.agents).toEqual([{ id: 'a1', title: 'Explore: find the loader', doing: 'Using Grep' }])
+  })
+
+  test('is off when the setting is off', async () => {
+    prefs.progressDetail.set(false)
+    await chat.send('go')
+    fake.emit({ type: 'thinkingDelta', turnId: 'turn1', text: 'hmm' })
+    expect(chat.activityDetail).toBeNull()
+  })
+})
+
+describe('tasks and sub-agents', () => {
+  const task = (over: Record<string, unknown> = {}) =>
+    ({ id: 'a1', toolUseId: 'u1', kind: 'local_agent', agentType: 'Explore', description: 'look around', status: 'running', background: true, startedAt: 1, ...over }) as never
+
+  test('are kept per chat and updated in place', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    fake.emit({ type: 'task', turnId: 'turn1', task: task({ tokens: 900, toolUses: 2 }) })
+    expect(chat.tasks).toHaveLength(1)
+    expect(chat.tasks[0]).toMatchObject({ tokens: 900, toolUses: 2 })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    chat.newChat()
+    expect(chat.tasks).toEqual([]) // another chat has its own
+  })
+
+  test("a sub-agent's steps arrive as they happen, and a result updates its step", async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    fake.emit({ type: 'subagentStep', turnId: 'turn1', toolUseId: 'u1', step: { id: 't1', kind: 'tool', name: 'Grep', summary: 'loadConfig', status: 'running' } })
+    fake.emit({ type: 'subagentStep', turnId: 'turn1', toolUseId: 'u1', step: { id: 't1', status: 'done' } })
+    fake.emit({ type: 'subagentStep', turnId: 'turn1', toolUseId: 'u1', step: { id: 'x1', kind: 'text', summary: 'Found it in src/config.ts.' } })
+    expect(JSON.parse(JSON.stringify(chat.stepsOf('u1')))).toMatchObject([
+      { id: 't1', kind: 'tool', name: 'Grep', summary: 'loadConfig', status: 'done' },
+      { id: 'x1', kind: 'text', summary: 'Found it in src/config.ts.' },
+    ])
+  })
+
+  test('stopping one is asked of the running turn', async () => {
+    await chat.send('go')
+    await chat.stopTask('a1')
+    expect(fake.stopped).toEqual([['turn1', 'a1']])
+  })
+})
+
+describe('slash commands', () => {
+  // Tinkr's own commands, registered the way the core plugin does.
+  const api = { slashCommands: { register: (d: never) => useSlash().register('core', true, d) }, commands: { execute: async () => undefined } } as never
+  const run = async (text: string) => {
+    chat.draft = text
+    return submitComposer()
+  }
+  const outputs = () => chat.messages.filter((m) => m.role === 'local')
+
+  beforeEach(() => registerSlashCommands(api))
+
+  test('run in the app and are never sent to Claude', async () => {
+    expect(await run('/model opus')).toBe(true)
+    expect(chat.model).toBe('opus')
+    expect(fake.sent).toEqual([])
+    expect(outputs().at(-1)?.text).toContain('Opus 5.5')
+  })
+
+  test('work while Claude is replying', async () => {
+    await chat.send('go')
+    await run('/effort high')
+    expect(chat.effort).toBe('high')
+    expect(chat.queue).toEqual([])
+  })
+
+  test('/clear starts a new chat', async () => {
+    await chat.send('hello')
+    await run('/clear')
+    expect(chat.messages).toEqual([])
+  })
+
+  test('/btw asks a copy of the chat and shows the answer, without adding to it', async () => {
+    await chat.send('hello')
+    await run('/btw what is a monad?')
+    expect(fake.sideQuestions).toEqual([['what is a monad?', null]])
+    expect(outputs().at(-1)).toMatchObject({ command: '/btw what is a monad?', text: 'A side answer.', pending: false })
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test('/usage shows the plan limits', async () => {
+    await run('/usage')
+    expect(outputs().at(-1)?.text).toContain('Current session (5 hours):** 12% used')
+  })
+
+  test("Claude Code's skills go to Claude as typed", async () => {
+    useSlash().setClaudeCommands([{ name: 'review', description: 'Review', argumentHint: '', aliases: [] }])
+    expect(await run('/review the diff')).toBe(true)
+    expect(fake.sent.at(-1)?.text).toBe('/review the diff')
+  })
+
+  test('a name nobody has is reported and stays in the box', async () => {
+    expect(await run('/nope')).toBe(false)
+    expect(fake.sent).toEqual([])
+    expect(outputs().at(-1)?.text).toContain('/nope')
+  })
+
+  test('a plugin can add one that sends a prompt, or one that runs code', async () => {
+    useSlash().register('notes', false, { name: 'standup', description: 'Write my standup', prompt: (args) => `Write a standup. ${args}` })
+    useSlash().register('notes', false, { name: 'shout', run: (args) => args.toUpperCase() })
+    await run('/standup short')
+    expect(fake.sent.at(-1)?.text).toBe('Write a standup. short')
+    await run('/shout hi')
+    expect(outputs().at(-1)?.text).toBe('HI')
+  })
+
+  test('a command that throws says so in the chat', async () => {
+    useSlash().register('notes', false, {
+      name: 'boom',
+      run: () => {
+        throw new Error('bad')
+      },
+    })
+    await run('/boom')
+    expect(outputs().at(-1)?.text).toContain('failed: bad')
+  })
+
+  test('names are checked, and none is taken twice', () => {
+    const slash = useSlash()
+    expect(() => slash.register('x', false, { name: 'a b', run: () => {} })).toThrow(/isn't a command name/)
+    expect(() => slash.register('x', false, { name: 'model', run: () => {} })).toThrow(/already exists/)
+    expect(() => slash.register('x', false, { name: 'both', run: () => {}, prompt: () => '' })).toThrow(/either run or prompt/)
+  })
+
+  test('the list holds commands, panels and skills, with the first source winning a name', () => {
+    // (a real panel needs a page; the list only reads its id and title)
+    usePlugins().panels.set('tasks', { id: 'tasks', title: 'Tasks' } as never)
+    useSlash().setClaudeCommands([
+      { name: 'model', description: 'duplicate', argumentHint: '', aliases: [] },
+      { name: 'compact', description: 'Compact', argumentHint: '', aliases: [] },
+    ])
+    const by = (n: string) => useSlash().entries.find((e) => e.name === n)
+    expect(by('model')?.source).toBe('tinkr')
+    expect(by('tasks')?.source).toBe('panel')
+    expect(by('compact')?.source).toBe('claude')
+  })
+})
+
+describe('things Claude shows', () => {
+  test('a picture or a page becomes a card in the chat, at its place in the turn', async () => {
+    await chat.send('show me')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Here it is.' })
+    fake.emit({ type: 'artifact', turnId: 'turn1', artifact: { id: 'a1', kind: 'image', title: 'The files panel', mediaType: 'image/png', data: 'AAAA', savedTo: 'docs/files.png' } })
+    fake.emit({ type: 'artifact', turnId: 'turn1', artifact: { id: 'a2', kind: 'html', title: 'Mock', html: '<p>x</p>' } })
+    const cards = chat.messages.filter((m) => m.role === 'artifact')
+    expect(cards.map((m) => m.artifact?.title)).toEqual(['The files panel', 'Mock'])
+    expect(chat.messages.indexOf(cards[0])).toBeGreaterThan(chat.messages.findIndex((m) => m.text === 'Here it is.'))
+  })
+
+  test('a reopened chat has its cards back, where the tool call was', async () => {
+    fake.transcripts.set('with-cards', [
+      { kind: 'user', text: 'show me', attachments: [] },
+      { kind: 'tool', toolUseId: 't1', name: 'mcp__tinkr__screenshot', summary: 'window', isError: false },
+      { kind: 'artifact', artifact: { id: 'a1', kind: 'image', title: 'Window', mediaType: 'image/png', data: 'AAAA' } },
+      { kind: 'assistant', text: 'There.' },
+    ])
+    expect(await chat.openChat('with-cards')).toBe(true)
+    expect(chat.messages.map((m) => m.role)).toEqual(['user', 'tool', 'artifact', 'assistant'])
+    expect(chat.messages[2].artifact).toMatchObject({ id: 'a1', title: 'Window' })
+  })
+
+  test('a picture in an answer to a tool reaches the agent, so Claude can see it', async () => {
+    chat.setPluginRequestHandler(async () => ({ text: 'Took a picture.', isError: false, image: { mediaType: 'image/png', data: 'AAAA' } }))
+    await chat.send('go')
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r1', action: 'screenshot' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fake.pluginAnswers).toEqual([['r1', { text: 'Took a picture.', isError: false, image: { mediaType: 'image/png', data: 'AAAA' } }]])
   })
 })

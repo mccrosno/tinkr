@@ -20,7 +20,7 @@ const props = defineProps<{
   options: PickerOption[]
   /** The button's tooltip. */
   title?: string
-  /** Keep its full width when the message box is narrow. */
+  /** Never cut its label short, however narrow the message box is. */
   fixed?: boolean
 }>()
 const emit = defineEmits<{ pick: [value: string] }>()
@@ -84,8 +84,9 @@ function pick(value: string) {
 </template>
 
 <style scoped>
-.picker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
-/* In a narrow card the model's name is cut short first; the mode and effort stay readable. */
+.picker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: min(220px, 100%); height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
+/* In a narrow card the pickers wrap (ChatView.vue). Only a model name too long for a
+   line of its own is cut short; the mode and effort stay readable. */
 .picker.fixed { flex: none; }
 .picker:hover, .picker[aria-expanded='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

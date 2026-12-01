@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTerminal, type TerminalOutput } from '../src/stores/terminal'
-import type { PtyHandlers, PtyHost, PtySession } from '../src/terminal/pty'
+import type { PtyHandlers, PtyHost, PtyOptions, PtySession } from '../src/terminal/pty'
 import { terminalTheme } from '../src/terminal/theme'
 
 /** A fake shell: records what the store sends it and lets the test play the shell's side. */
@@ -35,10 +35,13 @@ class FakeSession implements PtySession {
 
 class FakePty implements PtyHost {
   sessions: FakeSession[] = []
+  /** What each spawn was asked for. */
+  spawned: PtyOptions[] = []
   fail: string | null = null
   /** When set, spawn waits for this before finishing (to test closing mid-start). */
   gate: Promise<void> | null = null
-  async spawn(options: { cwd: string; cols: number; rows: number }, handlers: PtyHandlers) {
+  async spawn(options: PtyOptions, handlers: PtyHandlers) {
+    this.spawned.push(options)
     if (this.gate) await this.gate
     if (this.fail) throw new Error(this.fail)
     const s = new FakeSession(this.sessions.length + 1, options.cwd, handlers)
@@ -196,5 +199,106 @@ describe('terminal theme', () => {
     expect(theme.red).toBe('<--tk-term-red>')
     expect(theme.brightRed).toBe('<--tk-term-bright-red>')
     expect(theme.brightWhite).toBe('<--tk-term-bright-white>')
+  })
+})
+
+const size = { cols: 80, rows: 24 }
+
+describe('a shell that is still starting', () => {
+  test('text written meanwhile is sent once it has, in order', async () => {
+    const key = term.create('/p')
+    term.write(key, 'cd src\r') // before there's a view to start it
+    let open = () => {}
+    pty.gate = new Promise<void>((r) => (open = r))
+    const starting = term.start(key, size, sink().output)
+    term.write(key, 'npm test\r')
+    open()
+    await starting
+    expect(pty.sessions[0].written).toEqual(['cd src\rnpm test\r'])
+    term.write(key, 'ls\r')
+    expect(pty.sessions[0].written).toEqual(['cd src\rnpm test\r', 'ls\r'])
+  })
+
+  test('the text goes nowhere if the shell can’t start, or the tab closes first', async () => {
+    pty.fail = 'no shell'
+    const failed = term.create('/p')
+    term.write(failed, 'one\r')
+    await term.start(failed, size, sink().output)
+    pty.fail = null
+    await term.start(failed, size, sink().output) // a failed tab doesn't take text later
+    expect(pty.sessions.flatMap((s) => s.written)).toEqual([])
+
+    const closed = term.create('/p')
+    term.write(closed, 'two\r')
+    term.close(closed)
+    await term.start(closed, size, sink().output)
+    expect(pty.sessions.flatMap((s) => s.written)).toEqual([])
+  })
+
+  test('whoever waits for it hears its shell’s name, and so do start listeners, after the text', async () => {
+    const heard: string[] = []
+    const stop = term.onDidStart((t) => heard.push(`${t.key} ${t.cwd} ${t.shell} ${pty.sessions.at(-1)!.written.join('')}`))
+    term.onDidStart(() => {
+      throw new Error('a listener with a bug')
+    })
+    const first = term.create('/a')
+    const waited = term.whenStarted(first)
+    term.write(first, 'x')
+    await term.start(first, size, sink().output)
+    expect(await waited).toEqual({ key: first, cwd: '/a', shell: 'pwsh' })
+    expect(await term.whenStarted(first)).toEqual({ key: first, cwd: '/a', shell: 'pwsh' }) // already up
+    const second = term.create('/b')
+    await term.start(second, size, sink().output)
+    // The second tab is titled "pwsh 2", but its shell is "pwsh".
+    expect(term.active?.title).toBe('pwsh 2')
+    expect(heard).toEqual([`${first} /a pwsh x`, `${second} /b pwsh `])
+    stop()
+    await term.start(term.create('/c'), size, sink().output)
+    expect(heard).toHaveLength(2)
+  })
+
+  test('waiting fails if the shell can’t start, exits first, or the tab is closed', async () => {
+    // Settled into text first: Bun's `rejects` waits for the promise on the spot, so it
+    // can't be set up before the thing that makes it fail.
+    const outcome = (key: number) => term.whenStarted(key).then(() => 'started', (e: Error) => e.message)
+    expect(await outcome(99)).toMatch(/closed/)
+
+    pty.fail = 'no shell'
+    const failed = term.create('/p')
+    const one = outcome(failed)
+    await term.start(failed, size, sink().output)
+    expect(await one).toMatch(/couldn't be started.*no shell/)
+    expect(await outcome(failed)).toMatch(/isn't running/)
+    pty.fail = null
+
+    const closed = term.create('/p')
+    const two = outcome(closed)
+    term.close(closed)
+    expect(await two).toMatch(/closed/)
+
+    const exited = term.create('/p')
+    await term.start(exited, size, sink().output)
+    pty.sessions.at(-1)!.handlers.onExit(3)
+    expect(await outcome(exited)).toMatch(/isn't running/)
+    expect(term.isRunning(exited)).toBe(false)
+  })
+})
+
+describe('what plugins add to new terminals', () => {
+  test('scripts and variables reach the shell, by plugin name, until disposed', async () => {
+    const b = term.addStartup('beta', { scripts: ['/plugins/beta/b.ps1'], env: { SHARED: 'beta', B: '1' } })
+    term.addStartup('alpha', { scripts: ['/plugins/alpha/a.ps1'], env: { SHARED: 'alpha' } })
+    await term.start(term.create('/p'), size, sink().output)
+    expect(pty.spawned[0]).toMatchObject({
+      startup: ['/plugins/alpha/a.ps1', '/plugins/beta/b.ps1'],
+      env: { SHARED: 'beta', B: '1' },
+    })
+    expect(term.startupSummary('beta')).toEqual(['/plugins/beta/b.ps1', 'SHARED', 'B'])
+
+    b.dispose()
+    b.dispose()
+    await term.start(term.create('/p'), size, sink().output)
+    expect(pty.spawned[1]).toMatchObject({ startup: ['/plugins/alpha/a.ps1'], env: { SHARED: 'alpha' } })
+    expect(term.startupSummary('beta')).toEqual([])
   })
 })

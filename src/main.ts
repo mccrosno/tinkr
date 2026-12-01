@@ -5,7 +5,7 @@ import { pinia } from './pinia'
 import { openFolder } from './app/workspace'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
-import { reportPlugin } from './plugins/report'
+import { answerPluginTool } from './plugins/report'
 import { watchSafeModeShortcut } from './plugins/safeMode'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
@@ -44,10 +44,10 @@ review.onChanged(async (path) => {
   if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
 
-// Claude's plugin tools: reload a plugin or report on it.
-chat.setPluginRequestHandler(async (action, name) => {
+// Claude's plugin tools: reload a plugin, report on it, or describe what's on screen.
+chat.setPluginRequestHandler(async (ask) => {
   await pluginsReady()
-  return reportPlugin(pluginLoader(), action, name)
+  return answerPluginTool(pluginLoader(), ask)
 })
 
 chat.connect(new ClaudeSidecarProvider())

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -142,8 +142,16 @@ export interface QuestionOption {
 /** The user's answers, by question text. Several picks are joined with ", ". */
 export type Answers = Record<string, string>
 
-/** What Claude's plugin tools ask the app to do: load a plugin afresh and report, or just report. */
-export type PluginAction = 'reload' | 'status'
+/**
+ * What Claude's plugin tools ask the app to do. "reload": load a plugin afresh and
+ * report. "status": just report. "inspect": describe what's on screen, without any of
+ * its text: inside one `part` (narrowed to a `panel`), and/or what the plugin `name`
+ * has put in the window. With none of the three, an overview of the named parts.
+ */
+export type PluginAsk =
+  | { action: 'reload'; name: string }
+  | { action: 'status'; name: string }
+  | { action: 'inspect'; name?: string; part?: string; panel?: string }
 
 /** A model the user can pick (from Claude Code's list, so it follows the user's plan). */
 export interface ModelOption {
@@ -219,7 +227,7 @@ export type SidecarEvent =
    * Claude used one of its plugin tools. Plugins run in the app, not the sidecar, so
    * the app does the work and answers with `pluginResponse`.
    */
-  | { type: 'pluginRequest'; turnId: string; requestId: string; action: PluginAction; name: string }
+  | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
   | {
       type: 'turnFinished'
       turnId: string

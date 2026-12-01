@@ -210,9 +210,16 @@ The goal (author, 2026-11-30): from a packaged build, with only what Tinkr write
 - App events (`api.app`, no permission): Claude's activity, a finished turn, and the computer's "reduce motion" setting. No chat content.
 - Overlays: one frame loop for all (`onFrame` gets at most 0.1 s, a listener that throws five times in a row is stopped); changes are noticed from the page's mutations, scrolling, resizing and input and reported at most once per frame, ignoring plugins' own overlays and slots; the stacking and the holes are set inline so a stylesheet doesn't change them.
 
-**3. Letting Claude see the app** (planned): an `inspect_ui` tool beside `reload_plugin`, giving the parts on screen with their states and rectangles and the plugin's overlays, with no text and only an allowlist of attributes. `reload_plugin` also reports the plugin's styles and overlays, and selectors that match nothing.
+**3. Letting Claude see the app** (built; see "Milestone 12 notes")
+- An `inspect_ui` tool beside `reload_plugin`. With nothing set it gives the parts on screen with their states and rectangles; with `part` (and `panel`), what's inside one: tags, classes (marked as unstable) and the computed values that won; with `name`, that plugin's overlays, their children's rectangles, whether a canvas has drawn anything, frame errors and timing, its slots and its stylesheets. Like the other plugin tools it's there in every chat and runs without asking, since it only reads.
+- **Redacted:** no text, and only an allowlist of attributes and of computed styles (`title` and `aria-label` hold paths and chat names; `content` holds text; addresses in `url()` are removed, and a code block's `language-…` class is cut). The lists are in `src/ui/inspect.ts`.
+- `reload_plugin` and `plugin_status` also list the plugin's styles, overlays and slots. Unknown part names are errors; selectors that match nothing are notes. Pseudo-classes, pseudo-elements and the `data-tk-state` and `data-tk-activity` attributes are taken out before looking, since they're only sometimes true.
+- Protocol: an `inspect` action on `pluginRequest` (`PluginAsk`; version 8).
 
 **4. Moving Tinkr's things** (planned; the author wants plugins to push text and move elements, not only read them): `api.ui.modify(target, styles)` restyles or moves real elements and puts them back when disposed; `overlay.grab(box)` hides a word without touching the DOM (CSS Custom Highlight API) and gives the plugin a copy to move. Both refuse anything inside permission, question and plan cards, and are undone by safe mode and unloading. Tinkr's layout doesn't reflow.
+- `modify` returns `{ set(styles), dispose() }`, uses `translate`, `rotate`, `scale` or other inline styles, applies them again when the element is recreated, and restores the old values. A moved element is still clipped by its card.
+- `grab(box)` returns `{ el, home, onDidRelease, dispose }`, or null: `el` is a copy in the overlay with the same font and color, which the plugin offsets with `translate`; `home` follows the real word as it scrolls. In chat messages a grab is found again after a re-render (the message's key plus the offset in its text); if the text changed, and generally in the editor and terminal, it's released. Cap the number of grabs.
+- Check: the ball knocks words loose and they drift back. The milestone's acceptance test (paid; ask first) is a fresh chat with no folder writing the restyle, pet and ball plugins from the plugins folder's files alone.
 
 Deferred: drawing behind a panel's content, an element picker, more mount slots, floating panels.
 
@@ -248,7 +255,7 @@ The way out when a plugin breaks the window.
 9. Interface refresh: combined title bar, floating panel cards, a collapsible pinned-panel rail (see "Interface"). **Built** (see "Milestone 9 notes" below); the title bar's window behaviour still needs checking by hand.
 10. In-app plugin authoring by Claude. **Done** (see "Milestone 10 notes" below).
 11. Git install for plugins. **Done** (see "Milestone 11 notes" below).
-12. UI API for plugins (see "UI API for plugins"). **Steps 1 and 2 of 4 built** (see "Milestone 12 notes" below).
+12. UI API for plugins (see "UI API for plugins"). **Steps 1 to 3 of 4 built** (see "Milestone 12 notes" below).
 
 Order changed after Milestone 3 (author's decision, 2026-11-25): Tinkr is meant to replace Claude Desktop first, so file editing with review and the Desktop chat features come before docking and plugins. Built-ins written before Milestone 7 move onto the plugin API then.
 
@@ -369,12 +376,21 @@ What shipped, and decisions made along the way:
 - **Linux:** `cargo clippy --all-targets -D warnings` is clean in WSL Ubuntu 24.04, so the non-Windows shell code compiles, but terminals haven't been run there yet: the e2e drives the window over CDP, which WebKitGTK doesn't offer. macOS is untested.
 
 ## Milestone 12 notes
+Step 3: Claude can see the window (protocol 8; no Rust, capability, plugin API or version change).
+
+- **Code:** `sidecar/src/pluginTools.ts` (the tool), `src/ui/inspect.ts` (what may be reported, and the text), `inspectPage.ts` (the real page), `selectors.ts` (checking stylesheets), `plugins/report.ts`. Overlays keep each `onFrame` listener's frame count, timing and failures.
+- **Beyond the plan:** a drawn canvas is reported with the rectangle holding what's drawn, so Claude can check where something is and not only that it's there. The canvas is copied before it's read, so reading doesn't slow the plugin's own.
+- **Limits:** a report shows one moment, so menus, hover looks and moving things may be missed. Of several elements that look alike, two are described and the rest counted. A canvas holding a picture from another address can't be read.
+- **Checked** with unit tests (including the redaction and the protocol), the tool list and calls through the in-process MCP server, a production build, and in headless Edge with Tauri's calls faked at 150% scale (2026-12-01): with a marker word in messages, attachments, tool and permission cards, the message box, a notification, a file's name and text, the terminal and a test plugin's own overlay and slot, none of 56 reports contained it; the pet's drawn pixels were reported standing on the message box; an unknown part, selectors matching nothing (including inside `@media` and nested rules), a failing frame listener, a blank canvas and a slot were all reported; and with 2000 messages an overview or a part took about 20 ms at most.
+- **Not checked:** the real Tauri window, Claude actually calling `inspect_ui` in a turn (paid), a canvas with a picture from another address, and Linux and macOS.
+
 Step 2: overlays, positions, slots and app events (version 0.2.0; no protocol, Rust or capability change).
 
 - **Code:** `src/ui/` (`overlays.ts`, `targets.ts`, `visible.ts`, `textRects.ts`, `frame.ts`, `changes.ts`, `geometry.ts`, `uiApi.ts`), `stores/uiSlots.ts`, `components/PluginSlot.vue`, `plugins/version.ts`. The pet and ball are in `examples/plugins`, and reach plugin authors through `examples.md` in the kit, generated from those files.
 - **Beyond the plan:** whatever a plugin measures is also watched for size changes, because the message box grows when text is put into it without anything on the page changing.
 - **Checked** with unit tests, and in headless Edge with Tauri's calls faked (2026-12-01): the pet stood on the message box and followed it as it grew, as the window resized (also at 150% scale) and as the chat was hidden and shown; the ball bounced among 60 messages without entering a line of text; reading all visible text took at most 2.2 ms (95th percentile) with 60 messages, and a median of 2.9 ms with 600 and 6.4 ms with 2000, since the position of every message is still checked (over the 4 ms target in very long chats); a full-window clickable overlay left a pending card and the window buttons clickable; overlays sat below menus, and one attached to a menu sat above it; an idle animating overlay caused no repeated change events; unloading left nothing behind; and a production build succeeded.
 - **Not checked:** the real Tauri window beyond the author running the pet and ball without noticing lag (`e2e/ui.e2e.ts` is written and hasn't been run), Claude writing such a plugin from the kit alone, a see-through window, and Linux and macOS (`Element.checkVisibility` and `clip-path: path()` may differ in WebKitGTK).
+- **If overlays ever feel slow** (none noticed so far): a change anywhere on the page makes every overlay's listeners measure again, each overlay reads text separately, and reading text still checks the position of every chat message. Collision itself costs next to nothing.
 
 Step 1: restyling and safe mode (no protocol, Rust or capability change).
 

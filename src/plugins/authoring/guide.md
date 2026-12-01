@@ -24,15 +24,18 @@ commands, buttons, layout presets, themes, restyling, and things drawn over the 
    For a new plugin, write `plugin.json` last: Tinkr loads the folder as soon as it appears,
    and code that isn't there yet shows up as an error.
 2. Call the `reload_plugin` tool with the folder name. It loads the plugin and reports its
-   state, what it registered and every error. (Without that tool, for example in a terminal,
-   Tinkr reloads the plugin when its files change and shows errors in its Console panel.)
+   state, what it registered, its stylesheets, overlays and slots, and every error.
+   (Without that tool, for example in a terminal, Tinkr reloads the plugin when its files
+   change and shows errors in its Console panel.)
 3. Fix what it reports and call it again until the plugin is on with no errors.
-4. If the user says something misbehaves while they use it, call `plugin_status` to see the
+4. If it changes how the window looks, check the result with `inspect_ui` (see "Seeing
+   what's on screen").
+5. If the user says something misbehaves while they use it, call `plugin_status` to see the
    errors logged since.
 
 Tell the user what you added and where to find it (which panel, button, command or
 shortcut). A load without errors doesn't prove the plugin looks or behaves right, and you
-can't see the window, so say what they should check.
+can't see a picture of the window, so say what they should check.
 
 What the user controls:
 - A plugin Tinkr hasn't seen before runs only after the user approves it in a dialog. This
@@ -225,6 +228,28 @@ with `watch`, and remove them in what it returns.
 There's no way yet to move Tinkr's own elements or take its text off the page, and doing it
 by hand breaks when Tinkr redraws. A CSS `translate` through `api.styles` can shift a part
 visually.
+
+## Seeing what's on screen
+
+The `inspect_ui` tool describes the window as it is at that moment. It never returns any
+text from the screen.
+
+- **No arguments:** the window's size and colors, and each named part on screen with its
+  position and state. Use it to pick what to style or cover.
+- **`part`** (and `panel` to pick one panel's): what's inside the part, as elements with
+  their positions, classes and computed styles. The styles are the ones that won, so use it
+  to find why a rule of yours had no effect. Class names are shown to help you recognize
+  elements; don't style by them. For your own panel, `{ "panel": "notes.panel" }`.
+- **`name`** (a plugin): its overlays (what they cover, where they are, what its canvases
+  have drawn, how long each frame takes), slots and stylesheets. Use it to check that a pet
+  stands where you meant it to, or that something is drawn at all.
+
+It shows one moment: something that moves is somewhere else a moment later, and menus,
+hover looks and anything else not on screen right now aren't there. While you're working, a
+reply is running, so the Stop button is there instead of Send.
+
+`reload_plugin` reports a part name that doesn't exist as an error. Selectors that match
+nothing are only a note: fix the ones that should have matched.
 
 ## Reacting to what's happening
 

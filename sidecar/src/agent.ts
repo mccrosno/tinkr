@@ -3,7 +3,7 @@
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Answers, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAction, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import type { Answers, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { PLUGIN_TOOLS, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, permissionDetail, readBaseline, toQuestions } from './tools'
@@ -311,12 +311,12 @@ export class Agent {
   }
 
   /** Pass a plugin tool call to the app and wait for its report. */
-  async askApp(turnId: string, action: PluginAction, name: string): Promise<PluginReport> {
+  async askApp(turnId: string, ask: PluginAsk): Promise<PluginReport> {
     const requestId = `${turnId}-g${++this.nextPluginRequest}`
     // No time limit: loading a new plugin waits for the user to answer a dialog.
     const report = await new Promise<PluginReport>((resolveReport) => {
       this.pluginRequests.set(requestId, { turnId, resolve: resolveReport })
-      this.emit({ type: 'pluginRequest', turnId, requestId, action, name })
+      this.emit({ type: 'pluginRequest', turnId, requestId, ...ask })
     })
     this.pluginRequests.delete(requestId)
     return report
@@ -485,7 +485,7 @@ export class Agent {
             // Claude can read the plugins folder without asking, and the skill in its
             // .claude/skills folder is offered in every chat.
             additionalDirectories: [pluginsDir],
-            mcpServers: { tinkr: pluginToolServer((action, name) => this.askApp(turnId, action, name)) },
+            mcpServers: { tinkr: pluginToolServer((ask) => this.askApp(turnId, ask)) },
           }
         : {}),
       permissionMode: mode,

@@ -54,5 +54,10 @@ export const usePluginStyles = defineStore('pluginStyles', () => {
     }
   }
 
-  return { version, addSheet, addOverride, tokens }
+  /** What one plugin has added, for the report Claude reads. */
+  const sheetsOf = (plugin: string) => sheets.of(plugin)
+  const tokensOf = (plugin: string) =>
+    Object.assign({}, ...overrides.value.filter((o) => o.plugin === plugin).map((o) => o.tokens)) as Record<string, string>
+
+  return { version, addSheet, addOverride, tokens, sheetsOf, tokensOf }
 })

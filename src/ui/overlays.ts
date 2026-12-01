@@ -4,7 +4,7 @@
 
 import type { Disposable, Overlay, Rect, Target, TextBox } from '../plugins/api'
 import { watchPage } from './changes'
-import { FrameLoop } from './frame'
+import { FrameLoop, newStats, type FrameStats } from './frame'
 import { clipAround, intersect, relativeTo, sameRect } from './geometry'
 import { findElements, parseTarget, type Query } from './targets'
 import { readWords, toLines, toWords, type Word } from './textRects'
@@ -60,6 +60,19 @@ export interface OverlayOptions {
   clip?: boolean
 }
 
+/** An overlay as it is now, for the report Claude reads (see inspectPage.ts). */
+export interface OverlayState {
+  over: Target | undefined
+  clip: boolean
+  /** In window coordinates; null while its target is off screen. */
+  area: Rect | null
+  /** What the plugin's own content sits in. */
+  el: HTMLElement
+  changeListeners: number
+  /** One per `onFrame` listener. */
+  frames: FrameStats[]
+}
+
 class PluginOverlay {
   readonly el = document.createElement('div')
   /** The outer box: where drawing may show. `el` sits inside it, over the whole target. */
@@ -72,6 +85,9 @@ class PluginOverlay {
   private surface: HTMLCanvasElement | null = null
   private changeListeners = new Set<() => void>()
   private frameStops = new Set<() => void>()
+  /** Also kept for a listener the loop has stopped, until the plugin disposes it. */
+  private frameStats = new Set<FrameStats>()
+  private over: Target | undefined
   private sizes: ResizeObserver
   /** Elements the plugin has measured; a change of their size counts as a change. */
   private measured = new Set<Element>()
@@ -80,10 +96,11 @@ class PluginOverlay {
 
   constructor(
     private ui: UiHost,
-    plugin: string,
+    readonly plugin: string,
     options: OverlayOptions,
     private callbacks: Callbacks,
   ) {
+    this.over = options.over
     this.query = options.over === undefined ? null : parseTarget(options.over)
     this.clip = options.clip !== false
     this.box.dataset.tkOverlay = plugin
@@ -183,6 +200,19 @@ class PluginOverlay {
     for (const listener of this.changeListeners) listener()
   }
 
+  state(): OverlayState {
+    // Frames don't run while the window is hidden, so it may not have followed yet.
+    if (!this.removed) this.place(this.ui.holes())
+    return {
+      over: this.over,
+      clip: this.clip,
+      area: this.area,
+      el: this.el,
+      changeListeners: this.changeListeners.size,
+      frames: [...this.frameStats],
+    }
+  }
+
   /**
    * Has the target moved without any change being noticed (a CSS animation, say)? Only
    * asked while it's visible; becoming visible is a change to the page.
@@ -272,7 +302,10 @@ class PluginOverlay {
       },
       onFrame: (listener) => {
         if (overlay.removed) return { dispose: () => {} }
+        const stats = newStats()
+        overlay.frameStats.add(stats)
         const stop = overlay.ui.frames.add({
+          stats,
           active: () => {
             if (overlay.moved()) overlay.ui.dirty()
             return overlay.refresh()
@@ -286,6 +319,7 @@ class PluginOverlay {
           dispose: () => {
             stop()
             overlay.frameStops.delete(stop)
+            overlay.frameStats.delete(stats)
           },
         }
       },
@@ -298,6 +332,7 @@ class PluginOverlay {
     this.removed = true
     for (const stop of this.frameStops) stop()
     this.frameStops.clear()
+    this.frameStats.clear()
     this.changeListeners.clear()
     this.sizes.disconnect()
     this.measured.clear()
@@ -343,6 +378,16 @@ export class UiHost {
 
   findAll(target: Target) {
     return lookUp(target)
+  }
+
+  /** The overlays one plugin has, in the order it made them. */
+  overlaysOf(plugin: string): OverlayState[] {
+    return [...this.overlays].filter((o) => o.plugin === plugin).map((o) => o.state())
+  }
+
+  /** The plugins with an overlay in the window. */
+  overlayPlugins() {
+    return [...new Set([...this.overlays].map((o) => o.plugin))]
   }
 
   overlay(plugin: string, options: OverlayOptions, callbacks: Callbacks): Overlay {

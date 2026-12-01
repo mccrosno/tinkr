@@ -152,16 +152,22 @@ describe('plugin authoring', () => {
   })
 
   test('a plugin request is done by the handler and answered, errors included', async () => {
-    chat.setPluginRequestHandler(async (action, name) => {
-      if (name === 'bad') throw new Error('exploded')
-      return { text: `${action} ${name}`, isError: false }
+    const asked: unknown[] = []
+    chat.setPluginRequestHandler(async (ask) => {
+      asked.push(ask)
+      if (ask.name === 'bad') throw new Error('exploded')
+      return { text: `${ask.action} ${ask.name}`, isError: false }
     })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g1', action: 'reload', name: 'notes' })
     fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g2', action: 'status', name: 'bad' })
+    fake.emit({ type: 'pluginRequest', turnId: 't', requestId: 'g3', action: 'inspect', part: 'chat' })
     await tick()
+    // The handler gets what was asked, without the event's own fields.
+    expect(asked[2]).toEqual({ action: 'inspect', part: 'chat' })
     expect(fake.pluginAnswers).toEqual([
       ['g1', { text: 'reload notes', isError: false }],
       ['g2', { text: "Tinkr couldn't do that: exploded", isError: true }],
+      ['g3', { text: 'inspect undefined', isError: false }],
     ])
   })
 

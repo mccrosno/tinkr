@@ -20,7 +20,7 @@ import type {
   HistoryItem,
   ModelOption,
   PermissionDecision,
-  PluginAction,
+  PluginAsk,
   PluginEdit,
   Question,
   TurnOutcome,
@@ -111,10 +111,11 @@ const TOOL_ACTIVITY: Record<string, string> = {
   Agent: 'Waiting on a sub-agent',
   mcp__tinkr__reload_plugin: 'Loading the plugin',
   mcp__tinkr__plugin_status: 'Checking the plugin',
+  mcp__tinkr__inspect_ui: 'Looking at the window',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (action: PluginAction, name: string) => Promise<{ text: string; isError: boolean }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean }>
 
 let nextId = 1
 
@@ -366,7 +367,7 @@ export const useChat = defineStore('chat', () => {
         })
         break
       case 'pluginRequest':
-        void answerPluginRequest(e.requestId, e.action, e.name)
+        void answerPluginRequest(e)
         break
       case 'permissionCancelled': {
         const m = permissionMessage(e.requestId)
@@ -399,11 +400,11 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
-  async function answerPluginRequest(requestId: string, action: PluginAction, name: string) {
+  async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
     let report: { text: string; isError: boolean }
     try {
       if (!pluginRequestHandler) throw new Error('plugins are not available')
-      report = await pluginRequestHandler(action, name)
+      report = await pluginRequestHandler(ask)
     } catch (e) {
       report = { text: `Tinkr couldn't do that: ${errorText(e)}`, isError: true }
     }

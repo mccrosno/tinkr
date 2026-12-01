@@ -15,7 +15,24 @@ export const browserClock: FrameClock = {
   now: () => performance.now(),
 }
 
+/** How a listener has been doing, for the report Claude reads (see inspectPage.ts). */
+export interface FrameStats {
+  /** Frames it has run in, failed ones included. */
+  frames: number
+  /** Time spent in the frames that didn't fail, in milliseconds. */
+  totalMs: number
+  worstMs: number
+  failures: number
+  lastError: string | null
+  /** It failed too often and isn't called any more. */
+  stopped: boolean
+}
+
+export const newStats = (): FrameStats => ({ frames: 0, totalMs: 0, worstMs: 0, failures: 0, lastError: null, stopped: false })
+
 export interface FrameListener {
+  /** Kept up to date by the loop, if given. */
+  stats?: FrameStats
   /** Asked before each frame: false skips it. */
   active(): boolean
   run(deltaSeconds: number): void
@@ -64,17 +81,28 @@ export class FrameLoop {
     for (const [listener, count] of [...this.listeners]) {
       if (!this.listeners.has(listener) || !listener.active()) continue
       const began = this.clock.now()
+      const { stats } = listener
+      if (stats) stats.frames++
       try {
         listener.run(delta)
         count.failures = 0
       } catch (e) {
         const stopped = ++count.failures >= MAX_FAILURES
         if (stopped) this.listeners.delete(listener)
+        if (stats) {
+          stats.failures++
+          stats.lastError = e instanceof Error ? e.message : String(e)
+          stats.stopped = stopped
+        }
         // Report the first and the last, not sixty a second.
         if (stopped || count.failures === 1) listener.failed(e, stopped)
         continue
       }
       const took = this.clock.now() - began
+      if (stats) {
+        stats.totalMs += took
+        stats.worstMs = Math.max(stats.worstMs, took)
+      }
       if (took > SLOW_MS && ++count.slow === SLOW_FRAMES) listener.slow(took)
     }
     if (this.listeners.size) this.schedule()

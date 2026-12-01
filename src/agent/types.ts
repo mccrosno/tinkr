@@ -3,12 +3,12 @@
 
 import type {
   Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
-  PermissionDecision, PluginAction, PluginEdit, Question, TurnOutcome,
+  PermissionDecision, PluginAsk, PluginEdit, Question, TurnOutcome,
 } from '@shared/protocol'
 
 export type {
   Answers, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem, ModelOption,
-  PermissionDecision, PluginAction, PluginEdit, Question, TurnOutcome,
+  PermissionDecision, PluginAsk, PluginEdit, Question, TurnOutcome,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -43,8 +43,8 @@ export type AgentEvent =
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
   | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; plan?: string; questions?: Question[] }
   | { type: 'permissionCancelled'; requestId: string }
-  /** The agent wants a plugin reloaded, or its state; answer with `respondToPluginRequest`. */
-  | { type: 'pluginRequest'; turnId: string; requestId: string; action: PluginAction; name: string }
+  /** The agent used a plugin tool (reload, status or inspect); answer with `respondToPluginRequest`. */
+  | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
   | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string }
   | { type: 'log'; message: string }
 

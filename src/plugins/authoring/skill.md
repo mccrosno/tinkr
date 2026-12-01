@@ -10,6 +10,8 @@ description: Write or change a plugin for Tinkr, the app this chat runs in - a n
 Plugins live in Tinkr's plugins folder (three folders up from this file). Read `CLAUDE.md`
 there first: it has the folder layout, the rules and the reload loop. `tinkr-api.d.ts`
 beside it is the full API. After any change, call `reload_plugin` with the folder name.
+`inspect_ui` shows what's on screen: call it before styling or measuring something (with
+`part` to look inside one), and afterwards with `name` to check what the plugin put there.
 
 Register everything inside `export function activate(api)`.
 

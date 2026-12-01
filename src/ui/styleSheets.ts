@@ -30,6 +30,11 @@ export class StyleSheets<E extends StyleElement = HTMLStyleElement> {
     private changed: () => void,
   ) {}
 
+  /** The <style> elements one plugin has in the page. */
+  of(plugin: string) {
+    return this.sheets.filter((s) => s.plugin === plugin).map((s) => s.el)
+  }
+
   add(plugin: string, css: string): StyleHandle {
     const doc = this.doc()
     const el = doc.createElement('style')

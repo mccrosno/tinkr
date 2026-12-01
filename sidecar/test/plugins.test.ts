@@ -5,9 +5,9 @@ import { describe, expect, test } from 'bun:test'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
-import type { SidecarEvent } from '../../shared/protocol'
+import { PROTOCOL_VERSION, parseLine, type PluginAsk, type SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { PLUGIN_TOOLS } from '../src/pluginTools'
+import { PLUGIN_TOOLS, pluginTools } from '../src/pluginTools'
 import { decide, describeTool, pluginOf } from '../src/tools'
 
 const tinkr = join(homedir(), '.config', 'tinkr')
@@ -48,10 +48,12 @@ describe('policy for the plugins folder', () => {
   })
 
   test("Tinkr's plugin tools run without asking", () => {
-    expect([...PLUGIN_TOOLS]).toEqual(['mcp__tinkr__reload_plugin', 'mcp__tinkr__plugin_status'])
+    expect([...PLUGIN_TOOLS]).toEqual(['mcp__tinkr__reload_plugin', 'mcp__tinkr__plugin_status', 'mcp__tinkr__inspect_ui'])
     for (const name of PLUGIN_TOOLS) expect(decide(name, { name: 'notes' }, undefined, plugins)).toEqual({ kind: 'allow' })
     expect(decide('mcp__other__reload_plugin', {}, undefined, plugins)).toEqual({ kind: 'ask' })
     expect(describeTool('mcp__tinkr__reload_plugin', { name: 'notes' })).toBe('notes')
+    expect(describeTool('mcp__tinkr__inspect_ui', { part: 'tab', panel: 'files' })).toBe('tab files')
+    expect(describeTool('mcp__tinkr__inspect_ui', {})).toBe('')
   })
 })
 
@@ -130,14 +132,44 @@ describe('a turn with a plugins folder', () => {
 
   test('a plugin tool call waits for the app; stopping the turn answers it', async () => {
     const { agent, events } = turn(plugins)
-    const first = agent.askApp('t1', 'reload', 'notes')
+    const first = agent.askApp('t1', { action: 'reload', name: 'notes' })
     const request = events.find((e) => e.type === 'pluginRequest')!
     expect(request).toMatchObject({ turnId: 't1', action: 'reload', name: 'notes' })
     agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'on', isError: false })
     expect(await first).toEqual({ text: 'on', isError: false })
 
-    const second = agent.askApp('t1', 'status', 'notes')
+    const second = agent.askApp('t1', { action: 'status', name: 'notes' })
     agent.abort('t1')
     expect(await second).toMatchObject({ isError: true })
+  })
+
+  test('each tool passes its arguments to the app and returns its report', async () => {
+    const asked: PluginAsk[] = []
+    const tools = pluginTools(async (ask) => {
+      asked.push(ask)
+      return { text: ask.action, isError: ask.action === 'status' }
+    })
+    const call = (name: string, args: Record<string, string>) =>
+      tools.find((t) => t.name === name)!.handler(args as never, {})
+    expect(await call('reload_plugin', { name: 'notes' })).toEqual({ content: [{ type: 'text', text: 'reload' }], isError: false })
+    expect(await call('plugin_status', { name: 'notes' })).toMatchObject({ isError: true })
+    await call('inspect_ui', { part: 'chat.composer' })
+    expect(asked).toEqual([
+      { action: 'reload', name: 'notes' },
+      { action: 'status', name: 'notes' },
+      { action: 'inspect', part: 'chat.composer' },
+    ])
+  })
+
+  test('an inspect request reaches the app as one protocol line', async () => {
+    const { agent, events } = turn(plugins)
+    const answer = agent.askApp('t1', { action: 'inspect', part: 'tab', panel: 'files' })
+    const request = events.at(-1)!
+    expect(request).toMatchObject({ type: 'pluginRequest', turnId: 't1', action: 'inspect', part: 'tab', panel: 'files' })
+    expect(parseLine<SidecarEvent>(JSON.stringify(request))).toEqual(request)
+    agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'tab', isError: false })
+    expect(await answer).toEqual({ text: 'tab', isError: false })
+    // The app and the sidecar must agree on what a pluginRequest looks like.
+    expect(PROTOCOL_VERSION).toBe(8)
   })
 })

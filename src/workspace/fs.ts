@@ -1,7 +1,7 @@
 // File access used by the workspace and editor. The real implementation goes through
 // Tauri's fs plugin (Rust-backed and limited to opened project folders); tests use a fake.
 
-import { readDir, readTextFile, remove, stat, watch, writeTextFile } from '@tauri-apps/plugin-fs'
+import { readDir, readTextFile, remove, stat, watchImmediate, writeTextFile } from '@tauri-apps/plugin-fs'
 
 export interface DirEntry {
   name: string
@@ -54,6 +54,36 @@ export function relativeTo(root: string | null, path: string) {
   return inside ? path.slice(r.length + 1).replaceAll('\\', '/') : path
 }
 
+/** How long changed paths are collected before they're reported together. */
+export const WATCH_BATCH_MS = 150
+
+/**
+ * Collect changed paths and report them together, each once. The wait starts at the first
+ * change and isn't restarted by later ones, so a folder that never goes quiet (a running
+ * build) is still reported. `stop` drops whatever hasn't been reported.
+ */
+export function batchPaths(onChange: (paths: string[]) => void, ms = WATCH_BATCH_MS) {
+  const waiting = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return {
+    add(paths: string[]) {
+      for (const p of paths) waiting.add(p)
+      if (!waiting.size || timer !== undefined) return
+      timer = setTimeout(() => {
+        const batch = [...waiting]
+        waiting.clear()
+        timer = undefined
+        onChange(batch)
+      }, ms)
+    },
+    stop() {
+      clearTimeout(timer)
+      timer = undefined
+      waiting.clear()
+    },
+  }
+}
+
 export const tauriFs: FileSystem = {
   async readDir(dir) {
     const entries = await readDir(dir)
@@ -66,6 +96,23 @@ export const tauriFs: FileSystem = {
     return (await stat(path)).size
   },
   async watch(root, onChange) {
-    return watch(root, (event) => onChange(event.paths), { recursive: true, delayMs: 150 })
+    // Not the plugin's `watch` with `delayMs`: on Windows and macOS that first visits every
+    // file under `root` (to follow renames), which takes seconds in a big project. So the
+    // events come one at a time and are batched here.
+    const batch = batchPaths(onChange)
+    const unwatch = await watchImmediate(
+      root,
+      (event) => {
+        // Linux also reports files being opened and read. Those aren't changes, and
+        // reloading a folder reads it, so passing them on would loop.
+        if (typeof event.type === 'object' && 'access' in event.type) return
+        batch.add(event.paths)
+      },
+      { recursive: true },
+    )
+    return () => {
+      batch.stop()
+      unwatch()
+    }
   },
 }

@@ -1,6 +1,6 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
-// registers is tracked so unloading removes it, and the "agent", "fs", "pty",
+// registers is tracked so unloading removes it, and the "agent", "agent:tools", "fs", "pty",
 // "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks for them.
 
 import { watch } from 'vue'
@@ -21,7 +21,8 @@ import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { ClaudeToolDefinition, Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
 import { startupEnv, startupScript } from './terminalStartup'
@@ -347,24 +348,30 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
       activePath: () => useEditor().activePath,
     },
 
-    agent: needs('agent', 'agent', {
-      send: (text: string) => useChat().send(text),
-      setDraft: (text: string) => useChat().setDraft(text),
-      addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }) {
-        const root = useWorkspace().root
-        useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
-      },
-      busy: () => useChat().busy,
-      onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
-        const tell = guard('an agent.onDidReceive listener', listener)
-        return listen(() =>
-          useChat().onAgentEvent((e: AgentEvent) => {
-            if (e.type === 'text') tell({ type: 'text', text: e.text })
-            else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
-          }),
-        )
-      },
-    }),
+    agent: {
+      ...needs('agent', 'agent', {
+        send: (text: string) => useChat().send(text),
+        setDraft: (text: string) => useChat().setDraft(text),
+        addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }) {
+          const root = useWorkspace().root
+          useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
+        },
+        busy: () => useChat().busy,
+        onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
+          const tell = guard('an agent.onDidReceive listener', listener)
+          return listen(() =>
+            useChat().onAgentEvent((e: AgentEvent) => {
+              if (e.type === 'text') tell({ type: 'text', text: e.text })
+              else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
+            }),
+          )
+        },
+      }),
+      // Apart from the rest: a plugin offering tools needn't read the conversation.
+      ...needs('agent:tools', 'agent', {
+        registerTool: (definition: ClaudeToolDefinition) => register(() => registerClaudeTool(plugin.name, definition)),
+      }),
+    },
 
     terminal: {
       ...needs('pty', 'terminal', {
@@ -425,6 +432,7 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
   function disposeAll() {
     disposed = true
     pointerControl()?.releasePlugin(plugin.name, 'unloaded')
+    removeClaudeTools(plugin.name)
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

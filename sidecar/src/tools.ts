@@ -6,8 +6,8 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
-import { GUARDED_SETTINGS, type AppChange, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -83,6 +83,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
       return str('panel') ? `${str('panel')} panel` : "Tinkr's window"
     case SHOW_TOOL:
       return clip(str('image_path') || str('html_path') || str('title') || 'a page')
+    case CALL_PLUGIN_TOOL:
+      return clip(`${str('plugin')}: ${str('tool')}`)
     default:
       if (CHANGE_TOOLS.has(name)) return clip(changeLine(name, i))
       // A tool that looks: the plugin it's about, and for inspect_ui the part looked at.
@@ -111,6 +113,22 @@ function editPreview(input: Record<string, unknown>): string | undefined {
  * The longer text shown in a permission card: a whole multi-line command, or what an
  * edit would change (it isn't applied yet, so there's no diff to review).
  */
+/** The card's wording for a call to a plugin's tool. Names come from the registry, not from the plugin's text. */
+export function describePluginCall({ plugin, tool, input, powers }: PluginToolCheck): { appChange: AppChange; line: string; detail: string } {
+  const can = powers.length ? ` This plugin can: ${powers.join('; ')}.` : ''
+  return {
+    line: `${plugin}: ${tool}`,
+    detail: Object.keys(input).length ? JSON.stringify(input, null, 2) : '(no inputs)',
+    appChange: {
+      verb: `run "${tool}" from the plugin ${plugin}`,
+      once: false,
+      askInAuto: true,
+      note: `This runs the plugin's own code.${can}`,
+      allowHint: `Allow "${tool}" from ${plugin}, with any inputs, for the rest of the chat`,
+    },
+  }
+}
+
 export function permissionDetail(name: string, input: unknown): string | undefined {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   if (EDIT_TOOLS.has(name)) return editPreview(i)
@@ -140,6 +158,8 @@ export function toQuestions(input: unknown): Question[] {
 export type PolicyDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; message: string }
+  /** Ask about a call to a plugin's tool. */
+  | { kind: 'ask'; pluginCall: true; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /**
    * Ask the user in the chat. `pluginEdit` is set for an edit in the plugins folder,
    * `projectEdit` for one in the open project, `outside` for an edit anywhere else,
@@ -214,6 +234,12 @@ export async function outsideEdit(path: string, pluginsDir?: string, home = home
  */
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
   if (PLUGIN_TOOLS.has(toolName)) return { kind: 'allow' }
+  if (toolName === CALL_PLUGIN_TOOL) {
+    // A plugin can't prove its tool changes nothing, so none run while planning.
+    return planning
+      ? { kind: 'deny', message: "This chat is in plan mode: don't run plugins' tools until the user approves your plan." }
+      : { kind: 'ask', pluginCall: true }
+  }
   if (toolName === SCREENSHOT_TOOL) return { kind: 'ask', appChange: true } // even while planning: it only looks
   if (CHANGE_TOOLS.has(toolName)) {
     return planning

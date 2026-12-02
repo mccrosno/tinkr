@@ -1,9 +1,10 @@
 // Runs Claude Agent SDK turns and reports them as protocol events.
 
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import type { Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, PluginToolCheck, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { InputStream } from './inputStream'
 import { Steering } from './steering'
@@ -12,8 +13,8 @@ import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { carryArtifacts, saveArtifact } from './artifactStore'
-import { CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -41,6 +42,9 @@ export function baseOptions(cliPath: string, cwd: string = homedir()): Options {
     mcpServersDelivery: 'initialize',
   }
 }
+
+/** How long the app has to check a plugin tool call before it's given up. */
+const CHECK_TIMEOUT_MS = 30_000
 
 /** Added to Claude Code's own system prompt, so Claude knows where it's running. */
 export const TINKR_PROMPT = `You are running inside Tinkr, a desktop app where the chat is the main window and an editor sits beside it.
@@ -154,6 +158,10 @@ export class Agent {
    * "<session id>:project" for the project's files.
    */
   private editGrants = new Set<string>()
+  /** Calls to plugin tools that were allowed and haven't run yet, by their one-time approval. */
+  private approvedCalls = new Map<string, { turnId: string; check: PluginToolCheck }>()
+  /** Calls to plugin tools running now, to cancel when their turn is stopped. */
+  private runningCalls = new Map<string, string>()
   /** Folders outside the project the user allowed edits in "for this chat", by session id. */
   private outsideGrants = new Map<string, Set<string>>()
   /** The permission mode each turn is in now. */
@@ -428,16 +436,29 @@ ${ev.delta.text}` : ev.delta.text
   private cancelWaiting(turnId: string) {
     for (const p of this.permissions.values()) if (p.turnId === turnId) p.resolve({ decision: 'cancelled' })
     for (const p of this.pluginRequests.values()) if (p.turnId === turnId) p.resolve({ text: 'The user stopped this turn.', isError: true })
+    // Tell the app to give up on plugin tools this turn is running. Nothing waits for it.
+    for (const [callId, turn] of this.runningCalls) {
+      if (turn !== turnId) continue
+      this.runningCalls.delete(callId)
+      this.emit({ type: 'pluginRequest', turnId, requestId: `${turnId}-g${++this.nextPluginRequest}`, action: 'cancelPluginTool', callId })
+    }
+    for (const [approval, call] of this.approvedCalls) if (call.turnId === turnId) this.approvedCalls.delete(approval)
   }
 
   /** Pass a call to one of Tinkr's tools to the app and wait for its report. */
-  async askApp(turnId: string, ask: PluginAsk): Promise<PluginReport> {
+  async askApp(turnId: string, ask: PluginAsk, timeoutMs?: number): Promise<PluginReport> {
     const requestId = `${turnId}-g${++this.nextPluginRequest}`
-    // No time limit: loading a new plugin waits for the user to answer a dialog.
+    // No time limit unless one is given: loading a new plugin waits for the user to
+    // answer a dialog. Plugin tools get one, so a stuck window can't stall the chat.
+    let timer: ReturnType<typeof setTimeout> | undefined
     const report = await new Promise<PluginReport>((resolveReport) => {
       this.pluginRequests.set(requestId, { turnId, resolve: resolveReport })
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => resolveReport({ text: "Tinkr didn't answer in time. A plugin may have frozen the window.", isError: true }), timeoutMs)
+      }
       this.emit({ type: 'pluginRequest', turnId, requestId, ...ask })
     })
+    clearTimeout(timer)
     this.pluginRequests.delete(requestId)
     return report
   }
@@ -460,6 +481,15 @@ ${ev.delta.text}` : ev.delta.text
     this.permissions.delete(requestId)
     if (reply.decision === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
     return reply
+  }
+
+  /** Use up an approval from the permission check. (Public for tests.) */
+  takeApproval(turnId: string, approval: string) {
+    const call = this.approvedCalls.get(approval)
+    if (!call || call.turnId !== turnId) return undefined
+    this.approvedCalls.delete(approval)
+    this.runningCalls.set(approval, turnId)
+    return { check: call.check, callId: approval, done: () => void this.runningCalls.delete(approval) }
   }
 
   /** A card for the chat, kept for when the chat is opened again. */
@@ -536,6 +566,35 @@ ${ev.delta.text}` : ev.delta.text
       return { behavior: 'allow', updatedInput: input }
     }
 
+    // A call to a plugin's tool. The app checks it first, so the user is never asked
+    // about one that can't run, and is shown exactly what will.
+    const askPluginCall = async (input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const report = await this.askApp(
+        turnId,
+        {
+          action: 'checkPluginTool',
+          plugin: String(input.plugin ?? ''),
+          tool: String(input.tool ?? ''),
+          input: input.input as Record<string, unknown> | undefined,
+        },
+        CHECK_TIMEOUT_MS,
+      )
+      const check = report.check
+      if (report.isError || !check) return { behavior: 'deny', message: report.text }
+      // "For this chat" covers one tool as registered now: a reloaded plugin is asked about again.
+      const grant = `${sessionId()}:tool:${check.plugin}/${check.tool}:${check.revision}`
+      if (!this.editGrants.has(grant)) {
+        const { appChange, line, detail } = describePluginCall(check)
+        const { decision: answer } = await this.askUser(turnId, signal, { toolName: CALL_PLUGIN_TOOL, summary: line, detail, appChange })
+        if (answer === 'cancelled') return stopped
+        if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+        if (answer === 'allowForChat') this.editGrants.add(grant)
+      }
+      const approval = randomUUID()
+      this.approvedCalls.set(approval, { turnId, check })
+      return { behavior: 'allow', updatedInput: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }
+    }
+
     // An edit outside the project and plugins folders. "For this chat" covers one folder,
     // and never the places `isSensitivePath` names.
     const askOutside = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
@@ -567,6 +626,7 @@ ${ev.delta.text}` : ev.delta.text
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
+      if ('pluginCall' in policy) return askPluginCall(input, signal)
       if (policy.appChange) return askChange(toolName, input, signal)
       if (policy.outside) return askOutside(toolName, input, signal)
       const { pluginEdit, projectEdit } = policy
@@ -648,6 +708,16 @@ ${ev.delta.text}` : ev.delta.text
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } }
     }
 
+    // Every call to a plugin's tool goes to the permission check, in every mode and
+    // whatever allow rules the user's Claude Code settings have.
+    const beforePluginCall: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse') return {}
+      const policy = decide(input.tool_name, input.tool_input, project, pluginsDir, planning() || input.permission_mode === 'plan')
+      return policy.kind === 'deny'
+        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: policy.message } }
+        : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+    }
+
     // Tinkr's tools that only look never need an answer, whatever the mode (auto mode
     // would otherwise have its classifier judge them).
     const allowPluginTool: HookCallback = async (input) =>
@@ -671,10 +741,11 @@ ${ev.delta.text}` : ev.delta.text
             // .claude/skills folder is offered in every chat.
             additionalDirectories: [pluginsDir],
             mcpServers: {
-              tinkr: pluginToolServer((ask) => this.askApp(turnId, ask), {
-                roots: { project, pluginsDir },
-                show: (artifact) => this.showArtifact(turnId, sessionId(), artifact),
-              }),
+              tinkr: pluginToolServer(
+                (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
+                { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
+                { take: (approval) => this.takeApproval(turnId, approval) },
+              ),
             },
           }
         : {}),
@@ -687,6 +758,7 @@ ${ev.delta.text}` : ev.delta.text
             ? [
                 { matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] },
                 { matcher: [...CHANGE_TOOLS].join('|'), hooks: [beforeChange] },
+                { matcher: CALL_PLUGIN_TOOL, hooks: [beforePluginCall] },
               ]
             : []),
         ],

@@ -41,6 +41,8 @@ export type Permission =
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
    */
   | 'pointer'
+  /** Offer Claude tools it can run (`api.agent.registerTool`). Since 0.7.0. */
+  | 'agent:tools'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
   /**
@@ -65,7 +67,7 @@ export interface PluginManifest {
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
    * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
    * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"; `api.usage` and
-   * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"). An older
+   * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -654,7 +656,57 @@ export interface EditorApi {
 }
 
 /** Needs the "agent" permission. */
+/** One input of a tool offered to Claude. Since 0.7.0. */
+export interface ClaudeToolInput {
+  type: 'string' | 'number' | 'boolean' | 'array'
+  /** What it is, for Claude. At most 500 characters. */
+  description: string
+  /** What an array holds. */
+  items?: 'string' | 'number'
+  /** The only values allowed (for an array, of each item). */
+  enum?: string[] | number[]
+  /** Claude may leave it out. Inputs are required otherwise. */
+  optional?: boolean
+  /** The longest text (each item, for an array). 20,000 unless set, at most 2,000,000. */
+  maxLength?: number
+  /** The most items in an array. 1000 unless set, at most 100,000. */
+  maxItems?: number
+}
+
+/** A tool Claude can run. Since 0.7.0. */
+export interface ClaudeToolDefinition {
+  /** Lowercase letters, digits and "_", starting with a letter. */
+  name: string
+  /** What it does and when to use it, for Claude. At most 2000 characters. */
+  description: string
+  input?: Record<string, ClaudeToolInput>
+  /**
+   * Called after the inputs have been checked and the user has allowed the call.
+   * `signal` is aborted when the call is given up (time limit, the user stopping the
+   * turn, the plugin unloading). Throwing, or returning anything else, is an error.
+   */
+  run(
+    input: Record<string, any>,
+    ctx: { signal: AbortSignal },
+  ): { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>
+  /** 20,000 unless set, at most 600,000 (10 minutes). */
+  timeoutMs?: number
+  /**
+   * The longest `message`; the rest is cut off. 20,000 unless set, at most 2,000,000.
+   * Claude Code saves a result over 50,000 characters to a file for Claude to read.
+   * A message with `ok: false` is cut at 10,000.
+   */
+  maxResultChars?: number
+}
+
 export interface AgentApi {
+  /**
+   * Offer Claude a tool. Needs the "agent:tools" permission (not "agent"). Claude finds
+   * tools by listing them, so one added later is found too. The user is asked before a
+   * call, in auto mode as well; calls are refused in plan mode. Dispose to take it
+   * away. At most 50 per plugin. Since 0.7.0.
+   */
+  registerTool(tool: ClaudeToolDefinition): Disposable
   /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
@@ -957,7 +1009,10 @@ export interface TinkrApi {
   app: AppApi
   workspace: WorkspaceApi
   editor: EditorApi
-  /** Throws unless plugin.json lists "agent" in `permissions`. */
+  /**
+   * Throws unless plugin.json lists "agent" in `permissions`; `registerTool` needs
+   * "agent:tools" instead.
+   */
   agent: AgentApi
   /** Throws unless plugin.json lists "pty" (or, for `registerStartup`, "pty:startup"). */
   terminal: TerminalApi

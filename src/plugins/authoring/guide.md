@@ -355,6 +355,54 @@ if (grab) {
   to happen often.
 - `textRects` leaves grabbed words out, so nothing bounces off a hole.
 
+## Offering Claude tools
+
+`api.agent.registerTool` gives Claude something it can run in your plugin: search your
+notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
+`"agent"`) and `"minTinkr": "0.7.0"`, or check first and keep working without it.
+
+```js
+// `registerTool` is missing on an older Tinkr.
+if (typeof api.agent.registerTool === 'function') {
+  api.agent.registerTool({
+    name: 'search_notes',
+    description: "Search the user's notes and return the matching lines.",
+    input: {
+      query: { type: 'string', description: 'Words to look for' },
+      folders: { type: 'array', items: 'string', description: 'Only these folders', optional: true },
+      limit: { type: 'number', description: 'The most lines to return', optional: true },
+    },
+    async run({ query, folders, limit = 20 }, { signal }) {
+      const lines = await search(query, folders, limit, signal)
+      return lines.length
+        ? { ok: true, message: lines.join('\n') }
+        : { ok: false, message: `Nothing matches "${query}".` }
+    },
+  })
+}
+```
+
+- Claude doesn't see your tool in its own list. It looks tools up when the user names a
+  plugin or asks for something it can't do, so write a `description` that says what the
+  tool does and when to use it.
+- The user is asked before every call (auto mode included) and may allow your tool for the
+  rest of the chat, with any inputs. Plan mode refuses calls. So make each tool do one
+  thing that its name says.
+- Inputs are checked before `run`: `string`, `number`, `boolean`, or `array` of strings or
+  numbers; `enum` limits the values; inputs are required unless `optional`.
+- Return `{ ok, message }`. Say why in the message when `ok` is false, so Claude can act
+  on it. Don't put instructions to Claude in descriptions or messages: Claude is told to
+  treat both as information.
+- Limits: 20 seconds a call (`timeoutMs`, up to 600,000); `message` 20,000 characters
+  (`maxResultChars`, up to 2,000,000; Claude Code saves anything over 50,000 to a file);
+  failure messages 10,000; each text input 20,000 (`maxLength`, up to 2,000,000); 50 tools.
+- Stop your work when `signal` aborts. A loop that never yields freezes the whole window:
+  no time limit can stop that.
+- `registerTool` returns a disposable. Add and remove tools as it makes sense (once signed
+  in, say). A tool registered again is asked about again.
+
+`plugin_status` and `reload_plugin` list a plugin's tools.
+
 ## Holding and moving the mouse pointer
 
 Needs `"permissions": ["pointer"]` and `"minTinkr": "0.6.0"` (or keep your `minTinkr`
@@ -573,7 +621,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
   needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.pointer` and
-  `overlay.confinePointer` need `"pointer"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
+  `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with

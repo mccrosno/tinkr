@@ -17,6 +17,7 @@ import { usePlugins, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
 import { permissionsOf, type ApprovalRequest } from './approval'
+import { removeClaudeTools } from './claudeTools'
 import { createApi, type PluginHandle } from './host'
 import { declaredSettings } from './settingsSchema'
 import { versionProblem } from './version'
@@ -281,6 +282,8 @@ export class PluginLoader {
   private async deactivate(name: string) {
     // First: a plugin whose deactivate() hangs mustn't keep the pointer while Tinkr waits.
     pointerControl()?.releasePlugin(name, 'unloaded')
+    // And Claude stops being offered its tools.
+    removeClaudeTools(name)
     const entry = this.loaded.get(name)
     if (!entry) return
     this.loaded.delete(name)

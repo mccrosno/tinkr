@@ -3,7 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type Attachment, type ChatMode, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type Attachment, type ChatMode, type PluginToolCheck, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentProvider, Answers, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
@@ -198,8 +198,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'permissionResponse', requestId, decision, answers })
   }
 
-  respondToPluginRequest(requestId: string, { text, isError, image }: { text: string; isError: boolean; image?: ReportImage }) {
-    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}) })
+  respondToPluginRequest(requestId: string, { text, isError, image, check }: { text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }) {
+    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(check ? { check } : {}) })
   }
 
   async restart() {

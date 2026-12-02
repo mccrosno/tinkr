@@ -82,6 +82,11 @@ drags your element, reporting the movement they attempt (`onPush`). Check
 `api.pointer?.available()` and keep working without it. See "Holding and moving the mouse
 pointer" in the guide.
 
+`api.agent.registerTool({ name, description, input, run })` ("agent:tools" permission,
+`"minTinkr": "0.7.0"`) offers Claude a tool in your plugin. `run` returns
+`{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
+guide.
+
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message

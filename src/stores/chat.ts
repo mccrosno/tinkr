@@ -25,6 +25,7 @@ import type {
   OutsideEdit,
   PermissionDecision,
   PluginAsk,
+  PluginToolCheck,
   PluginEdit,
   Question,
   SlashCommandInfo,
@@ -163,10 +164,12 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__list_panels: 'Looking at the panels',
   mcp__tinkr__change_layout: 'Arranging the panels',
   mcp__tinkr__move_pointer: 'Moving your pointer',
+  mcp__tinkr__list_plugin_tools: "Looking at the plugins' tools",
+  mcp__tinkr__call_plugin_tool: "Using a plugin's tool",
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }>
 
 /**
  * One conversation: what the chat shows, and the turn it may have running. Several can
@@ -699,7 +702,7 @@ export const useChat = defineStore('chat', () => {
 
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
   async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
-    let report: { text: string; isError: boolean; image?: ReportImage }
+    let report: Awaited<ReturnType<PluginRequestHandler>>
     try {
       if (!pluginRequestHandler) throw new Error('plugins are not available')
       report = await pluginRequestHandler(ask)

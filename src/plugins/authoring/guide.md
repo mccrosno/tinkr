@@ -209,6 +209,10 @@ surprises:
   and leave Tinkr's rules in charge: `--tk-send-bg`, `--tk-send-bg-hover`,
   `--tk-send-text`, `--tk-composer-border`, `--tk-composer-border-focus`,
   `--tk-user-bubble`, `--tk-user-bubble-text`.
+- **Scrollbars** take their colors from `--tk-scrollbar-thumb` and
+  `--tk-scrollbar-thumb-hover`, the terminal's included. For other shapes use
+  `::-webkit-scrollbar` rules. Setting `scrollbar-width` or `scrollbar-color` on an element
+  turns those rules off for it.
 - **Theme colors.** A theme sets its tokens directly on the window, so
   `:root { --tk-accent: ... }` loses to it: use `api.themes.override`. (Setting a token on
   a part, as above, does work.) A card whose see-through amount the user chose carries its

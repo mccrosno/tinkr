@@ -21,7 +21,7 @@ function newTerminal() {
 <template>
   <section class="terminal-panel" data-testid="terminal-panel" data-tk-part="terminal">
     <header class="bar">
-      <div class="tabs" role="tablist" aria-label="Terminals">
+      <div class="tabs tk-thin-scrollbar" role="tablist" aria-label="Terminals">
         <div
           v-for="t in term.tabs"
           :key="t.key"
@@ -58,7 +58,7 @@ function newTerminal() {
 <style scoped>
 .terminal-panel { display: flex; flex-direction: column; min-height: 0; }
 .bar { display: flex; align-items: stretch; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: 12.5px; }
-.tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--tk-border) transparent; }
+.tabs { display: flex; min-width: 0; overflow-x: auto; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; color: var(--tk-text-muted); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tab[aria-selected='true'] { color: var(--tk-text); border-bottom-color: var(--tk-accent); }
 .badge { font-size: 11px; padding: 0 5px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); }

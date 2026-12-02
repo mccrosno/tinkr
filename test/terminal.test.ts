@@ -196,6 +196,7 @@ describe('terminal theme', () => {
     const theme = terminalTheme((name) => `<${name}>`)
     expect(theme.background).toBe('<--tk-bg>')
     expect(theme.cursor).toBe('<--tk-accent>')
+    expect(theme.scrollbarSliderBackground).toBe('<--tk-scrollbar-thumb>')
     expect(theme.red).toBe('<--tk-term-red>')
     expect(theme.brightRed).toBe('<--tk-term-bright-red>')
     expect(theme.brightWhite).toBe('<--tk-term-bright-white>')

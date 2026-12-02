@@ -167,4 +167,7 @@ defineExpose({ focus: () => term?.focus() })
 .host { height: 100%; }
 /* xterm.js draws its own scrollbar area; match the panel background. */
 .host :deep(.xterm-viewport) { background-color: var(--tk-bg) !important; }
+/* Its slider fills a 14px lane; clip it to the 6px pill the other scrollbars show.
+   (Its colors come from the terminal theme, terminal/theme.ts.) */
+.host :deep(.xterm-scrollable-element > .scrollbar.vertical > .slider) { clip-path: inset(0 4px round 999px); }
 </style>

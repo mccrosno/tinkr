@@ -14,6 +14,24 @@ button:disabled { cursor: default; opacity: 0.5; }
 :focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 1px; }
 code, pre, kbd { font-family: var(--tk-font-mono); font-size: 0.92em; }
 
+/* Scrollbars: a rounded thumb floating on no track. All three engines Tinkr runs in
+   take the ::-webkit-scrollbar rules. Don't add `scrollbar-width` or `scrollbar-color`
+   to an element to restyle it: Chromium (WebView2) then ignores all of these for it. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  /* The see-through border insets the thumb from the edges of the 10px lane. */
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--tk-scrollbar-thumb) padding-box;
+  min-width: 32px;
+  min-height: 32px;
+}
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--tk-scrollbar-thumb-hover); }
+/* For strips of tabs, where a full-size bar would take too much of their height. */
+.tk-thin-scrollbar::-webkit-scrollbar { height: 6px; }
+.tk-thin-scrollbar::-webkit-scrollbar-thumb { border-width: 1px; }
+
 .tk-button {
   border: 1px solid var(--tk-border);
   background: var(--tk-surface-2);

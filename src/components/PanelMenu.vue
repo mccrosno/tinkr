@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The ⋯ button in a panel card's header: what dragging the tab can do, without
-// dragging, keeping the card's size, pinning the panel to the rail, and closing it. Acts
-// on the card's front tab.
+// A panel card's menu: full screen, what dragging the tab can do without dragging,
+// keeping the card's size, pinning the panel to the rail, and closing it. The ⋯ button
+// opens it for the card's front tab; DockLayout.vue opens it on a right-click (`open`).
 import { ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { CardView } from '../layout/dock'
@@ -18,28 +18,40 @@ const rail = useRail()
 const button = ref<HTMLButtonElement>()
 const menu = ref<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null)
 
-function toggle() {
-  if (menu.value) return void (menu.value = null)
-  const id = props.card.front
-  const items: MenuItem[] = []
-  if (props.card.tabs.length > 1) {
-    for (const [side, label] of [['left', 'left'], ['right', 'right'], ['top', 'up'], ['bottom', 'down']] as const) {
-      items.push({ label: `Split ${label}`, run: () => layout.split(id, side) })
+/** Open the menu for one of the card's panels, with its top left corner at (x, y). */
+function open(id: string, x: number, y: number) {
+  const full = props.card.fullScreen
+  const items: MenuItem[] = [{ label: full ? 'Exit full screen' : 'Full screen', run: () => layout.toggleFullScreen(id) }]
+  // Moving and sizing are about the arrangement, which full screen covers up.
+  if (!full) {
+    const moves: MenuItem[] = []
+    if (props.card.tabs.length > 1) {
+      for (const [side, label] of [['left', 'left'], ['right', 'right'], ['top', 'up'], ['bottom', 'down']] as const) {
+        moves.push({ label: `Split ${label}`, run: () => layout.split(id, side) })
+      }
     }
-  }
-  for (const [i, edge] of (['left', 'right', 'bottom'] as const).entries()) {
-    items.push({ label: `Move to the ${edge} edge`, separator: i === 0 && items.length > 0, run: () => layout.toEdge(id, edge) })
-  }
-  const { keep } = props.card
-  if (keep) {
-    // A card that keeps its size stays put as the window and the other cards change.
-    items.push({ label: keep.on ? `Let the ${keep.axis} adjust` : `Keep this ${keep.axis}`, separator: true, run: () => layout.toggleKeepSize(id) })
+    for (const [i, edge] of (['left', 'right', 'bottom'] as const).entries()) {
+      moves.push({ label: `Move to the ${edge} edge`, separator: i === 0 && moves.length > 0, run: () => layout.toEdge(id, edge) })
+    }
+    moves[0].separator = true
+    items.push(...moves)
+    const { keep } = props.card
+    if (keep) {
+      // A card that keeps its size stays put as the window and the other cards change.
+      items.push({ label: keep.on ? `Let the ${keep.axis} adjust` : `Keep this ${keep.axis}`, separator: true, run: () => layout.toggleKeepSize(id) })
+    }
   }
   items.push({ label: `${rail.isPinned(id) ? 'Unpin from' : 'Pin to'} the side bar`, separator: true, run: () => rail.togglePin(id) })
   items.push({ label: 'Close panel', run: () => layout.close(id) })
+  menu.value = { x, y, title: plugins.panels.get(id)?.title ?? id, items }
+}
+defineExpose({ open })
+
+function toggle() {
+  if (menu.value) return void (menu.value = null)
   const r = button.value!.getBoundingClientRect()
   // Right-aligned under the button; the menu moves itself back on screen if needed.
-  menu.value = { x: r.right - 200, y: r.bottom + 4, title: plugins.panels.get(id)?.title ?? id, items }
+  open(props.card.front, r.right - 200, r.bottom + 4)
 }
 </script>
 

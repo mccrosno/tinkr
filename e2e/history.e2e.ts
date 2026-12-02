@@ -35,12 +35,16 @@ async function sendViaUi(message: string) {
 const lastReply = () => js<string>(`[...document.querySelectorAll('.msg.assistant')].at(-1)?.textContent ?? ''`)
 /** Open or close one of the pickers in the message box. */
 const togglePicker = (label: string) => js(`document.querySelector('[data-picker=${label}]').click()`)
-/** Pick the way a user would: open the list, click the choice. */
-const pick = async (label: string, value: string) => {
+/** Click one choice in the open list. */
+const choose = async (value: string) => {
   const choice = `document.querySelector('.picker-popup [data-value="${value}"]')`
-  await togglePicker(label)
-  await until(`${label} list`, `!!${choice}`, 2000)
+  await until(`the ${value} choice`, `!!${choice}`, 2000)
   await js(`${choice}.click()`)
+}
+/** Pick the way a user would: open the list, click the choice (for a model: its family first). */
+const pick = async (label: string, ...path: string[]) => {
+  await togglePicker(label)
+  for (const value of path) await choose(value)
 }
 
 // A 16x16 solid blue PNG, built in the page (canvas), so no file is needed on disk.
@@ -59,9 +63,13 @@ await js(`window.__tinkr.pinia._s.get('layout').show('chats')`)
 // 1. Pickers: models from Claude Code, effort levels for the picked model.
 await togglePicker('Model')
 await until('model list', `!!document.querySelector('.picker-popup [data-value]')`, 2000)
-const models = await js<string[]>(`[...document.querySelectorAll('.picker-popup [data-value]')].map(o => o.dataset.value)`)
+const listed = () => js<string[]>(`[...document.querySelectorAll('.picker-popup [data-value]')].map(o => o.dataset.value)`)
+const families = await listed()
+if (!families.includes('default') || !families.includes('Haiku')) throw new Error('model families: ' + families.join(', '))
+await choose('Haiku')
+await until('Haiku versions', `!!document.querySelector('.picker-popup [data-value="haiku"]')`, 2000)
+const versions = await listed()
 await togglePicker('Model')
-if (!models.includes('default') || !models.includes('haiku')) throw new Error('model list: ' + models.join(', '))
 // The user's own choices, put back at the end even if a step fails.
 const savedModel = await js<string>(`${chat}.model`)
 const savedEffort = await js<string | null>(`${chat}.effort`)
@@ -71,11 +79,11 @@ try {
 await js(`${chat}.setAllFolders(false)`)
 await until('one folder', `!${chat}.allFolders && ${chat}.chats.every(c => c.folder === null)`, 10_000)
 const before = await js<string[]>(`${chat}.chats.map(c => c.sessionId)`)
-await pick('Model', 'haiku')
+await pick('Model', 'Haiku', 'haiku')
 await until('effort picker', `!!document.querySelector('[data-picker=Effort]')`, 2000)
 await pick('Effort', 'low')
 if ((await js<string>(`${chat}.effectiveEffort`)) !== 'low') throw new Error('effort pick did not stick')
-pass(`model picker lists ${models.length} models; Haiku + low effort picked`)
+pass(`model picker lists ${families.length} families and ${versions.length} Haiku versions; Haiku + low effort picked`)
 
 // 2. Attach an image by dropping it on the chat, and a text file through the picker.
 await js(`(async () => {

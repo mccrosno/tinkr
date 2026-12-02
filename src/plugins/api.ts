@@ -34,6 +34,8 @@ export type Permission =
   | 'pty:startup'
   /** Talk to Claude: send messages, add references, read the conversation (`api.agent`). */
   | 'agent'
+  /** Read the Claude plan's usage limits (`api.usage`, and running "/usage"). Since 0.5.0. */
+  | 'usage'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
   /**
@@ -57,7 +59,8 @@ export interface PluginManifest {
   /**
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
    * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
-   * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"). An older
+   * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"; `api.usage` and
+   * `slashCommands.run` need "0.5.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -167,6 +170,11 @@ export interface SlashCommandDefinition {
   aliases?: string[]
   run?(args: string, ctx: SlashContext): unknown
   prompt?(args: string): string
+  /**
+   * Set by Tinkr's own commands that only report something, so plugins may run them with
+   * that permission (none for null). Ignored from a plugin on disk.
+   */
+  pluginAccess?: 'usage' | null
 }
 
 /**
@@ -626,7 +634,7 @@ export interface EditorApi {
 
 /** Needs the "agent" permission. */
 export interface AgentApi {
-  /** Send a message to Claude in the current chat, as if typed. If Claude is busy it is queued for the next turn. False if it couldn't be sent or queued (not ready). */
+  /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
   setDraft(text: string): void
@@ -636,6 +644,34 @@ export interface AgentApi {
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
   onDidReceive(listener: (event: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+}
+
+/** The Claude plan's limits, as "/usage" shows them. Since 0.5.0. */
+export interface UsageReport {
+  /** "pro", "max", ...; null when signed in with an API key. */
+  plan: string | null
+  /** False for an API key or a cloud provider: there are no plan limits to show. */
+  limitsAvailable: boolean
+  /** One per limit, e.g. "Current session (5 hours)". `used` is a percentage, 0 to 100; `resetsAt` an ISO time. */
+  windows: { label: string; used: number | null; resetsAt: string | null }[]
+  /**
+   * Set when Claude Code gave no limits on request and `windows` are the ones it reported
+   * during the last chat turn: the ISO time of that reading. They don't change until
+   * another turn, even if a window has reset since. Without such a turn since Tinkr's
+   * agent started, `windows` is empty.
+   */
+  asOf?: string
+  /** Extra usage (credits), when the plan has it on. */
+  extra?: { used: number | null; limit: number | null; currency?: string }
+}
+
+export interface UsageApi {
+  /**
+   * The plan's limits now. Reading them starts a Claude Code process, so a report up to
+   * `maxAgeMs` old is given back instead (default 60000, at least 15000). Rejects while
+   * Claude Code isn't available.
+   */
+  get(options?: { maxAgeMs?: number }): Promise<UsageReport>
 }
 
 /** One terminal tab. */
@@ -817,7 +853,18 @@ export interface TinkrApi {
    * A plugin can't offer a Claude Code skill itself: put a SKILL.md in a skills folder
    * Claude Code reads. `prompt` commands throw unless plugin.json lists "agent".
    */
-  slashCommands: { register(command: SlashCommandDefinition): Disposable }
+  slashCommands: {
+    register(command: SlashCommandDefinition): Disposable
+    /**
+     * Run a command without showing it in the chat, and get its output as Markdown.
+     * For your own commands that have `run`, and Tinkr's "help" and "usage" ("usage"
+     * needs that permission). Others change things, or go to Claude (`agent.send`).
+     * Since 0.5.0.
+     */
+    run(name: string, args?: string): Promise<string>
+  }
+  /** Throws unless plugin.json lists "usage" in `permissions`. Since 0.5.0. */
+  usage: UsageApi
   commands: {
     register(command: CommandDefinition): Disposable
     /** Run any command by its full id (e.g. "workspace.openFolder", "notes.refresh"). */

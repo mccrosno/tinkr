@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { TaskTracker } from '../src/tasks'
 import { toUsageReport } from '../src/sessionInfo'
+import { toReading } from '../src/rateLimits'
 
 // Messages as the CLI sends them; only the fields the tracker reads.
 const msg = (subtype: string, fields: Record<string, unknown>) => ({ type: 'system', subtype, uuid: 'u', session_id: 's', ...fields }) as unknown as SDKMessage
@@ -97,5 +98,44 @@ describe('the usage answer', () => {
   test('without plan limits there are no windows', () => {
     const report = toUsageReport({ subscription_type: null, rate_limits_available: false, rate_limits: null } as never)
     expect(report).toEqual({ plan: null, limitsAvailable: false, windows: [] })
+  })
+
+  const event = (unifiedWindows: unknown) => ({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows } })
+  const readAt = Date.parse('2026-12-02T15:00:00Z')
+  const seen = toReading(
+    event({
+      seven_day: { utilization: 0.13, resetsAt: 1796353200, status: 'allowed' },
+      five_hour: { utilization: 0.29, resetsAt: 1796239200, status: 'allowed' },
+    }),
+    readAt,
+  )
+  const noLimits = { subscription_type: 'pro', rate_limits_available: true, rate_limits: null } as never
+
+  test("without limits in the answer, uses the last turn's rate limit event", () => {
+    expect(toUsageReport(noLimits, seen)).toEqual({
+      plan: 'pro',
+      limitsAvailable: true,
+      asOf: '2026-12-02T15:00:00.000Z',
+      windows: [
+        { label: 'Current session (5 hours)', used: 29, resetsAt: new Date(1796239200_000).toISOString() },
+        { label: 'Current week', used: 13, resetsAt: new Date(1796353200_000).toISOString() },
+      ],
+    })
+  })
+
+  test('limits in the answer win over the event', () => {
+    const report = toUsageReport(
+      { subscription_type: 'pro', rate_limits_available: true, rate_limits: { five_hour: { utilization: 50, resets_at: null } } } as never,
+      seen,
+    )
+    expect(report.windows).toEqual([{ label: 'Current session (5 hours)', used: 50, resetsAt: null }])
+    expect(report.asOf).toBeUndefined()
+  })
+
+  test('only well-formed parts of an event are read', () => {
+    expect(toReading({ type: 'assistant' })).toBeNull()
+    expect(toReading(event(undefined))).toBeNull()
+    expect(toReading(event({ five_hour: null, seven_day: { utilization: 'lots' } }))).toBeNull()
+    expect(toReading(event({ five_hour: { utilization: 0.5, resetsAt: 'soon' } }))?.windows).toEqual({ five_hour: { used: 50, resetsAt: null } })
   })
 })

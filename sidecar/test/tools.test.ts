@@ -35,9 +35,10 @@ describe('decide (permission policy)', () => {
     expect(decide('Write', { file_path: plan }, root, undefined, true)).toEqual({ kind: 'allow' })
     expect(decide('Write', { file_path: plan }, undefined)).toEqual({ kind: 'allow' })
   })
-  test('edits outside the project, or with no project, are denied', () => {
-    expect(decide('Edit', { file_path: join(root, '..', 'other', 'a.ts') }, root).kind).toBe('deny')
-    expect(decide('Write', { file_path: inside }, undefined).kind).toBe('deny')
+  test('edits outside the project, or with no project, are asked about as such', () => {
+    expect(decide('Edit', { file_path: join(root, '..', 'other', 'a.ts') }, root)).toEqual({ kind: 'ask', outside: true })
+    expect(decide('Write', { file_path: inside }, undefined)).toEqual({ kind: 'ask', outside: true })
+    expect(decide('Write', { file_path: join(root, '..', 'a.ts') }, root, undefined, true).kind).toBe('deny') // planning
     expect(decide('Edit', {}, root).kind).toBe('deny') // no path at all
   })
   test('anything else asks the user', () => {

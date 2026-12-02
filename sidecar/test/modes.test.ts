@@ -39,11 +39,11 @@ describe('permission modes', () => {
     expect(turn('plan').options.permissionMode).toBe('plan')
   })
 
-  test('edits outside the project are refused before the mode can approve them', async () => {
+  test('edits outside the project are asked about whatever the mode would approve', async () => {
     const { hook, events } = turn('auto')
-    expect(await hook(outside)).toMatchObject(denied)
+    expect(await hook(outside)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } })
     expect(await hook(inside)).toEqual({}) // left to auto mode, with a review baseline
-    expect(events.map((e) => e.type)).toEqual(['fileWillChange'])
+    expect(events.map((e) => e.type)).toEqual(['fileWillChange']) // none for the one outside
   })
 
   test('while planning, edits are refused and get no baseline', async () => {

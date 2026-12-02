@@ -19,6 +19,11 @@ export interface SlashContext {
 }
 
 export interface SlashCommandDefinition {
+  /**
+   * Set on Tinkr's own commands that only report something: other plugins may run them
+   * (`api.slashCommands.run`), with that permission, or none for null.
+   */
+  pluginAccess?: 'usage' | null
   /** Without the slash: letters, digits and `_ - . :`. */
   name: string
   description?: string

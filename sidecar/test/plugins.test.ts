@@ -38,18 +38,17 @@ describe('policy for the plugins folder', () => {
   })
 
   test('".." cannot dress up a path outside as a plugin file', () => {
-    expect(decide('Write', { file_path: `${plugins}/notes/../../../../elsewhere.txt` }, undefined, plugins).kind).toBe('deny')
+    expect(decide('Write', { file_path: `${plugins}/notes/../../../../elsewhere.txt` }, undefined, plugins)).toEqual({ kind: 'ask', outside: true })
   })
 
   test('other edits keep the old rules', () => {
     expect(decide('Edit', { file_path: join(project, 'a.ts') }, project, plugins)).toEqual({ kind: 'ask', projectEdit: true })
-    const denied = decide('Edit', { file_path: join(tmpdir(), 'other.ts') }, undefined, plugins)
-    expect(denied.kind === 'deny' && denied.message).toContain(plugins)
+    expect(decide('Edit', { file_path: join(tmpdir(), 'other.ts') }, undefined, plugins)).toEqual({ kind: 'ask', outside: true })
   })
 
   test("Tinkr's plugin tools run without asking", () => {
     expect([...PLUGIN_TOOLS]).toEqual(
-      ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'show'].map((name) => `mcp__tinkr__${name}`),
+      ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show'].map((name) => `mcp__tinkr__${name}`),
     )
     for (const name of PLUGIN_TOOLS) expect(decide(name, { name: 'notes' }, undefined, plugins)).toEqual({ kind: 'allow' })
     expect(decide('mcp__other__reload_plugin', {}, undefined, plugins)).toEqual({ kind: 'ask' })
@@ -80,15 +79,15 @@ describe('a turn with a plugins folder', () => {
     const { options } = turn(plugins)
     expect(options.additionalDirectories).toEqual([plugins])
     expect(Object.keys(options.mcpServers ?? {})).toEqual(['tinkr'])
-    expect(options.disallowedTools).toEqual([])
+    expect(options.disallowedTools).toBeUndefined()
     expect(JSON.stringify(options.systemPrompt)).toContain('reload_plugin')
   })
 
-  test('without one, nothing changes: no tools, and no edit tools without a project', () => {
+  test("without one, there are none of Tinkr's tools, and edit tools stay (asked about)", () => {
     const { options } = turn()
     expect(options.additionalDirectories).toBeUndefined()
     expect(options.mcpServers).toBeUndefined()
-    expect(options.disallowedTools).toContain('Write')
+    expect(options.disallowedTools).toBeUndefined()
     expect(JSON.stringify(options.systemPrompt)).not.toContain('reload_plugin')
   })
 
@@ -172,6 +171,6 @@ describe('a turn with a plugins folder', () => {
     agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'tab', isError: false })
     expect(await answer).toEqual({ text: 'tab', isError: false })
     // The app and the sidecar must agree on what a pluginRequest looks like.
-    expect(PROTOCOL_VERSION).toBe(10)
+    expect(PROTOCOL_VERSION).toBe(12)
   })
 })

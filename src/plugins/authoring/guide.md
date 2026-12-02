@@ -58,6 +58,9 @@ When the user asks you to change how Tinkr is set up, these tools do it. Plugins
 - `change_setting` sets one, for example `{ "key": "appearance.theme", "value":
   "harbor-theme.harbor" }`. Leave out `value` for the default.
 - `list_plugins` and `set_plugin_enabled` show and turn plugins on or off.
+- `list_panels` shows which panels are open and how big their cards are; `change_layout`
+  opens, hides, closes, resizes and moves them, or switches the layout preset. Use it to
+  put your own panel where you want to look at it.
 
 The user may be asked to allow a change: always for turning a plugin on, for safe mode, for
 the two settings about what Claude may do, and for the settings of a plugin that can run
@@ -443,6 +446,30 @@ skill through the API: a skill is a `SKILL.md` in a skills folder that Claude Co
 A command's output is shown in the chat and never sent to Claude. An error thrown by `run` is
 shown there and logged in the Console.
 
+`await api.slashCommands.run('usage')` runs a command without showing anything and returns
+its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`.
+
+## Plan usage limits
+
+For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
+`"minTinkr": "0.5.0"`):
+
+```js
+const report = await api.usage.get() // or get({ maxAgeMs: 15000 })
+// { plan: 'max', limitsAvailable: true,
+//   windows: [{ label: 'Current session (5 hours)', used: 12, resetsAt: '2026-12-02T18:00:00Z' }, ...],
+//   asOf?: '2026-12-02T15:10:00Z', extra?: { used, limit, currency? } }
+```
+
+On some logins Claude Code only reports limits during chat turns. Then `windows` is empty
+until a turn has run, and `asOf` says when the numbers were read; show their age if it
+matters.
+
+`used` is a percentage (0 to 100) and may be null. With an API key `limitsAvailable` is
+false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`, at least
+15000), and it rejects until Claude Code is ready, so catch errors and try again later.
+Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
+
 ## Reacting to what's happening
 
 `api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |
@@ -505,7 +532,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with

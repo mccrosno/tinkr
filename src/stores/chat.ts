@@ -22,19 +22,23 @@ import type {
   EffortLevel,
   HistoryItem,
   ModelOption,
+  OutsideEdit,
   PermissionDecision,
   PluginAsk,
   PluginEdit,
   Question,
   SlashCommandInfo,
+  SteerState,
   TaskInfo,
   TurnOutcome,
   UsageReport,
 } from '../agent/types'
 import { prefs } from '../app/preferences'
+import { pickedModel } from '../chat/models'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
+import { parseSlash } from '../chat/slash'
 import { applyStep, isLive, taskTitle, upsertTask, type StepEntry } from '../chat/tasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { useNotifications } from './notifications'
@@ -86,6 +90,7 @@ export interface ChatMessage {
     detail?: string
     pluginEdit?: PluginEdit
     appChange?: AppChange
+    outsideEdit?: OutsideEdit
     plan?: string
     questions?: Question[]
     /** What the user answered `questions` with. */
@@ -118,12 +123,16 @@ export interface ActivityDetail {
   agents: { id: string; title: string; doing: string }[]
 }
 
-/** A message waiting for the running turn to end. */
+/** A message written while Claude was working, until Claude has it. */
 export interface QueuedMessage {
   id: number
   text: string
   refs: CodeRef[]
   files: DraftAttachment[]
+  /** Set once it has been handed to the running turn: Claude reads it at its next step. */
+  sent?: { turnId: string; messageId: string }
+  /** What to do with it once it has been taken back from the turn. */
+  then?: 'edit' | 'remove' | 'now'
 }
 
 /** What to call a tool while it runs. */
@@ -151,6 +160,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__list_settings: 'Looking at the settings',
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
+  mcp__tinkr__list_panels: 'Looking at the panels',
+  mcp__tinkr__change_layout: 'Arranging the panels',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
@@ -176,8 +187,15 @@ interface Conversation {
   /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
   thinking: string
   thinkingTokens: number
-  /** Messages typed while a turn ran: sent one by one when it ends. */
+  /**
+   * Messages typed while a turn ran. Each is handed to the turn, which reads it at its
+   * next step; one that can't be is sent after the turn.
+   */
   queue: QueuedMessage[]
+  /** The running turn once the agent has started it, so that it can be handed messages. */
+  startedTurnId: string | null
+  /** The queued message the turn is being interrupted for. */
+  sendNext: number | null
   /** The mode picked for a chat that has no session id yet. */
   draftMode: ChatMode | null
   /** The mode its latest message was sent with, to tell when Claude Code used another. */
@@ -200,6 +218,8 @@ const blankConversation = (folder: string | null): Conversation => ({
   thinking: '',
   thinkingTokens: 0,
   queue: [],
+  startedTurnId: null,
+  sendNext: null,
   draftMode: null,
   sentMode: null,
   folder,
@@ -259,10 +279,8 @@ export const useChat = defineStore('chat', () => {
     const saved = settings.appValue<unknown>(KEY_EFFORT, null)
     return EFFORTS.find((e) => e === saved) ?? null
   })
-  /** The picked model, or the default one if the pick is no longer offered. */
-  const modelOption = computed(
-    () => models.value.find((m) => m.value === model.value) ?? models.value.find((m) => m.value === 'default') ?? null,
-  )
+  /** The picked model (see `pickedModel` for a pick that isn't in the list). */
+  const modelOption = computed(() => pickedModel(models.value, model.value))
   const effortLevels = computed(() => modelOption.value?.efforts ?? [])
   /** The effort sent with a message: null (the model's default) if the picked level isn't offered. */
   const effectiveEffort = computed(() => (effort.value && effortLevels.value.includes(effort.value) ? effort.value : null))
@@ -404,9 +422,12 @@ export const useChat = defineStore('chat', () => {
     return conv.messages[conv.messages.length - 1] // the reactive copy
   }
 
-  /** The text segment to append to: the turn's latest message if it's text, else a new one. */
+  /**
+   * The text segment to append to: the turn's latest message if it's text, else a new one.
+   * A message the user added to the turn ends a segment too: the reply goes below it.
+   */
   function assistantFor(conv: Conversation, turnId: string) {
-    const last = conv.messages.findLast((x) => x.turnId === turnId)
+    const last = conv.messages.findLast((x) => x.turnId === turnId || x.role === 'user')
     return last?.role === 'assistant' ? last : push(conv, { role: 'assistant', text: '', turnId })
   }
 
@@ -525,6 +546,8 @@ export const useChat = defineStore('chat', () => {
           if (c.activeTurnId) settleTurn(c, c.activeTurnId)
           c.activeTurnId = null
           c.backgroundTasks = 0
+          releaseQueue(c)
+          c.sendNext = null
         }
         addLog(e.reason)
         break
@@ -549,8 +572,15 @@ export const useChat = defineStore('chat', () => {
           push(conv, { role: 'notice', turnId: e.turnId, text })
         }
         if (isNew) void refreshChats() // a new chat shows up in the list while it runs
+        conv.startedTurnId = e.turnId
+        // "Send now" was pressed before the turn could be stopped.
+        if (conv.sendNext !== null) void provider.value?.abort(e.turnId)
+        else handOver(conv)
         break
       }
+      case 'steered':
+        if (conv) steered(conv, e.messageId, e.state)
+        break
       case 'modeChanged':
         if (!conv || e.turnId !== conv.activeTurnId) break
         if (conv.sessionId) saveMode(conv.sessionId, e.mode)
@@ -603,6 +633,7 @@ export const useChat = defineStore('chat', () => {
             detail: e.detail,
             pluginEdit: e.pluginEdit,
             appChange: e.appChange,
+            outsideEdit: e.outsideEdit,
             plan: e.plan,
             questions: e.questions,
             state: 'pending',
@@ -649,8 +680,14 @@ export const useChat = defineStore('chat', () => {
           tellAbout(conv, e.outcome === 'error' ? 'stopped with an error' : 'has finished')
         }
         void refreshChats() // a new chat appears in the list; a continued one moves to the top
-        // Messages typed while it ran go next, one turn each. After a stop or an error they wait: the user decides.
-        if (e.outcome === 'success') void sendNextQueued(conv)
+        releaseQueue(conv)
+        // "Send now" interrupted it for one message. Otherwise, messages the turn never
+        // read go next; after a stop or an error they wait: the user decides.
+        if (conv.sendNext !== null) {
+          moveToFront(conv, conv.sendNext)
+          conv.sendNext = null
+          void sendNextQueued(conv)
+        } else if (e.outcome === 'success') void sendNextQueued(conv)
         break
       }
       case 'log':
@@ -696,8 +733,8 @@ export const useChat = defineStore('chat', () => {
 
   /**
    * Send a message (with any code references and files in the composer). While a turn is
-   * running it's put in the queue instead, and goes out when the turn ends. Returns false
-   * if nothing was sent or queued.
+   * running it's queued and handed to the turn, which reads it at its next step. Returns
+   * false if nothing was sent or queued.
    */
   async function send(text: string) {
     const conv = current.value
@@ -711,6 +748,7 @@ export const useChat = defineStore('chat', () => {
     const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files }
     if (conv.activeTurnId) {
       conv.queue.push(item)
+      handOver(conv)
       return true
     }
     await dispatch(conv, item)
@@ -723,9 +761,10 @@ export const useChat = defineStore('chat', () => {
     return chosen === 'auto' && !autoAvailable.value ? 'default' : chosen
   }
 
-  /** Show a message in its chat and start the turn for it. */
-  async function dispatch(conv: Conversation, { text, refs, files }: QueuedMessage) {
-    if (!provider.value) return
+  const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
+
+  /** Show a message of the user's in its chat. */
+  function showSent(conv: Conversation, { text, refs, files }: QueuedMessage) {
     push(conv, {
       role: 'user',
       text,
@@ -734,6 +773,13 @@ export const useChat = defineStore('chat', () => {
         ? files.map((f) => ({ name: f.name, mediaType: f.mediaType, data: isImage(f.mediaType) ? f.data : undefined }))
         : undefined,
     })
+  }
+
+  /** Show a message in its chat and start the turn for it. */
+  async function dispatch(conv: Conversation, item: QueuedMessage) {
+    if (!provider.value) return
+    const { text, refs, files } = item
+    showSent(conv, item)
     const picked = modelOption.value
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
@@ -743,7 +789,7 @@ export const useChat = defineStore('chat', () => {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
         effort: effectiveEffort.value ?? undefined,
-        attachments: files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined,
+        attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
@@ -755,6 +801,71 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
+  /** Hand queued messages to the running turn, in order. */
+  function handOver(conv: Conversation) {
+    const turnId = conv.startedTurnId
+    if (!turnId || turnId !== conv.activeTurnId || !provider.value) return
+    for (const item of conv.queue) {
+      if (item.sent) continue
+      // A slash command runs as a turn of its own, and nothing jumps ahead of it.
+      if (parseSlash(item.text)) break
+      const sent = { turnId, messageId: crypto.randomUUID() }
+      item.sent = sent
+      provider.value.steer(turnId, sent.messageId, formatPrompt(item.text, item.refs), attachmentsOf(item.files)).catch((e) => {
+        item.sent = undefined
+        addLog(`couldn't hand the message to Claude: ${errorText(e)}`)
+      })
+    }
+  }
+
+  /** What the agent says became of a handed-over message. */
+  function steered(conv: Conversation, messageId: string, state: SteerState) {
+    const item = conv.queue.find((q) => q.sent?.messageId === messageId)
+    if (!item) return
+    const then = item.then
+    item.sent = undefined
+    item.then = undefined
+    if (state === 'taken') {
+      conv.queue = conv.queue.filter((q) => q.id !== item.id)
+      showSent(conv, item)
+    } else if (state === 'withdrawn') {
+      if (then === 'edit') takeBack(conv, item)
+      else if (then === 'remove') conv.queue = conv.queue.filter((q) => q.id !== item.id)
+      else if (then === 'now') void interruptFor(conv, item)
+    }
+  }
+
+  /** The turn is gone: nothing is with it any more. Does what was asked of messages it still had. */
+  function releaseQueue(conv: Conversation) {
+    conv.startedTurnId = null
+    for (const item of [...conv.queue]) {
+      const then = item.then
+      item.sent = undefined
+      item.then = undefined
+      if (then === 'edit') takeBack(conv, item)
+      else if (then === 'remove') conv.queue = conv.queue.filter((q) => q.id !== item.id)
+      else if (then === 'now') conv.sendNext = item.id
+    }
+  }
+
+  /** Ask for a handed-over message back, to do `then` with it if Claude hasn't read it. */
+  function withdraw(item: QueuedMessage, then: NonNullable<QueuedMessage['then']>) {
+    item.then = then
+    void provider.value?.unsteer(item.sent!.turnId, item.sent!.messageId)
+  }
+
+  /** Stop the running turn; `item` is sent as soon as it has ended. */
+  async function interruptFor(conv: Conversation, item: QueuedMessage) {
+    conv.sendNext = item.id
+    const turn = conv.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.abort(turn)
+  }
+
+  function moveToFront(conv: Conversation, id: number) {
+    const item = conv.queue.find((q) => q.id === id)
+    if (item) conv.queue = [item, ...conv.queue.filter((q) => q.id !== id)]
+  }
+
   /** Send the oldest queued message of `conv`, if it's idle. */
   async function sendNextQueued(conv: Conversation) {
     if (conv.activeTurnId || blocker.value || !provider.value) return
@@ -762,24 +873,46 @@ export const useChat = defineStore('chat', () => {
     if (next) await dispatch(conv, next)
   }
 
-  /** Send the chat's next queued message now (after a stop or an error left it waiting). */
-  const sendQueuedNow = () => sendNextQueued(current.value)
-
-  /** Take a message out of the queue; its text goes back in the message box. */
-  function unqueue(id: number) {
+  /**
+   * Send a queued message (the oldest, without an id) right away. A running turn is
+   * interrupted for it, unless Claude turns out to have read it already.
+   */
+  async function sendQueuedNow(id?: number) {
     const conv = current.value
-    const item = conv.queue.find((q) => q.id === id)
+    const item = id === undefined ? conv.queue[0] : conv.queue.find((q) => q.id === id)
     if (!item) return
-    conv.queue = conv.queue.filter((q) => q.id !== id)
+    if (!conv.activeTurnId) {
+      moveToFront(conv, item.id)
+      await sendNextQueued(conv)
+    } else if (item.sent) withdraw(item, 'now')
+    else await interruptFor(conv, item)
+  }
+
+  /** Move a queued message's text, references and files back to the message box. */
+  function takeBack(conv: Conversation, item: QueuedMessage) {
+    // The box belongs to the chat on screen: elsewhere the message stays queued.
+    if (conv !== current.value) return
+    conv.queue = conv.queue.filter((q) => q.id !== item.id)
     if (!draft.value) draft.value = item.text
     draftRefs.value = [...draftRefs.value, ...item.refs]
     draftAttachments.value = [...draftAttachments.value, ...item.files]
     focusRequests.value++
   }
 
+  /** Take a message out of the queue; its text goes back in the message box. */
+  function unqueue(id: number) {
+    const conv = current.value
+    const item = conv.queue.find((q) => q.id === id)
+    if (!item) return
+    if (item.sent) withdraw(item, 'edit')
+    else takeBack(conv, item)
+  }
+
   /** Throw a queued message away. */
   function dropQueued(id: number) {
-    current.value.queue = current.value.queue.filter((q) => q.id !== id)
+    const item = current.value.queue.find((q) => q.id === id)
+    if (item?.sent) withdraw(item, 'remove')
+    else current.value.queue = current.value.queue.filter((q) => q.id !== id)
   }
 
   function clearQueue() {
@@ -802,10 +935,20 @@ export const useChat = defineStore('chat', () => {
     })
   }
 
-  /** What `/usage` shows. */
-  async function usage(): Promise<UsageReport> {
+  /** The last usage report asked for: reading one starts a Claude Code process. */
+  let lastUsage: { at: number; report: Promise<UsageReport> } | null = null
+
+  /** What `/usage` shows. `maxAgeMs` accepts a report asked for that recently. */
+  async function usage(maxAgeMs = 0): Promise<UsageReport> {
     if (!provider.value) throw new Error('the agent is not connected')
-    return provider.value.getUsage(cwdArg())
+    if (lastUsage && Date.now() - lastUsage.at < maxAgeMs) return lastUsage.report
+    const asked = { at: Date.now(), report: provider.value.getUsage(cwdArg()) }
+    lastUsage = asked
+    // A failure isn't worth keeping.
+    asked.report.catch(() => {
+      if (lastUsage === asked) lastUsage = null
+    })
+    return asked.report
   }
 
   /** Claude Code's slash commands for the open folder. */
@@ -820,6 +963,7 @@ export const useChat = defineStore('chat', () => {
   }
 
   async function stop() {
+    current.value.sendNext = null // a plain stop leaves queued messages waiting
     const turn = current.value.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.abort(turn)
   }

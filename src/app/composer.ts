@@ -1,6 +1,6 @@
 // What happens when the message box is submitted: text starting with a slash is a command
 // (run in the app, opening a panel, or handed to Claude Code as typed), anything else is a
-// message for Claude, which is queued if a turn is running.
+// message for Claude, which is handed to the running turn if there is one.
 
 import { parseSlash } from '../chat/slash'
 import { useChat } from '../stores/chat'

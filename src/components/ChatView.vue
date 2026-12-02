@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
+import { groupModels, modelLabel, turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
 import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
@@ -84,20 +85,23 @@ const modeOptions = computed(() =>
     return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description: m.description, disabled: unavailable }
   }),
 )
-const modelOptions = computed(() => chat.models.map((m) => ({ value: m.value, label: m.displayName, description: m.description })))
+// Two steps: a family, then one of its versions. "Default", and a family with a single
+// choice, are picked directly.
+const modelOptions = computed(() => {
+  const picked = chat.modelOption
+  const listed = !picked || chat.models.some((m) => m.value === picked.value)
+  const option = (m: (typeof chat.models)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
+  return groupModels(listed ? chat.models : [...chat.models, picked]).map(({ family, models }) =>
+    family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
+  )
+})
 const effortOptions = computed(() => [
   { value: '', label: 'Default effort' },
   ...chat.effortLevels.map((level) => ({ value: level, label: `${EFFORT_LABELS[level]} effort` })),
 ])
 
-/** The display name for a turn's model id ("claude-opus-5-5" -> "Opus 5.5"). */
-function modelName(id: string | undefined) {
-  if (!id) return null
-  const m = chat.models.find((x) => x.resolvedModel === id && x.value !== 'default') ?? chat.models.find((x) => x.value === id)
-  return m?.displayName ?? id
-}
-
-// A message can be written while Claude replies: it is queued and sent when the turn ends.
+// A message can be written while Claude replies: it is handed to the turn, and Claude
+// reads it at its next step. "Send now" on it interrupts instead.
 const hasContent = computed(() => !!(chat.draft.trim() || chat.draftRefs.length || chat.draftAttachments.length))
 const canSubmit = computed(() => !chat.blocker && !chat.openingChat && hasContent.value)
 
@@ -184,7 +188,7 @@ const placeholder = computed(() => {
   if (last?.purpose === 'change') return `Describe the change you want (${sendKey.value} to send)`
   if (last) return `Ask about the selected code (${sendKey.value} to send)`
   if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
-  if (chat.busy) return `Claude is working: ${sendKey.value} queues this for the next turn, or type / for a command`
+  if (chat.busy) return `Claude is working: ${sendKey.value} adds this at its next step, or type / for a command`
   return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands)`
 })
 
@@ -218,7 +222,7 @@ watch(
 const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
   [
     d.outcome === 'aborted' ? 'stopped' : null,
-    modelName(d.model),
+    d.model ? turnModelName(chat.models, d.model) : null,
     `${(d.durationMs / 1000).toFixed(1)} s`,
     d.costUsd !== undefined && prefs.showCost.get() ? `~$${d.costUsd.toFixed(4)} est.` : null,
   ]
@@ -309,13 +313,21 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
       <SlashMenu v-if="menuOpen" :entries="menuItems" :active="menuIndex" @pick="pickCommand" />
       <div v-if="chat.queue.length" class="queue" data-tk-part="chat.queue" data-testid="queue">
         <div v-for="q in chat.queue" :key="q.id" class="queued">
-          <span class="label">{{ chat.busy ? 'Queued' : 'Waiting' }}</span>
+          <span class="label">{{ q.sent ? 'Next step' : chat.busy ? 'Queued' : 'Waiting' }}</span>
           <span class="text">{{ q.text || (q.files.length ? `${q.files.length} file${q.files.length === 1 ? '' : 's'}` : 'Code references') }}</span>
+          <button
+            type="button"
+            class="link"
+            data-testid="queue-send"
+            :title="chat.busy ? 'Interrupt Claude and send this now (its background tasks stop too)' : 'Send this'"
+            @click="chat.sendQueuedNow(q.id)"
+          >
+            Send now
+          </button>
           <button type="button" class="link" title="Take it back into the message box to edit it" @click="chat.unqueue(q.id)">Edit</button>
           <button type="button" class="link" @click="chat.dropQueued(q.id)">Remove</button>
         </div>
         <div v-if="!chat.busy" class="queued-actions">
-          <button type="button" class="link" data-testid="queue-send" @click="chat.sendQueuedNow()">Send now</button>
           <button type="button" class="link" @click="chat.clearQueue()">Clear</button>
         </div>
       </div>
@@ -384,7 +396,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             type="submit"
             class="round queue-button"
             aria-label="Queue message"
-            :title="`Queue for the next turn (${sendKey})`"
+            :title="`Add at Claude's next step (${sendKey})`"
             data-testid="queue-add"
           >
             <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />

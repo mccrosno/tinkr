@@ -22,12 +22,14 @@ export function permissionsOf(manifest: PluginManifest): string[] {
 }
 
 const MEANS: Record<string, string> = {
+  'agent:tools': "offer tools to Claude. Claude reads their descriptions and results, and you're asked before one runs",
   fs: 'read and write files in the open folder',
   pty: "run commands in Tinkr's terminal",
   'pty:startup': 'run a script of its own in every terminal you open, before you type anything, and set environment variables there',
   agent: 'send messages to Claude and read the conversation',
   usage: "see your Claude plan, how much of its limits you've used, and this chat's estimated cost",
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
+  pointer: "move your mouse pointer inside Tinkr whenever Tinkr is in front, hold it in an area while you drag something of the plugin's, and see how you move the mouse during that drag",
 }
 
 /** The permissions in words, one per line, then the programs. */

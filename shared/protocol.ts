@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 12
+export const PROTOCOL_VERSION = 14
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -64,7 +64,7 @@ export type SidecarRequest =
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
    * (the `screenshot` tool).
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -268,6 +268,10 @@ export type Answers = Record<string, string>
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
+ * "listPluginTools": the tools plugins offer Claude. "checkPluginTool": is there such a
+ * tool and are the inputs right (answered with a `check`), before the user is asked.
+ * "callPluginTool": run it, as approved. "cancelPluginTool": the turn was stopped.
  * The sidecar has asked the user, where needed, before a change is sent.
  */
 export type PluginAsk =
@@ -282,6 +286,11 @@ export type PluginAsk =
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
   | { action: 'listPanels' }
   | ({ action: 'changeLayout' } & LayoutChange)
+  | { action: 'movePointer'; panel?: string; x?: number; y?: number }
+  | { action: 'listPluginTools'; plugin?: string }
+  | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
+  | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }
+  | { action: 'cancelPluginTool'; callId: string }
 
 /**
  * One change to the dock. "show": open a panel or bring it to the front. "hide": hide
@@ -310,6 +319,18 @@ export type SettingValue = string | number | boolean | string[] | null
 export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode']
 
 /** Set on a permission request to change a setting or turn a plugin on or off. */
+export interface PluginToolCheck {
+  plugin: string
+  tool: string
+  /** Which registration of the tool this is: the call is refused if it has changed. */
+  revision: string
+  /** The inputs as checked: exactly what the user is shown and what is run. */
+  input: Record<string, unknown>
+  /** What the plugin can do with its permissions, in words, for the card. */
+  powers: string[]
+  timeoutMs: number
+}
+
 export interface AppChange {
   /** Finishes "Claude wants to ...", e.g. "turn on the plugin notes". */
   verb: string

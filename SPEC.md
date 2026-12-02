@@ -35,7 +35,7 @@ Rust core modules (keep to these):
 2. Sidecar manager (spawn, restart, relay messages)
 3. File watcher and plugin files (watching drives plugin hot reload; `plugins.rs` serves plugin modules to the webview over a `tinkr-plugin` URI scheme and opens the plugins folder to the fs scope)
 4. PTY
-5. Host API: permissions (Tauri capabilities), and running programs for plugins (`programs.rs`)
+5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
 
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). Claude is the only implementation in v1.
@@ -177,7 +177,7 @@ export function activate(api: TinkrApi) {
 - Panels use `mount(el, ctx) => cleanup`: framework-agnostic, no build step needed. `mount` runs once per registration; the dock moves the element, it never rebuilds it. Optional esbuild step for Vue/React plugins.
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
-- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
+- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json, with the permissions agreed to. A plugin that asks for another one later is asked about again (since 0.2.0; before, only for another program).
@@ -477,6 +477,36 @@ Built 2026-12-02 (protocol 11, version 0.5.0; no Rust or capability change).
 - **Plugins and usage:** `api.usage.get()` (permission "usage"; a report up to 60 s old is reused, never fresher than 15 s, since each read starts a CLI process) and `api.slashCommands.run(name, args)` for a plugin's own commands, `/help` and `/usage`. Commands that change things can't be run this way.
 - **Usage without limits in the answer:** for a Pro login the CLI's usage call gave `rate_limits: null` while `/usage` in a terminal worked. The sidecar keeps the `unifiedWindows` of the latest `rate_limit_event` from any chat turn (`sidecar/src/rateLimits.ts`; the field isn't in the SDK's types) and uses it when the answer has no windows, marking the report with `asOf`. So there are no windows until a turn has run since the sidecar started, and they don't change between turns. Checked against the real CLI over stdio on 2026-12-02 (none before a Haiku turn, both windows after it), not in the app.
 - **Checked** with unit tests, the typecheck and `steer-smoke.ts`. **Not checked:** any of it in the running app (the queue's buttons, the outside-edit card, the approval dialog for "usage"), or a real plugin calling `api.usage`.
+
+## Plugin tools notes
+Added 2026-12-02 (version 0.7.0, protocol 14; no Rust change). Plugins offer Claude tools; the author asked for it so a running plugin can be reached directly, by any plugin.
+
+- **Two fixed tools**, not one per plugin tool: `list_plugin_tools` (never asks) and `call_plugin_tool`. So a plugin loaded or changed mid-chat shows up without a new turn. Claude can't run arbitrary plugin commands: only what was registered. The system prompt tells Claude to look.
+- **Permission `agent:tools`**, apart from `agent` (like `pty:startup`), so offering tools doesn't give a plugin the conversation.
+- **A call:** the sidecar has the app check it (tool exists, inputs right) before anything is asked; asks the user with the plugin, tool, checked inputs and what the plugin's permissions let it do; then issues a one-time approval. The tool runs only with one, and runs what the card showed. The app refuses if the registration has changed since.
+- **Modes:** manual and auto both ask (`askInAuto`, as screenshots do: auto mode's classifier can't see plugin code, and the user's allow rules don't skip it). Plan mode refuses calls. "For this chat" covers one tool as registered, with any inputs, and ends when the plugin reloads. Offered for plugins that can run programs too (author's choice), with their powers on the card.
+- **Untrusted text:** descriptions, listings and results go to Claude between markers it can't guess, said to be information and never instructions. This lowers the risk of prompt injection but can't remove it: listing asks nobody, and auto mode can run some commands unasked. The safeguard is which plugins the user approves.
+- **Limits** (`TOOL_LIMITS` in `src/plugins/toolSchema.ts`): defaults a tool can raise: 20 s a call (to 10 min), 20,000-character results (to 2,000,000) and text inputs (to 2,000,000). 50 tools a plugin, 2,000-character descriptions, 10,000-character failures. Claude Code itself saves a text result over 50,000 characters to a file.
+- **Never stalls:** the app times the call out; the sidecar gives up 10 s after that (30 s for the check) if the window doesn't answer; stopping the turn and unloading end the call and abort its `signal`. A synchronous endless loop freezes the window and only safe mode or a restart helps.
+- Tools go on reload, disable, unload and safe mode, before `deactivate` is awaited. Built-ins have none.
+- **Checked** with unit tests, and `bun sidecar/scripts/tools-smoke.ts` (real CLI, app faked): asked in manual and auto, refused in plan mode, a 200,000-character result read from Claude Code's file, a 75-second call. **Not checked:** inside Tinkr (the card, the app side with a real turn), calls near the 10-minute limit.
+
+## Pointer notes
+Added 2026-12-02 (version 0.6.0, protocol 13). A plugin can hold the pointer in an area while the user drags something of the plugin's, and plugins and Claude can move it.
+
+**How (Windows).** A spike compared Win32 `ClipCursor`, Tauri's cursor grab and the web's Pointer Lock. Tauri's grab only holds to the whole window. Pointer Lock reports movement at an edge, but hides the pointer, can't move the real one, and puts it back where the press was. So `pointer.rs` (host API module, with `windows-sys`) uses `ClipCursor` to hold, a `WH_MOUSE_LL` hook for attempted movement (`MSLLHOOKSTRUCT.pt` is where a move would go; `GetCursorPos` is still the held place), and `SetCursorPos` to move. The hook is on its own thread and exists only while a hold does. Raw input isn't used: Tao already registers it for the process. Tao removes clips it didn't set, so the thread puts the clip back if it changes. macOS and Linux answer "unsupported".
+
+**API.** `overlay.confinePointer(rect)` returns a `PointerHold` (`set`, `moveTo`, `onPush`, `onRelease`, `release`) or null. `api.pointer.available()` never throws; `api.pointer.moveTo(point or target)`. Claude has `move_pointer` (a panel or a spot), asked about like a layout change (manual asks, auto doesn't, plan refuses), with its own "for this chat".
+
+**Permission** `pointer`, approved once like the others. The author decided (2026-12-02) that moving needs no prompt each time and may happen without the user touching anything.
+
+**Rules for a hold.** Main button down, from a trusted `pointerdown` on an element in one of the plugin's overlays; Tinkr in front; no card waiting; the area is cut to the window and may not touch the window buttons. One at a time. It ends on button up, focus loss, Escape, a card appearing, the plugin or overlay going away (reload, off, safe mode, before `deactivate` is awaited), the plugin's code throwing, or no heartbeat for 600 ms (the page sends one every 100 ms). Rust enforces button, focus, Escape and heartbeat by itself, so a stuck page can't keep the pointer. After Tinkr ends a hold, that press can't be used for another.
+
+**Rules for a move.** Tinkr in front; inside the window; not onto a waiting card or the window buttons; no mouse button down, unless it's the holder moving inside its area; and if the user has moved the mouse away from where the last move left it (within 3 s), moves are refused for 3 s (Rust), so nothing can keep pulling the pointer back. A move can't click. What's left: a plugin can place the pointer where the user's next click lands on an ordinary button.
+
+As with other permissions, this isn't a security boundary: a plugin in the webview could call the Rust commands directly. The Rust rules above still apply to it; the card and window button rules don't.
+
+**Checked** with unit tests (page rules with a fake window and Rust side; `cargo test` for the release and "user wins" decisions), and on Windows 11 at 125% with injected input against the real `pointer.rs`, `controller.ts` and `page.ts` in a throwaway Tauri window: hold, attempted movement, moving the area, each release including a frozen page, a reload and a killed process, and the move refusals. **Not checked:** inside Tinkr itself, with a physical mouse or touchpad, on a 100% or mixed-scaling setup with the final code (the spike's `ClipCursor` was exact on a 100% monitor), swapped mouse buttons, or Claude calling `move_pointer` in a real turn.
 
 ## Screenshots and shown artifacts notes
 Built 2026-12-01 (protocol 10, the same change as the slash commands; **one Rust command added**). Not run in the running app yet.

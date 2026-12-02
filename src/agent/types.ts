@@ -3,13 +3,13 @@
 
 import type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
   OutsideEdit, SteerState,
 } from '@shared/protocol'
 
 export type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
   OutsideEdit, SteerState,
 }
 
@@ -83,7 +83,7 @@ export interface AgentProvider {
   /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */
   respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
-  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage }): Promise<void>
+  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>

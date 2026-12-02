@@ -1,10 +1,11 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
-// registers is tracked so unloading removes it, and the "agent", "fs", "pty",
-// "pty:startup", "ui" and "run:<program>" parts only work if plugin.json asks for them.
+// registers is tracked so unloading removes it, and the "agent", "agent:tools", "fs", "pty",
+// "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks for them.
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
+import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -20,7 +21,8 @@ import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { ClaudeToolDefinition, Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
 import { startupEnv, startupScript } from './terminalStartup'
@@ -87,7 +89,11 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
   /** A plugin's callback: its errors are logged under the plugin and stop nothing else. */
   function guard<A extends unknown[]>(what: string, fn: (...args: A) => unknown) {
     return (...args: A) => {
-      const failed = (e: unknown) => log('error')(`${what} failed:`, e)
+      const failed = (e: unknown) => {
+        // A plugin that's going wrong doesn't keep the pointer.
+        pointerControl()?.releasePlugin(plugin.name, 'error')
+        log('error')(`${what} failed:`, e)
+      }
       try {
         const result = fn(...args)
         if (result instanceof Promise) result.catch(failed)
@@ -184,8 +190,18 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     plugin: plugin.name,
     track,
     guard,
-    error: (what, e) => log('error')(`${what}:`, e),
+    error: (what, e) => {
+      pointerControl()?.releasePlugin(plugin.name, 'error')
+      log('error')(`${what}:`, e)
+    },
     warn: log('warn'),
+    confinePointer(origin, rect) {
+      if (!plugin.builtIn && !granted.has('pointer')) {
+        throw new Error(`overlay.confinePointer needs "pointer" in the "permissions" list of ${plugin.name}/plugin.json`)
+      }
+      if (disposed) return null
+      return pointerControl()?.confine({ plugin: plugin.name, origin, guard, warn: log('warn') }, rect) ?? null
+    },
   }
 
   const listPlugins = (): PluginInfo[] =>
@@ -249,6 +265,19 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     },
 
     usage: needs('usage', 'usage', { ...usage }),
+
+    pointer: {
+      // Not behind the permission check: it's how a plugin finds out what it can do.
+      available: () => (plugin.builtIn || granted.has('pointer')) && !!pointerControl()?.supported,
+      ...needs('pointer', 'pointer', {
+        async moveTo(target: Parameters<TinkrApi['pointer']['moveTo']>[0]) {
+          if (disposed) return
+          const control = pointerControl()
+          if (!control) throw new Error("the pointer isn't ready yet")
+          await control.move(target)
+        },
+      }),
+    },
 
     commands: {
       register: (def) => register(() => registry.registerCommand(plugin.name, fullId(def.id), def)),
@@ -319,24 +348,30 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
       activePath: () => useEditor().activePath,
     },
 
-    agent: needs('agent', 'agent', {
-      send: (text: string) => useChat().send(text),
-      setDraft: (text: string) => useChat().setDraft(text),
-      addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }) {
-        const root = useWorkspace().root
-        useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
-      },
-      busy: () => useChat().busy,
-      onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
-        const tell = guard('an agent.onDidReceive listener', listener)
-        return listen(() =>
-          useChat().onAgentEvent((e: AgentEvent) => {
-            if (e.type === 'text') tell({ type: 'text', text: e.text })
-            else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
-          }),
-        )
-      },
-    }),
+    agent: {
+      ...needs('agent', 'agent', {
+        send: (text: string) => useChat().send(text),
+        setDraft: (text: string) => useChat().setDraft(text),
+        addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }) {
+          const root = useWorkspace().root
+          useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
+        },
+        busy: () => useChat().busy,
+        onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
+          const tell = guard('an agent.onDidReceive listener', listener)
+          return listen(() =>
+            useChat().onAgentEvent((e: AgentEvent) => {
+              if (e.type === 'text') tell({ type: 'text', text: e.text })
+              else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
+            }),
+          )
+        },
+      }),
+      // Apart from the rest: a plugin offering tools needn't read the conversation.
+      ...needs('agent:tools', 'agent', {
+        registerTool: (definition: ClaudeToolDefinition) => register(() => registerClaudeTool(plugin.name, definition)),
+      }),
+    },
 
     terminal: {
       ...needs('pty', 'terminal', {
@@ -396,6 +431,8 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
 
   function disposeAll() {
     disposed = true
+    pointerControl()?.releasePlugin(plugin.name, 'unloaded')
+    removeClaudeTools(plugin.name)
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

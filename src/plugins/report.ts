@@ -6,10 +6,12 @@
 import { takeScreenshot } from '../app/screenshot'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
+import { movePointer } from '../app/pointerTool'
 import { usePlugins, type LogEntry } from '../stores/plugins'
 import { useTerminal } from '../stores/terminal'
-import type { PluginAsk } from '../agent/types'
+import type { PluginAsk, PluginToolCheck } from '../agent/types'
 import { livePage, type PageView } from '../ui/inspectPage'
+import { callPluginTool, cancelPluginTool, checkPluginTool, listPluginTools, toolsOf } from './claudeTools'
 import { isPluginName, type PluginLoader } from './loader'
 import { declaredSettings } from './settingsSchema'
 
@@ -47,6 +49,7 @@ function registered(name: string) {
     ['layout presets', mine(r.presets).map((p) => p.name)],
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
     ['terminal startup', useTerminal().startupSummary(name)],
+    ['tools for Claude', toolsOf(name)],
   ] as const
   return parts.flatMap(([what, ids]) => (ids.length ? [`${what}: ${ids.join(', ')}`] : [])).join('; ') || 'nothing'
 }
@@ -136,7 +139,7 @@ async function screenshotReport(panel?: string): Promise<Report> {
 }
 
 /** Whatever one of Tinkr's tools asks for. */
-export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report> {
+export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report & { check?: PluginToolCheck }> {
   switch (ask.action) {
     case 'inspect':
       return reportInspection(ask, page)
@@ -151,6 +154,16 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return listPanels()
     case 'changeLayout':
       return changeLayout(ask)
+    case 'movePointer':
+      return movePointer(ask)
+    case 'listPluginTools':
+      return listPluginTools(ask.plugin)
+    case 'checkPluginTool':
+      return checkPluginTool(ask.plugin, ask.tool, ask.input)
+    case 'callPluginTool':
+      return callPluginTool(ask.plugin, ask.tool, ask.input, ask.revision, ask.callId)
+    case 'cancelPluginTool':
+      return cancelPluginTool(ask.callId)
     case 'listSettings':
       return listSettings(ask.name)
     case 'changeSetting':

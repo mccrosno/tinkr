@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__change_layout'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })

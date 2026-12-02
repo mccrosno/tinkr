@@ -36,6 +36,13 @@ export type Permission =
   | 'agent'
   /** Read the Claude plan's usage limits (`api.usage`, and running "/usage"). Since 0.5.0. */
   | 'usage'
+  /**
+   * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
+   * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
+   */
+  | 'pointer'
+  /** Offer Claude tools it can run (`api.agent.registerTool`). Since 0.7.0. */
+  | 'agent:tools'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
   /**
@@ -60,7 +67,7 @@ export interface PluginManifest {
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
    * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
    * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"; `api.usage` and
-   * `slashCommands.run` need "0.5.0"). An older
+   * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -414,6 +421,22 @@ export interface Overlay extends Disposable {
    * `textRects` leaves grabbed words out. Since 0.3.0.
    */
   grab(box: TextBox): Grab | null
+  /**
+   * Keep the mouse pointer inside `rect` (overlay coordinates) while the user drags
+   * something of yours, and hear how far they try to move it. Needs the "pointer"
+   * permission as well as "ui" (it throws without). Since 0.6.0.
+   *
+   * Call it while the main button is held, from a press that started on an element in
+   * one of your overlays. Null if it can't be done now: no such press, the system
+   * can't (`api.pointer.available()`), a card is waiting for the user, or the area is
+   * outside the window or on the window buttons. The area is cut to the window.
+   *
+   * Tinkr lets go by itself when the button comes up, the window loses focus, Escape
+   * is pressed, a card appears, your code throws, the plugin is unloaded or safe mode
+   * starts, or the page stops responding. One hold at a time, and after Tinkr ends one
+   * it takes a new press to hold again.
+   */
+  confinePointer(rect: Rect): PointerHold | null
 }
 
 /** A word taken off the page. `dispose` puts it back (so does unloading the plugin). */
@@ -633,7 +656,57 @@ export interface EditorApi {
 }
 
 /** Needs the "agent" permission. */
+/** One input of a tool offered to Claude. Since 0.7.0. */
+export interface ClaudeToolInput {
+  type: 'string' | 'number' | 'boolean' | 'array'
+  /** What it is, for Claude. At most 500 characters. */
+  description: string
+  /** What an array holds. */
+  items?: 'string' | 'number'
+  /** The only values allowed (for an array, of each item). */
+  enum?: string[] | number[]
+  /** Claude may leave it out. Inputs are required otherwise. */
+  optional?: boolean
+  /** The longest text (each item, for an array). 20,000 unless set, at most 2,000,000. */
+  maxLength?: number
+  /** The most items in an array. 1000 unless set, at most 100,000. */
+  maxItems?: number
+}
+
+/** A tool Claude can run. Since 0.7.0. */
+export interface ClaudeToolDefinition {
+  /** Lowercase letters, digits and "_", starting with a letter. */
+  name: string
+  /** What it does and when to use it, for Claude. At most 2000 characters. */
+  description: string
+  input?: Record<string, ClaudeToolInput>
+  /**
+   * Called after the inputs have been checked and the user has allowed the call.
+   * `signal` is aborted when the call is given up (time limit, the user stopping the
+   * turn, the plugin unloading). Throwing, or returning anything else, is an error.
+   */
+  run(
+    input: Record<string, any>,
+    ctx: { signal: AbortSignal },
+  ): { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>
+  /** 20,000 unless set, at most 600,000 (10 minutes). */
+  timeoutMs?: number
+  /**
+   * The longest `message`; the rest is cut off. 20,000 unless set, at most 2,000,000.
+   * Claude Code saves a result over 50,000 characters to a file for Claude to read.
+   * A message with `ok: false` is cut at 10,000.
+   */
+  maxResultChars?: number
+}
+
 export interface AgentApi {
+  /**
+   * Offer Claude a tool. Needs the "agent:tools" permission (not "agent"). Claude finds
+   * tools by listing them, so one added later is found too. The user is asked before a
+   * call, in auto mode as well; calls are refused in plan mode. Dispose to take it
+   * away. At most 50 per plugin. Since 0.7.0.
+   */
+  registerTool(tool: ClaudeToolDefinition): Disposable
   /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
@@ -644,6 +717,61 @@ export interface AgentApi {
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
   onDidReceive(listener: (event: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+}
+
+/** Why a hold ended. */
+export type PointerReleaseReason =
+  /** You called `release`. */
+  | 'released'
+  /** Another hold took its place. */
+  | 'replaced'
+  | 'buttonUp'
+  /** The window lost focus. */
+  | 'blur'
+  | 'escape'
+  /** A card waiting for the user's answer appeared. */
+  | 'card'
+  /** The plugin or its overlay went away (unloaded, reloaded, turned off, safe mode). */
+  | 'unloaded'
+  /** The plugin's code threw. */
+  | 'error'
+  /** The page stopped responding. */
+  | 'noResponse'
+  /** The system didn't allow it after all (the Console says why). */
+  | 'refused'
+  | 'failed'
+
+/** The pointer being held in an area (see `Overlay.confinePointer`). Since 0.6.0. */
+export interface PointerHold {
+  readonly active: boolean
+  /** Hold it in another area instead; the pointer is brought inside. False if it can't be used. */
+  set(rect: Rect): boolean
+  /** Put the pointer on a spot (overlay coordinates), kept inside the held area. */
+  moveTo(point: { x: number; y: number }): void
+  /**
+   * Every movement the user attempts, including against an edge where the pointer can't
+   * go (`pointermove` reports nothing there). CSS pixels; `time` is milliseconds on the
+   * same clock as `event.timeStamp`.
+   */
+  onPush(listener: (push: { dx: number; dy: number; time: number }) => void): Disposable
+  /** Once, when it ends for any reason. */
+  onRelease(listener: (reason: PointerReleaseReason) => void): Disposable
+  release(): void
+}
+
+/** The mouse pointer. Since 0.6.0. */
+export interface PointerApi {
+  /** Can this plugin hold and move the pointer here: the system can, and it has "pointer". Never throws. */
+  available(): boolean
+  /**
+   * Put the pointer on a spot in the window (CSS pixels, as `event.clientX`), or on the
+   * middle of a part or element. Throws without the "pointer" permission; rejects with
+   * the reason if it can't: Tinkr isn't in front, the spot is outside the window or on
+   * a waiting card or the window buttons, a mouse button is down, the pointer is held,
+   * or the user moved the mouse away from where the last move put it (then moves are
+   * refused for 3 seconds).
+   */
+  moveTo(target: { x: number; y: number } | Target): Promise<void>
 }
 
 /** The Claude plan's limits, as "/usage" shows them. Since 0.5.0. */
@@ -865,6 +993,8 @@ export interface TinkrApi {
   }
   /** Throws unless plugin.json lists "usage" in `permissions`. Since 0.5.0. */
   usage: UsageApi
+  /** `moveTo` throws unless plugin.json lists "pointer". Since 0.6.0. */
+  pointer: PointerApi
   commands: {
     register(command: CommandDefinition): Disposable
     /** Run any command by its full id (e.g. "workspace.openFolder", "notes.refresh"). */
@@ -879,7 +1009,10 @@ export interface TinkrApi {
   app: AppApi
   workspace: WorkspaceApi
   editor: EditorApi
-  /** Throws unless plugin.json lists "agent" in `permissions`. */
+  /**
+   * Throws unless plugin.json lists "agent" in `permissions`; `registerTool` needs
+   * "agent:tools" instead.
+   */
   agent: AgentApi
   /** Throws unless plugin.json lists "pty" (or, for `registerStartup`, "pty:startup"). */
   terminal: TerminalApi

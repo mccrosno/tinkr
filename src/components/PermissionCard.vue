@@ -3,12 +3,19 @@
 // Once answered (or the turn stopped) it shrinks to a one-line record, which for an edit
 // outside the project keeps the file's path (there's no diff to find it by). A plan (from
 // plan mode) is shown as Markdown, stays readable, and has its own answers.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useChat, type ChatMessage } from '../stores/chat'
 import MessageBody from './MessageBody.vue'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
+
+/** Longer than this, what's being approved starts shortened. */
+const SHORT = 2000
+const showAll = ref(false)
+const full = computed(() => props.request.detail ?? props.request.summary)
+const isLong = computed(() => full.value.length > SHORT)
+const shownDetail = computed(() => (isLong.value && !showAll.value ? `${full.value.slice(0, SHORT)}…` : full.value))
 
 const isPlan = computed(() => props.request.plan !== undefined)
 const isEdit = computed(() => ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(props.request.toolName))
@@ -68,7 +75,10 @@ const outcome = computed(() => {
       <MessageBody v-if="request.plan" :text="request.plan" />
       <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
     </div>
-    <pre v-else-if="request.detail || (request.summary && !request.outsideEdit)" class="detail">{{ request.detail ?? request.summary }}</pre>
+    <pre v-else-if="request.detail || (request.summary && !request.outsideEdit)" class="detail">{{ shownDetail }}</pre>
+    <button v-if="isLong && !isPlan && request.state === 'pending'" class="tk-button more" @click="showAll = !showAll">
+      {{ showAll ? 'Show less' : `Show all ${full.length.toLocaleString()} characters` }}
+    </button>
     <p v-if="request.outsideEdit && request.state === 'pending'" class="note">
       Tinkr can't show this change as a diff afterwards, or undo it.
       <template v-if="request.outsideEdit.folder">"Allow this folder" covers {{ request.outsideEdit.folder }} and what's in it.</template>
@@ -116,5 +126,6 @@ const outcome = computed(() => {
 .card.allowed .outcome, .card.allowedForChat .outcome { color: var(--tk-ok); }
 .detail { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .plan { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
+.more { align-self: flex-start; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>

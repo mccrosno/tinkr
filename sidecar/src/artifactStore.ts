@@ -33,7 +33,7 @@ function inOrder<T>(key: string, work: () => Promise<T>): Promise<T> {
 
 function isStored(x: unknown): x is StoredArtifact {
   const a = (x as StoredArtifact | null)?.artifact as Partial<Artifact> | undefined
-  return !!a && typeof a === 'object' && typeof a.id === 'string' && (a.kind === 'image' || a.kind === 'html')
+  return !!a && typeof a === 'object' && typeof a.id === 'string' && (a.kind === 'image' || a.kind === 'audio' || a.kind === 'html')
 }
 
 /** The cards kept for a chat, in the order they were shown. A missing or damaged file is no cards. */

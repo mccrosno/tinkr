@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspace } from '../src/stores/workspace'
-import { baseName, joinPath, parentOf, samePath } from '../src/workspace/fs'
+import { baseName, batchPaths, joinPath, parentOf, samePath } from '../src/workspace/fs'
 import { flattenTree, sortEntries } from '../src/workspace/tree'
 import { languageOf } from '../src/editor/languages'
 import { FakeFs, FakeHost } from './fakeFs'
@@ -94,5 +94,31 @@ describe('workspace store', () => {
     await ws.openFolder('/nope')
     expect(ws.root).toBe('/proj')
     expect(ws.error).toMatch(/not a folder/)
+  })
+})
+
+describe('batching watcher events', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  test('changes close together are reported once, each path once', async () => {
+    const batches: string[][] = []
+    const batch = batchPaths((paths) => batches.push(paths), 10)
+    batch.add(['a', 'b'])
+    batch.add(['a', 'c'])
+    expect(batches).toEqual([])
+    await wait(30)
+    expect(batches).toEqual([['a', 'b', 'c']])
+    batch.add(['d'])
+    await wait(30)
+    expect(batches).toEqual([['a', 'b', 'c'], ['d']])
+  })
+
+  test('nothing is reported after stopping', async () => {
+    const batches: string[][] = []
+    const batch = batchPaths((paths) => batches.push(paths), 10)
+    batch.add(['a'])
+    batch.stop()
+    await wait(30)
+    expect(batches).toEqual([])
   })
 })

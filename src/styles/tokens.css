@@ -64,6 +64,10 @@
   --tk-composer-border: var(--tk-border);
   --tk-composer-border-focus: var(--tk-accent);
   --tk-user-bubble-text: var(--tk-text);
+  /* Scrollbar thumbs (there is no track). Mixed from the muted text color, so they
+     suit any theme without it having to set them. */
+  --tk-scrollbar-thumb: color-mix(in srgb, var(--tk-text-muted) 35%, transparent);
+  --tk-scrollbar-thumb-hover: color-mix(in srgb, var(--tk-text-muted) 70%, transparent);
 
   --tk-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --tk-font-mono: ui-monospace, 'Cascadia Code', Consolas, 'DejaVu Sans Mono', monospace;

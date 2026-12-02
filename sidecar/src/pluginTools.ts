@@ -10,7 +10,7 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { Artifact, PluginAsk, ReportImage } from '../../shared/protocol'
-import { checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
+import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
 
 /** The MCP server's name; Claude Code calls its tools "mcp__tinkr__<tool>". */
 const SERVER = 'tinkr'
@@ -78,7 +78,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
     'a plugin to load with reload_plugin before taking the picture.',
   show:
-    'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), or a small ' +
+    'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), a sound ' +
+    'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
     'web page (`html` as text, or `html_path` to a file in the project) drawn in a sandboxed frame. The page can run scripts but ' +
     "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. Use it to preview a UI, a diagram or " +
     'a result. The user sees it; you do not get it back.',
@@ -171,17 +172,18 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
       DESCRIPTIONS.show,
       {
         image_path: z.string().optional().describe('A picture file inside the project'),
+        audio_path: z.string().optional().describe('A sound file inside the project, played in the chat'),
         html: z.string().optional().describe('A small web page, as text'),
         html_path: z.string().optional().describe('An HTML file inside the project'),
         title: z.string().optional().describe('A caption'),
       },
-      ({ image_path, html, html_path, title }) => {
-        if ([image_path, html, html_path].filter((x) => x !== undefined).length !== 1) {
-          return Promise.resolve({ content: [{ type: 'text' as const, text: 'Give exactly one of image_path, html and html_path.' }], isError: true })
+      ({ image_path, audio_path, html, html_path, title }) => {
+        if ([image_path, audio_path, html, html_path].filter((x) => x !== undefined).length !== 1) {
+          return Promise.resolve({ content: [{ type: 'text' as const, text: 'Give exactly one of image_path, audio_path, html and html_path.' }], isError: true })
         }
-        return image_path !== undefined
-          ? showing((id) => imageArtifact(id, image_path, title, env.roots))
-          : showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots))
+        if (image_path !== undefined) return showing((id) => imageArtifact(id, image_path, title, env.roots))
+        if (audio_path !== undefined) return showing((id) => audioArtifact(id, audio_path, title, env.roots))
+        return showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots))
       },
       { ...listed, annotations: { readOnlyHint: true } },
     ),
@@ -217,6 +219,6 @@ export function pluginToolServer(ask: AskApp, env?: ShowEnv): McpSdkServerConfig
 /** Added to the system prompt when there's a plugins folder. */
 export function pluginPrompt(pluginsDir: string) {
   return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
-- To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file or a small HTML page in the chat, call show.
+- To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
 - To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.`
 }

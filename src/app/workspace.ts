@@ -43,8 +43,9 @@ function leaveFolder() {
  * the front; `showFiles: false` leaves the panels as they are (when a chat from another
  * folder is being opened from the Chats list).
  */
-export async function openFolder(path?: string, { showFiles = true } = {}) {
+export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {} } = {}) {
   if (!(await confirmLeave())) return
+  onLeaving() // the user can't cancel from here on
   const ws = useWorkspace()
   const before = ws.root
   if (path) await ws.openFolder(path)
@@ -55,8 +56,9 @@ export async function openFolder(path?: string, { showFiles = true } = {}) {
   }
 }
 
-export async function closeFolder() {
+export async function closeFolder({ onLeaving = () => {} } = {}) {
   if (!(await confirmLeave())) return
+  onLeaving()
   leaveFolder()
   await useWorkspace().closeFolder()
 }
@@ -69,15 +71,24 @@ export async function closeFolder() {
 export async function openChatIn(folder: string | null, sessionId: string) {
   const chat = useChat()
   const ws = useWorkspace()
-  if (folder === null) await closeFolder()
-  else await openFolder(folder, { showFiles: false })
-  const arrived = folder === null ? ws.root === null : !!ws.root && samePath(ws.root, folder)
-  if (!arrived) {
-    // Cancelled, or the folder couldn't be opened (moved or deleted): say so in the list.
-    if (ws.error) chat.chatsError = `Couldn't open that chat's folder: ${ws.error}`
-    return
+  if (chat.openingChat) return // one at a time
+  // Switching folders can take a while: have the chat say it's opening from the start.
+  const onLeaving = () => {
+    chat.switchingToChat = true
+    useLayout().show('chat') // it may have been closed
   }
-  await chat.setProject(ws.root)
-  useLayout().show('chat') // it may have been closed
-  await chat.openChat(sessionId)
+  try {
+    if (folder === null) await closeFolder({ onLeaving })
+    else await openFolder(folder, { showFiles: false, onLeaving })
+    const arrived = folder === null ? ws.root === null : !!ws.root && samePath(ws.root, folder)
+    if (!arrived) {
+      // Cancelled, or the folder couldn't be opened (moved or deleted): say so in the list.
+      if (ws.error) chat.chatsError = `Couldn't open that chat's folder: ${ws.error}`
+      return
+    }
+    await chat.setProject(ws.root)
+    await chat.openChat(sessionId)
+  } finally {
+    chat.switchingToChat = false
+  }
 }

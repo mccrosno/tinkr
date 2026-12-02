@@ -244,7 +244,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             your code.
           </p>
         </div>
-        <template v-for="row in rows" :key="row.kind === 'tools' ? `group-${row.id}` : row.message.id">
+        <!-- While a chat is opening, the old one is put away so that line can be seen. -->
+        <template v-for="row in chat.openingChat ? [] : rows" :key="row.kind === 'tools' ? `group-${row.id}` : row.message.id">
           <div
             v-if="row.kind === 'tools'"
             class="tool-group"

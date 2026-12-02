@@ -310,7 +310,11 @@ export const useChat = defineStore('chat', () => {
   const allFolders = computed(() => settings.appValue<unknown>(KEY_ALL_FOLDERS, false) === true)
   const chatsError = ref('')
   /** A past chat is being loaded into the view. */
-  const openingChat = ref(false)
+  const loadingChat = ref(false)
+  /** The app is switching folders to open a chat there (see `openChatIn`). */
+  const switchingToChat = ref(false)
+  /** A chat is on its way: the chat says so, and nothing can be sent meanwhile. */
+  const openingChat = computed(() => switchingToChat.value || loadingChat.value)
   /** Bumped when the folder changes, so a slow answer about the old folder is dropped. */
   let chatsGeneration = 0
   /** The most recently used listed chat that belongs to the folder open now (or has none, if none is open). */
@@ -937,10 +941,11 @@ export const useChat = defineStore('chat', () => {
   /**
    * Show a past chat of the current folder; the next message continues it. Returns false
    * if it couldn't be opened. A chat from another folder (in the all-folders list) needs
-   * that folder opened first, which the app does (see `openChatIn` in App.vue).
+   * that folder opened first, which the app does (see `openChatIn` in app/workspace.ts).
    */
   async function openChat(id: string) {
-    if (openingChat.value || !provider.value) return false
+    // Not `openingChat`: `openChatIn` calls this while it is still switching.
+    if (loadingChat.value || !provider.value) return false
     if (id === current.value.sessionId) return true
     // A chat that is still running (or finished while out of sight) is shown as it is.
     const live = parked.value.find((c) => c.sessionId === id)
@@ -951,7 +956,7 @@ export const useChat = defineStore('chat', () => {
     const listed = chats.value.find((c) => c.sessionId === id)
     if (listed && !isHere(listed.folder)) return false
     const generation = chatsGeneration
-    openingChat.value = true
+    loadingChat.value = true
     try {
       const items = await provider.value.loadChat(id, cwdArg())
       if (generation !== chatsGeneration) return false // the folder changed meanwhile
@@ -965,7 +970,7 @@ export const useChat = defineStore('chat', () => {
       chatsError.value = `Couldn't open that chat: ${errorText(e)}`
       return false
     } finally {
-      openingChat.value = false
+      loadingChat.value = false
     }
   }
 
@@ -1057,7 +1062,7 @@ export const useChat = defineStore('chat', () => {
 
   return {
     connection, disconnectReason, cli, auth, messages, sessionId, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
-    models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat,
+    models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,
     blocker, busy, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,

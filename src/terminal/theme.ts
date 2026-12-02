@@ -16,6 +16,10 @@ export function terminalTheme(read: (name: string) => string = (name) => cssColo
     cursor: read('--tk-accent'),
     cursorAccent: read('--tk-bg'),
     selectionBackground: read('--tk-selection'),
+    // xterm.js draws its own scrollbar, so the ::-webkit-scrollbar rules don't reach it.
+    scrollbarSliderBackground: read('--tk-scrollbar-thumb'),
+    scrollbarSliderHoverBackground: read('--tk-scrollbar-thumb-hover'),
+    scrollbarSliderActiveBackground: read('--tk-scrollbar-thumb-hover'),
   }
   // "red" -> theme.red from --tk-term-red, theme.brightRed from --tk-term-bright-red.
   // The casts are needed because TypeScript can't check keys built from strings.

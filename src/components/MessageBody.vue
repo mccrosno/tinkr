@@ -103,8 +103,11 @@ function onClick(e: MouseEvent) {
 .md :deep(:not(pre) > code) { background: var(--tk-code-bg); border-radius: 4px; padding: 1px 5px; }
 .md :deep(a) { color: var(--tk-accent); }
 .md :deep(blockquote) { margin: 0.6em 0; padding-left: 12px; border-left: 3px solid var(--tk-border); color: var(--tk-text-muted); }
-.md :deep(table) { border-collapse: collapse; }
-.md :deep(th), .md :deep(td) { border: 1px solid var(--tk-border); padding: 4px 8px; }
+/* A table wider than the panel scrolls sideways instead of squeezing its columns. */
+.md :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+/* The message breaks words anywhere (overflow-wrap: anywhere), which would let the table
+   shrink each cell to one letter wide; cells break only between words. */
+.md :deep(th), .md :deep(td) { border: 1px solid var(--tk-border); padding: 4px 8px; overflow-wrap: normal; word-break: normal; }
 /* The typing cursor: after the last thing written, inside it if that's a code block. */
 .streaming :deep(> :last-child:not(.code-block))::after,
 .streaming :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1s steps(2) infinite; }

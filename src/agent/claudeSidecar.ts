@@ -3,7 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type ChatMode, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type Attachment, type ChatMode, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentProvider, Answers, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
@@ -26,6 +26,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'textDelta':
       return { type: 'text', turnId: e.turnId, text: e.text }
     case 'turnFinished':
+    case 'steered':
     case 'toolUse':
     case 'toolResult':
     case 'backgroundTasks':
@@ -179,6 +180,14 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   abort(turnId: string) {
     return this.request({ type: 'abort', turnId })
+  }
+
+  steer(turnId: string, messageId: string, text: string, attachments?: Attachment[]) {
+    return this.request({ type: 'steer', turnId, messageId, text, attachments })
+  }
+
+  unsteer(turnId: string, messageId: string) {
+    return this.request({ type: 'unsteer', turnId, messageId })
   }
 
   setMode(turnId: string, mode: ChatMode) {

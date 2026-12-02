@@ -8,7 +8,8 @@
 
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
-import { BUILT_IN_PANELS, BUILT_IN_PRESETS, type BuiltInPresetId, type DockEdge, type DockHost, type PanelId, type SplitSide } from '../layout/dock'
+import { BUILT_IN_PANELS, BUILT_IN_PRESETS, type Axis, type BuiltInPresetId, type DockEdge, type DockHost, type PanelId, type SplitSide } from '../layout/dock'
+import type { Side } from '../layout/tree'
 import { usePlugins } from './plugins'
 
 /** Where a panel is: on a visible card, on a hidden one, or not in the layout. */
@@ -21,6 +22,9 @@ export interface Preset {
   /** Added by a plugin (`api.layout.registerPreset`): can't be deleted from the menu. */
   fromPlugin?: string
 }
+
+/** Where `move` puts a panel: next to another one (or tabbed with it), or along an edge of the window. */
+export type MoveTarget = { beside: PanelId; side: Side | 'tab' } | { edge: Side }
 
 /** A preset the user saved: `base` is the arrangement at the time, for "Reset layout". */
 interface CustomPreset {
@@ -261,6 +265,30 @@ export const useLayout = defineStore('layout', () => {
   function toggleKeepSize(id: PanelId) {
     host.value?.toggleKeepSize(id)
   }
+  function toggleFullScreen(id: PanelId) {
+    host.value?.toggleFullScreen(id)
+    refreshShown()
+  }
+  /** The cards as they are now; null before the dock exists. */
+  const view = () => host.value?.view() ?? null
+  /** Resize a panel's card (see `DockHost.resizePanel`). */
+  function resize(id: PanelId, axis: Axis, length: number): number | null {
+    return host.value?.resizePanel(id, length, axis) ?? null
+  }
+  /** Move a panel that's in the layout, as dragging its tab does. False if nothing changed. */
+  function move(id: PanelId, target: MoveTarget): boolean {
+    const h = host.value
+    if (!h) return false
+    let moved: boolean
+    if ('edge' in target) moved = h.drop({ panel: id }, { to: 'edge', side: target.edge })
+    else {
+      const card = h.view().cards.find((c) => c.tabs.includes(target.beside))
+      if (!card) return false
+      moved = h.drop({ panel: id }, target.side === 'tab' ? { to: 'tab', card: card.id } : { to: 'beside', card: card.id, side: target.side })
+    }
+    refreshShown()
+    return moved
+  }
   /**
    * The panel the user means by "this one": `focused` (the panel the keyboard is in) if
    * it's on screen, else the front panel of the card last worked in.
@@ -281,7 +309,7 @@ export const useLayout = defineStore('layout', () => {
 
   return {
     presets, active, activeId, shown, visible, empty,
-    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, current, state,
+    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, toggleFullScreen, view, resize, move, current, state,
     onApplied, saveNow, flush,
   }
 })

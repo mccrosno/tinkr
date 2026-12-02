@@ -5,6 +5,7 @@
 import { query, type SDKControlGetUsageResponse, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
 import type { SlashCommandInfo, UsageReport } from '../../shared/protocol'
 import { baseOptions, chatFolder } from './agent'
+import { latestRateLimits, type RateLimitReading } from './rateLimits'
 
 /** A prompt stream that never yields: the CLI starts and initializes, but no message is sent. */
 const idleInput = () =>
@@ -41,9 +42,12 @@ const WINDOW_LABELS: Record<string, string> = {
   seven_day_oauth_apps: 'Current week (apps)',
 }
 
-/** The CLI's usage answer in the protocol's shape: just the limits, as percentages. */
-export function toUsageReport(r: SDKControlGetUsageResponse): UsageReport {
-  const windows: UsageReport['windows'] = []
+/**
+ * The CLI's usage answer in the protocol's shape: just the limits, as percentages. If the
+ * answer has no windows, they come from `seen` (the last chat turn's rate limit event).
+ */
+export function toUsageReport(r: SDKControlGetUsageResponse, seen: RateLimitReading | null = null): UsageReport {
+  let windows: UsageReport['windows'] = []
   const limits = r.rate_limits
   if (limits) {
     for (const [key, label] of Object.entries(WINDOW_LABELS)) {
@@ -52,18 +56,32 @@ export function toUsageReport(r: SDKControlGetUsageResponse): UsageReport {
     }
     for (const w of limits.model_scoped ?? []) windows.push({ label: `Current week (${w.display_name})`, used: w.utilization, resetsAt: w.resets_at })
   }
+  let asOf: string | undefined
+  if (!windows.length && seen) {
+    windows = Object.entries(WINDOW_LABELS).flatMap(([key, label]) => {
+      const w = seen.windows[key]
+      return w ? [{ label, ...w }] : []
+    })
+    if (windows.length) asOf = seen.asOf
+  }
   const extra = limits?.extra_usage
   return {
     plan: r.subscription_type,
-    limitsAvailable: r.rate_limits_available,
+    // An event with windows shows there are limits, whatever the usage answer says.
+    limitsAvailable: r.rate_limits_available || asOf !== undefined,
     windows,
+    ...(asOf ? { asOf } : {}),
     ...(extra?.is_enabled ? { extra: { used: extra.used_credits, limit: extra.monthly_limit, ...(extra.currency ? { currency: extra.currency } : {}) } } : {}),
   }
 }
 
 export function readUsage(cliPath: string, cwd?: string): Promise<UsageReport> {
   // `skipBehaviors`: the scan of local transcripts that fills "what's using your limits" isn't shown.
-  return withIdleCli(cliPath, cwd, async (q) => toUsageReport(await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })))
+  return withIdleCli(cliPath, cwd, async (q) => {
+    const answer = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+    // Read after the answer, so an event that arrived while the CLI started counts.
+    return toUsageReport(answer, latestRateLimits())
+  })
 }
 
 const SIDE_PROMPT = `The user is asking a quick side question while the main conversation carries on. Answer it briefly from what you already know of the conversation. You have no tools here, so don't offer to look things up or change anything.`

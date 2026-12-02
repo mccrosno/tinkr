@@ -71,6 +71,15 @@ class FakeProvider implements AgentProvider {
   async abort(turnId: string) {
     this.aborted.push(turnId)
   }
+  /** Messages handed to a running turn, and ids asked back. */
+  steered: { turnId: string; messageId: string; text: string }[] = []
+  unsteered: string[] = []
+  async steer(turnId: string, messageId: string, text: string) {
+    this.steered.push({ turnId, messageId, text })
+  }
+  async unsteer(_turnId: string, messageId: string) {
+    this.unsteered.push(messageId)
+  }
   /** The answers sent with each question that was answered. */
   questionAnswers: Record<string, string>[] = []
   async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>) {
@@ -521,6 +530,16 @@ describe('model and effort', () => {
     expect(fake.sent[0].effort).toBeUndefined()
   })
 
+  test('a typed model id is sent as it is, and a rejected one shows the error', async () => {
+    fake.emit({ type: 'status', cli: { state: 'ok', path: 'claude', version: '2.1.0' }, auth: { state: 'subscription', plan: 'pro' }, models: MODELS })
+    chat.setModel('claude-opus-4-1')
+    expect(chat.modelOption?.value).toBe('claude-opus-4-1')
+    await chat.send('hello')
+    expect(fake.sent.at(-1)?.model).toBe('claude-opus-4-1')
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'error', durationMs: 1, message: 'There is an issue with the selected model' })
+    expect(chat.messages.at(-1)).toMatchObject({ role: 'error', text: 'There is an issue with the selected model' })
+  })
+
   test('a model that is no longer offered falls back to the default', () => {
     chat.setModel('retired-model')
     expect(chat.modelOption?.value).toBe('default')
@@ -885,6 +904,113 @@ describe('queued messages', () => {
     expect(chat.queue).toHaveLength(1)
     await chat.sendQueuedNow()
     expect(fake.sent.map((x) => x.text)).toEqual(['one', 'two'])
+  })
+
+  const start = (turnId: string) => fake.emit({ type: 'turnStarted', turnId, sessionId: 's1', model: 'opus' })
+  const report = (n: number, state: 'taken' | 'withdrawn' | 'returned', turnId = 'turn1') =>
+    fake.emit({ type: 'steered', turnId, messageId: fake.steered[n].messageId, state })
+  const said = () => chat.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => `${m.role}: ${m.text}`)
+
+  test('are handed to the running turn, and join the chat when Claude reads them', async () => {
+    await chat.send('one')
+    start('turn1')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Working on it.' })
+    await chat.send('two')
+    expect(fake.steered.map((x) => x.text)).toEqual(['two'])
+    expect(chat.queue[0].sent).toBeDefined()
+    report(0, 'taken')
+    expect(chat.queue).toEqual([])
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'Got that too.' })
+    // The reply to it goes below it, not on the end of the text above.
+    expect(said()).toEqual(['user: one', 'assistant: Working on it.', 'user: two', 'assistant: Got that too.'])
+    finish('turn1')
+    await tick()
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test('written before the turn has started are handed over when it does', async () => {
+    await chat.send('one')
+    await chat.send('two')
+    expect(fake.steered).toEqual([])
+    start('turn1')
+    expect(fake.steered.map((x) => x.text)).toEqual(['two'])
+  })
+
+  test('slash commands wait for the turn to end, and nothing jumps ahead of one', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('/compact')
+    await chat.send('three')
+    expect(fake.steered).toEqual([])
+    finish('turn1')
+    await tick()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', '/compact'])
+  })
+
+  test('that never reached Claude are sent after the turn', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('two')
+    report(0, 'returned')
+    finish('turn1')
+    await tick()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', 'two'])
+  })
+
+  test('Send now interrupts the turn and sends that one first', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('two')
+    await chat.send('three')
+    await chat.sendQueuedNow(chat.queue[1].id)
+    expect(fake.unsteered).toEqual([fake.steered[1].messageId]) // asked back before stopping
+    expect(fake.aborted).toEqual([])
+    report(1, 'withdrawn')
+    await tick()
+    expect(fake.aborted).toEqual(['turn1'])
+    report(0, 'returned')
+    finish('turn1', 'aborted')
+    await tick()
+    expect(fake.sent.map((x) => x.text)).toEqual(['one', 'three'])
+    start('turn2')
+    expect(fake.steered.at(-1)).toMatchObject({ turnId: 'turn2', text: 'two' })
+  })
+
+  test('Send now does not interrupt for a message Claude has just read', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('two')
+    await chat.sendQueuedNow(chat.queue[0].id)
+    report(0, 'taken')
+    await tick()
+    expect(fake.aborted).toEqual([])
+    expect(said()).toEqual(['user: one', 'user: two'])
+  })
+
+  test('already handed over are taken back before being edited or removed', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('two')
+    await chat.send('three')
+    chat.unqueue(chat.queue[0].id)
+    chat.dropQueued(chat.queue[1].id)
+    expect(chat.queue).toHaveLength(2) // still there until the agent says so
+    report(0, 'withdrawn')
+    report(1, 'withdrawn')
+    expect(chat.draft).toBe('two')
+    expect(chat.queue).toEqual([])
+  })
+
+  test('a plain stop leaves them waiting', async () => {
+    await chat.send('one')
+    start('turn1')
+    await chat.send('two')
+    await chat.stop()
+    report(0, 'returned')
+    finish('turn1', 'aborted')
+    await tick()
+    expect(fake.sent).toHaveLength(1)
+    expect(chat.queue.map((q) => q.sent)).toEqual([undefined])
   })
 
   test('can be taken back into the message box, or dropped', async () => {

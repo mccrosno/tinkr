@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // "Claude wants to run: npm install" with Allow / Allow for this chat / Deny.
-// Once answered (or the turn stopped) it shrinks to a one-line record. A plan (from
+// Once answered (or the turn stopped) it shrinks to a one-line record, which for an edit
+// outside the project keeps the file's path (there's no diff to find it by). A plan (from
 // plan mode) is shown as Markdown, stays readable, and has its own answers.
 import { computed } from 'vue'
 import { useChat, type ChatMessage } from '../stores/chat'
@@ -17,6 +18,7 @@ const verb = computed(() => {
   const edit = props.request.pluginEdit
   if (edit) return edit.plugin ? `edit the plugin ${edit.plugin}` : "edit a file in Tinkr's plugins folder"
   if (isPlan.value) return 'carry out this plan'
+  if (props.request.outsideEdit) return 'edit a file outside this project'
   if (isEdit.value) return `edit ${props.request.summary}`
   switch (props.request.toolName) {
     case 'Bash':
@@ -33,6 +35,8 @@ const verb = computed(() => {
 const allowForChatHint = computed(() => {
   if (props.request.appChange) return props.request.appChange.allowHint ?? 'Allow other ordinary setting changes for the rest of the chat'
   if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
+  const outside = props.request.outsideEdit
+  if (outside) return `Allow edits anywhere in ${outside.folder} for the rest of the chat`
   if (isEdit.value) return "Allow edits to this folder's files for the rest of the chat"
   return 'Also allow requests like this for the rest of the chat'
 })
@@ -59,11 +63,16 @@ const outcome = computed(() => {
       <span>Claude wants to <strong>{{ verb }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
     </div>
+    <div v-if="request.outsideEdit" class="path">{{ request.outsideEdit.path }}</div>
     <div v-if="isPlan" class="plan">
       <MessageBody v-if="request.plan" :text="request.plan" />
       <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
     </div>
-    <pre v-else-if="request.detail || request.summary" class="detail">{{ request.detail ?? request.summary }}</pre>
+    <pre v-else-if="request.detail || (request.summary && !request.outsideEdit)" class="detail">{{ request.detail ?? request.summary }}</pre>
+    <p v-if="request.outsideEdit && request.state === 'pending'" class="note">
+      Tinkr can't show this change as a diff afterwards, or undo it.
+      <template v-if="request.outsideEdit.folder">"Allow this folder" covers {{ request.outsideEdit.folder }} and what's in it.</template>
+    </p>
     <p v-if="request.pluginEdit && request.state === 'pending'" class="note">
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
       it's saved, before you review the change.
@@ -82,12 +91,12 @@ const outcome = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
-        v-if="!request.appChange?.once"
+        v-if="!request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"
       >
-        Allow for this chat
+        {{ request.outsideEdit ? 'Allow this folder for this chat' : 'Allow for this chat' }}
       </button>
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
     </div>
@@ -99,6 +108,7 @@ const outcome = computed(() => {
 .card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: 13px; color: var(--tk-text-muted); }
 .card:not(.pending) .detail { display: none; }
 .note { margin: 0; font-size: 12.5px; color: var(--tk-text-muted); }
+.path { font-family: var(--tk-font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .head { display: flex; gap: 8px; }
 .head span:first-child { flex: 1; }
 .outcome { font-size: 12px; }

@@ -1,6 +1,7 @@
 // Tinkr's own tools for Claude, and the few lines in the system prompt about them.
 // reload_plugin, plugin_status and inspect_ui are for writing plugins; list_plugins,
 // list_settings, change_setting and set_plugin_enabled are for managing the app;
+// list_panels and change_layout are for arranging its panels;
 // screenshot and show are for seeing Tinkr and showing the user a picture or a page.
 //
 // The tools are an in-process MCP server: Claude Code calls them, and the calls arrive
@@ -15,9 +16,9 @@ import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture,
 /** The MCP server's name; Claude Code calls its tools "mcp__tinkr__<tool>". */
 const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
-const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'show'] as const
+const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
-const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot'] as const
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'change_layout'] as const
 type ToolName = (typeof FREE_NAMES)[number] | (typeof CHANGE_NAMES)[number]
 
 const fullName = (name: ToolName) => `mcp__${SERVER}__${name}`
@@ -29,6 +30,7 @@ export const CHANGE_TOOLS = new Set<string>(CHANGE_NAMES.map(fullName))
 export const CHANGE_SETTING_TOOL = fullName('change_setting')
 export const SET_PLUGIN_TOOL = fullName('set_plugin_enabled')
 export const SHOW_TOOL = fullName('show')
+export const LAYOUT_TOOL = fullName('change_layout')
 /** Asked about each time (until the user allows it for the chat), in every mode: a picture can show anything on screen. */
 export const SCREENSHOT_TOOL = fullName('screenshot')
 
@@ -71,6 +73,16 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "List Tinkr's settings with their current values and what each accepts: the theme and see-through, chat, editor " +
     "and terminal settings and keyboard shortcuts. With `plugin`, that plugin's own settings instead. Call this " +
     'before change_setting to get exact keys and values.',
+  list_panels:
+    "List Tinkr's panels (id, title, and whether each is open, hidden or closed), where each card is and how big it is " +
+    'in pixels, and the layout presets. Call this before change_layout.',
+  change_layout:
+    "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel`, or bring it to the front), " +
+    'hide (hide the card `panel` is on, keeping its place), close (take `panel` out of the layout), resize (set ' +
+    '`width` and/or `height` of the card `panel` is on, in pixels), move (put `panel` on a `side` of the panel `to`, ' +
+    'with side "tab" for the same card, or without `to` along that edge of the window) or use_layout (switch to the ' +
+    "preset `layout`). The chat can't be hidden or closed. The answer says how the panels are arranged afterwards. " +
+    'The user may be asked first. Only change what the user asked for.',
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
     '"files" or "notes.panel"), only that panel, which must be on screen. The user is asked first, and the picture is also ' +
@@ -134,6 +146,7 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
       ({ plugin }) => answer({ action: 'listSettings', name: plugin }),
       { ...listed, annotations: { readOnlyHint: true } },
     ),
+    tool('list_panels', DESCRIPTIONS.list_panels, {}, () => answer({ action: 'listPanels' }), { ...listed, annotations: { readOnlyHint: true } }),
     tool(
       'screenshot',
       DESCRIPTIONS.screenshot,
@@ -208,6 +221,21 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
       ({ name, enabled }) => answer({ action: 'setPluginEnabled', name, enabled }),
       listed,
     ),
+    tool(
+      'change_layout',
+      DESCRIPTIONS.change_layout,
+      {
+        op: z.enum(['show', 'hide', 'close', 'resize', 'move', 'use_layout']).describe('What to do'),
+        panel: z.string().optional().describe('A panel id from list_panels (every op but use_layout)'),
+        width: z.number().int().positive().optional().describe('resize: the new width in pixels'),
+        height: z.number().int().positive().optional().describe('resize: the new height in pixels'),
+        to: z.string().optional().describe('move: the panel to put it next to; leave out for an edge of the window'),
+        side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`'),
+        layout: z.string().optional().describe('use_layout: a layout preset id or name from list_panels'),
+      },
+      (change) => answer({ action: 'changeLayout', ...change }),
+      listed,
+    ),
   ]
 }
 
@@ -220,5 +248,6 @@ export function pluginToolServer(ask: AskApp, env?: ShowEnv): McpSdkServerConfig
 export function pluginPrompt(pluginsDir: string) {
   return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
 - To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
-- To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.`
+- To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.
+- To open, close, hide, resize or move Tinkr's panels, or switch layouts, use list_panels and then change_layout.`
 }

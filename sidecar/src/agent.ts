@@ -5,11 +5,15 @@ import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
+import { InputStream } from './inputStream'
+import { Steering } from './steering'
+import { withPinnedModels } from './pinnedModels'
+import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { carryArtifacts, saveArtifact } from './artifactStore'
-import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, permissionDetail, readBaseline, toQuestions } from './tools'
+import { CHANGE_TOOLS, LAYOUT_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -41,6 +45,7 @@ export function baseOptions(cliPath: string, cwd: string = homedir()): Options {
 /** Added to Claude Code's own system prompt, so Claude knows where it's running. */
 export const TINKR_PROMPT = `You are running inside Tinkr, a desktop app where the chat is the main window and an editor sits beside it.
 - Your file edits are shown to the user as diffs, which they accept or reject piece by piece. Make focused edits rather than rewriting whole files.
+- You may edit files outside the project when the task needs it. The user is asked first (for each file, or once per folder), and those edits aren't shown as diffs, so say what you changed there.
 - The user's message may contain <selection file="..." lines="..." purpose="..."> blocks: code they selected in Tinkr's editor (paths relative to the project, 1-based line numbers). purpose="change" means edit that code in the file as they ask. purpose="question" means answer about it; only edit if they ask you to.`
 
 /** Claude Code's permission mode as one of Tinkr's; null for the ones Tinkr doesn't offer. */
@@ -85,7 +90,7 @@ export async function readAccount(cliPath: string): Promise<{ auth: AuthStatus; 
     const auth = toAuthStatus(await q.accountInfo())
     if (auth.state === 'signedOut') return { auth, models: [] }
     // A failed model list shouldn't hide the login status: the picker just stays empty.
-    const models = await q.supportedModels().then((list) => list.map(toModelOption), () => [])
+    const models = await q.supportedModels().then((list) => withPinnedModels(list.map(toModelOption)), () => [])
     return { auth, models }
   } catch (e) {
     return { auth: { state: 'unknown', detail: e instanceof Error ? e.message : String(e) }, models: [] }
@@ -98,6 +103,7 @@ interface RunningTurn {
   abort: () => void
   setMode: (mode: ChatMode) => Promise<void>
   stopTask: (taskId: string) => Promise<void>
+  steering: Steering
 }
 
 /** What a turn is sent with, besides its text. */
@@ -148,6 +154,8 @@ export class Agent {
    * "<session id>:project" for the project's files.
    */
   private editGrants = new Set<string>()
+  /** Folders outside the project the user allowed edits in "for this chat", by session id. */
+  private outsideGrants = new Map<string, Set<string>>()
   /** The permission mode each turn is in now. */
   private modes = new Map<string, ChatMode>()
 
@@ -165,8 +173,17 @@ export class Agent {
     const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false } = input
     const started = Date.now()
     const tasks = new TaskTracker()
+    const end = new TurnEnd()
+    const messages = new InputStream<SDKUserMessage>()
+    let anyText = false
+    const steering = new Steering(messages, end, (messageId, state) => {
+      // What Claude writes after reading it starts a paragraph of its own.
+      if (state === 'taken') anyText = false
+      this.emit({ type: 'steered', turnId, messageId, state })
+    })
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) => {
       this.pendingShows.delete(turnId)
+      steering.close() // before `turnFinished`: events after it are dropped
       // Anything still running when the turn ends was cut off: say so before the end, so the
       // Tasks panel doesn't keep it "running" (events after `turnFinished` are dropped).
       for (const task of tasks.settle()) this.emit({ type: 'task', turnId, task })
@@ -193,20 +210,16 @@ export class Agent {
       return finish('error', { message: e instanceof Error ? e.message : String(e) })
     }
 
-    // The message goes in as a one-item stream (that's how the SDK takes content blocks
-    // such as images). The stream stays open until the turn ends: the CLI reads
-    // permission answers over the same connection, so closing it early could cut them off.
-    let endInput = () => {}
-    const inputDone = new Promise<void>((r) => (endInput = r))
-    async function* prompt(): AsyncGenerator<SDKUserMessage> {
-      yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
-      await inputDone
-    }
+    // The message goes in as a stream (that's how the SDK takes content blocks such as
+    // images, and how more messages can follow while the turn runs). The stream stays open
+    // until the turn ends: the CLI reads permission answers over the same connection, so
+    // closing it early could cut them off.
+    messages.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
 
     const abortController = new AbortController()
     let aborted = false
     const q = query({
-      prompt: prompt(),
+      prompt: messages.read(),
       options: {
         ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits),
         includePartialMessages: true,
@@ -222,11 +235,14 @@ export class Agent {
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
       },
     })
+    steering.attach(q)
     this.running.set(turnId, {
+      steering,
       abort: () => {
         aborted = true
-        // Ask the CLI to stop politely; kill it if it hasn't within 3 s.
-        q.interrupt().catch(() => {})
+        // Take back messages Claude hasn't read, or the CLI would carry on with them.
+        // Then ask it to stop politely; kill it if it hasn't within 3 s.
+        void steering.withdrawAll().finally(() => q.interrupt().catch(() => {}))
         setTimeout(() => abortController.abort(), 3000).unref?.()
       },
       setMode: (next) => q.setPermissionMode(next),
@@ -236,13 +252,13 @@ export class Agent {
     // One turn can be several rounds in the CLI: after Claude answers, background work it
     // started (an agent, a long command) can finish, and the CLI then wakes up and answers
     // again. `TurnEnd` says when nothing more is coming; until then the stream stays open.
-    const end = new TurnEnd()
     let announced = false
-    let anyText = false
     let roundEnded = false
     let reportedTasks = 0
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
+        steering.take(m)
+        noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
         if (m.type === 'system' && m.subtype === 'init') {
           // A resumed chat can come back under a new id: its cards move with it.
           if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})
@@ -340,11 +356,28 @@ ${ev.delta.text}` : ev.delta.text
     } catch (e) {
       finish(aborted ? 'aborted' : 'error', { message: aborted ? undefined : e instanceof Error ? e.message : String(e) })
     } finally {
-      endInput()
+      messages.end()
       this.running.delete(turnId)
       this.modes.delete(turnId)
       this.cancelWaiting(turnId)
     }
+  }
+
+  /** Give a running turn another message (see `Steering`). */
+  steer(turnId: string, messageId: string, text: string, attachments: Attachment[] = []) {
+    const returned = () => this.emit({ type: 'steered', turnId, messageId, state: 'returned' })
+    const turn = this.running.get(turnId)
+    if (!turn) return returned()
+    try {
+      turn.steering.send(messageId, messageContent(text, attachments))
+    } catch (e) {
+      this.emit({ type: 'error', message: `couldn't send the message: ${e instanceof Error ? e.message : String(e)}` })
+      returned()
+    }
+  }
+
+  async unsteer(turnId: string, messageId: string) {
+    await this.running.get(turnId)?.steering.withdraw(messageId)
   }
 
   /** Stop one background task or sub-agent of a running turn. */
@@ -416,7 +449,7 @@ ${ev.delta.text}` : ev.delta.text
   private async askUser(
     turnId: string,
     signal: AbortSignal,
-    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'appChange' | 'plan' | 'questions'>,
+    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'appChange' | 'outsideEdit' | 'plan' | 'questions'>,
   ) {
     const requestId = `${turnId}-p${++this.nextPermission}`
     const reply = await new Promise<Reply>((resolveReply) => {
@@ -492,13 +525,38 @@ ${ev.delta.text}` : ev.delta.text
     // ordinary ones; a guarded one is asked about every time.
     const askChange = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const { appChange, line } = await describeChange(toolName, input, pluginsDir)
-      // A picture and a setting change are allowed "for this chat" separately.
-      const grant = `${sessionId()}:${toolName === SCREENSHOT_TOOL ? 'screenshot' : 'settings'}`
+      // Pictures, layout changes and setting changes are each allowed "for this chat" on their own.
+      const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === LAYOUT_TOOL ? 'layout' : 'settings'
+      const grant = `${sessionId()}:${kind}`
       if (!appChange.once && this.editGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
       const { decision: answer } = await this.askUser(turnId, signal, { toolName, summary: line, detail: line, appChange })
       if (answer === 'cancelled') return stopped
       if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
       if (!appChange.once && answer === 'allowForChat') this.editGrants.add(grant)
+      return { behavior: 'allow', updatedInput: input }
+    }
+
+    // An edit outside the project and plugins folders. "For this chat" covers one folder,
+    // and never the places `isSensitivePath` names.
+    const askOutside = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const edit = await outsideEdit(resolve(cwd, editTarget(toolName, input) ?? ''), pluginsDir)
+      if (!edit) return { behavior: 'deny', message: "Tinkr couldn't tell where that path leads, so it can't ask about it." }
+      const granted = [...(this.outsideGrants.get(sessionId() ?? '') ?? [])]
+      if (!isSensitivePath(edit.path, pluginsDir) && granted.some((folder) => isInside(edit.path, folder))) {
+        return { behavior: 'allow', updatedInput: input }
+      }
+      const { decision: answer } = await this.askUser(turnId, signal, {
+        toolName,
+        summary: edit.path,
+        detail: permissionDetail(toolName, input),
+        outsideEdit: edit,
+      })
+      if (answer === 'cancelled') return stopped
+      if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+      const id = sessionId()
+      if (answer === 'allowForChat' && edit.folder && id) {
+        this.outsideGrants.set(id, (this.outsideGrants.get(id) ?? new Set<string>()).add(edit.folder))
+      }
       return { behavior: 'allow', updatedInput: input }
     }
 
@@ -510,6 +568,7 @@ ${ev.delta.text}` : ev.delta.text
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
       if (policy.appChange) return askChange(toolName, input, signal)
+      if (policy.outside) return askOutside(toolName, input, signal)
       const { pluginEdit, projectEdit } = policy
       // What "for this chat" covers for an edit: one plugin, or the project's files.
       // Tinkr remembers it itself: Claude Code's own suggestion would change the mode.
@@ -558,6 +617,9 @@ ${ev.delta.text}` : ev.delta.text
           this.emit({ type: 'fileWillChange', turnId, toolUseId: input.tool_use_id, path, before })
         }
       }
+      // Outside the project and plugins folders, insist on the permission check in every
+      // mode: neither auto mode nor allow rules cover it.
+      if (policy.kind === 'ask' && policy.outside) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
       // In Tinkr's own folder (plugins), insist on the permission check, so the user is
       // asked even in auto mode or with an allow rule in their Claude Code settings.
       if (!pluginsDir || !isInside(path, dirname(pluginsDir))) return {}
@@ -596,9 +658,6 @@ ${ev.delta.text}` : ev.delta.text
     return {
       ...baseOptions(cliPath, cwd),
       tools: { type: 'preset', preset: 'claude_code' },
-      // With no project and no plugins folder there's nowhere to review edits, so leave
-      // the edit tools out.
-      disallowedTools: project || pluginsDir ? [] : [...EDIT_TOOLS],
       // Load the user's Claude Code settings and CLAUDE.md files, as the CLI would.
       settingSources: ['user', 'project', 'local'],
       systemPrompt: {

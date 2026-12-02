@@ -10,6 +10,9 @@
 //
 // What the CLI offers for this (measured against the real CLI, see SPEC.md):
 //   - `background_tasks_changed`: the full list of live background tasks, each time it changes.
+//   - `command_lifecycle`: what became of each message sent to the CLI. A message pushed
+//     into a running turn ("steering") as it ends is run only after the CLI has already
+//     reported "idle", so a turn also waits for those (`expect` / `settle`).
 //   - `session_state_changed`: "running" / "idle". "idle" is sent once the CLI has nothing
 //     queued. It is not enough alone: with a background *shell* command it is sent
 //     while the command is still running (the CLI will wake up again when it ends).
@@ -37,6 +40,23 @@ export class TurnEnd {
   private failure: ResultInfo | null = null
   private last: ResultInfo | null = null
   private finished = false
+  /** Ids of messages pushed into the turn that the CLI hasn't started on or dropped yet. */
+  private expected = new Set<string>()
+
+  /** A message was pushed into the turn: it isn't over until the CLI has dealt with it. */
+  expect(messageId: string) {
+    this.expected.add(messageId)
+  }
+
+  /** The CLI started on a pushed message, or dropped it. */
+  settle(messageId: string) {
+    this.expected.delete(messageId)
+  }
+
+  /** Nothing keeps the turn open once the CLI is idle. */
+  private get quiet() {
+    return this.live.size === 0 && this.expected.size === 0
+  }
 
   /** How many background tasks are alive now. */
   get background() {
@@ -69,7 +89,7 @@ export class TurnEnd {
 
     if (m.type === 'system' && m.subtype === 'session_state_changed') {
       this.state = m.state === 'idle' ? 'idle' : 'running' // "requires_action" is still a running turn
-      if (m.state === 'idle' && this.sawResult && this.live.size === 0) return (this.finished = true)
+      if (m.state === 'idle' && this.sawResult && this.quiet) return (this.finished = true)
       return false
     }
 
@@ -87,7 +107,7 @@ export class TurnEnd {
         if (!info.success) this.failure ??= info
       }
       // A CLI that reports no state: the result is all there is to go on.
-      if (this.state === null && this.sawResult && this.live.size === 0) return (this.finished = true)
+      if (this.state === null && this.sawResult && this.quiet) return (this.finished = true)
     }
     return false
   }

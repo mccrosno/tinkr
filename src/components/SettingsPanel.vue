@@ -4,6 +4,7 @@
 // Appearance). "Plugin settings": each plugin's own, like a game's mod menu.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
@@ -63,6 +64,12 @@ const defaultModeDescription = computed(() => CHAT_MODES.find((m) => m.value ===
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 /** The saved model may not be in the list (it isn't loaded yet, or is no longer offered). */
 const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.model) ? null : chat.model))
+const unlistedLabel = computed(() => {
+  if (chat.model === 'default') return 'Default'
+  // A typed model id has a name; an alias that is gone is shown as it was saved.
+  return chat.modelOption?.value === chat.model ? chat.modelOption.displayName : chat.model
+})
+const modelGroups = computed(() => groupModels(chat.models))
 
 const effortDescription = computed(() => {
   if (chat.effortLevels.length) return 'How hard the model works on a reply.'
@@ -148,8 +155,13 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="chat.setModel('default')"
           >
             <select v-bind="bind" data-testid="setting-model" :value="chat.model" @change="chat.setModel(select($event).value)">
-              <option v-if="unlistedModel" :value="unlistedModel">{{ unlistedModel === 'default' ? 'Default' : unlistedModel }}</option>
-              <option v-for="m in chat.models" :key="m.value" :value="m.value">{{ m.displayName }}</option>
+              <option v-if="unlistedModel" :value="unlistedModel">{{ unlistedLabel }}</option>
+              <template v-for="g in modelGroups" :key="g.models[0]!.value">
+                <optgroup v-if="g.family && g.models.length > 1" :label="g.family">
+                  <option v-for="m in g.models" :key="m.value" :value="m.value">{{ modelLabel(m) }}</option>
+                </optgroup>
+                <option v-else :value="g.models[0]!.value">{{ modelLabel(g.models[0]!) }}</option>
+              </template>
             </select>
           </SettingRow>
           <SettingRow

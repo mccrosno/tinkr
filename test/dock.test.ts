@@ -306,6 +306,42 @@ describe('resizing', () => {
   })
 })
 
+describe('full screen', () => {
+  test('a card fills the dock, and goes back to where it was', () => {
+    const dock = built()
+    const before = screen(dock)
+    dock.toggleFullScreen('files')
+    expect(box(dock, 'files')).toEqual({ x: 0, y: 0, width: 1200, height: 800 })
+    expect(cardOf(dock, 'files').front).toBe('files')
+    expect(cardOf(dock, 'chat').covered).toBe(true)
+    expect(dock.view().sashes).toEqual([])
+    // Covered panels are still open as far as the rest of Tinkr is concerned.
+    expect(dock.isVisible('chat')).toBe(true)
+    dock.toggleFullScreen('files')
+    expect(screen(dock)).toEqual(before)
+    expect(dock.view().cards.some((c) => c.covered || c.fullScreen)).toBe(false)
+  })
+
+  test('it ends when something else asks to be seen, or the card goes away', () => {
+    const dock = built()
+    const full = () => dock.view().cards.some((c) => c.fullScreen)
+    const during = (act: () => void) => {
+      dock.build('agent')
+      dock.toggleFullScreen('chats')
+      act()
+      return full()
+    }
+    expect(during(() => dock.show('files'))).toBe(true) // a tab on the same card
+    expect(during(() => dock.close('files'))).toBe(true)
+    expect(during(() => dock.hide('editor'))).toBe(true) // happens underneath
+    expect(during(() => dock.show('chat'))).toBe(false)
+    expect(during(() => dock.split('chats', 'bottom'))).toBe(false)
+    expect(during(() => dock.resizePanel('chat', 500))).toBe(false)
+    expect(during(() => dock.hide('chats'))).toBe(false)
+    expect(during(() => dock.build('editor'))).toBe(false)
+  })
+})
+
 describe('saving and restoring', () => {
   test('a snapshot restores the same screen and the places of closed panels', () => {
     const dock = built()

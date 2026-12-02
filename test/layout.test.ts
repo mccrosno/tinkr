@@ -48,6 +48,18 @@ class FakeDock implements DockHost {
   toggleKeepSize(id: PanelId) {
     this.moves.push(`${id} keeps its size`)
   }
+  toggleFullScreen(id: PanelId) {
+    this.moves.push(`${id} full screen`)
+  }
+  drop() {
+    return false
+  }
+  resizePanel() {
+    return null
+  }
+  view() {
+    return { cards: [], sashes: [] }
+  }
   isShown(id: PanelId) {
     return this.isVisible(id) && (this.front === id || id === 'chat')
   }

@@ -48,6 +48,10 @@ async function handle(line: string) {
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
       })
+    case 'steer':
+      return agent.steer(req.turnId, req.messageId, req.text, req.attachments)
+    case 'unsteer':
+      return agent.unsteer(req.turnId, req.messageId)
     case 'stopTask':
       return agent.stopTask(req.turnId, req.taskId)
     case 'setMode':

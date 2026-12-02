@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type ChatMode, type SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, PLUGIN_TOOLS, SET_PLUGIN_TOOL as TOGGLE, pluginTools } from '../src/pluginTools'
+import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, LAYOUT_TOOL as LAYOUT, PLUGIN_TOOLS, SET_PLUGIN_TOOL as TOGGLE, pluginTools } from '../src/pluginTools'
 import { decide, describeChange, describeTool } from '../src/tools'
 
 let plugins: string
@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__change_layout'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })
@@ -65,6 +65,44 @@ describe('the tools', () => {
     expect(describeTool(CHANGE, { key: 'size', plugin: 'calm' })).toBe('calm: size → its default')
     expect(describeTool(TOGGLE, { name: 'calm', enabled: true })).toBe('calm: turn on')
     expect(describeTool('mcp__tinkr__list_settings', { plugin: 'calm' })).toBe('calm')
+  })
+})
+
+describe('layout changes', () => {
+  test('read as one line, and are never guarded', async () => {
+    expect(describeTool(LAYOUT, { op: 'resize', panel: 'files', width: 300 })).toBe('resize files: width 300')
+    expect(describeTool(LAYOUT, { op: 'move', panel: 'files', to: 'chat', side: 'left' })).toBe('move files to the left of chat')
+    expect(describeTool(LAYOUT, { op: 'move', panel: 'files', side: 'bottom' })).toBe('move files to the bottom edge')
+    expect(describeTool(LAYOUT, { op: 'use_layout', layout: 'editor' })).toBe('switch to the layout editor')
+    expect(await describeChange(LAYOUT, { op: 'close', panel: 'files' }, plugins)).toMatchObject({
+      line: 'close files',
+      appChange: { verb: 'change the panel layout', once: false },
+    })
+  })
+
+  test('"allow for this chat" covers the layout only, not settings', async () => {
+    const events: SidecarEvent[] = []
+    const agent = new Agent(() => '/claude', (e) => events.push(e))
+    const options = agent.turnOptions('t1', '/claude', undefined, plugins, () => 's1', 'default')
+    const signal = new AbortController().signal
+    const ask = (tool: string, input: Record<string, unknown>) =>
+      (options.canUseTool as CanUseTool)(tool, input, { signal, toolUseID: 'u', suggestions: [] } as never)
+    const card = async (n: number) => {
+      const requests = () => events.filter((e) => e.type === 'permissionRequest')
+      for (let i = 0; i < 200 && requests().length < n; i++) await Bun.sleep(1)
+      expect(requests()).toHaveLength(n)
+      return requests()[n - 1]
+    }
+    const first = ask(LAYOUT, { op: 'close', panel: 'files' })
+    agent.respond((await card(1)).requestId, 'allowForChat')
+    await first
+    expect(await ask(LAYOUT, { op: 'show', panel: 'files' })).toMatchObject({ behavior: 'allow' })
+
+    const setting = ask(CHANGE, { key: 'appearance.theme', value: 'dusk' })
+    const second = await card(2)
+    expect(second).toMatchObject({ appChange: { verb: 'change a Tinkr setting' } })
+    agent.respond(second.requestId, 'deny')
+    await setting
   })
 })
 

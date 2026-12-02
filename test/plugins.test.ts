@@ -380,6 +380,32 @@ describe('the plugin API', () => {
   })
 })
 
+describe('plan usage and running slash commands', () => {
+  const apiFor = (permissions: PluginManifest['permissions'], name = 'deck') =>
+    createApi({ name, manifest: { name, permissions }, dir: null, builtIn: false }, new FakeFs({})).api
+  const core = () => createApi({ name: 'core', manifest: { name: 'core' }, dir: null, builtIn: true }, new FakeFs({})).api
+
+  test('reading usage needs the "usage" permission', async () => {
+    expect(() => apiFor([]).usage.get()).toThrow(/needs "usage"/)
+    // With it, the request gets as far as the agent (none is connected here).
+    await expect(apiFor(['usage']).usage.get()).rejects.toThrow(/not connected/)
+  })
+
+  test("a plugin runs its own commands and Tinkr's reports, and nothing else", async () => {
+    core().slashCommands.register({ name: 'usage', pluginAccess: 'usage', run: (_a, { reply }) => reply('12%') })
+    core().slashCommands.register({ name: 'mode', run: () => 'changed' })
+    const api = apiFor(['usage'])
+    api.slashCommands.register({ name: 'hi', run: (args) => `hello ${args}` })
+    expect(await api.slashCommands.run('hi', 'there')).toBe('hello there')
+    expect(await api.slashCommands.run('usage')).toBe('12%')
+    await expect(api.slashCommands.run('mode', 'auto')).rejects.toThrow(/can't be run/)
+    await expect(apiFor([], 'other').slashCommands.run('usage')).rejects.toThrow(/needs "usage"/)
+    // A plugin can't offer its command to the others.
+    apiFor([], 'third').slashCommands.register({ name: 'mine', pluginAccess: null, run: () => 'x' })
+    await expect(api.slashCommands.run('mine')).rejects.toThrow(/can't be run/)
+  })
+})
+
 describe('running programs', () => {
   const ran: ProgramRequest[] = []
   const withPrograms = (permissions: PluginManifest['permissions']) =>

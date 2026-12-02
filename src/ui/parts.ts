@@ -58,7 +58,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.artifact': { element: 'A picture or a small page Claude showed in the conversation (a screenshot, an image file, an HTML preview)', repeats: true, attributes: { 'data-tk-kind': 'image or html' } },
   viewer: { element: 'The viewer: something shown large over the panels, a picture from the chat or what a plugin draws there (ui.showViewer, ui.showImage)' },
   'viewer.content': { element: 'The area inside the viewer that its content is drawn in' },
-  'chat.queue': { element: 'The messages waiting for the running reply to end, above the message box (only while there are some)' },
+  'chat.queue': { element: 'Messages written while Claude works that are not read yet, above the message box (only while there are some)' },
   'chat.slashMenu': { element: 'The list of slash commands that opens above the message box when "/" is typed' },
   'chat.local': { element: "A slash command's output in the conversation (never sent to Claude)", repeats: true },
   tasks: { element: 'The Tasks panel: background tasks and sub-agents' },

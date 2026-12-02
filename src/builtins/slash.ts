@@ -5,6 +5,7 @@
 // panels are commands automatically (see stores/slash.ts).
 
 import { copyText, replyTexts } from '../chat/copy'
+import { matchModel, modelLabel } from '../chat/models'
 import { formatHelp, formatModels, formatUsage } from '../chat/slashOutput'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import type { TinkrApi } from '../plugins/api'
@@ -33,17 +34,21 @@ export function registerSlashCommands(api: TinkrApi) {
 
   define({
     name: 'model',
-    argumentHint: '[name]',
+    argumentHint: '[name or model id]',
     description: 'Show or change the model',
     run(args, { reply }) {
-      if (!args) return reply(formatModels(chat.models, chat.model))
-      const wanted = args.toLowerCase()
-      const exact = chat.models.find((m) => m.value.toLowerCase() === wanted || m.displayName.toLowerCase() === wanted)
-      const partial = chat.models.filter((m) => m.value.toLowerCase().includes(wanted) || m.displayName.toLowerCase().includes(wanted))
-      const found = exact ?? (partial.length === 1 ? partial[0] : null)
-      if (!found) return reply(partial.length ? `More than one model matches "${args}". Be more specific.\n\n${formatModels(chat.models, chat.model)}` : `No model matches "${args}".\n\n${formatModels(chat.models, chat.model)}`)
-      chat.setModel(found.value)
-      reply(`Model: **${found.displayName}**, from the next message on.`)
+      // A hand-typed model isn't in the list; show it there while it's the pick.
+      const picked = chat.modelOption
+      const shown = picked && !chat.models.some((m) => m.value === picked.value) ? [...chat.models, picked] : chat.models
+      const list = () => formatModels(shown, chat.model)
+      if (!args) return reply(list())
+      const match = matchModel(chat.models, args)
+      if (!match.found) {
+        const problem = match.ambiguous ? `More than one model matches "${args}". Be more specific.` : `No model matches "${args}".`
+        return reply(`${problem}\n\n${list()}`)
+      }
+      chat.setModel(match.found.value)
+      reply(`Model: **${modelLabel(match.found)}**, from the next message on.`)
     },
   })
 
@@ -112,6 +117,7 @@ export function registerSlashCommands(api: TinkrApi) {
   define({
     name: 'usage',
     aliases: ['cost', 'stats'],
+    pluginAccess: 'usage',
     description: "Show your plan's usage limits and this chat's estimated cost",
     async run(_args, { reply }) {
       const cost = chat.messages.reduce((sum, m) => sum + (m.done?.costUsd ?? 0), 0)
@@ -130,7 +136,7 @@ export function registerSlashCommands(api: TinkrApi) {
     run(_args, { reply }) {
       const login = chat.auth?.state === 'subscription' ? `subscription (${chat.auth.plan})` : chat.auth?.state === 'apiKey' ? 'API key' : (chat.auth?.state ?? 'unknown')
       const lines = [
-        `- **Model:** ${chat.modelOption?.displayName ?? chat.model}`,
+        `- **Model:** ${chat.modelOption ? modelLabel(chat.modelOption) : chat.model}`,
         `- **Effort:** ${chat.effectiveEffort ?? 'default'}`,
         `- **Mode:** ${CHAT_MODES.find((m) => m.value === chat.mode)!.label}`,
         `- **Folder:** ${chat.projectRoot ?? 'none (a chat without a folder)'}`,
@@ -142,7 +148,7 @@ export function registerSlashCommands(api: TinkrApi) {
     },
   })
 
-  define({ name: 'help', aliases: ['commands'], description: 'List every slash command', run: (_args, { reply }) => reply(formatHelp(useSlash().entries)) })
+  define({ name: 'help', aliases: ['commands'], pluginAccess: null, description: 'List every slash command', run: (_args, { reply }) => reply(formatHelp(useSlash().entries)) })
 
   define({ name: 'agents', description: 'Open the Tasks panel: sub-agents and background tasks', run: () => layout.show('tasks') })
   define({ name: 'resume', description: 'Open the Chats list to pick up an earlier chat', run: () => layout.show('chats') })

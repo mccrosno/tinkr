@@ -6,6 +6,10 @@
 // Panels come from the plugin registry (the built-in ones are plugins too): the dock
 // asks it for a panel's default location (`PanelInfo`).
 //
+// One card can be full screen: it fills the dock and covers the others. The arrangement
+// underneath doesn't change, and this isn't saved. It ends when something else asks to be
+// seen (a panel shown or moved, a card resized, another layout) or the card goes away.
+//
 // Two ways for a panel to leave the screen:
 // - Hiding hides its whole card, so it comes back in the same place and size.
 // - Closing takes the one panel out of the layout. Where it was is recorded first
@@ -91,6 +95,18 @@ export interface DockHost {
   toEdge(id: PanelId, edge: DockEdge): void
   /** Switch the card a panel is on between keeping its length and sharing the room. */
   toggleKeepSize(id: PanelId): void
+  /** Make a panel's card fill the dock (with that panel in front), or put it back. */
+  toggleFullScreen(id: PanelId): void
+  /** Move a panel or card, as dragging does. False if that would change nothing. */
+  drop(source: DragSource, target: DropTarget): boolean
+  /**
+   * Make the card a panel is on `length` px wide or tall (by default, along its row),
+   * as far as its neighbors allow. Returns the length it ends up with; null if there's
+   * nothing to resize against.
+   */
+  resizePanel(id: PanelId, length: number, axis?: Axis): number | null
+  /** The cards and where they are. */
+  view(): DockView
   /** Visible and the front tab of its card. */
   isShown(id: PanelId): boolean
   /** In the layout and on a visible card (it may be a background tab). */
@@ -117,10 +133,16 @@ export interface CardView {
   tabs: PanelId[]
   front: PanelId
   hidden: boolean
+  /** It fills the dock. */
+  fullScreen: boolean
+  /** Another card is full screen, so this one isn't drawn. */
+  covered: boolean
   box: Box
   /** Whether the card keeps its length along its row; null if it isn't in one. */
   keep: { axis: 'width' | 'height'; on: boolean } | null
 }
+
+export type Axis = 'width' | 'height'
 
 export interface DockView {
   cards: CardView[]
@@ -149,6 +171,8 @@ export class Dock implements DockHost {
   private places = new Map<PanelId, Place>()
   /** The card last worked in. */
   private active: string | null = null
+  /** The card that is full screen, if one is. */
+  private full: string | null = null
   /** Which built-in preset's rules decide where a never-placed panel is added. */
   private homeRules: BuiltInPresetId = 'agent'
   /** The size of the area the dock fills. */
@@ -174,6 +198,8 @@ export class Dock implements DockHost {
   }
 
   private changed() {
+    // The full screen card was hidden or closed.
+    if (this.full && !cards(this.root).some((c) => c.id === this.full && !c.hidden)) this.full = null
     for (const listener of this.listeners) listener()
   }
 
@@ -196,11 +222,13 @@ export class Dock implements DockHost {
         tabs: [...c.tabs],
         front: c.front,
         hidden: !!c.hidden,
-        box: boxes.get(c.id) ?? NOWHERE,
+        fullScreen: c.id === this.full,
+        covered: !!this.full && c.id !== this.full,
+        box: c.id === this.full ? { x: 0, y: 0, ...this.area } : (boxes.get(c.id) ?? NOWHERE),
         keep: parent ? { axis: parent.direction === 'row' ? 'width' : 'height', on: c.px !== undefined } : null,
       }
     })
-    return { cards: views, sashes }
+    return { cards: views, sashes: this.full ? [] : sashes }
   }
 
   // --- Showing and hiding -------------------------------------------------------
@@ -290,6 +318,7 @@ export class Dock implements DockHost {
       this.places.delete(id)
     }
     delete on.hidden
+    if (on.id !== this.full) this.full = null
     if (activate || !this.active) this.active = on.id
     this.changed()
   }
@@ -369,6 +398,7 @@ export class Dock implements DockHost {
     if (!result) return false
     this.root = result.root
     this.active = findCard(this.root, result.panel)!.id
+    if (this.active !== this.full) this.full = null
     this.changed()
     return true
   }
@@ -406,19 +436,33 @@ export class Dock implements DockHost {
     }
   }
 
-  /** Make the card a panel is on `length` px along its row, by moving one of its sashes. */
-  resizePanel(id: PanelId, length: number) {
+  /** See `DockHost.resizePanel`. */
+  resizePanel(id: PanelId, length: number, axis?: Axis): number | null {
     const on = this.card(id)
-    const parent = on && parentOf(this.root, on.id)
-    if (!on || !parent || on.hidden) return
+    if (!on || on.hidden) return null
+    let node: Node = on
+    let parent = parentOf(this.root, node.id)
+    const direction = axis ? (axis === 'width' ? 'row' : 'column') : parent?.direction
+    // A card in a column gets its width from the column, so go up to the first row that
+    // runs the right way and has something else on screen to take the room from.
+    while (parent && (parent.direction !== direction || visibleChildren(parent).length < 2)) {
+      node = parent
+      parent = parentOf(this.root, node.id)
+    }
+    if (!parent) return null
+    this.full = null
+    const side: Axis = parent.direction === 'row' ? 'width' : 'height'
+    const nodeId = node.id
+    const measure = () => this.geometry().boxes.get(nodeId)![side]
+    // Below its minimum, the cards on its other side would start shrinking too.
+    const wanted = Math.max(Math.round(length), minLength(node, parent.direction, this.gap()))
     const children = visibleChildren(parent)
-    if (children.length < 2) return
-    const index = children.indexOf(on)
-    const box = this.geometry().boxes.get(on.id)!
-    const delta = length - box[parent.direction === 'row' ? 'width' : 'height']
-    // The last child has its sash before it, where moving back makes it longer.
-    if (index === children.length - 1) this.resizer(parent.id, index - 1)(-delta)
-    else this.resizer(parent.id, index)(delta)
+    const index = children.indexOf(node)
+    // The sash after it first. The one before it if it's the last, or still short.
+    if (index < children.length - 1) this.resizer(parent.id, index)(wanted - measure())
+    if (index > 0 && measure() !== wanted) this.resizer(parent.id, index - 1)(measure() - wanted)
+    this.changed()
+    return measure()
   }
 
   toggleKeepSize(id: PanelId) {
@@ -435,6 +479,15 @@ export class Dock implements DockHost {
       const room = flexible.reduce((total, c) => total + length(c), 0)
       setSize(on, { weight: weight && room ? (weight * length(on)) / room : 1 })
     }
+    this.changed()
+  }
+
+  toggleFullScreen(id: PanelId) {
+    const on = this.card(id)
+    if (!on || on.hidden) return
+    on.front = id
+    this.active = on.id
+    this.full = this.full === on.id ? null : on.id
     this.changed()
   }
 
@@ -476,6 +529,7 @@ export class Dock implements DockHost {
     this.root = layout.root
     this.places = layout.places
     this.active = null
+    this.full = null
     this.changed()
     return true
   }
@@ -483,6 +537,7 @@ export class Dock implements DockHost {
   build(preset: BuiltInPresetId) {
     this.homeRules = preset
     this.places.clear()
+    this.full = null
     const bottom = () => card(['terminal'], { px: BOTTOM_HEIGHT })
     let chat: Card
     if (preset === 'agent') {

@@ -26,6 +26,7 @@ const MEANS: Record<string, string> = {
   pty: "run commands in Tinkr's terminal",
   'pty:startup': 'run a script of its own in every terminal you open, before you type anything, and set environment variables there',
   agent: 'send messages to Claude and read the conversation',
+  usage: "see your Claude plan, how much of its limits you've used, and this chat's estimated cost",
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
 }
 

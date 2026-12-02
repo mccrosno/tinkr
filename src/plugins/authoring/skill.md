@@ -72,6 +72,10 @@ to Claude. `prompt` returns the message to send to Claude (needs "agent" in perm
 Give exactly one. Panels are commands automatically, and Claude Code's skills are listed by
 themselves.
 
+`api.usage.get()` gives the Claude plan's limits ("usage" permission, `"minTinkr": "0.5.0"`),
+and `api.slashCommands.run('usage')` the same as Markdown. See "Plan usage limits" in the
+guide.
+
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message

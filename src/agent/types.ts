@@ -4,11 +4,13 @@
 import type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
+  OutsideEdit, SteerState,
 } from '@shared/protocol'
 
 export type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
+  OutsideEdit, SteerState,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -35,6 +37,8 @@ export type AgentEvent =
   /** A running turn's mode changed (or, with `error`, couldn't be changed). */
   | { type: 'modeChanged'; turnId: string; mode: ChatMode; error?: string }
   | { type: 'text'; turnId: string; text: string }
+  /** What became of a message given to a running turn (see `AgentProvider.steer`). */
+  | { type: 'steered'; turnId: string; messageId: string; state: SteerState }
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
   /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
@@ -52,7 +56,7 @@ export type AgentEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[] }
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
@@ -70,6 +74,10 @@ export interface AgentProvider {
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */
   send(sessionId: string | null, text: string, options?: SendOptions): Promise<string>
   abort(turnId: string): Promise<void>
+  /** Give a running turn another message; `messageId` is a UUID. Answered with `steered`. */
+  steer(turnId: string, messageId: string, text: string, attachments?: Attachment[]): Promise<void>
+  /** Take back a steered message Claude hasn't read yet. */
+  unsteer(turnId: string, messageId: string): Promise<void>
   /** Change a running turn's mode; answered with a `modeChanged` event. */
   setMode(turnId: string, mode: ChatMode): Promise<void>
   /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */

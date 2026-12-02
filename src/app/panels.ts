@@ -1,0 +1,141 @@
+// Answers Claude's tools for the dock (list_panels and change_layout) in text Claude can
+// act on. The changes are the ones the user can make by hand, through the layout store.
+// By the time one gets here, the sidecar has asked the user where Tinkr's rules say to.
+
+import type { LayoutChange } from '@shared/protocol'
+import type { Axis } from '../layout/dock'
+import { useLayout } from '../stores/layout'
+import { usePlugins } from '../stores/plugins'
+import type { Report } from './manage'
+
+/** Where Claude asks the user things, so Claude may not take it off the screen. */
+const CHAT = 'chat'
+
+const done = (text: string): Report => ({ text, isError: false })
+const failure = (text: string): Report => ({ text, isError: true })
+
+/** Every card with its panels, then the closed panels and the presets. */
+function describeLayout(): string {
+  const layout = useLayout()
+  const panels = usePlugins().panels
+  const cards = layout.view()?.cards ?? []
+  const name = (id: string) => {
+    const title = panels.get(id)?.title
+    return title ? `${id} ("${title}")` : id
+  }
+  const open = cards.filter((c) => !c.hidden)
+  // The cards reach the dock's edges, so the farthest ones give its size.
+  const width = Math.max(0, ...open.map((c) => c.box.x + c.box.width))
+  const height = Math.max(0, ...open.map((c) => c.box.y + c.box.height))
+  const lines = cards.map((c) => {
+    const tabs = c.tabs.map((id) => (c.tabs.length > 1 && id === c.front ? `${name(id)} [in front]` : name(id))).join(', ')
+    if (c.hidden) return `- hidden: ${tabs}`
+    if (c.covered) return `- covered by the full screen card: ${tabs}`
+    if (c.fullScreen) return `- full screen: ${tabs}: ${c.box.width} x ${c.box.height}`
+    return `- ${tabs}: ${c.box.width} x ${c.box.height} at (${c.box.x}, ${c.box.y})`
+  })
+  const placed = new Set(cards.flatMap((c) => c.tabs))
+  const closed = [...panels.keys()].filter((id) => !placed.has(id)).map(name)
+  return [
+    `The dock is ${width} x ${height} pixels. Each line is a card; panels on one line are its tabs.`,
+    ...(lines.length ? lines : ['(nothing)']),
+    `Closed: ${closed.join(', ') || 'none'}`,
+    `Layout presets: ${layout.presets.map((p) => `${p.id} ("${p.name}")${p.id === layout.active?.id ? ' [current]' : ''}`).join(', ')}`,
+  ].join('\n')
+}
+
+export function listPanels(): Report {
+  if (!useLayout().view()) return failure("Tinkr's panels aren't laid out yet.")
+  return done(describeLayout())
+}
+
+/** A change that was made: what happened, then how things stand now. */
+const changed = (what: string) => done(`${what}\n\n${describeLayout()}`)
+
+const cardWith = (id: string) => useLayout().view()?.cards.find((c) => c.tabs.includes(id))
+
+/** Said when a panel ends up in front of the chat, so Claude can tell the user. */
+function covering(panel: string) {
+  const card = cardWith(panel)
+  return panel !== CHAT && card?.front === panel && card.tabs.includes(CHAT)
+    ? ' It is now in front of the chat, on the same card, so the user has to click the Chat tab to see your messages.'
+    : ''
+}
+
+function switchLayout(wanted: string | undefined): Report {
+  const layout = useLayout()
+  if (!wanted) return failure('use_layout needs `layout`: a preset id or name.')
+  const lower = wanted.toLowerCase()
+  const preset = layout.presets.find((p) => p.id === wanted) ?? layout.presets.find((p) => p.name.toLowerCase() === lower)
+  if (!preset) return failure(`There's no layout "${wanted}". list_panels shows the ones there are.`)
+  if (preset.id === layout.active?.id) return changed(`The layout "${preset.name}" is already the current one.`)
+  layout.switchTo(preset.id)
+  // A saved or plugin preset may leave the chat out, and this conversation is in it.
+  if (layout.state(CHAT) !== 'open') layout.show(CHAT, { activate: false })
+  return changed(`Switched to the layout "${preset.name}".`)
+}
+
+function resize(panel: string, { width, height }: LayoutChange): Report {
+  const layout = useLayout()
+  if (width === undefined && height === undefined) return failure('resize needs `width`, `height` or both.')
+  if (layout.state(panel) !== 'open') return failure(`"${panel}" is ${layout.state(panel)}, so it has no size. Show it first.`)
+  const results: string[] = []
+  let any = false
+  const wanted: [Axis, number | undefined][] = [
+    ['width', width],
+    ['height', height],
+  ]
+  for (const [axis, length] of wanted) {
+    if (length === undefined) continue
+    const got = layout.resize(panel, axis, length)
+    if (got === null) results.push(`Its ${axis} can't change: nothing is beside it that way.`)
+    else {
+      any = true
+      results.push(got === length ? `Its ${axis} is now ${got}.` : `Its ${axis} is now ${got}, not ${length}: that's as far as it and its neighbors can go.`)
+    }
+  }
+  return any ? changed(results.join(' ')) : failure(results.join(' '))
+}
+
+function move(panel: string, { to, side }: LayoutChange): Report {
+  const layout = useLayout()
+  if (!side) return failure('move needs `side`.')
+  if (to === undefined && side === 'tab') return failure('"tab" needs `to`: the panel whose card to join.')
+  if (to === panel) return failure('`to` must be a different panel.')
+  if (to !== undefined && layout.state(to) !== 'open') return failure(`"${to}" isn't open, so nothing can be put next to it. Show it first.`)
+  // A closed or hidden panel is brought onto the screen, then moved.
+  const wasOpen = layout.state(panel) === 'open'
+  if (!wasOpen) layout.show(panel, { activate: false })
+  const moved = to === undefined ? side !== 'tab' && layout.move(panel, { edge: side }) : layout.move(panel, { beside: to, side })
+  if (!moved && wasOpen) return changed(`"${panel}" is already there, so nothing moved.`)
+  return changed(`Moved "${panel}".${covering(panel)}`)
+}
+
+export function changeLayout(change: LayoutChange): Report {
+  const layout = useLayout()
+  if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
+  const { op, panel } = change
+  if (op === 'use_layout') return switchLayout(change.layout)
+  if (!panel) return failure(`${op} needs \`panel\`: a panel id from list_panels.`)
+  if (!usePlugins().panels.has(panel)) return failure(`There's no panel "${panel}". list_panels shows the ones there are.`)
+
+  switch (op) {
+    case 'show':
+      layout.show(panel)
+      return changed(`"${panel}" is showing.${covering(panel)}`)
+    case 'hide':
+      if (cardWith(panel)?.tabs.includes(CHAT)) return failure(`"${panel}" wasn't hidden: hiding takes its whole card, and the chat is on it.`)
+      if (layout.state(panel) !== 'open') return changed(`"${panel}" is already ${layout.state(panel)}.`)
+      layout.hide(panel)
+      return changed(`The card with "${panel}" is hidden.`)
+    case 'close':
+      if (panel === CHAT) return failure("The chat can't be closed: it's where the user sees your messages and questions.")
+      if (layout.state(panel) === 'closed') return changed(`"${panel}" is already closed.`)
+      layout.close(panel)
+      return changed(`Closed "${panel}".`)
+    case 'resize':
+      return resize(panel, change)
+    case 'move':
+      return move(panel, change)
+  }
+}

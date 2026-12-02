@@ -70,6 +70,21 @@ onBeforeUnmount(() => {
   endGesture?.()
 })
 
+// --- Right-click menu ---------------------------------------------------------
+
+/** Each card's menu, to open it from the header. */
+const menus = new Map<string, InstanceType<typeof PanelMenu>>()
+function keepMenu(card: string, menu: unknown) {
+  if (menu) menus.set(card, menu as InstanceType<typeof PanelMenu>)
+  else menus.delete(card)
+}
+
+/** On a tab it's that panel's menu; elsewhere on the header, the front panel's. */
+function openMenu(e: MouseEvent, card: CardView) {
+  const tab = (e.target as Element).closest<HTMLElement>('.tk-tab')
+  menus.get(card.id)?.open(tab?.dataset.tkPanel ?? card.front, e.clientX, e.clientY)
+}
+
 // --- Panel colors -----------------------------------------------------------
 
 /** Panels with their own amount of see-through keep their colors as they move (layout/panelColors.ts). */
@@ -191,7 +206,7 @@ function targetAt(e: PointerEvent, source: DragSource): { pin: string } | { targ
       line: { x: at - bounds.left - 1, y: box.top - bounds.top, width: 2, height: box.height },
     }
   }
-  const onScreen = view.value.cards.filter((c) => !c.hidden)
+  const onScreen = view.value.cards.filter((c) => !c.hidden && !c.covered)
   const target = dropAt(x, y, bounds.width, bounds.height, onScreen)
   return target && { target, line: null }
 }
@@ -280,7 +295,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
   <div ref="root" class="tk-dock" data-tk-part="dock">
     <section
       v-for="c in cards"
-      v-show="!c.hidden"
+      v-show="!c.hidden && !c.covered"
       :key="c.id"
       class="tk-card"
       :data-card="c.id"
@@ -290,7 +305,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       @pointerdown.capture="dock.focus(c.id)"
       @focusin="dock.focus(c.id)"
     >
-      <header class="tk-card-header" data-tk-part="card.header" @pointerdown="pressHeader($event, c)">
+      <header class="tk-card-header" data-tk-part="card.header" @pointerdown="pressHeader($event, c)" @contextmenu.prevent="openMenu($event, c)">
         <div class="tk-tabs" role="tablist" @wheel.passive="scrollTabs">
           <PanelTab
             v-for="id in c.tabs"
@@ -302,7 +317,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
             @keydown.self.space.prevent="layout.show(id)"
           />
         </div>
-        <PanelMenu :card="c" />
+        <PanelMenu :ref="(menu) => keepMenu(c.id, menu)" :card="c" />
       </header>
       <div class="tk-card-body">
         <PanelHost v-for="id in c.tabs" v-show="id === c.front" :key="id" :panel="id" />

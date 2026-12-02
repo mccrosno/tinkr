@@ -4,10 +4,10 @@
 
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
-import { GUARDED_SETTINGS, type AppChange, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { GUARDED_SETTINGS, type AppChange, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
+import { CHANGE_TOOLS, LAYOUT_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -142,10 +142,11 @@ export type PolicyDecision =
   | { kind: 'deny'; message: string }
   /**
    * Ask the user in the chat. `pluginEdit` is set for an edit in the plugins folder,
-   * `projectEdit` for one in the open project, `appChange` for a change to a setting or
-   * to whether a plugin is on (see `describeChange`).
+   * `projectEdit` for one in the open project, `outside` for an edit anywhere else,
+   * `appChange` for a change to a setting or to whether a plugin is on (see
+   * `describeChange`).
    */
-  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true; appChange?: true }
+  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true; outside?: true; appChange?: true }
 
 /** Tinkr's own settings file, beside the plugins folder. It records which plugins the user turned on. */
 const settingsFile = (pluginsDir: string) => join(dirname(pluginsDir), 'settings.json')
@@ -163,21 +164,52 @@ export function isClaudeOwnFile(path: string, configDir = process.env.CLAUDE_CON
 }
 
 /**
+ * A place where a file can change what runs on this computer or who it lets in: anything
+ * in a dot file or folder (".claude", ".git", ".ssh", shell profiles), Tinkr's own config
+ * folder, and Windows' startup and PowerShell profile folders. Edits there are asked about
+ * one at a time, whatever folder the user allowed.
+ */
+export function isSensitivePath(path: string, pluginsDir?: string) {
+  const parts = resolve(path).split(sep).map((p) => p.toLowerCase())
+  if (parts.some((p) => p.startsWith('.') || p === 'startup' || p === 'powershell' || p === 'windowspowershell')) return true
+  return !!pluginsDir && isInside(path, dirname(pluginsDir))
+}
+
+/**
+ * What the card for an edit outside says: where the path really leads, and which folder
+ * "for this chat" would cover. There's none for a sensitive file, or where the folder
+ * would be too wide to allow at once (a drive's root, the home folder or one above it).
+ * Null if the path can't be followed.
+ */
+export async function outsideEdit(path: string, pluginsDir?: string, home = homedir()): Promise<OutsideEdit | null> {
+  let real: string
+  try {
+    real = await realLocation(path)
+  } catch {
+    return null
+  }
+  const folder = dirname(real)
+  const tooWide = folder === parse(folder).root || isInside(home, folder)
+  return { path: real, folder: tooWide || isSensitivePath(real, pluginsDir) ? null : folder }
+}
+
+/**
  * Tinkr's rules, on top of Claude Code's permission mode. They're applied twice: before
  * every edit (the `PreToolUse` hook, so no mode or allow rule can get around a "deny"),
  * and when Claude Code asks for permission (`canUseTool`). What gets asked about is
  * up to the mode: manual asks about every edit, auto only when it can't decide.
  * - Tinkr's tools that only look, and reload_plugin: allow. A new plugin still needs
  *   the user's OK to run.
- * - Tinkr's tools that change settings or turn plugins on and off: deny while
- *   planning, otherwise ask. The `PreToolUse` hook lets ordinary changes through in
+ * - Tinkr's tools that change settings, turn plugins on and off or arrange the
+ *   panels: deny while planning, otherwise ask. The `PreToolUse` hook lets ordinary changes through in
  *   auto mode; guarded ones (see `describeChange`) are asked about in every mode.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
  * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
  * - Any other edit while planning: deny. Nothing changes until the plan is approved.
  * - Edits in the plugins folder or the project: ask.
- * - Edits anywhere else: deny. Tinkr only lets Claude change what it can show for review.
+ * - Edits anywhere else: ask, in every mode (the hook sees to that). Tinkr can't show
+ *   these for review, so the user decides before the change is made.
  * - Everything else: ask the user.
  */
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
@@ -185,7 +217,7 @@ export function decide(toolName: string, input: unknown, project: string | undef
   if (toolName === SCREENSHOT_TOOL) return { kind: 'ask', appChange: true } // even while planning: it only looks
   if (CHANGE_TOOLS.has(toolName)) {
     return planning
-      ? { kind: 'deny', message: "This chat is in plan mode: don't change settings or plugins until the user approves your plan." }
+      ? { kind: 'deny', message: "This chat is in plan mode: don't change settings, plugins or the layout until the user approves your plan." }
       : { kind: 'ask', appChange: true }
   }
   const target = editTarget(toolName, input)
@@ -204,14 +236,11 @@ export function decide(toolName: string, input: unknown, project: string | undef
     if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
     if (pluginsDir && isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }
     if (project && isInside(path, project)) return { kind: 'ask', projectEdit: true }
+    return { kind: 'ask', outside: true }
   }
 
-  return {
-    kind: 'deny',
-    message: project
-      ? `Tinkr only lets Claude edit files inside the open project folder (${project})${pluginsDir ? ` and the plugins folder (${pluginsDir})` : ''}.`
-      : `No project folder is open in Tinkr, so Claude cannot edit files in this chat${pluginsDir ? ` outside the plugins folder (${pluginsDir})` : ''}.`,
-  }
+  // An edit tool without a file to point at: there's nothing to show the user.
+  return { kind: 'deny', message: "Tinkr couldn't tell which file that edit is for." }
 }
 
 /** What a change tool would do, in one line: `appearance.theme → "dusk"`. */
@@ -222,8 +251,25 @@ function changeLine(toolName: string, input: unknown) {
     return `${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
+  if (toolName === LAYOUT_TOOL) return layoutLine(i)
   const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
   return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
+}
+
+/** A change to the dock in one line: `resize files: width 300`. */
+function layoutLine(i: Record<string, unknown>) {
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const op = text(i.op)
+  if (op === 'use_layout') return `switch to the layout ${text(i.layout)}`
+  const line = `${op} ${text(i.panel)}`
+  if (op === 'resize') {
+    const sizes = (['width', 'height'] as const).flatMap((k) => (typeof i[k] === 'number' ? [`${k} ${i[k]}`] : []))
+    return `${line}: ${sizes.join(', ')}`
+  }
+  if (op !== 'move') return line
+  const side = text(i.side)
+  if (!text(i.to)) return `${line} to the ${side} edge`
+  return side === 'tab' ? `${line} onto the card of ${text(i.to)}` : `${line} to the ${side} of ${text(i.to)}`
 }
 
 /** A plugin asking for one of these can run commands, so its settings may end up in one. */
@@ -269,6 +315,9 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
       },
     }
+  }
+  if (toolName === LAYOUT_TOOL) {
+    return { line, appChange: { verb: 'change the panel layout', once: false, allowHint: 'Allow more changes to the panel layout for the rest of the chat' } }
   }
   const ask = (verb: string, note?: string): ChangeRequest => ({ appChange: { verb, once: note !== undefined, ...(note ? { note } : {}) }, line })
   if (toolName === SET_PLUGIN_TOOL) {

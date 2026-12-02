@@ -2,6 +2,7 @@
 // test/slash.test.ts.
 
 import type { ModelOption, UsageReport } from '../agent/types'
+import { modelLabel } from './models'
 import type { SlashEntry } from './slash'
 
 /** "in 3 h 20 m", "in 12 m", "now": how far off an ISO time is. */
@@ -45,8 +46,12 @@ export function formatUsage(report: UsageReport, chatCostUsd: number | null, now
 /** The model list for `/model` with no argument; the picked one is marked. */
 export function formatModels(models: ModelOption[], current: string): string {
   if (!models.length) return "The model list isn't loaded yet. Check that Claude Code is signed in."
-  const rows = models.map((m) => `- \`${m.value}\`${m.value === current ? ' (current)' : ''}: ${m.displayName}${m.description ? `, ${m.description}` : ''}`)
-  return ['Pick one with `/model <name>`:', '', ...rows].join('\n')
+  const rows = models.map((m) => {
+    // A pinned version's description is its id, which the row already starts with.
+    const description = m.description && m.description !== m.value ? `, ${m.description}` : ''
+    return `- \`${m.value}\`${m.value === current ? ' (current)' : ''}: ${modelLabel(m)}${description}`
+  })
+  return ['Pick one with `/model <name>`, or give any `claude-…` model id:', '', ...rows].join('\n')
 }
 
 const SOURCE_NOTE: Record<SlashEntry['source'], string> = {

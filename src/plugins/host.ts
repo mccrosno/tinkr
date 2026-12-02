@@ -20,7 +20,7 @@ import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi } from './api'
+import type { Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
 import { startupEnv, startupScript } from './terminalStartup'
@@ -124,6 +124,32 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     return absolute
   }
 
+  /** Run a command for its output alone: nothing goes in the chat. */
+  async function runCommand(name: string, args = '') {
+    const found = useSlash().resolve(name)
+    const command = found?.kind === 'local' ? found.command : null
+    const own = command?.plugin === plugin.name
+    const access = command?.source === 'tinkr' ? command.pluginAccess : undefined
+    if (!command?.run || (!own && access === undefined)) {
+      throw new Error(`api.slashCommands.run: "/${name}" can't be run by this plugin (only its own commands, "/help" and "/usage")`)
+    }
+    if (!own && access && !plugin.builtIn && !granted.has(access)) {
+      throw new Error(`api.slashCommands.run('${name}') needs "${access}" in the "permissions" list of ${plugin.name}/plugin.json`)
+    }
+    const output: string[] = []
+    const result = await command.run(args, { reply: (markdown) => void output.push(markdown) })
+    if (typeof result === 'string' && result) output.push(result)
+    return output.join('\n\n')
+  }
+
+  const usage: UsageApi = {
+    async get(options = {}) {
+      const maxAge = Number.isFinite(options.maxAgeMs) ? Math.max(options.maxAgeMs!, 15_000) : 60_000
+      // A copy: the report is shared with other callers.
+      return structuredClone(await useChat().usage(maxAge))
+    },
+  }
+
   const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
     if (!plugin.builtIn && !granted.has(`run:${program}`)) {
       throw new Error(`api.programs.run('${program}') needs "run:${program}" in the "permissions" list of ${plugin.name}/plugin.json`)
@@ -215,9 +241,14 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
               }
             : {}),
         }
+        // Only Tinkr's own commands can say that other plugins may run them.
+        if (!plugin.builtIn) delete wrapped.pluginAccess
         return register(() => useSlash().register(plugin.name, plugin.builtIn, wrapped))
       },
+      run: runCommand,
     },
+
+    usage: needs('usage', 'usage', { ...usage }),
 
     commands: {
       register: (def) => register(() => registry.registerCommand(plugin.name, fullId(def.id), def)),

@@ -5,6 +5,7 @@
 
 import { takeScreenshot } from '../app/screenshot'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
+import { changeLayout, listPanels } from '../app/panels'
 import { usePlugins, type LogEntry } from '../stores/plugins'
 import { useTerminal } from '../stores/terminal'
 import type { PluginAsk } from '../agent/types'
@@ -146,6 +147,10 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return screenshotReport(ask.panel)
     case 'listPlugins':
       return listPlugins()
+    case 'listPanels':
+      return listPanels()
+    case 'changeLayout':
+      return changeLayout(ask)
     case 'listSettings':
       return listSettings(ask.name)
     case 'changeSetting':

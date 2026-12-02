@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 10
+export const PROTOCOL_VERSION = 12
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -18,9 +18,9 @@ export type SidecarRequest =
    * Run one agent turn. `resumeSessionId` continues an earlier conversation
    * (Claude Code stores sessions itself, per working directory); null starts a new one.
    * `cwd` is the open project folder. Omitted means a chat without a folder: it runs in
-   * the home folder (like the CLI started there), and Claude gets no file-editing tools
-   * (edits are only reviewable inside a project or the plugins folder). `model` and
-   * `effort` omitted = Claude Code's defaults.
+   * the home folder (like the CLI started there). Edits there, like any edit outside the
+   * project and plugins folders, are asked about (see `OutsideEdit`) and aren't reviewed
+   * afterwards. `model` and `effort` omitted = Claude Code's defaults.
    * `pluginsDir` is Tinkr's plugins folder. With it, Claude can write plugins: it may
    * read the folder, edit it (after asking the user), and use Tinkr's own tools, for
    * plugins and settings (see `pluginRequest`). `mode` omitted = manual ("default").
@@ -40,6 +40,14 @@ export type SidecarRequest =
       mode?: ChatMode
       autoPluginEdits?: boolean
     }
+  /**
+   * Give a running turn another message. Claude reads it at its next step (after the tool
+   * call it's on, or after the reply it's writing). `messageId` is a UUID the app picks.
+   * Answered with a `steered` event, at the latest just before the turn ends.
+   */
+  | { type: 'steer'; turnId: string; messageId: string; text: string; attachments?: Attachment[] }
+  /** Take back a `steer` Claude hasn't read yet. If it already has, its "taken" stands. */
+  | { type: 'unsteer'; turnId: string; messageId: string }
   /** Stop one background task or sub-agent of a running turn. Its `task` event follows. */
   | { type: 'stopTask'; turnId: string; taskId: string }
   /** Change a running turn's permission mode. Answered with `modeChanged`. */
@@ -139,6 +147,11 @@ export interface UsageReport {
   /** False for an API key or a cloud provider: there are no plan limits to show. */
   limitsAvailable: boolean
   windows: { label: string; used: number | null; resetsAt: string | null }[]
+  /**
+   * Set when the windows come from a chat turn's rate limit event instead of a fresh
+   * answer: the ISO time of that reading.
+   */
+  asOf?: string
   /** Extra usage (credits), when the plan has it on. */
   extra?: { used: number | null; limit: number | null; currency?: string }
 }
@@ -201,6 +214,16 @@ export type AuthStatus =
 
 export type TurnOutcome = 'success' | 'aborted' | 'error'
 
+export type SteerState = 'taken' | 'withdrawn' | 'returned'
+
+/** Set on a permission request to edit a file outside the project and plugins folders. */
+export interface OutsideEdit {
+  /** The file, absolute, with links followed: what would really be written. */
+  path: string
+  /** What "allowForChat" would cover, with everything below it; null if only this one edit can be allowed. */
+  folder: string | null
+}
+
 /**
  * "allowForChat" also allows similar requests for the rest of this conversation.
  *
@@ -243,8 +266,9 @@ export type Answers = Record<string, string>
  * has put in the window. With none of the three, an overview of the named parts.
  * "listPlugins": every plugin and its state. "listSettings": Tinkr's settings, or with
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
- * default). "setPluginEnabled": turn a plugin on or off. The sidecar has asked the user,
- * where needed, before a change is sent.
+ * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
+ * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * The sidecar has asked the user, where needed, before a change is sent.
  */
 export type PluginAsk =
   | { action: 'reload'; name: string }
@@ -256,6 +280,25 @@ export type PluginAsk =
   | { action: 'listSettings'; name?: string }
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
+  | { action: 'listPanels' }
+  | ({ action: 'changeLayout' } & LayoutChange)
+
+/**
+ * One change to the dock. "show": open a panel or bring it to the front. "hide": hide
+ * its card, keeping its place. "close": take the panel out of the layout. "resize": set
+ * `width` and/or `height` in pixels. "move": put it on a `side` of the panel `to` ("tab"
+ * = on the same card), or without `to` along that edge of the window. "use_layout":
+ * switch to the layout preset `layout`. Each needs only the fields it names.
+ */
+export interface LayoutChange {
+  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout'
+  panel?: string
+  width?: number
+  height?: number
+  to?: string
+  side?: 'left' | 'right' | 'top' | 'bottom' | 'tab'
+  layout?: string
+}
 
 /** What a setting can be set to. A list is for settings such as the pinned panels. */
 export type SettingValue = string | number | boolean | string[] | null
@@ -282,7 +325,7 @@ export interface AppChange {
   allowHint?: string
 }
 
-/** A model the user can pick (from Claude Code's list, so it follows the user's plan). */
+/** A model the user can pick: from Claude Code's list (so it follows the user's plan), or a version Tinkr adds. */
 export interface ModelOption {
   /** Passed back as `send.model`. "default" means Claude Code's default model. */
   value: string
@@ -294,6 +337,8 @@ export interface ModelOption {
   efforts: EffortLevel[]
   /** False if auto mode can't be used with this model. */
   supportsAutoMode?: boolean
+  /** One specific version, added by Tinkr; absent for Claude Code's own entries. */
+  pinned?: boolean
 }
 
 /** A past conversation, for the history list. */
@@ -335,6 +380,11 @@ export type SidecarEvent =
    */
   | { type: 'modeChanged'; turnId: string; mode: ChatMode; error?: string }
   | { type: 'textDelta'; turnId: string; text: string }
+  /**
+   * What became of a `steer`. "taken": Claude is reading it now. "withdrawn": an `unsteer`
+   * got there first. "returned": it never reached Claude, and the app still owns it.
+   */
+  | { type: 'steered'; turnId: string; messageId: string; state: SteerState }
   /** Claude is calling a tool. `summary` is a short human label, e.g. "src/main.ts" or "npm test". */
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
@@ -367,7 +417,7 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[] }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**

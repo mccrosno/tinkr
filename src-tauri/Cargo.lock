@@ -4771,7 +4771,7 @@ dependencies = [
 
 [[package]]
 name = "tinkr"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "portable-pty",
  "serde",
@@ -4782,6 +4782,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "win32job",
+ "windows-sys 0.61.2",
  "xcap",
 ]
 

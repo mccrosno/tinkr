@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, LAYOUT_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -217,7 +217,7 @@ export function decide(toolName: string, input: unknown, project: string | undef
   if (toolName === SCREENSHOT_TOOL) return { kind: 'ask', appChange: true } // even while planning: it only looks
   if (CHANGE_TOOLS.has(toolName)) {
     return planning
-      ? { kind: 'deny', message: "This chat is in plan mode: don't change settings, plugins or the layout until the user approves your plan." }
+      ? { kind: 'deny', message: "This chat is in plan mode: don't change settings, plugins, the layout or the pointer until the user approves your plan." }
       : { kind: 'ask', appChange: true }
   }
   const target = editTarget(toolName, input)
@@ -252,6 +252,7 @@ function changeLine(toolName: string, input: unknown) {
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
   if (toolName === LAYOUT_TOOL) return layoutLine(i)
+  if (toolName === POINTER_TOOL) return text(i.panel) ? `to the ${text(i.panel)} panel` : `to (${Number(i.x)}, ${Number(i.y)})`
   const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
   return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
 }
@@ -318,6 +319,9 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   }
   if (toolName === LAYOUT_TOOL) {
     return { line, appChange: { verb: 'change the panel layout', once: false, allowHint: 'Allow more changes to the panel layout for the rest of the chat' } }
+  }
+  if (toolName === POINTER_TOOL) {
+    return { line, appChange: { verb: 'move your mouse pointer', once: false, allowHint: 'Allow more pointer moves for the rest of the chat' } }
   }
   const ask = (verb: string, note?: string): ChangeRequest => ({ appChange: { verb, once: note !== undefined, ...(note ? { note } : {}) }, line })
   if (toolName === SET_PLUGIN_TOOL) {

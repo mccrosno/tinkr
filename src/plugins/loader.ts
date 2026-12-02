@@ -12,6 +12,7 @@
 //
 // Disk access and `import()` go through `PluginSource`, so tests can feed plugins in.
 
+import { pointerControl } from '../pointer'
 import { usePlugins, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
@@ -278,6 +279,8 @@ export class PluginLoader {
 
   /** Undo everything the plugin did. */
   private async deactivate(name: string) {
+    // First: a plugin whose deactivate() hangs mustn't keep the pointer while Tinkr waits.
+    pointerControl()?.releasePlugin(name, 'unloaded')
     const entry = this.loaded.get(name)
     if (!entry) return
     this.loaded.delete(name)

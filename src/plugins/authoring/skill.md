@@ -76,6 +76,12 @@ themselves.
 and `api.slashCommands.run('usage')` the same as Markdown. See "Plan usage limits" in the
 guide.
 
+`api.pointer` ("pointer" permission, `"minTinkr": "0.6.0"`, Windows only) moves the mouse
+pointer (`moveTo`), and `overlay.confinePointer(rect)` holds it in an area while the user
+drags your element, reporting the movement they attempt (`onPush`). Check
+`api.pointer?.available()` and keep working without it. See "Holding and moving the mouse
+pointer" in the guide.
+
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message

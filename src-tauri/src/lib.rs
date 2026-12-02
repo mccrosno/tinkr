@@ -1,5 +1,6 @@
 mod config;
 mod plugins;
+mod pointer;
 mod programs;
 mod pty;
 mod sidecar;
@@ -75,6 +76,12 @@ pub fn run() {
             config::capture_window,
             plugins::plugins_dir_path,
             programs::run_program,
+            pointer::pointer_supported,
+            pointer::pointer_hold,
+            pointer::pointer_area,
+            pointer::pointer_alive,
+            pointer::pointer_release,
+            pointer::pointer_move,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
@@ -88,6 +95,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 sidecar::stop(app);
                 pty::stop_all(app);
+                pointer::release_all();
             }
         });
 }

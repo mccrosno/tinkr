@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 12
+export const PROTOCOL_VERSION = 13
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -268,6 +268,7 @@ export type Answers = Record<string, string>
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
  * The sidecar has asked the user, where needed, before a change is sent.
  */
 export type PluginAsk =
@@ -282,6 +283,7 @@ export type PluginAsk =
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
   | { action: 'listPanels' }
   | ({ action: 'changeLayout' } & LayoutChange)
+  | { action: 'movePointer'; panel?: string; x?: number; y?: number }
 
 /**
  * One change to the dock. "show": open a panel or bring it to the front. "hide": hide

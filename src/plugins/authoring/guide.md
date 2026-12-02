@@ -355,6 +355,46 @@ if (grab) {
   to happen often.
 - `textRects` leaves grabbed words out, so nothing bounces off a hole.
 
+## Holding and moving the mouse pointer
+
+Needs `"permissions": ["pointer"]` and `"minTinkr": "0.6.0"` (or keep your `minTinkr`
+and check `api.pointer?.available()`). Windows only for now.
+
+**Holding it during a drag.** A page can't stop the pointer at a line, and gets no
+`pointermove` while it's pressed against one. `overlay.confinePointer(rect)` (also needs
+`"ui"`) does both:
+
+```js
+let hold = null
+handle.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return
+  handle.setPointerCapture(e.pointerId)
+  // Null if it can't be done now: always have a way to work without it.
+  hold = api.pointer?.available() ? overlay.confinePointer(pane) : null
+  hold?.onPush(({ dx, dy, time }) => {}) // what the user tried, even against the edge
+  hold?.onRelease((reason) => (hold = null))
+})
+```
+
+- `pane` and every point are in the overlay's coordinates. The area is the pointer's
+  hot spot, so if you drag something by an offset, shift the area by that offset.
+- `hold.set(rect)` moves the area (the pointer is brought inside), `hold.moveTo(point)`
+  puts the pointer somewhere in it, `hold.release()` lets go.
+- It only works while the main button is held, from a press on an element in your
+  overlay. One hold at a time.
+- Tinkr lets go by itself: button up, the window losing focus, Escape, a permission or
+  question card appearing, your code throwing, unload, reload, safe mode, or the page
+  not responding. `onRelease` says which. After
+  Tinkr ends a hold, only a new press can take another.
+- The press can end up cancelled or lost, so finish your drag in `pointercancel` too.
+
+**Moving it.** `await api.pointer.moveTo({ x, y })` (window coordinates, as
+`event.clientX`), or `moveTo('chat.input')` for the middle of a part. It can't click. It
+rejects, with the reason, if Tinkr isn't in front, a button is down, the spot is outside
+the window or on a waiting card or the window buttons, or the user has just moved the
+mouse away from where the last move put it (then moves are refused for 3 seconds). Move
+the pointer only when the user asked for it, by pressing your button, say.
+
 ## Seeing what's on screen
 
 The `inspect_ui` tool describes the window as it is at that moment. It never returns any
@@ -532,7 +572,8 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.pointer` and
+  `overlay.confinePointer` need `"pointer"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with

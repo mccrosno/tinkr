@@ -3,6 +3,7 @@
 // reports them on `window`; if the stack points into a plugin's files, they go to the
 // Console under that plugin, where the user and Claude can see them.
 
+import { pointerControl } from '../pointer'
 import { usePlugins } from '../stores/plugins'
 
 /** A file URL of a plugin (see diskSource.ts), capturing the plugin's folder name. */
@@ -20,7 +21,10 @@ export function logUncaught(error: unknown, from = '') {
   const text = describe(error)
   const name = pluginIn(`${text}\n${from}`)
   const registry = usePlugins()
-  if (name && registry.record(name)) registry.addLog(name, 'error', `uncaught error: ${text}${from ? `\n(in ${from})` : ''}`)
+  if (!name || !registry.record(name)) return
+  // It may be the code that was going to let go of the pointer.
+  pointerControl()?.releasePlugin(name, 'error')
+  registry.addLog(name, 'error', `uncaught error: ${text}${from ? `\n(in ${from})` : ''}`)
 }
 
 export function watchUncaughtErrors(target: Window = window) {

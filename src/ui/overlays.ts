@@ -296,6 +296,8 @@ class PluginOverlay implements GrabOwner {
         })
       },
       grab: (box) => (overlay.refresh() ? overlay.ui.grabs.take(overlay, box) : null),
+      // Filled in by uiApi.ts, which knows the plugin's permissions.
+      confinePointer: () => null,
       pointer: () => {
         const at = overlay.ui.pointer()
         if (!at || !overlay.refresh()) return null

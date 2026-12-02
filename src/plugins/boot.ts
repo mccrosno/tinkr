@@ -9,6 +9,7 @@ import { watch } from 'vue'
 import { openConfigFolder } from '../app/configFolder'
 import { prefs } from '../app/preferences'
 import { BUILT_IN_PLUGINS } from '../builtins'
+import { initPointer } from '../pointer'
 import { usePlugins } from '../stores/plugins'
 import { joinPath, parentOf, tauriFs } from '../workspace/fs'
 import type { PluginManifest } from './api'
@@ -59,6 +60,8 @@ const installFs: InstallFs = {
 export async function bootPlugins(onFilesChanged: (paths: string[]) => void = () => {}) {
   const registry = usePlugins()
   watchUncaughtErrors()
+  // Before any plugin: it follows the mouse buttons, and plugins ask if it's supported.
+  await initPointer()
   let source: PluginSource | null = null
   try {
     source = await diskSource()

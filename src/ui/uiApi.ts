@@ -2,7 +2,7 @@
 // the permission check and removes everything when the plugin is unloaded.
 
 import { watch } from 'vue'
-import type { AppApi, Disposable, Modification, Overlay, UiApi, Viewer } from '../plugins/api'
+import type { AppApi, Disposable, Modification, Overlay, PointerHold, Rect, UiApi, Viewer } from '../plugins/api'
 import { useChat } from '../stores/chat'
 import { useUiSlots } from '../stores/uiSlots'
 import { imageItem, useViewer, type ShownViewer } from '../stores/viewer'
@@ -13,6 +13,8 @@ export interface PluginScope extends Callbacks {
   plugin: string
   /** Run `make` and remember its result for unloading; after unloading, give `late` instead. */
   track<T extends Disposable>(make: () => T, late: T): T
+  /** `overlay.confinePointer`: the permission check and the hold are the host's. */
+  confinePointer(origin: () => { x: number; y: number } | null, rect: Rect): PointerHold | null
 }
 
 const nothing: Disposable = { dispose: () => {} }
@@ -35,6 +37,7 @@ function noOverlay(): Overlay {
     onDidChange: () => nothing,
     onFrame: () => nothing,
     grab: () => null,
+    confinePointer: () => null,
     dispose: () => {},
   }
 }
@@ -46,7 +49,16 @@ export function createUiApi(scope: PluginScope): UiApi {
     overlay(options = {}) {
       let made: Overlay | undefined
       scope.track(() => (made = uiHost().overlay(scope.plugin, options, scope)), nothing)
-      return made ?? noOverlay()
+      if (!made) return noOverlay()
+      const overlay = made
+      // Where the overlay is in the window, while it's on screen.
+      const origin = () => {
+        if (!overlay.el.isConnected || !overlay.visible) return null
+        const { x, y } = overlay.el.getBoundingClientRect()
+        return { x, y }
+      }
+      overlay.confinePointer = (rect) => scope.confinePointer(origin, rect)
+      return overlay
     },
     modify: (target, styles) => scope.track(() => uiHost().modify(scope.plugin, target, styles, scope), noModification),
     showViewer(options) {

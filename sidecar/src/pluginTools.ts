@@ -1,7 +1,8 @@
 // Tinkr's own tools for Claude, and the few lines in the system prompt about them.
 // reload_plugin, plugin_status and inspect_ui are for writing plugins; list_plugins,
 // list_settings, change_setting and set_plugin_enabled are for managing the app;
-// list_panels and change_layout are for arranging its panels;
+// list_panels and change_layout are for arranging its panels; move_pointer moves the
+// mouse pointer when the user asks;
 // screenshot and show are for seeing Tinkr and showing the user a picture or a page.
 //
 // The tools are an in-process MCP server: Claude Code calls them, and the calls arrive
@@ -18,7 +19,7 @@ const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
 const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
-const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'change_layout'] as const
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'change_layout', 'move_pointer'] as const
 type ToolName = (typeof FREE_NAMES)[number] | (typeof CHANGE_NAMES)[number]
 
 const fullName = (name: ToolName) => `mcp__${SERVER}__${name}`
@@ -31,6 +32,7 @@ export const CHANGE_SETTING_TOOL = fullName('change_setting')
 export const SET_PLUGIN_TOOL = fullName('set_plugin_enabled')
 export const SHOW_TOOL = fullName('show')
 export const LAYOUT_TOOL = fullName('change_layout')
+export const POINTER_TOOL = fullName('move_pointer')
 /** Asked about each time (until the user allows it for the chat), in every mode: a picture can show anything on screen. */
 export const SCREENSHOT_TOOL = fullName('screenshot')
 
@@ -76,6 +78,11 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_panels:
     "List Tinkr's panels (id, title, and whether each is open, hidden or closed), where each card is and how big it is " +
     'in pixels, and the layout presets. Call this before change_layout.',
+  move_pointer:
+    "Move the user's mouse pointer, only when they ask you to. Give `panel` to put it in the middle of that panel " +
+    '(show it first with change_layout if it is not on screen), or `x` and `y` in window pixels (as inspect_ui gives ' +
+    'them). It cannot click. It is refused if Tinkr is not in front, a mouse button is down, the spot is outside the ' +
+    'window or on a card waiting for the user or the window buttons, or the user has just moved the mouse away.',
   change_layout:
     "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel`, or bring it to the front), " +
     'hide (hide the card `panel` is on, keeping its place), close (take `panel` out of the layout), resize (set ' +
@@ -236,6 +243,17 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
       (change) => answer({ action: 'changeLayout', ...change }),
       listed,
     ),
+    tool(
+      'move_pointer',
+      DESCRIPTIONS.move_pointer,
+      {
+        panel: z.string().optional().describe('A panel id from list_panels'),
+        x: z.number().optional().describe('Window pixels from the left, with y'),
+        y: z.number().optional().describe('Window pixels from the top, with x'),
+      },
+      ({ panel, x, y }) => answer({ action: 'movePointer', panel, x, y }),
+      listed,
+    ),
   ]
 }
 
@@ -249,5 +267,6 @@ export function pluginPrompt(pluginsDir: string) {
   return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
 - To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
 - To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.
-- To open, close, hide, resize or move Tinkr's panels, or switch layouts, use list_panels and then change_layout.`
+- To open, close, hide, resize or move Tinkr's panels, or switch layouts, use list_panels and then change_layout.
+- When the user asks you to move their mouse pointer (to a panel, say), use move_pointer. Don't move it otherwise.`
 }

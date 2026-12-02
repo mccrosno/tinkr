@@ -162,6 +162,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',
   mcp__tinkr__change_layout: 'Arranging the panels',
+  mcp__tinkr__move_pointer: 'Moving your pointer',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */

@@ -153,10 +153,12 @@ export interface ReportImage {
 
 /**
  * Something Claude shows the user in the chat, outside its text: a picture (a screenshot, or
- * an image file in the project) or a small web page, drawn in a sandbox with no access to Tinkr.
+ * an image file in the project), a sound file played in place, or a small web page, drawn in
+ * a sandbox with no access to Tinkr.
  */
 export type Artifact =
   | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
 
 /** How much thinking Claude does (the API's effort levels). */

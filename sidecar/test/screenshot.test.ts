@@ -8,13 +8,15 @@ import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import type { Artifact, ChatMode, PluginAsk, SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { checkSavePath, htmlArtifact, imageArtifact, resolveInside, savePicture } from '../src/artifacts'
+import { MAX_AUDIO_BYTES, audioArtifact, checkSavePath, htmlArtifact, imageArtifact, resolveInside, savePicture } from '../src/artifacts'
 import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, pluginPrompt, pluginTools } from '../src/pluginTools'
 import { decide, describeChange } from '../src/tools'
 
 // A real one-pixel PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
 const PNG64 = PNG.toString('base64')
+// Only the bytes are read, never played, so these needn't be a real MP3.
+const SOUND = Buffer.from('ID3 not really an mp3')
 
 let root: string
 let project: string
@@ -25,8 +27,10 @@ beforeAll(() => {
   project = join(root, 'project')
   plugins = join(root, 'plugins')
   outside = join(root, 'outside')
-  for (const d of [project, plugins, outside, join(project, 'docs')]) mkdirSync(d, { recursive: true })
+  for (const d of [project, plugins, outside, join(project, 'docs'), join(project, 'sounds')]) mkdirSync(d, { recursive: true })
   writeFileSync(join(project, 'docs', 'a.png'), PNG)
+  writeFileSync(join(project, 'sounds', 'beep.mp3'), SOUND)
+  writeFileSync(join(outside, 'secret.mp3'), SOUND)
   writeFileSync(join(project, 'page.html'), '<h1>Hi</h1>')
   writeFileSync(join(outside, 'secret.png'), PNG)
   writeFileSync(join(project, 'notes.txt'), 'text')
@@ -78,6 +82,23 @@ describe('what can be shown', () => {
   test('not something that is not a picture, or does not exist', async () => {
     await expect(imageArtifact('a', 'notes.txt', undefined, roots())).rejects.toThrow(/isn't a picture/)
     await expect(imageArtifact('a', 'docs/missing.png', undefined, roots())).rejects.toThrow(/isn't a file/)
+  })
+
+  test('a sound file, with its type, played in the chat', async () => {
+    const a = await audioArtifact('s1', 'sounds/beep.mp3', undefined, roots())
+    expect(a).toMatchObject({ id: 's1', kind: 'audio', title: 'beep.mp3', mediaType: 'audio/mpeg', data: SOUND.toString('base64'), savedTo: 'sounds/beep.mp3' })
+    expect(await audioArtifact('s2', 'sounds/beep.mp3', 'Beep', roots())).toMatchObject({ title: 'Beep' })
+  })
+
+  test('not a sound file of another type, one that does not exist, or one outside the project', async () => {
+    await expect(audioArtifact('s', 'notes.txt', undefined, roots())).rejects.toThrow(/isn't a sound file/)
+    await expect(audioArtifact('s', 'sounds/missing.wav', undefined, roots())).rejects.toThrow(/isn't a file/)
+    await expect(audioArtifact('s', '../outside/secret.mp3', undefined, roots())).rejects.toThrow(/outside/)
+  })
+
+  test('not a sound file that is too large', async () => {
+    writeFileSync(join(project, 'sounds', 'long.wav'), Buffer.alloc(MAX_AUDIO_BYTES + 1))
+    await expect(audioArtifact('s', 'sounds/long.wav', undefined, roots())).rejects.toThrow(/larger than 16 MB/)
   })
 
   test('a page, from text or from a file', async () => {
@@ -143,9 +164,12 @@ describe('the tools', () => {
     expect((await t.call('show', { image_path: 'docs/a.png', html: '<p/>' })).isError).toBe(true)
     expect((await t.call('show', { image_path: 'docs/a.png', title: 'Mock' })).isError).toBeUndefined()
     expect((await t.call('show', { html: '<p>hi</p>' })).isError).toBeUndefined()
-    expect(t.shown.map((a) => a.kind)).toEqual(['image', 'html'])
+    expect((await t.call('show', { audio_path: 'sounds/beep.mp3' })).isError).toBeUndefined()
+    expect((await t.call('show', { audio_path: 'sounds/beep.mp3', image_path: 'docs/a.png' })).isError).toBe(true)
+    expect(t.shown.map((a) => a.kind)).toEqual(['image', 'html', 'audio'])
     expect(t.asked).toEqual([])
     expect((await t.call('show', { image_path: '../outside/secret.png' })).isError).toBe(true)
+    expect((await t.call('show', { audio_path: '../outside/secret.mp3' })).isError).toBe(true)
   })
 
   test('the system prompt says about both', () => {

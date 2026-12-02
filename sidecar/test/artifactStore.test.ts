@@ -36,6 +36,12 @@ describe('the store', () => {
     expect((await readArtifacts(dir, 'odd')).map((c) => c.artifact.id)).toEqual(['ok'])
   })
 
+  test('a sound card is kept like a picture', async () => {
+    const sound: Artifact = { id: 'snd', kind: 'audio', title: 'beep.mp3', mediaType: 'audio/mpeg', data: 'AAAA', savedTo: 'sounds/beep.mp3' }
+    await saveArtifact(dir, 'chat-audio', { after: 't1', artifact: sound })
+    expect(await readArtifacts(dir, 'chat-audio')).toEqual([{ after: 't1', artifact: sound }])
+  })
+
   test('a chat id that is not a plain id is never used as a file name', async () => {
     await saveArtifact(dir, '../escape', { after: null, artifact: image('x') })
     expect(existsSync(join(dir, '..', 'escape.json'))).toBe(false)

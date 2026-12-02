@@ -18,6 +18,17 @@ const IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 }
 
+/** Kept in the chat's card file as base64 like pictures, so a little larger than a picture but not much. */
+export const MAX_AUDIO_BYTES = 16 * 1024 * 1024
+
+/** Formats every webview Tinkr runs in (WebView2, WKWebView, WebKitGTK) can play. */
+const AUDIO_TYPES: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+}
+
 /** The folders files may be read from and saved in. Either can be missing. */
 export interface Roots {
   project?: string
@@ -77,6 +88,17 @@ export async function imageArtifact(id: string, path: string, title: string | un
   if (!info?.isFile()) throw new Error(`${path} isn't a file that exists.`)
   if (info.size > MAX_IMAGE_BYTES) throw new Error(`${basename(real)} is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`)
   return { id, kind: 'image', title: title ?? basename(real), mediaType, data: (await readFile(real)).toString('base64'), savedTo: displayPath(real, roots) }
+}
+
+/** A sound file as an artifact, played in the chat card itself. */
+export async function audioArtifact(id: string, path: string, title: string | undefined, roots: Roots): Promise<Artifact> {
+  const real = await resolveInside(path, roots)
+  const mediaType = AUDIO_TYPES[extname(real).toLowerCase()]
+  if (!mediaType) throw new Error(`${basename(real)} isn't a sound file Tinkr can play. Use ${Object.keys(AUDIO_TYPES).join(', ')}.`)
+  const info = await stat(real).catch(() => null)
+  if (!info?.isFile()) throw new Error(`${path} isn't a file that exists.`)
+  if (info.size > MAX_AUDIO_BYTES) throw new Error(`${basename(real)} is larger than ${MAX_AUDIO_BYTES / 1024 / 1024} MB.`)
+  return { id, kind: 'audio', title: title ?? basename(real), mediaType, data: (await readFile(real)).toString('base64'), savedTo: displayPath(real, roots) }
 }
 
 /** A page, from text or from a file, as an artifact. */

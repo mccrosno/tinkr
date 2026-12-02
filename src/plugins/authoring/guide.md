@@ -381,7 +381,8 @@ that for a plugin's README, then link it with `![Notes panel](docs/notes.png)`. 
 captures the real window, so themes and blur show up. It only takes Tinkr's own window.
 
 `show` puts something in the chat for the user without asking: `image_path` (a picture
-file in the project) or `html` / `html_path` (a small page, drawn in a sandboxed frame:
+file in the project), `audio_path` (an mp3, wav, m4a or aac file in the project, which the
+user plays in the chat) or `html` / `html_path` (a small page, drawn in a sandboxed frame:
 scripts and styles inline, pictures as data URLs, nothing from the network). Use it to
 preview a design before writing the plugin.
 

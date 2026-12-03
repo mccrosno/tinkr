@@ -1,17 +1,23 @@
 <script setup lang="ts">
 // Renders an assistant reply as Markdown. Raw HTML in the reply is escaped (html: false),
-// so model output can't inject markup. Links open in the system browser, and every code
-// block has a button that copies it.
+// so model output can't inject markup. Web links open in the system browser and links to
+// the folder's files open in the editor; every code block has a button that copies it.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { linkRemoteImages } from '../chat/images'
+import { linkFullAddressesOnly, replyLink } from '../chat/links'
+import { useEditor } from '../stores/editor'
+import { useLayout } from '../stores/layout'
+import { useNotifications } from '../stores/notifications'
+import { useWorkspace } from '../stores/workspace'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 // Nothing in a reply is fetched just by showing it.
 linkRemoteImages(md)
+linkFullAddressesOnly(md)
 
 // The button is part of the rendered HTML (a component can't go inside `v-html`); it
 // holds both icons, and CSS shows one.
@@ -57,6 +63,18 @@ async function copyBlock(button: HTMLButtonElement) {
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
+async function followLink(href: string) {
+  const link = replyLink(href, useWorkspace().root)
+  const say = (text: string) => useNotifications().show({ level: 'warn', text })
+  if (link.kind === 'web') return openUrl(link.url).catch(() => say(`Couldn't open ${link.url}`))
+  if (link.kind === 'outside') return say("That file isn't in the open folder, so Tinkr can't open it.")
+  if (link.kind === 'file') {
+    const editor = useEditor()
+    if (await editor.open(link.path, link.line)) useLayout().show('editor')
+    else say(editor.lastError ?? "Couldn't open that file.")
+  }
+}
+
 const buttonAt = (e: Event) => (e.target as Element).closest<HTMLButtonElement>('.code-copy')
 
 // With the mouse, a button works on press and release, not on `click`: if the HTML is
@@ -76,16 +94,22 @@ function onClick(e: MouseEvent) {
   const button = buttonAt(e)
   // `detail` 0: pressed with the keyboard, so no pointer events came before it.
   if (button && e.detail === 0) void copyBlock(button)
-  const a = (e.target as HTMLElement).closest('a')
+  const a = linkAt(e)
   if (!a) return
   e.preventDefault()
-  if (/^https?:\/\//.test(a.href)) openUrl(a.href).catch(() => {})
+  // The address as written: `a.href` puts the app's own address before a relative path.
+  void followLink(a.getAttribute('href') ?? '')
+}
+const linkAt = (e: Event) => (e.target as Element).closest('a')
+// A middle click would otherwise open the address in a window of its own.
+function onAuxClick(e: MouseEvent) {
+  if (linkAt(e)) e.preventDefault()
 }
 </script>
 
 <template>
   <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
-  <div ref="root" class="md" :class="{ streaming }" @click="onClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" v-html="html" />
+  <div ref="root" class="md" :class="{ streaming }" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" v-html="html" />
 </template>
 
 <style scoped>

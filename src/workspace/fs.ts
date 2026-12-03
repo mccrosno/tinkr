@@ -1,7 +1,7 @@
 // File access used by the workspace and editor. The real implementation goes through
 // Tauri's fs plugin (Rust-backed and limited to opened project folders); tests use a fake.
 
-import { readDir, readTextFile, remove, stat, watchImmediate, writeTextFile } from '@tauri-apps/plugin-fs'
+import { readDir, readFile, readTextFile, remove, stat, watchImmediate, writeTextFile } from '@tauri-apps/plugin-fs'
 
 export interface DirEntry {
   name: string
@@ -12,6 +12,8 @@ export interface DirEntry {
 export interface FileSystem {
   readDir(dir: string): Promise<DirEntry[]>
   readText(path: string): Promise<string>
+  /** The file as it is on disk, for rewriting it without changing what it wasn't asked to. */
+  readBytes(path: string): Promise<Uint8Array>
   writeText(path: string, text: string): Promise<void>
   /** Delete a file (rejecting a file Claude created). */
   remove(path: string): Promise<void>
@@ -90,6 +92,7 @@ export const tauriFs: FileSystem = {
     return entries.map((e) => ({ name: e.name, path: joinPath(dir, e.name), isDir: e.isDirectory }))
   },
   readText: (path) => readTextFile(path),
+  readBytes: (path) => readFile(path),
   writeText: (path, text) => writeTextFile(path, text),
   remove: (path) => remove(path),
   async size(path) {

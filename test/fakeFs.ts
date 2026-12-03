@@ -42,6 +42,9 @@ export class FakeFs implements FileSystem {
     if (text === undefined) throw new Error(`no such file: ${path}`)
     return text
   }
+  async readBytes(path: string) {
+    return new TextEncoder().encode(await this.readText(path))
+  }
   async writeText(path: string, text: string) {
     this.writes.push(path)
     this.put(path, text)

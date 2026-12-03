@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { listFiles } from '../app/paletteSearch'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
+import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../chat/mention'
 import { groupModels, modelLabel, turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
@@ -18,6 +20,7 @@ import ArtifactCard from './ArtifactCard.vue'
 import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import CopyButton from './CopyButton.vue'
+import FileMenu from './FileMenu.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import PickerMenu from './PickerMenu.vue'
@@ -133,12 +136,78 @@ function pickCommand(e: SlashEntry) {
   nextTick(() => input.value?.focus())
 }
 
+// Files: typing "@" offers the open folder's files, picked with the same keys.
+const caret = ref(0)
+const focused = ref(false)
+function noteCaret() {
+  caret.value = input.value?.selectionStart ?? 0
+}
+const mention = computed(() => (ws.root && focused.value ? mentionAt(chat.draft, caret.value) : null))
+/** The folder's files, listed again each time the list opens. */
+const folderFiles = shallowRef<string[]>([])
+let listing = 0
+watch(
+  () => mention.value?.start ?? null,
+  async (start) => {
+    const mine = ++listing
+    const folder = ws.root
+    if (start === null || !folder) return
+    const found = await listFiles(folder, ws.fs, () => mine !== listing)
+    if (mine === listing) folderFiles.value = found
+  },
+)
+watch(() => ws.root, () => (folderFiles.value = []))
+const fileItems = computed(() => (mention.value && ws.root ? suggestFiles(folderFiles.value, ws.root, mention.value.query) : []))
+const fileIndex = ref(0)
+/** Esc closes the list until the "@" word changes. */
+const filesDismissed = ref(false)
+watch(
+  () => `${mention.value?.start}:${mention.value?.query}`,
+  () => {
+    fileIndex.value = 0
+    filesDismissed.value = false
+  },
+)
+const filesOpen = computed(() => fileItems.value.length > 0 && !filesDismissed.value)
+
+function pickFile(file: FileSuggestion) {
+  if (!mention.value) return
+  const next = applyMention(chat.draft, mention.value, file.relative)
+  chat.draft = next.text
+  caret.value = next.caret
+  nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelectionRange(next.caret, next.caret)
+  })
+}
+
 /** The key that sends, as Settings has it. */
 const sendKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Enter' : 'Ctrl+Enter'))
 
 function onKeydown(e: KeyboardEvent) {
   // Ctrl+Enter sends either way; plain Enter only if Settings says so (else it's a new line).
   const sends = e.ctrlKey || e.metaKey || (prefs.sendKey.get() === 'enter' && !e.shiftKey)
+  if (filesOpen.value && !e.isComposing) {
+    const n = fileItems.value.length
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      fileIndex.value = (fileIndex.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+      return
+    }
+    const chosen = fileItems.value[fileIndex.value]
+    // Tab or plain Enter takes the highlighted file; once it's all typed, Enter sends as usual.
+    const takes = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !(sends && chosen?.relative === mention.value?.query)
+    if ((e.key === 'Tab' && !e.shiftKey) || takes) {
+      e.preventDefault()
+      if (chosen) pickFile(chosen)
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      filesDismissed.value = true
+      return
+    }
+  }
   if (menuOpen.value && !e.isComposing) {
     const n = menuItems.value.length
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -189,7 +258,8 @@ const placeholder = computed(() => {
   if (last) return `Ask about the selected code (${sendKey.value} to send)`
   if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
   if (chat.busy) return `Claude is working: ${sendKey.value} adds this at its next step, or type / for a command`
-  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands)`
+  const files = ws.root ? ', @ for files' : ''
+  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands${files})`
 })
 
 // With step-by-step progress on, two or more tool calls in a row fold into one line.
@@ -339,6 +409,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
     <PluginSlot name="chat.aboveComposer" />
     <form class="composer" @submit.prevent="submit">
       <SlashMenu v-if="menuOpen" :entries="menuItems" :active="menuIndex" @pick="pickCommand" />
+      <FileMenu v-else-if="filesOpen" :files="fileItems" :active="fileIndex" @pick="pickFile" />
       <div v-if="chat.queue.length" class="queue" data-tk-part="chat.queue" data-testid="queue">
         <div v-for="q in chat.queue" :key="q.id" class="queued">
           <span class="label">{{ q.sent ? 'Next step' : chat.busy ? 'Queued' : 'Waiting' }}</span>
@@ -383,6 +454,11 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           aria-label="Message"
           data-tk-part="chat.input"
           @keydown="onKeydown"
+          @keyup="noteCaret"
+          @input="noteCaret"
+          @click="noteCaret"
+          @focus="focused = true; noteCaret()"
+          @blur="focused = false"
           @paste="onPaste"
         />
         <div class="row" data-tk-part="chat.toolbar">

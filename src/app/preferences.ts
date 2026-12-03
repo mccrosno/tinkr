@@ -84,6 +84,8 @@ export const SEND_KEYS: Option<SendKey>[] = [
 
 export const prefs = {
   reopenFolder: flag('app.reopenLastFolder', true),
+  /** Ask GitHub at startup whether a newer Tinkr has been released (app/updates.ts). */
+  checkForUpdates: flag('app.checkForUpdates', true),
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
   showCost: flag('chat.showCost', true),

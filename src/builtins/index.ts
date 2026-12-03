@@ -1,4 +1,4 @@
-// Tinkr's built-in plugins: the Chat, Chats, Files, Editor and Terminal panels, the
+// Tinkr's built-in plugins: the Chat, Chats, Files, Search, Editor and Terminal panels, the
 // Console, Plugins and Settings panels, and "core" (the app's commands and shortcuts). They use
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
@@ -11,9 +11,11 @@ import ConsolePanel from '../components/ConsolePanel.vue'
 import EditorPanel from '../components/EditorPanel.vue'
 import FilesPanel from '../components/FilesPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
+import SearchPanel from '../components/SearchPanel.vue'
 import SettingsPanel from '../components/SettingsPanel.vue'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
+import { ui } from '../app/ui'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useChat } from '../stores/chat'
@@ -59,6 +61,18 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   }),
   builtIn('files', 'Files', (api) => {
     api.panels.register({ id: 'files', title: 'Files', location: 'left', icon: icon.files, mount: vueMount(FilesPanel) })
+  }),
+  builtIn('search', 'Search', (api) => {
+    api.panels.register({ id: 'search', title: 'Search', location: 'left', icon: icon.search, mount: vueMount(SearchPanel, { run: api.programs.run }) })
+    // A plugin can pass the words: api.commands.execute('view.search', 'TODO').
+    const open = (query: unknown, replace: boolean) => {
+      if (typeof query === 'string') ui.searchQuery = query
+      ui.searchReplace = replace
+      api.layout.show('search')
+      ui.searchFocus++
+    }
+    api.commands.register({ id: 'view.search', title: 'View: Search in files', keybinding: 'Ctrl+Shift+F', run: (query) => open(query, false) })
+    api.commands.register({ id: 'view.replace', title: 'View: Replace in files', keybinding: 'Ctrl+Shift+H', run: (query) => open(query, true) })
   }),
   builtIn('editor', 'Editor and review', (api) => {
     const isEnabled = () => useEditor().tabs.length > 0

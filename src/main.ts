@@ -1,20 +1,25 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ask } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
-import { openFolder } from './app/workspace'
+import { keepChatInFolder, openFolder } from './app/workspace'
+import { guardWindow } from './app/windowGuards'
+import { findNewVersion, newVersion } from './app/updates'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { answerPluginTool } from './plugins/report'
 import { watchSafeModeShortcut } from './plugins/safeMode'
+import { TINKR_VERSION } from './plugins/version'
 import { startEventSounds } from './sound/events'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
 import { useLayout } from './stores/layout'
+import { useNotifications } from './stores/notifications'
 import { usePlugins } from './stores/plugins'
 import { useReview } from './stores/review'
 import { useSettings } from './stores/settings'
@@ -27,6 +32,10 @@ import './styles/dock.css'
 const app = createApp(App)
 app.use(pinia)
 app.mount('#app')
+
+// A dropped file or a reload key would throw the session away. After mounting, so the
+// app's own key handler (a command bound to one of those keys) gets the event first.
+guardWindow(window, { lockPage: import.meta.env.PROD })
 
 // Dev only: expose the stores for e2e scripts that drive the window over CDP.
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.
@@ -72,6 +81,8 @@ chat.setPluginRequestHandler(async (ask) => {
 // Sounds for a finished reply, an error and a question (the user chooses which).
 startEventSounds()
 chat.connect(new ClaudeSidecarProvider())
+// Wired before the last folder is reopened, and not by a plugin: plugins load later.
+keepChatInFolder()
 void ws.init(async () => {
   await settingsReady()
   return prefs.reopenFolder.get()
@@ -87,5 +98,19 @@ watch(
 watchSafeModeShortcut()
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
 void bootPlugins(onDiskChange)
+// A newer release: say so once per start, in built copies, unless Settings says not to.
+// The toast stays until it's dismissed.
+void settingsReady().then(async () => {
+  if (!import.meta.env.PROD || !prefs.checkForUpdates.get()) return
+  const found = (newVersion.value = await findNewVersion())
+  if (!found) return
+  useNotifications().show({
+    level: 'info',
+    title: `Tinkr ${found.version} is available`,
+    text: `You have ${TINKR_VERSION}.`,
+    duration: 0,
+    actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
+  })
+})
 // The theme: once settings.json is read and the plugins' themes are registered.
 void pluginsReady().then(() => useAppearance().start())

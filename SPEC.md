@@ -178,7 +178,7 @@ export function activate(api: TinkrApi) {
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
 - Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), background Claude sessions (`api.agent.background`, allowed per task), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
-- Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
+- Built-ins (Chat, Chats, Files, Search, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json, with the permissions agreed to. A plugin that asks for another one later is asked about again (since 0.2.0; before, only for another program).
 - `minTinkr` in plugin.json names the oldest Tinkr a plugin works with; an older one that knows the field shows the plugin as failed, with the reason, without asking or running it.
@@ -275,11 +275,30 @@ The chat learned the open folder from a watcher in the `core` plugin, which hear
 - **Dropped files and links** (`src/app/windowGuards.ts`): anything nothing else takes is refused, since the webview would open it in place of the app. The chat, the editor, file inputs and plugins' own drop targets work as before.
 - **Reload and print** (F5, Ctrl+R, Ctrl+P and their spellings) are turned off in built copies, as is the webview's right-click menu except in text boxes and over selected text. A reload asks nothing and loses what closing asks about. A command bound to one of those keys still runs. Development builds keep them.
 
+## Search, file suggestions and update notice (added 2026-12-03)
+
+### Search and replace
+The Search panel (Ctrl+Shift+F; Ctrl+Shift+H with Replace) is a built-in with VS Code's options: match case, whole word, regular expression (Alt+C, W, R), files to include and exclude, replace one match, one file or all, and preserve case.
+
+- **Finding** is `git grep` run through `api.programs.run`, so there's no new Rust and Git must be installed. It works outside a repository too. A regular expression is `-P` to git and a JavaScript expression in Tinkr; JavaScript decides what's highlighted and replaced. A "$" is rewritten for git so it matches before a CRLF.
+- **Ignored files** (.gitignore) are left out unless "Also search files git ignores" is on. This is about noise, as in VS Code, not secrecy: the panel is the user's own and Claude doesn't use it.
+- **Replacing** writes to disk and can't be undone. Replace All counts first and asks, and covers every matching file even past the 500 matches listed. A file with unsaved edits, or that isn't UTF-8, is left alone; a single replacement is refused if its line has changed; line endings and a byte order mark are kept.
+- **Limits:** one line at a time (no multi-line patterns), no dismissing single results before Replace All, and saved text only is searched. In-file find and replace is the editor's own (Ctrl+F).
+- **For themes and plugins:** parts `search`, `search.input`, `search.replace`, `search.option`, `search.filters`, `search.file`, `search.match`, `search.action`; commands `view.search` and `view.replace`, which take the words to search for.
+
+### "@" file suggestions
+Typing "@" in the message box, with a folder open, lists its files (`src/chat/mention.ts`, part `chat.fileMenu`). Picking one writes `@path` (quoted if it has a space). Claude Code reads such a file into the message: checked with a real turn.
+
+### Update notice
+Built copies ask GitHub's API once per start for the latest release (`src/app/updates.ts`). If its tag is a newer version, a toast links to it and Settings > About says so. Nothing is downloaded, failures are silent, and "Check for new versions" turns it off. It needs a published GitHub release tagged with the version ("v1.0.1"); drafts and pre-releases don't count.
+
+An updater that installs by itself was left out: it needs a key to sign updates and a release process that publishes them.
+
 ## Preparing for 1.0 (added 2026-12-03)
 - **Window:** size, position and maximized are restored (`tauri-plugin-window-state`).
 - **One copy:** starting an installed Tinkr again focuses the open window (`tauri-plugin-single-instance`). Debug builds are left out so development works beside an installed copy; those two still share settings.
 - **Identifier:** `io.github.mccrosno.tinkr` (was `dev.tinkr.app`; Tauri advises against ending in `.app`). `config.rs` reads the old folder's `config.json` until a new one is saved. The webview's own storage starts empty; Tinkr keeps nothing there, but a plugin might have.
-- **Version:** Settings > About shows it and links to the latest GitHub release. There's no update check.
+- **Version:** Settings > About shows it and links to the latest GitHub release. At startup Tinkr says if there's a newer one (see "Update notice" below).
 - **Plugin API:** meant to stay compatible through 1.x (stated at the top of `api.ts`). No parts are marked experimental: only a few people use Tinkr, so a note per part wasn't worth it.
 
 ### Distribution

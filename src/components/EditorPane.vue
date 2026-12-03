@@ -24,7 +24,7 @@ import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
-import { relativeTo } from '../workspace/fs'
+import { relativeTo, samePath } from '../workspace/fs'
 import { PANEL_ICONS } from '../builtins/icons'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
@@ -137,13 +137,29 @@ function show(tab: Tab | null) {
   if (!typingElsewhere || host.value?.contains(document.activeElement)) view.focus()
 }
 
+/** Put the cursor on the line that was asked for, in the middle of the view. */
+function goToAskedLine() {
+  const wanted = editor.reveal
+  if (!view || !wanted || !shownPath || !samePath(wanted.path, shownPath)) return
+  const { doc } = view.state
+  const at = doc.line(Math.min(Math.max(1, wanted.line), doc.lines)).from
+  view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+  view.focus()
+  editor.reveal = null
+}
+// A frame later, so a panel that is only now being shown has its size.
+const followReveal = () => requestAnimationFrame(goToAskedLine)
+
 onMounted(() => {
   view = new EditorView({ parent: host.value! })
   show(editor.active)
+  followReveal()
 })
 onBeforeUnmount(() => view?.destroy())
 
 watch(() => editor.active, (tab) => show(tab))
+// 'post': after the watch above has put the right document in the view.
+watch(() => editor.reveal, followReveal, { flush: 'post' })
 
 // Reloads from disk bump `revision`: replace the document (as one undoable change).
 watch(

@@ -37,6 +37,8 @@ export const useEditor = defineStore('editor', () => {
    * beside it when a file is opened (or Claude edits one) and can be hidden again.
    */
   const panelOpen = ref(false)
+  /** A line the view still has to scroll to (a "file.ts:42" link), until it has. */
+  const reveal = ref<{ path: string; line: number } | null>(null)
 
   const active = computed(() => tabs.value.find((t) => t.path === activePath.value) ?? null)
   const isDirty = (t: Tab) => t.text !== t.savedText
@@ -54,12 +56,14 @@ export const useEditor = defineStore('editor', () => {
     return { text, unsupported: null }
   }
 
-  async function open(path: string) {
+  /** Open a file in a tab (or bring its tab forward), at a line if one is given. */
+  async function open(path: string, line: number | null = null) {
     lastError.value = null
     panelOpen.value = true
     const existing = find(path)
     if (existing) {
       activePath.value = existing.path
+      if (line) reveal.value = { path: existing.path, line }
       return existing
     }
     try {
@@ -68,6 +72,7 @@ export const useEditor = defineStore('editor', () => {
       const tab: Tab = { path, name, language: languageOf(name), text, savedText: text, conflict: false, unsupported, revision: 0 }
       tabs.value.push(tab)
       activePath.value = path
+      if (line && !unsupported) reveal.value = { path, line }
       return tab
     } catch (e) {
       lastError.value = `Couldn't open ${baseName(path)}: ${e}`
@@ -114,6 +119,7 @@ export const useEditor = defineStore('editor', () => {
   function closeAll() {
     tabs.value = []
     activePath.value = null
+    reveal.value = null
     panelOpen.value = false
   }
 
@@ -160,7 +166,7 @@ export const useEditor = defineStore('editor', () => {
   }
 
   return {
-    tabs, activePath, active, lastError, dirtyCount, panelOpen,
+    tabs, activePath, active, lastError, dirtyCount, panelOpen, reveal,
     isDirty, open, updateText, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
   }
 })

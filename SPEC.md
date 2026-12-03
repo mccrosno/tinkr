@@ -200,7 +200,7 @@ The author wanted one plugin to bring in another (a pack of Claw'd sprites), and
 ### Sounds and notifications (added 2026-12-03, 0.10.0)
 The author wanted distinct notification sounds, and toasts that plugins can do more with.
 
-- Tinkr still makes no sound of its own: a plugin decides what's worth hearing (`examples/plugins/chimes`). Settings > Sound has the user's switch and volume (`sound.enabled`, `sound.volume`), which apply to every plugin.
+- Settings > Sound has the user's switch and volume (`sound.enabled`, `sound.volume`), which apply to every sound. (Until 0.12.0 Tinkr made no sound of its own; see "Event sounds".)
 - `api.sounds.play` takes a built-in name, generated notes, or a file in the plugin's folder. All go through one Web Audio context; files are fetched and decoded, so the `tinkr-plugin` scheme's content types don't matter and Rust is unchanged.
 - No permission: a sound reads and changes nothing, and the user can turn them all off. Limits: 30 s, 64 notes, 5 MB, 4 at once per plugin. Unloading stops them.
 - A sound the webview holds back (no click or key press yet) is dropped, not played later.
@@ -209,6 +209,18 @@ The author wanted distinct notification sounds, and toasts that plugins can do m
 - The built-in sounds are struck notes with overtones that die away; a plugin's own notes are held at one loudness.
 - A volume button (slider and mute) and a Settings button sit beside the agent dot, in the rail or, while it's collapsed, the title bar.
 - Not included: OS (system tray) notifications, per-plugin mute, and moving the toast corner (CSS on the `toast` part can restyle it).
+
+### Event sounds (added 2026-12-03, 0.12.0)
+The author wanted the sounds the Chimes example made to be built in, with room for more sounds and events.
+
+- Three events: `done`, `error` and `attention`. Each has its own switch (`sound.events.<id>.enabled`) and sound (`sound.events.<id>.sound`). Only `attention` is on by default. `sound.onlyWhenAway` (off) keeps events quiet while Tinkr has focus and what they're about is on screen: for a chat, that it's the one shown and the chat panel is open.
+- A reply the user stops makes no sound. A dead agent process counts as an error for the turns that were running, since no `turnFinished` comes for them.
+- Built-ins are tables (`sound/catalog.ts`, `BUILT_IN_SOUNDS`) that Settings, Claude's settings tools and the plugin API read.
+- Plugins can `register` a sound, `registerEvent` an event of their own (on by default unless it says otherwise) and `setEventSound` a built-in event's default. Plugins never write the user's choices: a chosen sound beats a plugin's suggestion, and stays saved while its plugin is off.
+- **Two plugins setting one event:** the plugin whose name sorts first wins, and the Console says so. Arbitrary, but stable; "last one wins" would change the winner on every hot reload.
+- `setEventSound` is for Tinkr's three events only, and never turns one on.
+- **Chimes:** version 2 of the example registers sounds and sets them. While a Chimes 1.x is running, Tinkr's three events stay quiet (matched by name and version), so nothing is heard twice. Moving to version 2 doesn't carry over its "only when you're not looking" setting.
+- Not included: a "none" choice (the switch does that), per-event volume, and hearing the events of plugins' background sessions.
 
 ### Alerts (added 2026-12-03, 0.11.0)
 The author wanted a generic alert API in the style of SweetAlert2, with toasts and dialogs that can be placed and sized.

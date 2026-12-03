@@ -7,6 +7,7 @@ import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { answerPluginTool } from './plugins/report'
 import { watchSafeModeShortcut } from './plugins/safeMode'
+import { startEventSounds } from './sound/events'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
@@ -50,6 +51,8 @@ chat.setPluginRequestHandler(async (ask) => {
   return answerPluginTool(pluginLoader(), ask)
 })
 
+// Sounds for a finished reply, an error and a question (the user chooses which).
+startEventSounds()
 chat.connect(new ClaudeSidecarProvider())
 void ws.init(async () => {
   await settingsReady()

@@ -8,7 +8,6 @@ import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
-import { playPreview } from '../sound/preview'
 import { useAppearance } from '../stores/appearance'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -20,6 +19,7 @@ import { useSettingsView, type SettingsPage } from '../stores/settingsView'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
+import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
@@ -256,15 +256,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
 
         <h2 data-section="Sound">Sound</h2>
-        <div class="group">
-          <SettingRow v-slot="{ bind }" label="Play sounds" description="Tinkr makes none by itself: these are plugins’ sounds. Volume is also beside the agent dot." :changed="!prefs.soundEnabled.isDefault()" @reset="prefs.soundEnabled.reset()">
-            <input v-bind="bind" type="checkbox" data-testid="sound-enabled" :checked="prefs.soundEnabled.get()" @change="prefs.soundEnabled.set(input($event).checked)" />
-          </SettingRow>
-          <SettingRow v-slot="{ bind }" label="Volume" description="In percent." :changed="!prefs.soundVolume.isDefault()" @reset="prefs.soundVolume.reset()">
-            <input v-bind="bind" type="number" :min="prefs.soundVolume.min" :max="prefs.soundVolume.max" :step="prefs.soundVolume.step" :value="prefs.soundVolume.get()" @change="setNumber(prefs.soundVolume, $event)" />
-            <button type="button" class="tk-button" :disabled="!prefs.soundEnabled.get()" @click="playPreview('done')">Test</button>
-          </SettingRow>
-        </div>
+        <SoundSettings />
 
         <h2 data-section="Appearance">Appearance</h2>
         <div class="group">

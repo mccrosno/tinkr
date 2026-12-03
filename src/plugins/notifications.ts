@@ -15,7 +15,7 @@ type Level = 'info' | 'warn' | 'error'
 export interface PluginNotificationOptions {
   /** The plugin's display name. */
   source: string
-  sounds: SoundsApi
+  sounds: Pick<SoundsApi, 'play'>
   disposed(): boolean
   log(level: Level, message: string): void
   /** Wraps a plugin's callback so its errors are logged under it. */

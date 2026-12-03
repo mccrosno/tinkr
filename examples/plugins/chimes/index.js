@@ -1,29 +1,32 @@
-// An example Tinkr plugin: its own sound for each thing worth hearing. Copy this folder
-// to ~/.config/tinkr/plugins/chimes and Tinkr will ask whether to turn it on.
+// An example Tinkr plugin: its own sounds for Tinkr's three sound events. Copy this
+// folder to ~/.config/tinkr/plugins/chimes and Tinkr will ask whether to turn it on.
 //
-// 'done', 'error' and 'attention' are built into Tinkr. Your own would be
-// { notes: [{ frequency: 523, duration: 150 }] } or { file: 'ding.wav' } (a file here).
+// Tinkr plays the sounds; this only says what they are. Which events are on, and which
+// sound each plays, stays the user's choice in Settings > Sound. A file in this folder
+// works too: { file: 'ding.wav' }.
+
+const note = (frequency, at, duration) => ({ frequency, at, duration, wave: 'triangle' })
+
+const SOUNDS = [
+  { id: 'rise', title: 'Rise', event: 'done', notes: [note(523, 0, 140), note(659, 120, 140), note(784, 240, 300)] },
+  { id: 'buzz', title: 'Buzz', event: 'error', notes: [note(220, 0, 180), note(175, 200, 360)] },
+  { id: 'ping', title: 'Ping', event: 'attention', notes: [note(988, 0, 110), note(1319, 150, 260)] },
+]
 
 /** @param {import('../../../src/plugins/api').TinkrApi} api */
 export function activate(api) {
-  const chime = (sound, onScreen) => {
-    if (api.settings.get('onlyAway') && onScreen && document.hasFocus()) return
-    api.sounds.play(sound)
+  for (const { id, title, event, notes } of SOUNDS) {
+    api.sounds.register({ id, title, source: { notes } })
+    api.sounds.setEventSound(event, id)
   }
-
-  api.app.onDidFinishTurn(({ outcome, onScreen }) => {
-    if (outcome === 'success') chime('done', onScreen)
-    if (outcome === 'error') chime('error', onScreen)
-  })
-  api.app.onDidNeedAttention(({ onScreen }) => chime('attention', onScreen))
 
   api.commands.register({
     id: 'test',
     title: 'Chimes: play each sound',
     async run() {
-      for (const sound of ['done', 'error', 'attention']) {
-        api.notifications.info(`This is “${sound}”.`, { duration: 2000 })
-        await api.sounds.play(sound).done
+      for (const { title, notes } of SOUNDS) {
+        api.notifications.info(`This is “${title}”.`, { duration: 2000 })
+        await api.sounds.play({ notes }).done
         await new Promise((resolve) => setTimeout(resolve, 500))
       }
     },

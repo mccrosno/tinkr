@@ -90,6 +90,15 @@ export function readSource(source: SoundSource): { tones: Tone[] } | { file: str
   return { file }
 }
 
+/** A sound ready for any player: its tones, or where its file is. */
+export type Clip = { tones: Tone[] } | { url: string; name: string }
+
+/** A source checked, with a file's path turned into its address. Throws like `readSource`. */
+export function toClip(source: SoundSource, fileUrl: (path: string) => string): Clip {
+  const what = readSource(source)
+  return 'file' in what ? { url: fileUrl(what.file), name: what.file } : what
+}
+
 export interface SoundSettings {
   enabled(): boolean
   /** 0 to 1. */
@@ -105,19 +114,22 @@ export interface SoundOptions {
   warn(message: string): void
 }
 
-/** One plugin's `api.sounds`, and the means to silence it when it unloads. */
-export function createSounds({ out, settings, fileUrl, load, warn }: SoundOptions): { api: SoundsApi; stopAll(): void } {
+/** One plugin's (or Tinkr's) player, and the means to silence it when it unloads. */
+export function createSounds({ out, settings, fileUrl, load, warn }: SoundOptions): {
+  api: Pick<SoundsApi, 'play'>
+  playClip(clip: Clip, options?: { volume?: number }): Sound
+  stopAll(): void
+} {
   const playing = new Set<Sound>()
   let warnedHeld = false
 
-  async function decode(file: string) {
-    const bytes = await load(fileUrl(file))
-    if (bytes.byteLength > MAX_FILE_BYTES) throw new Error(`${file} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
+  async function decode({ url, name }: { url: string; name: string }) {
+    const bytes = await load(url)
+    if (bytes.byteLength > MAX_FILE_BYTES) throw new Error(`${name} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
     return out.decode(bytes)
   }
 
-  function play(source: SoundSource, options: { volume?: number } = {}): Sound {
-    const what = readSource(source) // a mistake in the call is thrown to the caller
+  function playClip(clip: Clip, options: { volume?: number } = {}): Sound {
     const own = between(options.volume, 0, 1) ? options.volume : 1
     let stopped = false
     /** Set once it's audible. */
@@ -141,7 +153,7 @@ export function createSounds({ out, settings, fileUrl, load, warn }: SoundOption
     async function start() {
       const volume = settings.volume() * own
       if (!settings.enabled() || volume <= 0) return end(false)
-      const decoded = 'file' in what ? await decode(what.file) : null
+      const decoded = 'url' in clip ? await decode(clip) : null
       const ready = await out.ready()
       if (stopped) return
       if (!ready) {
@@ -151,7 +163,7 @@ export function createSounds({ out, settings, fileUrl, load, warn }: SoundOption
         return end(false)
       }
       const ended = () => end(true)
-      halt = 'file' in what ? out.clip(decoded, volume, ended) : out.tones(what.tones, volume, ended)
+      halt = 'url' in clip ? out.clip(decoded, volume, ended) : out.tones(clip.tones, volume, ended)
     }
 
     for (const oldest of [...playing].slice(0, Math.max(0, playing.size - MAX_AT_ONCE + 1))) oldest.stop()
@@ -164,7 +176,9 @@ export function createSounds({ out, settings, fileUrl, load, warn }: SoundOption
   }
 
   return {
-    api: { play },
+    // A mistake in the call is thrown to the caller.
+    api: { play: (source, options) => playClip(toClip(source, fileUrl), options) },
+    playClip,
     stopAll: () => [...playing].forEach((s) => s.stop()),
   }
 }

@@ -97,11 +97,24 @@ export const prefs = {
   terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
   terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
   cursorBlink: flag('terminal.cursorBlink', true),
-  /** Sounds from plugins (`api.sounds`), and how loud, in percent. */
+  /** Tinkr's event sounds and plugins' sounds: whether any play, and how loud, in percent. */
   soundEnabled: flag('sound.enabled', true),
   soundVolume: numberBetween('sound.volume', 70, 0, 100, 5),
+  /** No event sound while Tinkr is in front and what it's about is on screen. */
+  soundOnlyWhenAway: flag('sound.onlyWhenAway', false),
   /** Keep plugins on disk off (plugins/safeMode.ts). */
   safeMode: flag('plugins.safeMode', false),
+}
+
+/**
+ * One sound event's switch and chosen sound ("default" = whatever it plays by itself).
+ * Apart from `prefs`, since plugins add events. See stores/sounds.ts.
+ */
+export function soundEventPrefs(id: string, defaultOn: boolean) {
+  return {
+    enabled: flag(`sound.events.${id}.enabled`, defaultOn),
+    sound: preference<string>(`sound.events.${id}.sound`, 'default', (v) => (typeof v === 'string' && v ? v : undefined)),
+  }
 }
 
 /** Should the editor open `path`, which Claude just changed? */

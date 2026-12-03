@@ -690,6 +690,35 @@ note.update('The build failed', {
   been clicked or typed in. Keep sounds short and rare, and don't add a volume setting
   that repeats Tinkr's.
 
+### Event sounds
+
+Tinkr plays a sound itself for three events: `'done'` (a reply finishes), `'error'` (a
+reply ends in an error) and `'attention'` (Claude is waiting for the user). Settings >
+Sound has a switch and a sound for each, and "only when I'm not looking". Only
+`'attention'` is on at first. These need `"minTinkr": "0.12.0"`.
+
+```js
+// A sound the user can pick for any event. Same sources as `play`.
+api.sounds.register({ id: 'bell', title: 'Bell', source: { file: 'bell.wav' } })
+// What one of Tinkr's events plays while the user hasn't picked a sound.
+api.sounds.setEventSound('done', 'bell') // or 'info', { notes }, { file }
+
+// An event of your own, with the same switch and picker.
+const built = api.sounds.registerEvent({ id: 'built', title: 'A build finishes', sound: 'bell' })
+built.play() // nothing if the user turned it off
+```
+
+- To change what Tinkr's events sound like, use `setEventSound`. Don't listen with
+  `api.app` and call `play`: the user would hear two sounds.
+- `setEventSound` never turns an event on, and the user's own choice of sound wins. If two
+  plugins set one event, the one whose name sorts first is used.
+- Pass `built.play({ onScreen: false })` when what happened is out of view, so "only when
+  I'm not looking" doesn't silence it. `defaultOn: false` starts your event off.
+- For anything the user might want to switch off or change, register an event rather
+  than adding a setting of your own. `play` is for sounds that are part of using your
+  plugin, such as a click in a game.
+- Unloading removes what you registered. The user's choices are kept for when you're back.
+
 ## The terminal
 
 `api.terminal` needs `"pty"`. Handles and startup need `"minTinkr": "0.4.0"`.

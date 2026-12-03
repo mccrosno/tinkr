@@ -1165,6 +1165,16 @@ export const useChat = defineStore('chat', () => {
     return conversationOf(turnId) === current.value
   }
 
+  /** Is this a turn of one of the chats here? */
+  function hasTurn(turnId: string) {
+    return conversationOf(turnId) !== null
+  }
+
+  /** The turns going on now, in every chat. */
+  function runningTurns() {
+    return everyConversation().flatMap((c) => c.activeTurnId ?? [])
+  }
+
   function onAgentEvent(listener: (e: AgentEvent) => void) {
     eventListeners.add(listener)
     return () => eventListeners.delete(listener)
@@ -1227,7 +1237,7 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    activityKind, activityTool, setDraft, isTurnOnScreen, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveElsewhere, stopChat,
     agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }

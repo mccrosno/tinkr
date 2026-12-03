@@ -330,6 +330,10 @@ api.settings.set('key', value) // the plugin's own data, per plugin, survives re
 api.notifications.info('Done') // options (duration, actions, sound) with "minTinkr": "0.10.0"
 api.alerts.fire({ title: 'Sure?', cancelButton: 'No' }) // dialog, or toast: true; "0.11.0"
 api.sounds.play('done') // or 'error', 'attention', 'info', { notes }, { file }; "0.10.0"
+// "0.12.0": Tinkr has its own sounds for 'done', 'error' and 'attention' (Settings > Sound)
+api.sounds.register({ id: 'bell', title: 'Bell', source: { file: 'bell.wav' } })
+api.sounds.setEventSound('done', 'bell') // don't also play your own on api.app events
+api.sounds.registerEvent({ id: 'built', title: 'A build finishes', sound: 'info' }).play()
 api.log.warn('details for the Console panel')
 api.plugin.url('img/logo.png') // a URL for a file in this plugin
 ```

@@ -18,7 +18,7 @@ const LENGTH = /^\d+(\.\d+)?(px|%|em|rem|vw|vh)$/
 export interface PluginAlertOptions {
   /** The plugin's display name. */
   source: string
-  sounds: SoundsApi
+  sounds: Pick<SoundsApi, 'play'>
   disposed(): boolean
   /** Run a plugin's callback; its errors are logged under it and give `undefined`. */
   call<T>(what: string, fn: () => T): T | undefined

@@ -70,7 +70,8 @@ export interface PluginManifest {
    * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0";
    * `backgroundTasks` and `api.agent.background` need "0.8.0"; `dependencies`,
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
-   * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0"). An older
+   * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
+   * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -1250,13 +1251,65 @@ export interface Sound {
 }
 
 /**
+ * The events Tinkr plays a sound for by itself: a reply finishing, a reply ending in an
+ * error, and Claude waiting for the user. Which are on is the user's setting.
+ */
+export type SoundEventName = 'done' | 'error' | 'attention'
+
+/** A sound the user can pick for any event. Since 0.12.0. */
+export interface SoundDefinition {
+  /** Letters, digits, `-`, `_`; not a built-in sound's name or "default". */
+  id: string
+  /** Shown in the list in Settings > Sound. */
+  title: string
+  source: SoundSource
+}
+
+/** Something a plugin makes a sound for. Since 0.12.0. */
+export interface SoundEventDefinition {
+  /** Letters, digits, `-`, `_`; not "done", "error" or "attention". */
+  id: string
+  /** Shown in Settings > Sound, such as "A build fails". */
+  title: string
+  description?: string
+  /** What it plays until the user picks another: a source, or the id of a sound you registered. */
+  sound: SoundSource | (string & {})
+  /** Whether it's on until the user says otherwise. Default true. */
+  defaultOn?: boolean
+}
+
+export interface SoundEvent extends Disposable {
+  /**
+   * Play what the user chose for this event, if it's on. `onScreen`: what it's about is
+   * in view (default true), which matters with the user's "only when I'm not looking".
+   */
+  play(options?: { onScreen?: boolean }): Sound
+}
+
+/**
  * Short sounds. No permission needed. The user's volume and "Play sounds" setting
  * apply. A plugin has at most 4 playing at once (one more stops the oldest), and
- * unloading it stops them. Since 0.10.0.
+ * unloading it stops them and removes what it registered. Since 0.10.0.
  */
 export interface SoundsApi {
   /** Throws for a source that isn't one. `volume` is 0 to 1, of the user's volume. */
   play(source: SoundSource, options?: { volume?: number }): Sound
+  /** Add a sound to the ones the user can pick. Its full id is "<plugin>.<id>". Since 0.12.0. */
+  register(sound: SoundDefinition): Disposable
+  /**
+   * Add an event of your own: it gets a switch and a sound picker in Settings > Sound,
+   * like Tinkr's. Play it with what's returned, not `play`, which ignores both.
+   * Since 0.12.0.
+   */
+  registerEvent(event: SoundEventDefinition): SoundEvent
+  /**
+   * Change what one of Tinkr's events plays while the user's choice is "Default":
+   * `sound` is a source, or the id of a sound you registered. It never turns an event on.
+   * Don't also listen for the event and play something, or two sounds are heard. When
+   * several plugins set one event, the plugin whose name sorts first is used.
+   * Since 0.12.0.
+   */
+  setEventSound(event: SoundEventName, sound: SoundSource | (string & {})): Disposable
 }
 
 /** Messages in Tinkr's Console panel, under the plugin's name. */

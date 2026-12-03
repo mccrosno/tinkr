@@ -80,7 +80,7 @@ The window can be see-through: pick the "Glass" theme, or turn on "See through t
 
 A plugin can depend on others, by listing them under `dependencies` or `optionalDependencies` in its `plugin.json`. It gets what the other plugin exports and can use its files, so sprites can live in one plugin and be drawn by another, and a theme can make a pet change its look (not yet tried in Tinkr itself).
 
-Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. [`examples/plugins/chimes`](examples/plugins/chimes) gives a finished reply, an error and a question each its own sound (not yet tried in Tinkr itself).
+Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. Tinkr plays a sound when Claude is waiting for you, and can also play one when a reply finishes or fails; each has a switch and a choice of sound in Settings. Plugins can add sounds and events of their own, or change what Tinkr's events play, as [`examples/plugins/chimes`](examples/plugins/chimes) does (not yet tried in Tinkr itself).
 
 `api.alerts` shows dialogs and toasts, in the style of SweetAlert2: icons, buttons, a text field or list, your own HTML, nine positions, any size and a timer bar, with the answer returned to the plugin (not yet tried in Tinkr itself).
 

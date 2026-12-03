@@ -15,16 +15,19 @@ import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { useSlash } from '../stores/slash'
+import { useSounds } from '../stores/sounds'
 import { useTerminal, type StartedTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
-import { createSounds, type AudioOut } from '../sound/player'
+import { isBuiltInEvent } from '../sound/catalog'
+import { playEvent, silentSound } from '../sound/events'
+import { BUILT_IN_SOUNDS, createSounds, toClip, type AudioOut } from '../sound/player'
 import { loadBytes, webAudio } from '../sound/webAudio'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
-import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -192,6 +195,21 @@ export function createApi(
     load: loadBytes,
     warn: log('warn'),
   })
+  const displayName = plugin.manifest.displayName ?? plugin.name
+
+  /** The full id of a sound or event this plugin adds, after checking what it gave. */
+  function soundId(what: string, def: { id: string; title: string }) {
+    if (!def || typeof def.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(def.id)) throw new Error(`${what} needs an "id" of letters, digits, "-" and "_"`)
+    if (typeof def.title !== 'string' || !def.title.trim()) throw new Error(`${what} "${def.id}" needs a "title"`)
+    return fullId(def.id)
+  }
+
+  /** A source, or the id of a sound this plugin registered. */
+  function ownClip(sound: SoundSource | (string & {})) {
+    const own = typeof sound === 'string' ? useSounds().sound(fullId(sound)) : null
+    return own ? own.clip : toClip(sound as SoundSource, fileUrl)
+  }
+
   const notifications = createNotifications({
     source: plugin.manifest.displayName ?? plugin.name,
     sounds: sounds.api,
@@ -473,7 +491,42 @@ export function createApi(
       play(source, options) {
         if (!disposed) return sounds.api.play(source, options)
         log('warn')('the api was used after the plugin was unloaded; no sound was played')
-        return { stop: () => {}, done: Promise.resolve(false) }
+        return silentSound()
+      },
+      register(def) {
+        const id = soundId('a sound', def)
+        // These mean something else where a sound is named.
+        if (def.id === 'default' || Object.hasOwn(BUILT_IN_SOUNDS, def.id)) throw new Error(`a sound can't have the id "${def.id}": Tinkr uses it`)
+        const clip = toClip(def.source, fileUrl)
+        return register(() => useSounds().addSound({ id, title: def.title, from: displayName, clip }))
+      },
+      registerEvent(def) {
+        const id = soundId('a sound event', def)
+        if (isBuiltInEvent(def.id)) throw new Error(`a sound event can't have the id "${def.id}": Tinkr uses it`)
+        const clip = ownClip(def.sound)
+        const description = def.description ? { description: def.description } : {}
+        let added: Disposable | null = null
+        const handle = register(() => {
+          const entry = useSounds().addEvent({ id, title: def.title, ...description, from: displayName, clip, defaultOn: def.defaultOn ?? true })
+          added = {
+            dispose() {
+              added = null
+              entry.dispose()
+            },
+          }
+          return added
+        })
+        const event: SoundEvent = {
+          // Nothing once it has been disposed, or if the plugin was already unloaded.
+          play: (options) => (added ? playEvent(id, sounds, { onScreen: options?.onScreen ?? true }) : silentSound()),
+          dispose: () => handle.dispose(),
+        }
+        return event
+      },
+      setEventSound(event, sound) {
+        if (!isBuiltInEvent(event)) throw new Error(`setEventSound: there's no built-in sound event "${event}"`)
+        const clip = ownClip(sound)
+        return register(() => useSounds().addOverride({ event, plugin: plugin.name, from: displayName, clip }))
       },
     },
     log: { info: log('info'), warn: log('warn'), error: log('error') },

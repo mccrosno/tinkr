@@ -67,7 +67,7 @@ async function handle(line: string) {
     case 'permissionResponse':
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
-      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, check: req.check })
+      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, check: req.check })
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)

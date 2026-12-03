@@ -9,7 +9,7 @@ import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import type { Artifact, ChatMode, PluginAsk, SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
 import { MAX_AUDIO_BYTES, audioArtifact, checkSavePath, htmlArtifact, imageArtifact, resolveInside, savePicture } from '../src/artifacts'
-import { CHANGE_TOOLS, PLUGIN_TOOLS, SCREENSHOT_TOOL, pluginPrompt, pluginTools } from '../src/pluginTools'
+import { CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, pluginPrompt, pluginTools } from '../src/pluginTools'
 import { decide, describeChange } from '../src/tools'
 
 // A real one-pixel PNG.
@@ -175,6 +175,47 @@ describe('the tools', () => {
   test('the system prompt says about both', () => {
     expect(pluginPrompt('/p')).toContain('screenshot')
     expect(pluginPrompt('/p')).toContain('call show')
+  })
+})
+
+describe('recording', () => {
+  const made = () => ({ text: 'Recorded.', isError: false, image: { mediaType: 'image/png', data: PNG64 }, recording: { mediaType: 'image/webp', data: PNG64 } })
+  function tool() {
+    const asked: [PluginAsk, number | undefined][] = []
+    const shown: Artifact[] = []
+    const list = pluginTools(
+      async (ask, timeout) => {
+        asked.push([ask, timeout])
+        return made()
+      },
+      { roots: roots(), show: (a) => shown.push(a) },
+    )
+    const call = (args: object) => list.find((t) => t.name === 'record')!.handler(args as never, {}) as Promise<{ content: { type: string; text?: string; data?: string }[]; isError?: boolean }>
+    return { asked, shown, call }
+  }
+
+  test('saves and shows the animation, and gives Claude a still', async () => {
+    const t = tool()
+    const result = await t.call({ seconds: 3, save_to: 'docs/demo.webp' })
+    expect(t.asked[0][0]).toEqual({ action: 'record', panel: undefined, seconds: 3, delay: 1 })
+    expect(t.asked[0][1]).toBeGreaterThan(4000)
+    expect(readFileSync(join(project, 'docs', 'demo.webp')).equals(PNG)).toBe(true)
+    expect(t.shown[0]).toMatchObject({ kind: 'image', mediaType: 'image/webp', savedTo: 'docs/demo.webp' })
+    expect(result.content[1]).toMatchObject({ type: 'image', data: PNG64 })
+  })
+
+  test('only a .webp inside the project can be saved to, checked before recording', async () => {
+    const t = tool()
+    expect((await t.call({ save_to: 'docs/demo.png' })).isError).toBe(true)
+    expect((await t.call({ save_to: '../outside/demo.webp' })).isError).toBe(true)
+    expect(t.asked).toEqual([])
+  })
+
+  test('is asked about in every mode, saying how long', async () => {
+    expect(decide(RECORD_TOOL, {}, project, plugins, true)).toEqual({ kind: 'ask', appChange: true })
+    const { appChange, line } = await describeChange(RECORD_TOOL, { seconds: 8, panel: 'chat' }, plugins)
+    expect(line).toBe('8 seconds of the chat panel')
+    expect(appChange).toMatchObject({ askInAuto: true, once: false })
   })
 })
 

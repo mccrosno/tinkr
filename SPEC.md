@@ -273,6 +273,13 @@ The chat learned the open folder from a watcher in the `core` plugin, which hear
 ## New files (added 2026-12-03)
 "New file" (command `file.new`, Ctrl+Alt+N, or "+" beside the editor's tabs) opens a blank tab named `Untitled-N`; nothing is written yet. The first save shows the system's Save As dialog, which starts in the open folder but can go anywhere (Tauri adds the chosen file to the fs scope, so no Rust is needed). The tab then becomes that file, keeping its undo history. Saving over a file that's open with unsaved changes is refused. Until it's saved, "Ask Claude" and plugins' selection actions aren't offered for it, and `api.editor.activePath()` is null. A file saved outside the folder isn't watched for changes on disk.
 
+## Recording the window (added 2026-12-03)
+Claude's `record` tool (`mcp__tinkr__record`): `panel?`, `seconds` (1 to 15, usually 5), `delay` (0 to 10, usually 1), `save_to?` (`.webp`), `title?`. Asked about like a picture, in every mode, with its own "for this chat". Protocol 17.
+- **Frames** come from Rust's `capture_frame`: the window's raw pixels, because encoding a PNG per frame is too slow. `src/app/recording.ts` grabs up to 10 a second and scales them to at most 1100 wide.
+- **Format:** animated WebP, assembled in `src/app/animatedWebp.ts` from the webview's still encoder (no new dependency). Only the changed rectangle of each frame is stored; unchanged frames lengthen the one before. It plays in a chat card and on GitHub. A WebView that can't encode WebP (macOS's may not) gets an error that says so.
+- **Claude** is given the last frame as a PNG, since it can't watch an animation. The 8 MB picture limit applies to the animation.
+- **Limits:** it records the screen, so a window over Tinkr is recorded too; no sound; Claude does nothing else while it runs.
+
 ## Links, drops and reload keys (added 2026-12-03)
 - **Links in replies** (`src/chat/links.ts`): only addresses written in full become links by themselves, because names like `README.md` and `main.rs` are also domain names. A link to a file in the open folder (relative or absolute, with `:12` or `#L12` for a line) opens it in the editor. A file outside the folder is opened only if the user allows it in a dialog that shows its full path (`src/app/openFile.ts`); Rust's `allow_file` then adds that one file to the fs scope until Tinkr closes. Network paths are refused. Such a file can be edited and saved, but isn't watched for changes on disk. Web and mail addresses go to the system; other schemes do nothing.
 - **Dropped files and links** (`src/app/windowGuards.ts`): anything nothing else takes is refused, since the webview would open it in place of the app. The chat, the editor, file inputs and plugins' own drop targets work as before.

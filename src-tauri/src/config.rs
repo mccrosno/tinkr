@@ -154,6 +154,18 @@ struct ScreenRect {
     h: u32,
 }
 
+/// Where the page is on the screen, or why there's nothing to capture.
+fn page_rect(window: &tauri::WebviewWindow) -> Result<ScreenRect, String> {
+    if window.is_minimized().map_err(|e| e.to_string())? || !window.is_visible().map_err(|e| e.to_string())? {
+        return Err("Tinkr's window is minimized or hidden, so there is nothing to capture.".into());
+    }
+    // `inner_*` is the page itself, so the picture lines up with what the page measures.
+    // `?` returns early with the error as text if Tauri can't say.
+    let pos = window.inner_position().map_err(|e| e.to_string())?;
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    Ok(ScreenRect { x: pos.x, y: pos.y, w: size.width, h: size.height })
+}
+
 /// A picture of Tinkr's own window, as PNG bytes, for Claude's `screenshot` tool and the
 /// chat's image cards. It captures the real pixels (blur, see-through panels and the
 /// theme's background included), which the webview can't draw itself.
@@ -170,20 +182,44 @@ struct ScreenRect {
 /// instead of as a JSON list of numbers, which would be several times bigger.
 #[tauri::command]
 pub async fn capture_window(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
-    if window.is_minimized().map_err(|e| e.to_string())? || !window.is_visible().map_err(|e| e.to_string())? {
-        return Err("Tinkr's window is minimized or hidden, so there is nothing to capture.".into());
-    }
-    // `inner_*` is the page itself, so the picture lines up with what the page measures.
-    // `?` returns early with the error as text if Tauri can't say.
-    let pos = window.inner_position().map_err(|e| e.to_string())?;
-    let size = window.inner_size().map_err(|e| e.to_string())?;
-    let rect = ScreenRect { x: pos.x, y: pos.y, w: size.width, h: size.height };
+    let rect = page_rect(&window)?;
     // The second `?` passes on an error from the capture itself; the first turns a failed
     // thread (`JoinError`) into our `String` error.
     let png = tauri::async_runtime::spawn_blocking(move || capture_screen_rect(rect))
         .await
         .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(png))
+}
+
+/// One frame of a recording (Claude's `record` tool): the same picture as `capture_window`,
+/// but not compressed, because encoding a PNG takes far longer than the time between two
+/// frames. The bytes are the width and height (4 bytes each, smallest first) and then the
+/// pixels, 4 bytes each (red, green, blue, alpha). The webview makes the animation.
+#[tauri::command]
+pub async fn capture_frame(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    let rect = page_rect(&window)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || raw_screen_rect(rect))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn raw_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
+    let image = grab_screen_rect(rect)?;
+    // `with_capacity` makes room once, so adding the pixels doesn't reallocate.
+    let mut bytes = Vec::with_capacity(8 + image.as_raw().len());
+    bytes.extend_from_slice(&image.width().to_le_bytes());
+    bytes.extend_from_slice(&image.height().to_le_bytes());
+    // `as_raw` borrows the image's pixels; this copies them after the sizes.
+    bytes.extend_from_slice(image.as_raw());
+    Ok(bytes)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn capture_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
+    // `&` lends the picture to the encoder instead of handing it over.
+    encode_png(&grab_screen_rect(rect)?)
 }
 
 /// Encode a picture as PNG in memory. `Cursor` lets a `Vec<u8>` be written to like a file.
@@ -204,7 +240,7 @@ fn encode_png(image: &xcap::image::RgbaImage) -> Result<Vec<u8>, String> {
 /// Tinkr's window. Capturing the screen doesn't have that rule. The cost: a window that
 /// covers part of Tinkr is in the picture too.
 #[cfg(windows)]
-fn capture_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
+fn grab_screen_rect(rect: ScreenRect) -> Result<xcap::image::RgbaImage, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("couldn't list monitors: {e}"))?;
     // The monitor under the page's center. Monitor positions are in the same coordinates
     // as the window's (the virtual desktop, so the second monitor may start at a negative x or y).
@@ -231,13 +267,12 @@ fn capture_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
     if x1 <= x0 || y1 <= y0 {
         return Err("Tinkr's window is outside the screen.".into());
     }
-    let cut = xcap::image::imageops::crop_imm(&screen, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image();
-    encode_png(&cut)
+    Ok(xcap::image::imageops::crop_imm(&screen, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image())
 }
 
 /// macOS: find the window by process id and capture it (xcap lists a process's own windows there).
 #[cfg(target_os = "macos")]
-fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
+fn grab_screen_rect(_rect: ScreenRect) -> Result<xcap::image::RgbaImage, String> {
     let me = std::process::id();
     let windows = xcap::Window::all().map_err(|e| format!("couldn't list windows: {e}"))?;
     let window = windows
@@ -245,13 +280,17 @@ fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
         .filter(|w| w.pid().ok() == Some(me) && !w.is_minimized().unwrap_or(true))
         .max_by_key(|w| u64::from(w.width().unwrap_or(0)) * u64::from(w.height().unwrap_or(0)))
         .ok_or("couldn't find Tinkr's window to capture.")?;
-    let image = window.capture_image().map_err(|e| format!("couldn't capture the window: {e}"))?;
-    encode_png(&image)
+    window.capture_image().map_err(|e| format!("couldn't capture the window: {e}"))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
     Err("Taking a picture of the window isn't supported on this system yet (Windows and macOS only).".into())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn raw_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
+    capture_screen_rect(rect)
 }
 
 #[cfg(test)]

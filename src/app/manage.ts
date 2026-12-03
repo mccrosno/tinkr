@@ -17,6 +17,8 @@ export interface Report {
   isError: boolean
   /** A picture Claude is to see too (the screenshot). */
   image?: ReportImage
+  /** The animation the record tool made. */
+  recording?: ReportImage
 }
 
 const done = (text: string): Report => ({ text, isError: false })

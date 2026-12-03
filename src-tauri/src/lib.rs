@@ -100,6 +100,7 @@ pub fn run() {
             config::close_project,
             config::allow_file,
             config::capture_window,
+            config::capture_frame,
             plugins::plugins_dir_path,
             programs::run_program,
             pointer::pointer_supported,

@@ -15,7 +15,7 @@ import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { dropRewoundCards } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
 
 export type Emit = (event: SidecarEvent) => void
@@ -315,7 +315,7 @@ ${ev.delta.text}` : ev.delta.text
         } else if (m.type === 'assistant' && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
             if (block.type !== 'tool_use') continue
-            if (block.name === SCREENSHOT_TOOL || block.name === SHOW_TOOL) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
+            if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
             this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
           }
         } else if (m.type === 'assistant' && m.parent_tool_use_id !== null) {
@@ -565,8 +565,8 @@ ${ev.delta.text}` : ev.delta.text
     // ordinary ones; a guarded one is asked about every time.
     const askChange = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const { appChange, line } = await describeChange(toolName, input, pluginsDir)
-      // Pictures, layout changes, pointer moves and setting changes are each allowed "for this chat" on their own.
-      const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : 'settings'
+      // Pictures, recordings, layout changes, pointer moves and setting changes are each allowed "for this chat" on their own.
+      const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : 'settings'
       const grant = `${sessionId()}:${kind}`
       if (!appChange.once && this.editGrants.has(grant)) return { behavior: 'allow', updatedInput: input }
       const { decision: answer } = await this.askUser(turnId, signal, { toolName, summary: line, detail: line, appChange })

@@ -4,7 +4,7 @@
 // list_panels and change_layout are for arranging its panels; move_pointer moves the
 // mouse pointer when the user asks; list_plugin_tools and call_plugin_tool reach the
 // tools that plugins offer;
-// screenshot and show are for seeing Tinkr and showing the user a picture or a page.
+// screenshot, record and show are for seeing Tinkr and showing the user a picture or a page.
 //
 // The tools are an in-process MCP server: Claude Code calls them, and the calls arrive
 // here in the sidecar. Plugins run in the app's webview, though, so each call is passed
@@ -20,7 +20,7 @@ const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
 const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show', 'list_plugin_tools'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
-const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'change_layout', 'move_pointer'] as const
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer'] as const
 /** Runs a plugin's own code, so it has a permission check of its own (see agent.ts). */
 const CALL_NAME = 'call_plugin_tool'
 type ToolName = (typeof FREE_NAMES)[number] | (typeof CHANGE_NAMES)[number] | typeof CALL_NAME
@@ -39,14 +39,22 @@ export const POINTER_TOOL = fullName('move_pointer')
 export const CALL_PLUGIN_TOOL = fullName(CALL_NAME)
 /** Beyond a tool's own time limit, how long the sidecar waits for the app before giving up. */
 const CALL_GRACE_MS = 10_000
+/** Beyond a recording's own length, how long making the animation may take. */
+const RECORD_GRACE_MS = 60_000
 /** Asked about each time (until the user allows it for the chat), in every mode: a picture can show anything on screen. */
 export const SCREENSHOT_TOOL = fullName('screenshot')
+/** Like a picture, but of several seconds, so it has a permission of its own. */
+export const RECORD_TOOL = fullName('record')
+/** How long `record` may run, and wait before starting, in seconds. */
+export const RECORD_LIMITS = { seconds: { min: 1, max: 15, usual: 5 }, delay: { min: 0, max: 10, usual: 1 } }
 
 export interface PluginReport {
   text: string
   isError: boolean
   /** A picture Claude is to see as well (the screenshot). */
   image?: ReportImage
+  /** The animation `record` made. */
+  recording?: ReportImage
   /** The answer to "checkPluginTool": what the user is to be asked about. */
   check?: PluginToolCheck
 }
@@ -116,6 +124,14 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'shown to them in the chat. With `save_to` (a .png path inside the project, e.g. "docs/notes.png"), the picture is saved ' +
     'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
     'a plugin to load with reload_plugin before taking the picture.',
+  record:
+    "Record Tinkr's window for a few seconds as an animation (animated WebP), to show something that moves: an animated " +
+    'theme, a plugin that draws, or what the user does while it records. With `panel`, only that panel, which must be on ' +
+    'screen. `seconds` is how long (1 to 15, normally 5) and `delay` how long to wait first (0 to 10, normally 1). The ' +
+    'user is asked first, and the recording is shown to them in the chat. With `save_to` (a .webp path inside the ' +
+    'project, e.g. "docs/demo.webp") it is saved there too; it plays in a README on GitHub. You get only the last frame ' +
+    'back, as a still picture. You can do nothing else while it records, so set the window up first, and tell the user ' +
+    'beforehand if they are meant to do something during it.',
   show:
     'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), a sound ' +
     'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
@@ -241,6 +257,42 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
       listed,
     ),
     tool(
+      'record',
+      DESCRIPTIONS.record,
+      {
+        panel: z.string().optional().describe('A panel id, to record just that panel'),
+        seconds: z.number().min(RECORD_LIMITS.seconds.min).max(RECORD_LIMITS.seconds.max).optional().describe('How long to record'),
+        delay: z.number().min(RECORD_LIMITS.delay.min).max(RECORD_LIMITS.delay.max).optional().describe('Seconds to wait before starting'),
+        save_to: z.string().optional().describe('A .webp path inside the project to save the recording to, e.g. "docs/demo.webp"'),
+        title: z.string().optional().describe('What the recording shows, as a caption in the chat'),
+      },
+      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, save_to, title }) => {
+        const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
+        const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+        let savedTo: string | undefined
+        try {
+          if (save_to) await checkSavePath(save_to, env.roots, '.webp')
+        } catch (e) {
+          return failed(message(e))
+        }
+        const report = await ask({ action: 'record', panel, seconds, delay }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
+        if (report.isError || !report.recording || !report.image) return failed(report.text)
+        try {
+          if (save_to) savedTo = await savePicture(save_to, report.recording.data, env.roots, '.webp')
+        } catch (e) {
+          return failed(`The recording was made but not saved: ${message(e)}`)
+        }
+        env.show({ id: `r${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `Recording of the ${panel} panel` : "Recording of Tinkr's window"), mediaType: report.recording.mediaType, data: report.recording.data, ...(savedTo ? { savedTo } : {}) })
+        return {
+          content: [
+            { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat. The picture below is its last frame.` },
+            { type: 'image' as const, data: report.image.data, mimeType: report.image.mediaType },
+          ],
+        }
+      },
+      listed,
+    ),
+    tool(
       'show',
       DESCRIPTIONS.show,
       {
@@ -318,7 +370,7 @@ export function pluginToolServer(ask: AskApp, env?: ShowEnv, approvals?: Approva
 /** Added to the system prompt when there's a plugins folder. */
 export function pluginPrompt(pluginsDir: string) {
   return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
-- To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README). To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
+- To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README), or record to capture a few seconds of something that moves. To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
 - To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.
 - To open, close, hide, resize or move Tinkr's panels, or switch layouts, use list_panels and then change_layout.
 - When the user asks you to move their mouse pointer (to a panel, say), use move_pointer. Don't move it otherwise.

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 16
+export const PROTOCOL_VERSION = 17
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -66,9 +66,10 @@ export type SidecarRequest =
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
-   * (the `screenshot` tool).
+   * (the `screenshot` tool). For `record`, `recording` is the animation and `image` a
+   * still of it.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; check?: PluginToolCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -350,6 +351,8 @@ export type PluginAsk =
   | { action: 'listPlugins' }
   /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
   | { action: 'screenshot'; panel?: string }
+  /** Record the window, or one panel, for `seconds` after waiting `delay` seconds. The user has said yes already. */
+  | { action: 'record'; panel?: string; seconds: number; delay: number }
   | { action: 'listSettings'; name?: string }
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }

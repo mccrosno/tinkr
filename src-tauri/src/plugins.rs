@@ -1,10 +1,10 @@
 //! Plugin files (SPEC.md Rust core module 3, with the file watcher): the plugins
 //! folder, and serving plugin modules to the webview.
 //!
-//! Plugins live in `~/.config/tinkr/plugins/<name>/`. The webview reads their
-//! `plugin.json`, watches the folder and writes the plugin authoring files into it
-//! through the fs plugin, so `setup` adds `~/.config/tinkr` (plugins plus Tinkr's
-//! `settings.json`) to the fs scope.
+//! Plugins live in `~/.config/tinkr/plugins/<name>/`, and the ones that are themes in
+//! `~/.config/tinkr/themes/<name>/`. The webview reads their `plugin.json`, watches both
+//! folders and writes the plugin authoring files through the fs plugin, so `setup` adds
+//! `~/.config/tinkr` (plugins, themes and Tinkr's `settings.json`) to the fs scope.
 //!
 //! A plugin's code is an ES module, which the webview loads with `import(url)`. It
 //! can't import from disk directly, so this module serves the files over a custom URI
@@ -46,11 +46,18 @@ fn plugins_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(tinkr_dir(app)?.join("plugins"))
 }
 
-/// Called once at startup: make sure the plugins folder exists and let the webview
+fn themes_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(tinkr_dir(app)?.join("themes"))
+}
+
+/// Called once at startup: make sure the plugins and themes folders exist and let the webview
 /// read and watch it (and write Tinkr's settings file next to it).
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let plugins = plugins_dir(app)?;
-    fs::create_dir_all(&plugins).map_err(|e| format!("couldn't create {}: {e}", plugins.display()))?;
+    // `[a, b]` is an array; the loop runs once for each folder, and `?` stops at the first failure.
+    for folder in [plugins.clone(), themes_dir(app)?] {
+        fs::create_dir_all(&folder).map_err(|e| format!("couldn't create {}: {e}", folder.display()))?;
+    }
     let dir = tinkr_dir(app)?;
     // One closure for both calls. `Fn(&PathBuf) -> ...` borrows the path, so the caller keeps it.
     let allow = |path: &PathBuf| {
@@ -113,6 +120,18 @@ fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
     if any { Some(path) } else { None }
 }
 
+/// `resolve` in whichever folder holds the plugin: `plugins`, or `themes` if there's no
+/// folder of that name in `plugins`. The `'a` says the result borrows nothing from the
+/// arguments but lives as its own `PathBuf`.
+fn resolve_in(plugins: &Path, themes: &Path, url_path: &str) -> Option<PathBuf> {
+    // The name is checked by `resolve` before anything is returned, so a bad one that
+    // slips into `is_dir` here only chooses which root gets refused.
+    let name = percent_decode(url_path.split('/').nth(1)?)?;
+    let name = plugin_name(&name)?;
+    let root = if !plugins.join(name).is_dir() && themes.join(name).is_dir() { themes } else { plugins };
+    resolve(root, url_path)
+}
+
 /// Plugin folder names: letters, digits, `-`, `_`, `.` (not starting with a dot).
 fn plugin_name(name: &str) -> Option<&str> {
     let ok = !name.is_empty()
@@ -154,8 +173,8 @@ pub fn serve<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>
     };
     let not_found = || respond(StatusCode::NOT_FOUND, "text/plain", b"not found".to_vec());
 
-    let Ok(root) = plugins_dir(ctx.app_handle()) else { return not_found() };
-    let Some(path) = resolve(&root, request.uri().path()) else {
+    let (Ok(plugins), Ok(themes)) = (plugins_dir(ctx.app_handle()), themes_dir(ctx.app_handle())) else { return not_found() };
+    let Some(path) = resolve_in(&plugins, &themes, request.uri().path()) else {
         return respond(StatusCode::BAD_REQUEST, "text/plain", b"bad plugin path".to_vec());
     };
     match fs::read(&path) {
@@ -173,6 +192,21 @@ mod tests {
         let root = Path::new("/plugins");
         assert_eq!(resolve(root, "/notes/3/index.js"), Some(root.join("notes").join("index.js")));
         assert_eq!(resolve(root, "/notes/3/lib/a%20b.js"), Some(root.join("notes").join("lib").join("a b.js")));
+    }
+
+    #[test]
+    fn looks_in_themes_for_a_plugin_that_isnt_in_plugins() {
+        let base = std::env::temp_dir().join(format!("tinkr-resolve-{}", std::process::id()));
+        let (plugins, themes) = (base.join("plugins"), base.join("themes"));
+        for folder in [plugins.join("notes"), plugins.join("both"), themes.join("both"), themes.join("dawn")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let find = |url: &str| resolve_in(&plugins, &themes, url);
+        assert_eq!(find("/dawn/1/index.js"), Some(themes.join("dawn").join("index.js")));
+        assert_eq!(find("/notes/1/index.js"), Some(plugins.join("notes").join("index.js")));
+        assert_eq!(find("/both/1/index.js"), Some(plugins.join("both").join("index.js")));
+        assert_eq!(find("/../1/x.js"), None);
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]

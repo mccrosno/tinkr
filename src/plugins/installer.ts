@@ -14,6 +14,7 @@ import type { PluginManifest } from './api'
 import { permissionsOf } from './approval'
 import { refProblem, urlProblem, type Git, type InstalledFrom, type Version } from './git'
 import { isPluginName, type PluginLoader } from './loader'
+import { declaresOnlyThemes } from './themePlugins'
 
 export interface InstallFs {
   /** Names of everything in a folder. */
@@ -49,6 +50,8 @@ export interface InstallerParts {
   git: Git
   fs: InstallFs
   pluginsDir: string
+  /** Where theme plugins go; without it they go in the plugins folder. */
+  themesDir?: string
   /** Where clones are made; emptied before each install. On the same drive as the plugins. */
   stagingDir: string
   loader: Pick<PluginLoader, 'reload' | 'uninstall'>
@@ -88,8 +91,21 @@ export class PluginInstaller {
     }
   }
 
-  private dirOf(name: string) {
+  /** The folders a plugin can be in. */
+  private roots() {
+    const { pluginsDir, themesDir } = this.parts
+    return themesDir ? [pluginsDir, themesDir] : [pluginsDir]
+  }
+
+  /** The folder of an installed plugin (in the plugins folder if it's nowhere). */
+  private async dirOf(name: string) {
+    for (const root of this.roots()) if (await this.parts.fs.exists(joinPath(root, name))) return joinPath(root, name)
     return joinPath(this.parts.pluginsDir, name)
+  }
+
+  /** Is there a folder called this (give or take case) directly in `root`? */
+  private async has(root: string, matches: (name: string) => boolean) {
+    return (await this.parts.fs.exists(root)) && (await this.parts.fs.list(root)).some(matches)
   }
 
   /** Where an installed plugin came from; throws for a plugin that wasn't installed from git. */
@@ -113,7 +129,7 @@ export class PluginInstaller {
    */
   install(url: string, version = ''): Promise<string> {
     return this.alone(async () => {
-      const { git, fs, stagingDir, pluginsDir, loader } = this.parts
+      const { git, fs, stagingDir, pluginsDir, themesDir, loader } = this.parts
       url = url.trim()
       version = version.trim()
       const problem = urlProblem(url) ?? (version ? refProblem(version) : null)
@@ -133,10 +149,12 @@ export class PluginInstaller {
 
         const manifestPath = joinPath(staged, 'plugin.json')
         if (!(await fs.exists(manifestPath))) throw new Error("There's no plugin.json at the top of this repository, so it isn't a Tinkr plugin.")
-        const { name } = readManifest(await fs.readText(manifestPath))
+        const manifest = readManifest(await fs.readText(manifestPath))
+        const { name } = manifest
+        const target = themesDir && declaresOnlyThemes(manifest) ? themesDir : pluginsDir
         const taken = (other: string) => other.toLowerCase() === name.toLowerCase()
         if (usePlugins().plugins.some((p) => p.builtIn && taken(p.name))) throw new Error(`"${name}" is the name of a built-in plugin.`)
-        if ((await fs.list(pluginsDir)).some(taken)) {
+        if ((await Promise.all(this.roots().map((root) => this.has(root, taken)))).some(Boolean)) {
           throw new Error(`There's already a plugin called "${name}". Remove it, or rename its folder, before installing this one.`)
         }
 
@@ -144,10 +162,11 @@ export class PluginInstaller {
         settings.forgetPlugin(name)
         await this.remember(name, { url, ...found })
         try {
-          await fs.rename(staged, this.dirOf(name))
+          await fs.mkdir(target)
+          await fs.rename(staged, joinPath(target, name))
         } catch (e) {
           settings.forgetPlugin(name)
-          throw new Error(`Couldn't move the plugin into ${pluginsDir}: ${message(e)}`)
+          throw new Error(`Couldn't move the plugin into ${target}: ${message(e)}`)
         }
         // Not awaited: it asks the user, and the install itself is done.
         void loader.reload(name)
@@ -178,7 +197,7 @@ export class PluginInstaller {
       const problem = version ? refProblem(version) : null
       if (problem) throw new Error(problem)
       const source = this.sourceOf(name)
-      const repo = this.parts.git.repo(this.dirOf(name))
+      const repo = this.parts.git.repo(await this.dirOf(name))
       await this.refuseLocalChanges(repo)
       await repo.fetch()
       const to = version ? await repo.resolve(version) : await repo.resolve(source.ref, source.refType)
@@ -208,7 +227,7 @@ export class PluginInstaller {
   update(plan: Extract<UpdatePlan, { upToDate: false }>) {
     return this.alone(async () => {
       const source = this.sourceOf(plan.name)
-      const repo = this.parts.git.repo(this.dirOf(plan.name))
+      const repo = this.parts.git.repo(await this.dirOf(plan.name))
       await this.refuseLocalChanges(repo)
       if ((await repo.head()) !== plan.from) throw new Error('The plugin changed since you looked. Check for updates again.')
       await repo.checkout(plan.to.commit)
@@ -223,13 +242,14 @@ export class PluginInstaller {
    */
   uninstall(name: string) {
     return this.alone(async () => {
-      const { fs, pluginsDir } = this.parts
-      // Only ever a folder that's directly in the plugins folder, never a built-in.
+      // Only ever a folder that's directly in the plugins or themes folder, never a built-in.
       const builtIn = usePlugins().plugins.some((p) => p.builtIn && p.name === name)
-      if (builtIn || !isPluginName(name) || !(await fs.list(pluginsDir)).includes(name)) {
+      const found = isPluginName(name) && (await Promise.all(this.roots().map((root) => this.has(root, (n) => n === name)))).some(Boolean)
+      if (builtIn || !found) {
         throw new Error(`There's no plugin "${name}" in the plugins folder to delete.`)
       }
-      await this.parts.loader.uninstall(name, () => this.parts.fs.removeFolder(this.dirOf(name)))
+      const dir = await this.dirOf(name)
+      await this.parts.loader.uninstall(name, () => this.parts.fs.removeFolder(dir))
       const settings = useSettings()
       settings.forgetPlugin(name)
       await settings.flush()

@@ -8,8 +8,9 @@ import { joinPath } from '../workspace/fs'
 /** Open the folder of a plugin on disk. What goes wrong is logged to the Console. */
 export async function openPluginFolder(name: string, reveal: (path: string) => Promise<unknown> = revealItemInDir) {
   const plugins = usePlugins()
-  if (!plugins.dir) return
-  const folder = joinPath(plugins.dir, name)
+  // The record knows where it is (a theme's folder is under themes).
+  const folder = plugins.record(name)?.dir ?? (plugins.dir ? joinPath(plugins.dir, name) : null)
+  if (!folder) return
   try {
     // "Reveal" shows the folder around what it's given, with that item selected. So
     // reveal a file inside to open the plugin's own folder; failing that, the folder.

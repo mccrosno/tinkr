@@ -1,26 +1,30 @@
 <script setup lang="ts">
-// The Plugins panel: every plugin, built-in or on disk, with its state. Plugins on disk
+// The Plugins panel: every plugin, built-in or on disk, with its state (themes are in the
+// Appearance panel instead). Plugins on disk
 // can be turned on or off, reloaded, deleted, opened in the file manager, and (if
 // broken) handed to Claude to fix. New ones can be asked of Claude or installed from git; those can be updated.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
-import { pluginInstaller, pluginLoader } from '../plugins/boot'
+import { pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
 import { declaredDependencies } from '../plugins/dependencies'
-import { openPluginFolder } from '../plugins/folder'
-import { declaredSettings } from '../plugins/settingsSchema'
+import { pluginMenuItems } from '../plugins/menu'
+import { isThemePlugin } from '../plugins/themePlugins'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
-import { useSettings } from '../stores/settings'
-import { joinPath } from '../workspace/fs'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
+import PluginDelete from './PluginDelete.vue'
 import PluginFromGit from './PluginFromGit.vue'
 import PluginInstall from './PluginInstall.vue'
 
 const plugins = usePlugins()
 
-const onDisk = computed(() => plugins.plugins.filter((p) => !p.builtIn))
-const builtIn = computed(() => plugins.plugins.filter((p) => p.builtIn))
+const isTheme = (p: PluginRecord) => isThemePlugin(p, plugins.themes, plugins.panels.values())
+const onDisk = computed(() => plugins.plugins.filter((p) => !p.builtIn && !isTheme(p)))
+const hasThemePlugins = computed(() => plugins.plugins.some(isTheme))
+// The built-in "themes" plugin is left out too: what it adds is in Appearance.
+const builtIn = computed(() => plugins.plugins.filter((p) => p.builtIn && p.name !== 'themes'))
+const showAppearance = () => void plugins.executeCommand('view.appearance').catch(() => {}) // logged to the Console
 
 const STATE: Record<PluginRecord['state'], string> = {
   loading: 'Loading…',
@@ -45,17 +49,8 @@ const dependenciesOf = (p: PluginRecord, optional: boolean) =>
     .map((d) => (d.minVersion ? `${d.name} ${d.minVersion} or newer` : d.name))
     .join(', ')
 
-/** The plugins that can't run without this one, to say so before it's deleted. */
-const neededBy = (name: string) =>
-  onDisk.value
-    .filter((p) => declaredDependencies(p.manifest).dependencies.some((d) => d.name === name && !d.optional))
-    .map((p) => p.manifest.displayName ?? p.name)
-    .join(', ')
-
 /** The plugin whose "Delete" is waiting for a yes. */
 const asking = ref<string | null>(null)
-const deleting = ref(false)
-const deleteError = ref('')
 
 // Search and filter. "On" means switched on, even if it has an error or is waiting.
 const search = ref('')
@@ -83,41 +78,10 @@ function toggleMenu(name: string, event: MouseEvent) {
   menu.value = menu.value?.name === name ? null : { name, x: r.left, y: r.bottom + 4, anchor }
 }
 
-const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
-
 const menuItems = computed<MenuItem[]>(() => {
   const p = onDisk.value.find((x) => x.name === menu.value?.name)
-  if (!p) return []
-  const items: MenuItem[] = []
-  if (declaredSettings(p.manifest).settings.length) items.push({ label: 'Settings', action: 'settings', run: () => showSettings(p.name) })
-  items.push(
-    { label: 'Reload', action: 'reload', disabled: p.state === 'disabled' || p.state === 'paused' || p.state === 'loading', run: () => void pluginLoader()?.reload(p.name) },
-    { label: 'Open folder', action: 'open-folder', title: plugins.dir ? joinPath(plugins.dir, p.name) : undefined, run: () => void openPluginFolder(p.name) },
-    { label: 'Delete…', action: 'remove', separator: true, danger: true, disabled: p.state === 'loading' || deleting.value, run: () => ask(p.name) },
-  )
-  return items
+  return p ? pluginMenuItems(p, () => (asking.value = asking.value === p.name ? null : p.name)) : []
 })
-
-function ask(name: string) {
-  asking.value = asking.value === name ? null : name
-  deleteError.value = ''
-}
-
-async function remove(name: string) {
-  const installer = pluginInstaller()
-  if (!installer || deleting.value) return
-  deleting.value = true
-  deleteError.value = ''
-  try {
-    await installer.uninstall(name)
-    asking.value = null
-  } catch (e) {
-    deleteError.value = e instanceof Error ? e.message : String(e)
-    plugins.addLog(name, 'warn', `deleting failed: ${deleteError.value}`)
-  } finally {
-    deleting.value = false
-  }
-}
 
 function openPluginsFolder() {
   const dir = plugins.dir
@@ -129,7 +93,9 @@ function openPluginsFolder() {
   <section class="plugins" data-testid="plugins-panel">
     <header class="bar">
       <input v-model="search" class="tk-input search" type="search" placeholder="Search plugins" aria-label="Search plugins" />
-      <button v-for="f in FILTERS" :key="f.value" type="button" class="tk-chip" :aria-pressed="filter === f.value" @click="filter = f.value">{{ f.label }} {{ onDisk.filter(f.has).length }}</button>
+      <span class="filters">
+        <button v-for="f in FILTERS" :key="f.value" type="button" class="tk-chip" :aria-pressed="filter === f.value" @click="filter = f.value">{{ f.label }} {{ onDisk.filter(f.has).length }}</button>
+      </span>
       <span class="spacer" />
       <button class="tk-button" :title="`Plugins live in ${plugins.dir ?? '~/.config/tinkr/plugins'} and reload when their files change.`" @click="openPluginsFolder">Plugins folder</button>
       <button class="tk-button" data-action="install-git" :aria-expanded="showInstallForm" @click="showInstallForm = !showInstallForm">Install from Git</button>
@@ -139,6 +105,7 @@ function openPluginsFolder() {
       <div v-if="showInstallForm" class="install-section">
         <PluginInstall />
       </div>
+      <p v-if="hasThemePlugins" class="elsewhere">Themes are in <button type="button" class="link" data-action="show-appearance" @click="showAppearance">Appearance</button>.</p>
       <div v-if="!onDisk.length" class="tk-empty">
         <strong>No plugins yet</strong>
         <span>Ask Claude to write one, or install from git above.</span>
@@ -187,18 +154,7 @@ function openPluginsFolder() {
             <pre>{{ p.error }}</pre>
             <button class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
           </div>
-          <div v-if="asking === p.name" class="confirm">
-            <p>
-              Delete this plugin? Its folder and settings are removed, and this can't be undone.
-              {{ useSettings().source(p.name) ? 'Changes made to it on this computer are lost.' : 'This may be the only copy.' }}
-              <template v-if="neededBy(p.name)">These plugins need it and will stop: {{ neededBy(p.name) }}.</template>
-            </p>
-            <div class="actions">
-              <button class="tk-button primary" :disabled="deleting" data-action="confirm-remove" @click="remove(p.name)">{{ deleting ? 'Deleting…' : 'Delete it' }}</button>
-              <button class="tk-button" :disabled="deleting" @click="asking = null">Cancel</button>
-            </div>
-            <p v-if="deleteError" class="failed" role="alert">{{ deleteError }}</p>
-          </div>
+          <PluginDelete v-if="asking === p.name" :name="p.name" @close="asking = null" />
           <PluginFromGit :name="p.name" />
         </li>
       </ul>
@@ -226,6 +182,9 @@ function openPluginsFolder() {
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--tk-border); }
 .search { flex: 1 1 160px; min-width: 0; }
 .spacer { flex: 1; }
+.filters { display: flex; gap: 8px; }
+.elsewhere { margin: 0 0 8px; color: var(--tk-text-muted); font-size: 12px; }
+.link { padding: 0; border: 0; background: none; font: inherit; color: var(--tk-accent); cursor: pointer; }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
 .install-section { margin-bottom: 12px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -245,10 +204,6 @@ function openPluginsFolder() {
 .tasks .label { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
 .error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
-.confirm { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }
-.confirm p { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.failed { color: var(--tk-danger); font-size: 12px; }
 .builtin-section { margin-top: 16px; }
 .builtin-section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 0 0 6px; }
 .builtin { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

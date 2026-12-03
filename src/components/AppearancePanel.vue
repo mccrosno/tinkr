@@ -1,22 +1,34 @@
 <script setup lang="ts">
-// The Appearance panel: pick a theme (from Tinkr and from plugins), and turn effects
-// (blur) down. Each card previews the theme's colors and picture without applying it.
+// The Appearance panel: pick one theme (from Tinkr, from your files or from a plugin),
+// and turn effects (blur) down. Each card previews the theme's colors and picture without
+// applying it. Theme plugins are managed here too, from the ··· on their cards, as the
+// Plugins panel leaves them out.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import tokensCss from '../styles/tokens.css?raw'
+import { pluginLoader } from '../plugins/boot'
+import { askClaudeToFix } from '../plugins/chatRequests'
+import { pluginMenuItems } from '../plugins/menu'
+import { declaredSettings } from '../plugins/settingsSchema'
+import { isThemePlugin } from '../plugins/themePlugins'
 import { useAppearance } from '../stores/appearance'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
+import { usePlugins, type PluginRecord } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { ResolvedTheme } from '../theme/apply'
 import { USER_PREFIX, baseTokens, copyTheme } from '../theme/userThemes'
 import { joinPath } from '../workspace/fs'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
+import PluginDelete from './PluginDelete.vue'
+import PluginFromGit from './PluginFromGit.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
 const settings = useSettings()
 const editor = useEditor()
 const layout = useLayout()
+const plugins = usePlugins()
 const copying = ref(false)
 const problem = ref('')
 
@@ -87,6 +99,64 @@ const source = (t: ResolvedTheme) => {
   return t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`
 }
 
+// --- Theme plugins ---------------------------------------------------------------
+
+const themePlugins = computed(() => plugins.plugins.filter((p) => isThemePlugin(p, plugins.themes, plugins.panels.values())))
+
+/**
+ * One card for each theme, and one for each theme plugin that has none to show because it
+ * isn't loaded (off, waiting for an OK, or broken).
+ */
+const cards = computed(() => [
+  ...appearance.themes.map((t) => ({ key: t.id, theme: t as ResolvedTheme | null, plugin: themePlugins.value.find((p) => p.name === t.plugin) })),
+  ...themePlugins.value
+    .filter((p) => !appearance.themes.some((t) => t.plugin === p.name))
+    .map((p) => ({ key: `plugin:${p.name}`, theme: null as ResolvedTheme | null, plugin: p as PluginRecord | undefined })),
+])
+
+const UNLOADED: Record<PluginRecord['state'], string> = {
+  loading: 'Loading…',
+  active: 'No theme to show',
+  error: "Couldn't load",
+  disabled: 'Pick to load it',
+  'awaiting-approval': 'Waiting for your OK',
+  paused: 'Off (safe mode)',
+  blocked: 'Waiting for a plugin',
+}
+
+const titleOf = (p: PluginRecord) => p.manifest.displayName ?? p.name
+
+/** Picking a theme whose plugin isn't loaded loads it (asking first if need be), then picks it. */
+async function pick(card: { theme: ResolvedTheme | null; plugin?: PluginRecord }) {
+  if (card.theme) return appearance.select(card.theme.id)
+  const name = card.plugin?.name
+  if (!name) return
+  await pluginLoader()?.turnOn(name)
+  const added = appearance.themes.find((t) => t.plugin === name)
+  if (added) appearance.select(added.id)
+}
+
+const broken = computed(() => themePlugins.value.filter((p) => p.state === 'error' || p.state === 'blocked'))
+/** The plugin of the theme in use, if it's from one: for its settings and git updates. */
+const current = computed(() => themePlugins.value.find((p) => p.name === appearance.theme.plugin))
+const currentSettings = computed(() => (current.value && declaredSettings(current.value.manifest).settings.length ? current.value : null))
+const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
+
+/** The theme plugin whose ··· menu is open, and where. */
+const menu = ref<{ key: string; name: string; x: number; y: number; anchor: HTMLElement } | null>(null)
+const deletingName = ref<string | null>(null)
+
+function toggleMenu(key: string, name: string, event: MouseEvent) {
+  const anchor = event.currentTarget as HTMLElement
+  const r = anchor.getBoundingClientRect()
+  menu.value = menu.value?.key === key ? null : { key, name, x: r.left, y: r.bottom + 4, anchor }
+}
+
+const menuItems = computed<MenuItem[]>(() => {
+  const p = themePlugins.value.find((x) => x.name === menu.value?.name)
+  return p ? pluginMenuItems(p, () => (deletingName.value = p.name)) : []
+})
+
 const probe = computed(() => settings.appValue<{ p95: number } | null>('appearance.blurProbe', null))
 const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.background && appearance.theme.translucency > 0)
 </script>
@@ -96,24 +166,46 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
     <div class="scroll">
       <h2>Theme</h2>
       <ul class="themes" role="radiogroup" aria-label="Theme">
-        <li v-for="t in appearance.themes" :key="t.id">
+        <li v-for="c in cards" :key="c.key" :data-plugin="c.plugin?.name">
           <button
             class="card"
             role="radio"
-            :aria-checked="t.id === appearance.theme.id"
-            :data-theme="t.id"
-            :title="source(t)"
-            @click="appearance.select(t.id)"
+            :aria-checked="c.theme?.id === appearance.theme.id"
+            :data-theme="c.theme?.id"
+            :title="c.theme ? source(c.theme) : c.plugin?.manifest.description"
+            :disabled="!c.theme && c.plugin?.state === 'loading'"
+            @click="pick(c)"
           >
-            <span class="swatch" :style="preview(t).card">
-              <span class="mini-panel" :style="[preview(t).panel, preview(t).sidePanel, { width: preview(t).side }]" />
-              <span class="mini-panel main" :style="preview(t).panel"><span class="mini-accent" :style="preview(t).accent" /></span>
+            <span v-if="c.theme" class="swatch" :style="preview(c.theme).card">
+              <span class="mini-panel" :style="[preview(c.theme).panel, preview(c.theme).sidePanel, { width: preview(c.theme).side }]" />
+              <span class="mini-panel main" :style="preview(c.theme).panel"><span class="mini-accent" :style="preview(c.theme).accent" /></span>
             </span>
-            <span class="name">{{ t.name }}</span>
-            <span class="kind">{{ t.kind ? (t.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ t.background ? ' · picture' : '' }}{{ t.backdrop ? ' · see-through' : '' }}{{ t.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}</span>
+            <span v-else class="swatch unloaded">No preview yet</span>
+            <span class="name">{{ c.theme ? c.theme.name : titleOf(c.plugin!) }}</span>
+            <span v-if="c.theme" class="kind">{{ c.theme.kind ? (c.theme.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ c.theme.background ? ' · picture' : '' }}{{ c.theme.backdrop ? ' · see-through' : '' }}{{ c.theme.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}</span>
+            <span v-else class="kind">{{ UNLOADED[c.plugin!.state] }}</span>
           </button>
+          <button
+            v-if="c.plugin"
+            type="button"
+            class="tk-icon-button more"
+            data-action="menu"
+            aria-haspopup="menu"
+            :aria-expanded="menu?.key === c.key"
+            :aria-label="`More for ${titleOf(c.plugin)}`"
+            title="More"
+            @click="toggleMenu(c.key, c.plugin.name, $event)"
+          >···</button>
         </li>
       </ul>
+
+      <div v-for="p in broken" :key="p.name" class="broken" role="alert">
+        <span>{{ titleOf(p) }}: {{ p.state === 'blocked' ? `not running, it ${p.error}.` : p.error }}</span>
+        <button v-if="p.state === 'error'" type="button" class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
+      </div>
+      <button v-if="currentSettings" type="button" class="tk-button current-settings" data-action="theme-settings" @click="showSettings(currentSettings.name)">{{ titleOf(currentSettings) }} settings</button>
+      <PluginDelete v-if="deletingName" :key="deletingName" :name="deletingName" @close="deletingName = null" />
+      <PluginFromGit v-if="current" :key="current.name" :name="current.name" />
 
       <h2>See-through</h2>
       <TransparencySettings />
@@ -147,6 +239,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 
       <p class="hint">Plugins can add themes too: a JSON file with colors and a picture is enough. See the README.</p>
     </div>
+    <ContextMenu v-if="menu && menuItems.length" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
   </section>
 </template>
 
@@ -161,7 +254,12 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .mini-panel { flex: none; }
 .mini-panel.main { position: relative; flex: 1; }
 .mini-accent { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 8px; }
+.themes li { position: relative; }
+.more { position: absolute; top: 10px; right: 10px; background: var(--tk-popup); }
+.swatch.unloaded { align-items: center; justify-content: center; border-style: dashed; color: var(--tk-text-muted); font-size: 12px; }
+.broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
 .name { font-weight: 600; }
+.current-settings { margin-top: 10px; }
 .kind { color: var(--tk-text-muted); font-size: 12px; }
 .option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .option input { margin-top: 3px; accent-color: var(--tk-accent); }

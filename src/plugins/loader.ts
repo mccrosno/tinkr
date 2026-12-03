@@ -40,7 +40,11 @@ export interface BuiltInPlugin {
 export interface PluginSource {
   /** Absolute path of the plugins folder. */
   dir: string
-  /** Folder names inside it. */
+  /** The themes folder, whose subfolders are plugins too (loose files there aren't). */
+  themesDir?: string
+  /** The folder of a plugin, if it can be somewhere other than `dir`. */
+  locate?(name: string): Promise<string>
+  /** The names of the plugins' folders. */
   list(): Promise<string[]>
   /** plugin.json, parsed (throws if missing or invalid). */
   manifest(name: string): Promise<PluginManifest>
@@ -216,15 +220,16 @@ export class PluginLoader {
     this.pending.clear()
   }
 
-  private pluginDir(name: string) {
+  private async pluginDir(name: string) {
+    if (this.source!.locate) return this.source!.locate(name)
     const dir = this.source!.dir
     return dir + (dir.includes('\\') ? '\\' : '/') + name
   }
 
   /** Read a plugin's manifest and load it, or wait for approval / stay disabled. */
   private async discover(name: string) {
-    const dir = this.pluginDir(name)
     if (!isPluginName(name)) return // not a plugin folder (e.g. ".git", "my plugin")
+    const dir = await this.pluginDir(name)
     let manifest: PluginManifest
     try {
       manifest = await this.source!.manifest(name)
@@ -313,7 +318,7 @@ export class PluginLoader {
       if (!running && this.loaded.get(dep.name)?.ready) this.registry.addLog(name, 'warn', `running without ${this.unmet(dep)}`)
     }
     const fileUrl = (p: string) => source.fileUrl(name, p, version)
-    const handle = createApi({ name, manifest, dir: this.pluginDir(name), builtIn: false, fileUrl, dependency: (dep) => this.dependencyOf(name, used, dep) })
+    const handle = createApi({ name, manifest, dir: this.registry.record(name)!.dir, builtIn: false, fileUrl, dependency: (dep) => this.dependencyOf(name, used, dep) })
     const entry: Loaded = { handle, module: null, version, ready: false, exports: undefined, used, fileUrl }
     try {
       // Register in `loaded` first, so whatever a failing plugin registered is still undone.
@@ -611,11 +616,16 @@ export class PluginLoader {
   /** Changed paths under the plugins folder: reload (or load, or unload) each plugin they belong to. */
   private onDiskChange(paths: string[]) {
     for (const l of this.fileListeners) l(paths)
-    const root = this.source!.dir.replace(/[\\/]+$/, '')
+    const trim = (dir: string) => dir.replace(/[\\/]+$/, '')
+    const plugins = trim(this.source!.dir)
+    const themes = this.source!.themesDir && trim(this.source!.themesDir)
     for (const p of paths) {
-      if (p.length <= root.length || p.slice(0, root.length).toLowerCase() !== root.toLowerCase()) continue
+      const root = [plugins, themes].find((r) => r && p.length > r.length && p.slice(0, r.length).toLowerCase() === r.toLowerCase() && /[\\/]/.test(p[r.length]))
+      if (!root) continue
       const [name, ...inside] = p.slice(root.length + 1).split(/[\\/]/)
       if (!name || !isPluginName(name)) continue
+      // Loose theme files and pictures in the themes folder aren't plugins (userThemes.ts reads them).
+      if (root === themes && !inside.length && !this.registry.record(name)) continue
       // Git's own files (an update fetches into them) aren't the plugin's code, and neither is
       // what background tasks save: reloading for that would restart the plugin it's about.
       if (inside[0] === '.git' || inside[0] === '.tinkr') continue

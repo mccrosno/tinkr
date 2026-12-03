@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import { attachmentBlock, messageContent } from '../src/attachments'
-import { chatTitle, sameFolder, toHistory } from '../src/history'
+import { beforeCompaction, chatTitle, sameFolder, toHistory } from '../src/history'
 
 /** A transcript entry shaped like the ones `getSessionMessages` returns (see SPEC "Milestone 5 notes"). */
 const entry = (type: 'user' | 'assistant', content: unknown, parent: string | null = null): SessionMessage => ({
@@ -29,6 +29,38 @@ describe('chatTitle', () => {
   })
   test('nothing to go on', () => {
     expect(chatTitle({ summary: '' })).toBe('Untitled chat')
+  })
+})
+
+describe('compacted chats', () => {
+  const id = '00000000-0000-4000-8000-000000000000'
+  const line = (n: number, type: string, parent: number | null, extra: object = {}) => ({
+    type,
+    uuid: `00000000-0000-4000-8000-00000000000${n}`,
+    parentUuid: parent === null ? null : `00000000-0000-4000-8000-00000000000${parent}`,
+    sessionId: id,
+    timestamp: `2026-01-01T00:00:0${n}.000Z`,
+    isSidechain: false,
+    ...extra,
+  })
+  const said = (n: number, type: 'user' | 'assistant', text: string, parent: number | null, extra: object = {}) =>
+    line(n, type, parent, { message: { role: type, content: [{ type: 'text', text }] }, ...extra })
+
+  test('keeps what was said before the compaction, and leaves the summary out', async () => {
+    const entries = [
+      said(1, 'user', 'first question', null),
+      said(2, 'assistant', 'first answer', 1),
+      line(3, 'system', null, { subtype: 'compact_boundary', content: 'Conversation compacted' }),
+      said(4, 'user', 'This session is being continued', 3, { isCompactSummary: true }),
+      said(5, 'user', 'second question', 4),
+      said(6, 'assistant', 'second answer', 5),
+    ]
+    const messages = await beforeCompaction(id, entries)
+    expect(toHistory(messages!).map((i) => ('text' in i ? i.text : i.kind))).toEqual(['first question', 'first answer', 'second question', 'second answer'])
+  })
+
+  test('a chat never compacted is left to the SDK', async () => {
+    expect(await beforeCompaction(id, [said(1, 'user', 'hi', null)])).toBeNull()
   })
 })
 

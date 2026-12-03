@@ -29,8 +29,11 @@ const renaming = ref<string | null>(null)
 const renameText = ref('')
 const renameInput = ref<HTMLInputElement[]>()
 
-/** This folder's chats, plus the ones still running in other folders (so they aren't lost from sight). */
-const everything = computed(() => [...chat.chats, ...chat.liveElsewhere.filter((e) => !chat.chats.some((c) => c.sessionId === e.sessionId))])
+/**
+ * The listed chats, plus any open ones the list doesn't have: a new chat not saved yet, or
+ * one running in another folder. They go first, being the most recent.
+ */
+const everything = computed(() => [...chat.liveChats.filter((e) => !chat.chats.some((c) => c.sessionId === e.sessionId)), ...chat.chats])
 const showsFolder = (c: ChatSummary) => chat.allFolders || !chat.isHere(c.folder)
 const shown = computed(() => {
   const q = filter.value.trim().toLowerCase()

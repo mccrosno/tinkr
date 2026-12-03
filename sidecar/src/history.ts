@@ -3,10 +3,12 @@
 // chat shows. The conversion is pure (it takes the SDK's messages as input), so it's
 // unit-tested without running Claude.
 
-import { deleteSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import { deleteSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import type { AttachmentPreview, ChatSummary, HistoryItem } from '../../shared/protocol'
 import { defaultArtifactsDir, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
-import { resolve } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describeTool } from './tools'
 
 /** Longest title shown in the list; longer first prompts are cut. */
@@ -106,6 +108,8 @@ export function toHistory(messages: SessionMessage[], cwd?: string, cards: Store
 
   for (const m of messages) {
     if (m.parent_tool_use_id !== null) continue // a sub-agent's work
+    // The summary Claude Code writes for itself when it compacts a chat.
+    if ((m as { isCompactSummary?: boolean }).isCompactSummary) continue
     // Claude Code's own filler ("No response requested.") after an interrupted turn.
     if ((m.message as { model?: unknown } | null)?.model === '<synthetic>') continue
     const blocks = blocksOf(m.message)
@@ -177,8 +181,55 @@ export async function listChats(dir: string | null, home: string): Promise<ChatS
     .map((s) => toSummary(s, folderOf(s)))
 }
 
+/**
+ * Every message of a chat that has been compacted, or null if it never was.
+ *
+ * Compacting replaces what Claude remembers with a summary, and `getSessionMessages`
+ * returns only that: the summary and what came after. The earlier messages are still in
+ * the file, and the chat on screen should keep showing them. So the SDK is handed the
+ * transcript cut off at each compaction in turn (through `sessionStore`), which gives one
+ * part of the chat each time, with its own rules for what belongs in it.
+ */
+export async function beforeCompaction(sessionId: string, entries: SessionStoreEntry[]): Promise<SessionMessage[] | null> {
+  const cuts = entries.flatMap((e, i) => (e.type === 'system' && e.subtype === 'compact_boundary' && !e.isSidechain ? [i] : []))
+  if (!cuts.length) return null
+  const all = new Map<string, SessionMessage>()
+  for (const end of [...cuts, entries.length]) {
+    const part = entries.slice(0, end)
+    const sessionStore = { append: async () => {}, load: async () => part }
+    // A compaction can keep its last few messages, so parts may overlap: first one wins.
+    for (const m of await getSessionMessages(sessionId, { sessionStore })) if (!all.has(m.uuid)) all.set(m.uuid, m)
+  }
+  return [...all.values()]
+}
+
+/** A chat's transcript file, parsed; null if it can't be found. */
+async function readTranscript(sessionId: string): Promise<SessionStoreEntry[] | null> {
+  if (!/^[\w-]+$/.test(sessionId)) return null // it becomes a file name
+  const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')
+  for (const folder of await readdir(projects).catch(() => [])) {
+    const text = await readFile(join(projects, folder, `${sessionId}.jsonl`), 'utf8').catch(() => null)
+    if (text === null) continue
+    return text.split('\n').flatMap((line) => {
+      try {
+        return line.trim() ? [JSON.parse(line) as SessionStoreEntry] : []
+      } catch {
+        return [] // a line cut off when the app or the CLI was killed
+      }
+    })
+  }
+  return null
+}
+
+async function chatMessages(sessionId: string, dir: string) {
+  const entries = await readTranscript(sessionId)
+  // If reading it all fails, what the SDK gives by itself is better than nothing.
+  const full = entries && (await beforeCompaction(sessionId, entries).catch(() => null))
+  return full ?? getSessionMessages(sessionId, { dir })
+}
+
 export async function loadChat(sessionId: string, dir: string, project?: string, artifactsDir: string = defaultArtifactsDir()): Promise<HistoryItem[]> {
-  const [messages, cards] = await Promise.all([getSessionMessages(sessionId, { dir }), readArtifacts(artifactsDir, sessionId)])
+  const [messages, cards] = await Promise.all([chatMessages(sessionId, dir), readArtifacts(artifactsDir, sessionId)])
   return toHistory(messages, project, cards)
 }
 

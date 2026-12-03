@@ -270,7 +270,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
         </span>
       </label>
 
-      <p class="hint">Plugins can add themes too: a JSON file with colors and a picture is enough. See the README.</p>
+      <p class="hint">Plugins can add themes too: a JSON file with colors and a picture is enough. See docs/plugins.md in Tinkr's repository.</p>
     </div>
     <ContextMenu v-if="menu && menuItems.length" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
   </section>

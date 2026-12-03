@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import { attachmentBlock, messageContent } from '../src/attachments'
-import { beforeCompaction, chatTitle, sameFolder, toHistory } from '../src/history'
+import { beforeCompaction, branchPoint, chatTitle, sameFolder, toHistory } from '../src/history'
 
 /** A transcript entry shaped like the ones `getSessionMessages` returns (see SPEC "Milestone 5 notes"). */
 const entry = (type: 'user' | 'assistant', content: unknown, parent: string | null = null): SessionMessage => ({
@@ -80,7 +80,7 @@ describe('toHistory', () => {
       '/proj',
     )
     expect(items).toEqual([
-      { kind: 'user', text: 'Read the note', attachments: [] },
+      { kind: 'user', text: 'Read the note', attachments: [], messageId: expect.any(String) },
       { kind: 'tool', toolUseId: 't1', name: 'Read', summary: 'note.txt', isError: false },
       { kind: 'tool', toolUseId: 't2', name: 'Bash', summary: 'npm test', isError: true },
       { kind: 'assistant', text: 'It says hi.\n\nTests fail.' },
@@ -96,7 +96,7 @@ describe('toHistory', () => {
       entry('assistant', [{ type: 'text', text: 'Here.' }]),
     ])
     expect(items).toEqual([
-      { kind: 'user', text: 'Hello?', attachments: [] },
+      { kind: 'user', text: 'Hello?', attachments: [], messageId: expect.any(String) },
       { kind: 'assistant', text: 'Here.' },
     ])
   })
@@ -112,9 +112,10 @@ describe('toHistory', () => {
       ]),
     ])
     expect(items).toEqual([
-      { kind: 'user', text: 'plain', attachments: [] },
+      { kind: 'user', text: 'plain', attachments: [], messageId: expect.any(String) },
       {
         kind: 'user',
+        messageId: expect.any(String),
         text: 'What are these?',
         attachments: [
           { name: 'image-1.png', mediaType: 'image/png', data: 'AAA' },
@@ -134,7 +135,7 @@ describe('toHistory', () => {
       entry('user', [{ type: 'text', text: '[Request interrupted by user]' }]),
     ])
     expect(items).toEqual([
-      { kind: 'user', text: 'real question', attachments: [] },
+      { kind: 'user', text: 'real question', attachments: [], messageId: expect.any(String) },
       { kind: 'tool', toolUseId: 't1', name: 'Task', summary: 'look around', isError: false },
     ])
   })
@@ -173,5 +174,25 @@ describe('sameFolder', () => {
   test('elsewhere: case matters', () => {
     expect(sameFolder('/home/me', '/home/me/', false)).toBe(true)
     expect(sameFolder('/home/me', '/home/Me', false)).toBe(false)
+  })
+})
+
+describe('branchPoint', () => {
+  const entries = [
+    { type: 'user', uuid: 'u1', parentUuid: null },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read' }] } },
+    { type: 'user', uuid: 'u2', parentUuid: 'a1' },
+    { type: 'assistant', uuid: 'a2', parentUuid: 'u2', message: { content: [{ type: 'tool_use', id: 't2', name: 'Read' }] } },
+  ]
+
+  test("finds what a message followed, and the tool calls from it on", () => {
+    expect(branchPoint(entries, 'u2')).toEqual({ before: 'a1', compactedSince: false, laterTools: new Set(['t2']) })
+    expect(branchPoint(entries, 'u1')?.before).toBeNull()
+    expect(branchPoint(entries, 'nope')).toBeNull()
+  })
+
+  test('notices a compaction after the message', () => {
+    const compacted = [...entries, { type: 'system', subtype: 'compact_boundary', uuid: 'c', parentUuid: null }]
+    expect(branchPoint(compacted, 'u2')?.compactedSince).toBe(true)
   })
 })

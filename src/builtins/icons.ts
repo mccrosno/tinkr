@@ -29,6 +29,9 @@ export const UI_ICONS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   copy: 'M10 9h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5 15a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  fork: 'M7 8v8M7 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM7 20a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8c0 5-10 3-10 8',
+  rewind: 'M9 5L4 10l5 5M4 10h10a6 6 0 0 1 0 12h-2',
+  close: 'M6 6l12 12M18 6L6 18',
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
 } as const

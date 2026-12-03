@@ -78,6 +78,31 @@ export function carryArtifacts(dir: string, from: string, to: string): Promise<v
   })
 }
 
+const keptWithout = (all: StoredArtifact[], tools: Set<string>) => all.filter((e) => e.after === null || !tools.has(e.after))
+
+/** Give a forked chat the cards of the part it shares: all but those of `leftOut` tool calls. */
+export function copyArtifacts(dir: string, from: string, to: string, leftOut: Set<string>): Promise<void> {
+  const target = fileOf(dir, to)
+  if (!target) return Promise.resolve()
+  return inOrder(target, async () => {
+    const kept = keptWithout(await readArtifacts(dir, from), leftOut)
+    if (!kept.length) return
+    await mkdir(dir, { recursive: true })
+    await writeFile(target, JSON.stringify(kept))
+  })
+}
+
+/** Forget the cards of `tools`' calls (the chat was rewound past them). */
+export function dropArtifacts(dir: string, sessionId: string, tools: Set<string>): Promise<void> {
+  const file = fileOf(dir, sessionId)
+  if (!file) return Promise.resolve()
+  return inOrder(file, async () => {
+    const all = await readArtifacts(dir, sessionId)
+    const kept = keptWithout(all, tools)
+    if (kept.length !== all.length) await writeFile(file, JSON.stringify(kept))
+  })
+}
+
 /** Forget a chat's cards (the chat was deleted). */
 export async function removeArtifacts(dir: string, sessionId: string): Promise<void> {
   const file = fileOf(dir, sessionId)

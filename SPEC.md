@@ -667,6 +667,18 @@ Built after Milestone 11 (no protocol or Rust change; one new capability, `fs:al
 - **Checked** with unit tests (preferences, reloading, layouts file, the move, shortcuts, theme files), and by driving the UI served by Vite in headless Edge with Tauri's calls faked: the panel, recording and conflicts, the new keys in the app, editor and terminal, reloading, copying and editing a theme, and a narrow panel. On Windows the real app started with the new code and moved the old choices out of `localStorage`.
 - **Not checked** in the real app: the panel and shortcuts by hand, editing `settings.json` and theme files there (the real file watcher and file permissions), `e2e/layout.e2e.ts` (changed to use `layouts.json`), whether a layout change made just before closing is saved, and Linux and macOS.
 
+## Forking, rewinding and icon buttons notes (added 2026-12-03)
+
+- Hovering one of the user's messages shows Copy, Fork and Rewind. Both branch actions go back to just **before** that message and put it back in the message box. Fork does it in a copy (`forkSession`, "(fork)" in the title); rewind does it to the same chat.
+- Rewind changes nothing on disk until the next message, which is sent with `resumeSessionAt` (`send.resumeAt`). Until then the chat is kept in memory; after an app restart it shows in full again.
+- Neither restores files. Claude Code's file checkpointing (`enableFileCheckpointing`, `rewindFiles`) isn't used.
+- The app gives each message a UUID (`send.messageId`), which the transcript keeps. `branchChat` looks up its parent entry (protocol 16). A message added to a running turn has no id until the chat is loaded again.
+- Rewinding past a compaction is refused (fork instead): `loadChat` rebuilds compacted chats from every compaction in the file, so the dropped part would come back.
+- Going back to a chat's first message starts a new chat; the old one stays in history.
+- Images come back to the box with a rewind or fork; other files of a reopened or sent message have to be attached again.
+- Queued messages' "Send now", "Edit", "Remove" and "Clear" are icon buttons with tooltips.
+- Checked with unit tests, the typecheck and `bun sidecar/scripts/branch-smoke.ts`; not tried in the running app.
+
 ## Milestone 10 notes
 Claude writes plugins. Checked without sending a prompt (SDK 0.3.331, CLI 2.1.332): a skill in `<folder>/.claude/skills` is offered when the folder is passed as `additionalDirectories`, and not otherwise; an in-process MCP server's tools connect.
 

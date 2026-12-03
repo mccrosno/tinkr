@@ -1,6 +1,6 @@
 // Runs Claude Agent SDK turns and reports them as protocol events.
 
-import { randomUUID } from 'node:crypto'
+import { randomUUID, type UUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -13,6 +13,7 @@ import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { carryArtifacts, saveArtifact } from './artifactStore'
+import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
 
@@ -123,6 +124,10 @@ export interface TurnInput {
   mode?: ChatMode
   /** The user lets auto mode change plugin files without asking. */
   autoPluginEdits?: boolean
+  /** The app's UUID for the message, stored with it in the transcript. */
+  messageId?: string
+  /** Resume the chat from this entry, dropping what came after (a rewind). */
+  resumeAt?: string
 }
 
 /** The user's reply to a permission request. 'cancelled' = there won't be one. */
@@ -178,7 +183,7 @@ export class Agent {
   ) {}
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, messageId, resumeAt } = input
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
@@ -222,7 +227,8 @@ export class Agent {
     // images, and how more messages can follow while the turn runs). The stream stays open
     // until the turn ends: the CLI reads permission answers over the same connection, so
     // closing it early could cut them off.
-    messages.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
+    messages.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...(messageId ? { uuid: messageId as UUID } : {}) })
+    if (resumeSessionId && resumeAt && this.artifactsDir) await dropRewoundCards(resumeSessionId, resumeAt, this.artifactsDir).catch(() => {})
 
     const abortController = new AbortController()
     let aborted = false
@@ -240,7 +246,7 @@ export class Agent {
         // "default" is Claude Code's own default; leaving the option out means the same.
         ...(model && model !== 'default' ? { model } : {}),
         ...(effort ? { effort } : {}),
-        ...(resumeSessionId ? { resume: resumeSessionId } : {}),
+        ...(resumeSessionId ? { resume: resumeSessionId, ...(resumeAt ? { resumeSessionAt: resumeAt } : {}) } : {}),
       },
     })
     steering.attach(q)

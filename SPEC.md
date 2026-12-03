@@ -264,8 +264,16 @@ The author wanted Claude to resize, open and close panels. Like the settings too
 - Not included: resetting a layout, and saving or deleting presets, because there's no undo for what they throw away.
 
 ## Closing the window and pictures in replies (added 2026-12-03)
-- **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: reloading the page, and quitting on macOS with Cmd+Q, which doesn't ask the window.
+- **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.
 - **Pictures in replies and plan cards** are drawn only when embedded as `data:`. Any other becomes a link showing its address (`src/chat/images.ts`), because drawing it would fetch it, and a reply steered by something Claude read could put data in the address. The window still has no content security policy.
+
+## The chat's folder at startup (fixed 2026-12-03)
+The chat learned the open folder from a watcher in the `core` plugin, which hears only changes. When the last folder was reopened before plugins had loaded (seen in a release build), the window showed the project while the chat had no folder: Claude ran in the home folder, the chat was filed under no folder, and "This folder" listed the wrong chats. `keepChatInFolder` (`src/app/workspace.ts`) is now wired in `main.ts` before the folder is reopened, and applies the folder that's already open. Anything else that follows the folder from a plugin has to read the current one first, not only watch it.
+
+## Links, drops and reload keys (added 2026-12-03)
+- **Links in replies** (`src/chat/links.ts`): only addresses written in full become links by themselves, because names like `README.md` and `main.rs` are also domain names. A link to a file in the open folder (relative or absolute, with `:12` or `#L12` for a line) opens it in the editor. A file outside the folder isn't opened, and the user is told. Web and mail addresses go to the system; other schemes do nothing.
+- **Dropped files and links** (`src/app/windowGuards.ts`): anything nothing else takes is refused, since the webview would open it in place of the app. The chat, the editor, file inputs and plugins' own drop targets work as before.
+- **Reload and print** (F5, Ctrl+R, Ctrl+P and their spellings) are turned off in built copies, as is the webview's right-click menu except in text boxes and over selected text. A reload asks nothing and loses what closing asks about. A command bound to one of those keys still runs. Development builds keep them.
 
 ## Preparing for 1.0 (added 2026-12-03)
 - **Window:** size, position and maximized are restored (`tauri-plugin-window-state`).

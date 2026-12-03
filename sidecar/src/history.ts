@@ -3,9 +3,9 @@
 // chat shows. The conversion is pure (it takes the SDK's messages as input), so it's
 // unit-tested without running Claude.
 
-import { deleteSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
-import type { AttachmentPreview, ChatSummary, HistoryItem } from '../../shared/protocol'
-import { defaultArtifactsDir, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
+import { deleteSession, forkSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
+import type { AttachmentPreview, BranchKind, ChatBranch, ChatSummary, HistoryItem } from '../../shared/protocol'
+import { copyArtifacts, defaultArtifactsDir, dropArtifacts, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -127,7 +127,7 @@ export function toHistory(messages: SessionMessage[], cwd?: string, cards: Store
         .join('\n\n')
       const attachments = blocks.map(previewOf).filter((a): a is AttachmentPreview => a !== null)
       if ((!text.trim() || isBookkeeping(text)) && !attachments.length) continue
-      items.push({ kind: 'user', text: isBookkeeping(text) ? '' : text, attachments })
+      items.push({ kind: 'user', text: isBookkeeping(text) ? '' : text, attachments, messageId: m.uuid })
     } else if (m.type === 'assistant') {
       for (const b of blocks) {
         if (b.type === 'text' && b.text?.trim()) {
@@ -231,6 +231,46 @@ async function chatMessages(sessionId: string, dir: string) {
 export async function loadChat(sessionId: string, dir: string, project?: string, artifactsDir: string = defaultArtifactsDir()): Promise<HistoryItem[]> {
   const [messages, cards] = await Promise.all([chatMessages(sessionId, dir), readArtifacts(artifactsDir, sessionId)])
   return toHistory(messages, project, cards)
+}
+
+/**
+ * Where the user message `messageId` sits in a transcript: the entry it followed (null if
+ * it started the chat), whether the chat was compacted after it, and the tool calls made
+ * from it on. Null if the message isn't there.
+ */
+export function branchPoint(entries: SessionStoreEntry[], messageId: string) {
+  const at = entries.findIndex((e) => e.type === 'user' && e.uuid === messageId)
+  if (at < 0) return null
+  const rest = entries.slice(at)
+  const parent = (entries[at] as { parentUuid?: unknown }).parentUuid
+  return {
+    before: typeof parent === 'string' ? parent : null,
+    compactedSince: rest.some((e) => e.type === 'system' && e.subtype === 'compact_boundary' && !e.isSidechain),
+    laterTools: new Set(rest.flatMap((e) => (e.type === 'assistant' ? blocksOf(e.message).flatMap((b) => (b.type === 'tool_use' && b.id ? [b.id] : [])) : []))),
+  }
+}
+
+/** Fork or rewind a chat at one of the user's messages (see `branchChat` in the protocol). */
+export async function branchChat(sessionId: string, messageId: string, how: BranchKind, dir: string, artifactsDir: string = defaultArtifactsDir()): Promise<ChatBranch> {
+  const entries = await readTranscript(sessionId)
+  const point = entries && branchPoint(entries, messageId)
+  if (!point) throw new Error("that message isn't in the saved chat")
+  // `loadChat` rebuilds a compacted chat from every compaction in the file, so one that was
+  // rewound behind would come back. A fork is a new file, which doesn't have that problem.
+  if (how === 'rewind' && point.compactedSince) throw new Error('Claude Code has compacted the chat since then. Fork from this message instead.')
+  if (!point.before) return { sessionId: null }
+  if (how === 'rewind') return { sessionId, resumeAt: point.before }
+  const fork = await forkSession(sessionId, { dir, upToMessageId: point.before })
+  await copyArtifacts(artifactsDir, sessionId, fork.sessionId, point.laterTools).catch(() => {})
+  return { sessionId: fork.sessionId }
+}
+
+/** Forget the cards of the part a rewind drops. Call before the chat is continued. */
+export async function dropRewoundCards(sessionId: string, resumeAt: string, artifactsDir: string) {
+  const entries = await readTranscript(sessionId)
+  const next = entries?.find((e) => e.type === 'user' && (e as { parentUuid?: unknown }).parentUuid === resumeAt)
+  const point = next?.uuid ? branchPoint(entries!, next.uuid) : null
+  if (point) await dropArtifacts(artifactsDir, sessionId, point.laterTools)
 }
 
 export async function renameChat(sessionId: string, title: string, dir: string) {

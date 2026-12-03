@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 15
+export const PROTOCOL_VERSION = 16
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -39,6 +39,10 @@ export type SidecarRequest =
       pluginsDir?: string
       mode?: ChatMode
       autoPluginEdits?: boolean
+      /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
+      messageId?: string
+      /** With `resumeSessionId`: continue from this entry (see `chatBranch`), dropping what came after. */
+      resumeAt?: string
     }
   /**
    * Give a running turn another message. Claude reads it at its next step (after the tool
@@ -77,6 +81,12 @@ export type SidecarRequest =
   | { type: 'loadChat'; requestId: string; sessionId: string; cwd?: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
   | { type: 'deleteChat'; requestId: string; sessionId: string; cwd?: string }
+  /**
+   * Go back to just before the user message `messageId`. "fork" copies the chat up to there
+   * into a new one; "rewind" says where the next `send` is to resume this one. Answered
+   * with `chatBranch`.
+   */
+  | { type: 'branchChat'; requestId: string; sessionId: string; messageId: string; how: BranchKind; cwd?: string }
   /**
    * The slash commands Claude Code offers in a folder: its skills, and its own commands that
    * work outside a terminal. Answered with `commandList`.
@@ -220,6 +230,18 @@ export type Artifact =
   | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
+
+export type BranchKind = 'fork' | 'rewind'
+
+/**
+ * Where a chat goes on from. For "fork", `sessionId` is the new chat; for "rewind" it's the
+ * same chat and `resumeAt` is for the next `send`. A null `sessionId` means the message was
+ * the chat's first: there is nothing before it, so a new chat starts.
+ */
+export interface ChatBranch {
+  sessionId: string | null
+  resumeAt?: string
+}
 
 /** How much thinking Claude does (the API's effort levels). */
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -428,7 +450,7 @@ export interface AttachmentPreview {
 
 /** One row of a past conversation, in order. */
 export type HistoryItem =
-  | { kind: 'user'; text: string; attachments: AttachmentPreview[] }
+  | { kind: 'user'; text: string; attachments: AttachmentPreview[]; messageId?: string }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; toolUseId: string; name: string; summary: string; isError: boolean }
   /** A card Claude showed (kept by Tinkr; Claude Code's transcript doesn't have it), after the tool call that made it. */
@@ -506,6 +528,7 @@ export type SidecarEvent =
   /** Answers to the history requests (see `listChats` and friends). */
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }
   | { type: 'chatHistory'; requestId: string; items: HistoryItem[] }
+  | { type: 'chatBranch'; requestId: string; branch: ChatBranch }
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
   | { type: 'usageReport'; requestId: string; report: UsageReport }
   | { type: 'sideAnswer'; requestId: string; text: string }

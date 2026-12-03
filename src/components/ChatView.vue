@@ -281,6 +281,34 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <div v-if="m.attachments" class="refs"><AttachmentChip v-for="(a, i) in m.attachments" :key="i" :file="a" /></div>
             <div v-if="m.refs" class="refs"><RefChip v-for="(r, i) in m.refs" :key="i" :ref-data="r" /></div>
             <div v-if="m.text" class="bubble" data-tk-part="chat.bubble">{{ m.text }}</div>
+            <div class="actions">
+              <CopyButton v-if="m.text" :text="m.text" label="Copy message" />
+              <template v-if="m.messageId && chat.sessionId">
+                <button
+                  type="button"
+                  class="action"
+                  aria-label="Fork from here"
+                  title="Fork: start a new chat from just before this message"
+                  data-testid="fork"
+                  :disabled="chat.branching"
+                  @click="chat.branchAt(m.id, 'fork')"
+                >
+                  <AppIcon :icon="{ path: UI_ICONS.fork }" :size="14" />
+                </button>
+                <button
+                  v-if="!chat.busy"
+                  type="button"
+                  class="action"
+                  aria-label="Rewind to here"
+                  title="Rewind: drop this message and everything after it (files stay as they are)"
+                  data-testid="rewind"
+                  :disabled="chat.branching"
+                  @click="chat.branchAt(m.id, 'rewind')"
+                >
+                  <AppIcon :icon="{ path: UI_ICONS.rewind }" :size="14" />
+                </button>
+              </template>
+            </div>
           </template>
           <template v-else-if="m.role === 'assistant'">
             <MessageBody v-if="m.text" :text="m.text" :streaming="m.id === chat.streamingId" />
@@ -317,18 +345,25 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <span class="text">{{ q.text || (q.files.length ? `${q.files.length} file${q.files.length === 1 ? '' : 's'}` : 'Code references') }}</span>
           <button
             type="button"
-            class="link"
+            class="action"
+            aria-label="Send now"
             data-testid="queue-send"
-            :title="chat.busy ? 'Interrupt Claude and send this now (its background tasks stop too)' : 'Send this'"
+            :title="chat.busy ? 'Send now: interrupt Claude and send this (its background tasks stop too)' : 'Send now'"
             @click="chat.sendQueuedNow(q.id)"
           >
-            Send now
+            <AppIcon :icon="{ path: UI_ICONS.send }" :size="14" />
           </button>
-          <button type="button" class="link" title="Take it back into the message box to edit it" @click="chat.unqueue(q.id)">Edit</button>
-          <button type="button" class="link" @click="chat.dropQueued(q.id)">Remove</button>
+          <button type="button" class="action" aria-label="Edit" title="Edit: take it back into the message box" @click="chat.unqueue(q.id)">
+            <AppIcon :icon="{ path: UI_ICONS.rename }" :size="14" />
+          </button>
+          <button type="button" class="action" aria-label="Remove" title="Remove" @click="chat.dropQueued(q.id)">
+            <AppIcon :icon="{ path: UI_ICONS.trash }" :size="14" />
+          </button>
         </div>
         <div v-if="!chat.busy" class="queued-actions">
-          <button type="button" class="link" @click="chat.clearQueue()">Clear</button>
+          <button type="button" class="action" aria-label="Clear all" title="Clear all waiting messages" @click="chat.clearQueue()">
+            <AppIcon :icon="{ path: UI_ICONS.close }" :size="14" />
+          </button>
         </div>
       </div>
       <div class="box" data-tk-part="chat.composer" :data-tk-state="chat.busy ? 'busy' : undefined">
@@ -440,12 +475,15 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
 .local .command { font-family: var(--tk-font-mono); font-size: 12px; color: var(--tk-text-muted); margin-bottom: 2px; }
 .queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: 12.5px; color: var(--tk-text-muted); }
-.queued { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.queued { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .queued .label { flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 .queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
-.queued-actions { display: flex; gap: 12px; }
-.queue .link { border: 0; padding: 0; background: none; color: var(--tk-text-muted); font-size: inherit; text-decoration: underline; }
-.queue .link:hover { color: var(--tk-accent); }
+.queued-actions { display: flex; justify-content: flex-end; }
+.action { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); cursor: pointer; }
+.action:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
+/* Under a message of the user's: there all along, so showing them moves nothing. */
+.msg.user .actions { display: flex; gap: 2px; margin-bottom: -10px; opacity: 0; }
+.msg.user:hover .actions, .msg.user .actions:focus-within { opacity: 1; }
 .queue-button { margin-left: auto; }
 .queue-button + .round { margin-left: 0; }
 .bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

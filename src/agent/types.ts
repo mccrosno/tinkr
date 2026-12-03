@@ -4,7 +4,7 @@
 import type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
-  OutsideEdit, SteerState, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
 
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
@@ -13,7 +13,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 export type { BackgroundOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
-  OutsideEdit, SteerState,
+  OutsideEdit, SteerState, BranchKind, ChatBranch,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -29,6 +29,10 @@ export interface SendOptions {
   mode?: ChatMode
   /** In auto mode, change plugin files without asking (the user's setting). */
   autoPluginEdits?: boolean
+  /** A UUID for the message, to fork or rewind at it later. */
+  messageId?: string
+  /** Continue the chat from here (a `ChatBranch.resumeAt`). */
+  resumeAt?: string
 }
 
 /** Provider-neutral events the UI consumes. */
@@ -94,6 +98,8 @@ export interface AgentProvider {
   loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
+  /** Fork or rewind a chat to just before one of the user's messages. */
+  branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch>
   /** Stop one background task or sub-agent of a running turn. */
   stopTask(turnId: string, taskId: string): Promise<void>
   /** The slash commands Claude Code offers for a folder (skills and commands of its own). */

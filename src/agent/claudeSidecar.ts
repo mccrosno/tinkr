@@ -3,12 +3,12 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type Attachment, type ChatMode, type PluginToolCheck, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -47,6 +47,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'chatList':
     case 'chatHistory':
     case 'requestDone':
+    case 'chatBranch':
     case 'commandList':
     case 'usageReport':
     case 'sideAnswer':
@@ -177,6 +178,12 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   async deleteChat(sessionId: string, cwd?: string) {
     await this.ask({ type: 'deleteChat', sessionId, cwd })
+  }
+
+  async branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch> {
+    const r = await this.ask({ type: 'branchChat', sessionId, messageId, how, cwd })
+    if (r.type !== 'chatBranch') throw new Error('the agent sent no answer')
+    return r.branch
   }
 
   async listCommands(cwd?: string): Promise<SlashCommandInfo[]> {

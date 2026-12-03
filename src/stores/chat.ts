@@ -16,6 +16,7 @@ import type {
   AppChange,
   AttachmentPreview,
   AuthStatus,
+  BranchKind,
   ChatMode,
   ChatSummary,
   CliStatus,
@@ -79,6 +80,8 @@ export interface ChatMessage {
   done?: { outcome: TurnOutcome; durationMs: number; costUsd?: number; model?: string }
   /** user: code the message refers to (shown as chips). */
   refs?: CodeRef[]
+  /** user: its id in the saved chat, to fork or rewind at it. Absent for one added mid-turn. */
+  messageId?: string
   /** user: files sent with the message (images keep their data, for a thumbnail). */
   attachments?: AttachmentPreview[]
   /** tool: a tool call. */
@@ -180,6 +183,8 @@ interface Conversation {
   messages: ChatMessage[]
   /** Agent-side conversation id; null until the first turn of a chat starts. */
   sessionId: string | null
+  /** Set by a rewind: where the next message resumes the chat, until its turn starts. */
+  resumeAt: string | null
   /** The running turn; 'pending' between sending and the sidecar naming it. */
   activeTurnId: string | null
   /** Background tasks Claude has running in this turn (agents, commands run in the background). */
@@ -215,6 +220,7 @@ interface Conversation {
 const blankConversation = (folder: string | null): Conversation => ({
   messages: [],
   sessionId: null,
+  resumeAt: null,
   activeTurnId: null,
   backgroundTasks: 0,
   tasks: [],
@@ -487,7 +493,7 @@ export const useChat = defineStore('chat', () => {
     const prev = current.value
     if (prev !== next) {
       parked.value = parked.value.filter((c) => c !== next)
-      if (prev.activeTurnId || prev.queue.length) parked.value.push(prev)
+      if (prev.activeTurnId || prev.queue.length || prev.resumeAt) parked.value.push(prev)
       current.value = next
     }
     current.value.unseen = false
@@ -570,6 +576,7 @@ export const useChat = defineStore('chat', () => {
         const chosen = modeOf(conv) // read before the chat gets its session id
         const isNew = conv.sessionId === null
         conv.sessionId = e.sessionId
+        conv.resumeAt = null // the rewind has happened
         // A new chat keeps the mode it started with, even if the default changes later.
         if (!isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
         conv.draftMode = null
@@ -778,9 +785,10 @@ export const useChat = defineStore('chat', () => {
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
 
   /** Show a message of the user's in its chat. */
-  function showSent(conv: Conversation, { text, refs, files }: QueuedMessage) {
+  function showSent(conv: Conversation, { text, refs, files }: QueuedMessage, messageId?: string) {
     push(conv, {
       role: 'user',
+      messageId,
       text,
       refs: refs.length ? refs : undefined,
       attachments: files.length
@@ -793,7 +801,8 @@ export const useChat = defineStore('chat', () => {
   async function dispatch(conv: Conversation, item: QueuedMessage) {
     if (!provider.value) return
     const { text, refs, files } = item
-    showSent(conv, item)
+    const messageId = crypto.randomUUID()
+    showSent(conv, item, messageId)
     const picked = modelOption.value
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
@@ -807,6 +816,8 @@ export const useChat = defineStore('chat', () => {
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
+        messageId,
+        resumeAt: conv.resumeAt ?? undefined,
       })
       conv.activeTurnId = finishedTurns.has(turnId) ? null : turnId
     } catch (e) {
@@ -931,6 +942,58 @@ export const useChat = defineStore('chat', () => {
 
   function clearQueue() {
     current.value.queue = []
+  }
+
+  /** A fork or rewind is being worked out. */
+  const branching = ref(false)
+
+  /**
+   * Go back to just before one of the user's messages, and put that message back in the
+   * box. "fork" does it in a copy of the chat, leaving this one as it is; "rewind" does it
+   * to this chat, which can't be running. Files Claude changed stay as they are.
+   */
+  async function branchAt(id: number, how: BranchKind) {
+    const conv = current.value
+    const index = conv.messages.findIndex((m) => m.id === id)
+    const message = conv.messages[index]
+    if (!message?.messageId || !conv.sessionId || !provider.value || branching.value || openingChat.value) return
+    if (how === 'rewind' && conv.activeTurnId) return
+    const chosen = modeOf(conv)
+    branching.value = true
+    try {
+      const branch = await provider.value.branchChat(conv.sessionId, message.messageId, how, conv.folder ?? undefined)
+      if (conv !== current.value) return // the user went elsewhere meanwhile
+      if (!branch.sessionId) {
+        // It was the first message: there's nothing to carry over.
+        const fresh = blankConversation(conv.folder)
+        fresh.draftMode = chosen
+        showConversation(fresh)
+      } else if (how === 'fork') {
+        saveMode(branch.sessionId, chosen)
+        await refreshChats()
+        if (!(await openChat(branch.sessionId))) return
+      } else {
+        conv.resumeAt = branch.resumeAt ?? null
+        conv.messages = conv.messages.slice(0, index)
+      }
+      restoreDraft(message)
+    } catch (e) {
+      push(conv, { role: 'notice', text: `Couldn't ${how} the chat: ${errorText(e)}` })
+    } finally {
+      branching.value = false
+    }
+  }
+
+  /** Put a sent message back in the box, ahead of anything already typed there. */
+  function restoreDraft({ text, refs = [], attachments = [] }: ChatMessage) {
+    draft.value = [text, draft.value].filter(Boolean).join('\n\n')
+    draftRefs.value = [...refs, ...draftRefs.value]
+    // Only images keep their data once sent.
+    const files = attachments.flatMap((a) => (a.data ? [{ id: nextId++, name: a.name, mediaType: a.mediaType, data: a.data, size: Math.floor((a.data.length * 3) / 4) }] : []))
+    draftAttachments.value = [...files, ...draftAttachments.value]
+    const lost = attachments.filter((a) => !a.data).map((a) => a.name)
+    attachError.value = lost.length ? `Attach again: ${lost.join(', ')}` : ''
+    focusRequests.value++
   }
 
   /** A line of output from a slash command, shown in the chat but never sent to Claude. */
@@ -1073,7 +1136,7 @@ export const useChat = defineStore('chat', () => {
       const id = nextId++
       if (item.kind === 'user') {
         const { text, refs } = parsePrompt(item.text, toAbsolute)
-        return { id, role: 'user', text, refs: refs.length ? refs : undefined, attachments: item.attachments.length ? item.attachments : undefined }
+        return { id, role: 'user', messageId: item.messageId, text, refs: refs.length ? refs : undefined, attachments: item.attachments.length ? item.attachments : undefined }
       }
       if (item.kind === 'assistant') return { id, role: 'assistant', text: item.text }
       if (item.kind === 'artifact') return { id, role: 'artifact', text: '', artifact: item.artifact }
@@ -1243,6 +1306,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
-    agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

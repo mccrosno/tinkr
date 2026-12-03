@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
-import type { AgentEvent, AgentProvider, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions, SlashCommandInfo, UsageReport } from '../src/agent/types'
+import type { AgentEvent, AgentProvider, BranchKind, ChatBranch, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions, SlashCommandInfo, UsageReport } from '../src/agent/types'
 import type { ChatMode } from '../src/agent/types'
 import { opensOnChange, prefs } from '../src/app/preferences'
 import { useSettings } from '../src/stores/settings'
@@ -68,6 +68,12 @@ class FakeProvider implements AgentProvider {
   async deleteChat(sessionId: string, cwd?: string) {
     this.historyCalls.push(`delete ${sessionId} ${cwd ?? '-'}`)
     this.chats.set(cwd, (this.chats.get(cwd) ?? []).filter((x) => x.sessionId !== sessionId))
+  }
+  branches: [string, string, string][] = []
+  branch: ChatBranch = { sessionId: null }
+  async branchChat(sessionId: string, messageId: string, how: BranchKind) {
+    this.branches.push([sessionId, messageId, how])
+    return this.branch
   }
   async abort(turnId: string) {
     this.aborted.push(turnId)
@@ -1266,5 +1272,56 @@ describe('things Claude shows', () => {
     fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r1', action: 'screenshot' })
     await new Promise((r) => setTimeout(r, 0))
     expect(fake.pluginAnswers).toEqual([['r1', { text: 'Took a picture.', isError: false, image: { mediaType: 'image/png', data: 'AAAA' } }]])
+  })
+})
+
+describe('fork and rewind', () => {
+  /** Two finished exchanges in chat s1. */
+  async function talked() {
+    setActivePinia(createPinia())
+    const chat = useChat()
+    const provider = new FakeProvider()
+    await chat.connect(provider)
+    for (const [i, text] of ['one', 'two'].entries()) {
+      await chat.send(text)
+      const turnId = `turn${i + 1}`
+      provider.emit({ type: 'turnStarted', turnId, sessionId: 's1', model: 'm' })
+      provider.emit({ type: 'turnFinished', turnId, sessionId: 's1', outcome: 'success', durationMs: 1 })
+    }
+    const second = chat.messages.filter((m) => m.role === 'user')[1]!
+    return { chat, provider, second }
+  }
+
+  test('rewind drops the message and what followed, and resumes there next time', async () => {
+    const { chat, provider, second } = await talked()
+    provider.branch = { sessionId: 's1', resumeAt: 'entry-1' }
+    await chat.branchAt(second.id, 'rewind')
+    expect(provider.branches).toEqual([['s1', provider.sent[1]!.messageId!, 'rewind']])
+    expect(chat.messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['one'])
+    expect(chat.draft).toBe('two')
+    await chat.send('again')
+    expect(provider.sent[2]).toMatchObject({ sessionId: 's1', resumeAt: 'entry-1' })
+    provider.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 's1', model: 'm' })
+    provider.emit({ type: 'turnFinished', turnId: 'turn3', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await chat.send('more')
+    expect(provider.sent[3]!.resumeAt).toBeUndefined()
+  })
+
+  test('fork opens the copy with the message in the box', async () => {
+    const { chat, provider, second } = await talked()
+    provider.branch = { sessionId: 's2' }
+    provider.transcripts.set('s2', [{ kind: 'user', text: 'one', attachments: [], messageId: 'u1' }])
+    await chat.branchAt(second.id, 'fork')
+    expect(chat.sessionId).toBe('s2')
+    expect(chat.messages.map((m) => m.messageId)).toEqual(['u1'])
+    expect(chat.draft).toBe('two')
+  })
+
+  test('going back to the first message starts a new chat', async () => {
+    const { chat } = await talked()
+    await chat.branchAt(chat.messages[0]!.id, 'rewind')
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toEqual([])
+    expect(chat.draft).toBe('one')
   })
 })

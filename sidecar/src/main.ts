@@ -6,7 +6,7 @@ import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type Si
 import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
-import { deleteChat, listChats, loadChat, renameChat } from './history'
+import { branchChat, deleteChat, listChats, loadChat, renameChat } from './history'
 import { findCli } from './cli'
 import { askSideQuestion, readCommands, readUsage } from './sessionInfo'
 import { MIN_CLI_VERSION, SDK_VERSION } from './sdkVersion.generated'
@@ -51,6 +51,8 @@ async function handle(line: string) {
         pluginsDir: req.pluginsDir,
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
+        messageId: req.messageId,
+        resumeAt: req.resumeAt,
       })
     case 'steer':
       return agent.steer(req.turnId, req.messageId, req.text, req.attachments)
@@ -84,6 +86,10 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         await deleteChat(req.sessionId, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
+      })
+    case 'branchChat':
+      return answer(req.requestId, async () => {
+        emit({ type: 'chatBranch', requestId: req.requestId, branch: await branchChat(req.sessionId, req.messageId, req.how, chatFolder(req.cwd)) })
       })
     case 'listCommands':
       return answer(req.requestId, async () => {

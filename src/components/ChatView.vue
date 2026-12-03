@@ -426,6 +426,14 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           />
           <ActionSlot slot-name="chat-toolbar" />
           <span class="spacer" />
+          <span
+            v-if="chat.contextPercent !== null"
+            class="context"
+            data-testid="context-used"
+            title="How full this chat's context window was after the last reply"
+          >
+            Context {{ chat.contextPercent }}%
+          </span>
           <button
             v-if="chat.busy && canSubmit"
             type="submit"
@@ -462,15 +470,18 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .refs { display: flex; flex-wrap: wrap; gap: 4px; }
 .msg.tool, .msg.permission { margin-top: -6px; }
 .msg.artifact { max-width: 100%; }
-.tool-group { margin-top: -6px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--tk-text-muted); }
-.tool-group .group-head { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; }
+/* Tool group: a bordered list of tool calls. */
+.tool-group { margin-top: -6px; display: flex; flex-direction: column; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); font-size: 12.5px; color: var(--tk-text-muted); }
+.tool-group .group-head { display: flex; align-items: center; gap: 8px; align-self: stretch; padding: var(--tk-row-padding) 10px; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
 .tool-group .group-head:hover { color: var(--tk-text); }
 .tool-group .chevron { width: 10px; flex: none; }
 .tool-group .status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-ok); }
 .tool-group .status.running { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
 .tool-group .status.error { background: var(--tk-danger); }
-.tool-group .group-body, .tool-group > .tool { padding-left: 18px; }
-.tool-group .group-body { display: flex; flex-direction: column; gap: 4px; }
+.tool-group .group-body { display: flex; flex-direction: column; border-top: 1px solid var(--tk-border); }
+.tool-group .group-body > * + * { border-top: 1px solid var(--tk-border); }
+.tool-group .group-body .tool, .tool-group > .tool { padding: var(--tk-row-padding) 10px; }
+.tool-group > .tool { border-top: 1px solid var(--tk-border); }
 @keyframes pulse { to { opacity: 0.3; } }
 .local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
 .local .command { font-family: var(--tk-font-mono); font-size: 12px; color: var(--tk-text-muted); margin-bottom: 2px; }
@@ -494,14 +505,15 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }
 .thinking { color: var(--tk-text-muted); font-style: italic; }
 .composer { position: relative; padding: 0 12px 12px; }
-.box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: 14px; }
+.box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
 /* Two lines, growing with the text where the webview supports `field-sizing`. */
 textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; border: 0; outline: none; padding: 2px 2px 0; }
 /* In a narrow card the pickers wrap onto more lines, and Send stays at the right. */
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .spacer { flex: 1; }
-.round { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-send-bg); color: var(--tk-send-text); }
+.context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--tk-text-muted); }
+.round { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: var(--tk-control-height); height: var(--tk-control-height); padding: 0; border: 0; border-radius: var(--tk-radius-control); background: var(--tk-send-bg); color: var(--tk-send-text); }
 .round:hover:not(:disabled) { background: var(--tk-send-bg-hover); }
 .round:disabled { background: var(--tk-surface-2); color: var(--tk-text-muted); }
 </style>

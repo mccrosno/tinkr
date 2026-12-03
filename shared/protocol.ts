@@ -524,6 +524,11 @@ export type SidecarEvent =
       /** Estimated API cost. Subscriptions report it too, but aren't charged it. */
       costUsd?: number
       message?: string
+      /**
+       * How full the chat's context window is now, 0 to 100. Null: not known any more (the
+       * chat was compacted). Left out: this turn said nothing about it.
+       */
+      contextPercent?: number | null
     }
   /** Answers to the history requests (see `listChats` and friends). */
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }

@@ -196,6 +196,8 @@ interface Conversation {
   /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
   thinking: string
   thinkingTokens: number
+  /** How full the context window was after the last turn (0 to 100); null if not known. */
+  contextPercent: number | null
   /**
    * Messages typed while a turn ran. Each is handed to the turn, which reads it at its
    * next step; one that can't be is sent after the turn.
@@ -227,6 +229,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   steps: {},
   thinking: '',
   thinkingTokens: 0,
+  contextPercent: null,
   queue: [],
   startedTurnId: null,
   sendNext: null,
@@ -257,6 +260,7 @@ export const useChat = defineStore('chat', () => {
   const messages = computed(() => current.value.messages)
   /** Agent-side conversation id; null until the first turn of a chat starts. */
   const sessionId = computed(() => current.value.sessionId)
+  const contextPercent = computed(() => current.value.contextPercent)
   const activeTurnId = computed(() => current.value.activeTurnId)
   const log = ref<string[]>([])
   /** Folder the agent works in (Claude Code keeps sessions per folder). Null = a chat without a folder. */
@@ -679,6 +683,7 @@ export const useChat = defineStore('chat', () => {
         if (!conv) break
         if (e.sessionId) conv.sessionId = e.sessionId
         if (conv.activeTurnId === e.turnId) conv.activeTurnId = null
+        if (e.contextPercent !== undefined) conv.contextPercent = e.contextPercent
         conv.backgroundTasks = 0
         conv.thinking = ''
         conv.thinkingTokens = 0
@@ -1297,7 +1302,7 @@ export const useChat = defineStore('chat', () => {
   }
 
   return {
-    connection, disconnectReason, cli, auth, messages, sessionId, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
+    connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,
     blocker, busy, canSend, pendingPermissions, streamingId, activity,

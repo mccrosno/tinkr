@@ -6,6 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { DEFAULT_GAP } from '../layout/gap'
+import type { NavStyle } from '../layout/nav'
 import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, type ResolvedTheme } from '../theme/apply'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
@@ -59,6 +60,8 @@ export const useAppearance = defineStore('appearance', () => {
   const panelColors = shallowRef<PanelColors>({})
   /** The theme's gap between panel cards, in px. */
   const gap = ref(DEFAULT_GAP)
+  /** The theme's form of side bar. */
+  const nav = ref<NavStyle>('stacked')
   const setBackdrop = backdropSetter((message) => plugins.addLog('tinkr', 'error', message))
 
   const chooseBackdrop = (value: Backdrop | 'off' | undefined) => settings.setAppValue(KEY_BACKDROP, value)
@@ -102,6 +105,7 @@ export const useAppearance = defineStore('appearance', () => {
     const applied = applyTheme(on, reduceEffects.value === true, see)
     panelColors.value = applied.panels
     gap.value = applied.gap
+    nav.value = applied.nav
     void setBackdrop(see.backdrop, on.kind)
     revision.value++
   }
@@ -160,6 +164,6 @@ export const useAppearance = defineStore('appearance', () => {
 
   return {
     themes, theme, selectedId, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, start, probeIfNeeded,
-    supported, choices, transparency, panelColors, gap, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
+    supported, choices, transparency, panelColors, gap, nav, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

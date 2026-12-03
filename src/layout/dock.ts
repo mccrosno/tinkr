@@ -147,7 +147,15 @@ export type Axis = 'width' | 'height'
 export interface DockView {
   cards: CardView[]
   sashes: Sash[]
+  /** Room made above the top-left card for the labelled side bar; absent when there is none. */
+  head?: Box
 }
+
+/** The labelled side bar only goes above a card this narrow, in a dock this wide. */
+const HEAD_MAX_WIDTH = 380
+const HEAD_MIN_AREA = 700
+/** The least height left to the card under it. */
+const HEAD_MIN_CARD = 220
 
 /** Default lengths (px). */
 const SIDEBAR_WIDTH = 240
@@ -186,6 +194,8 @@ export class Dock implements DockHost {
   constructor(
     private info: (id: PanelId) => PanelInfo | undefined,
     private gap: () => number = () => DEFAULT_GAP,
+    /** The height the labelled side bar wants above the Chats or Files card; 0 = none. */
+    private headHeight: () => number = () => 0,
   ) {}
 
   setHomeRules(preset: BuiltInPresetId) {
@@ -228,7 +238,26 @@ export class Dock implements DockHost {
         keep: parent ? { axis: parent.direction === 'row' ? 'width' : 'height', on: c.px !== undefined } : null,
       }
     })
-    return { cards: views, sashes: this.full ? [] : sashes }
+    return { cards: views, sashes: this.full ? [] : sashes, head: this.makeHead(views) }
+  }
+
+  /**
+   * Shorten the top-left card from the top and return the room that frees. Its bottom
+   * edge stays put, so the sashes and saved sizes are the same with or without it. Only
+   * a narrow card holding Chats or Files qualifies: anything else isn't a side bar.
+   */
+  private makeHead(views: CardView[]): Box | undefined {
+    const wanted = this.headHeight()
+    if (!wanted || this.full || this.area.width < HEAD_MIN_AREA) return
+    const card = views.find((c) => !c.hidden && c.box.x === 0 && c.box.y === 0 && c.box.width > 0)
+    if (!card || card.box.width > HEAD_MAX_WIDTH || !card.tabs.some((t) => t === 'chats' || t === 'files')) return
+    const gap = this.gap()
+    // All of it or none: a cut-off side bar would scroll, and the icon rail fits better.
+    const height = wanted
+    if (card.box.height - gap - height < HEAD_MIN_CARD) return
+    const head = { x: 0, y: 0, width: card.box.width, height }
+    card.box = { ...card.box, y: height + gap, height: card.box.height - height - gap }
+    return head
   }
 
   // --- Showing and hiding -------------------------------------------------------

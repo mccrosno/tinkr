@@ -9,6 +9,7 @@ import { reactive } from 'vue'
 import type { BackgroundFileAccess, BackgroundOutcome, BackgroundRun } from '../agent/types'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
+import { parentOf } from '../workspace/fs'
 import { BACKGROUND_TOOLS, DATA_FOLDER, MAX_BACKGROUND_FILE, PLUGIN_ROOT, isSafeRelativePath, matchesPattern } from '@shared/background'
 import type { BackgroundApi, BackgroundJob, BackgroundTaskStatus, PluginManifest } from './api'
 
@@ -177,7 +178,8 @@ export function backgroundApi(plugin: string, manifest: PluginManifest, gone: ()
     const record = typeof name === 'string' ? registry.record(name) : undefined
     if (!record || record.builtIn || !registry.dir) throw new Error(`there's no plugin "${String(name)}" in the plugins folder`)
     if (!backend) throw new Error("the agent isn't ready yet")
-    return { pluginsDir: registry.dir, plugin: record.name, backend }
+    // The folder holding this plugin's folder: plugins, or themes.
+    return { pluginsDir: record.dir ? parentOf(record.dir) : registry.dir, plugin: record.name, backend }
   }
 
   async function file(id: string, target: { plugin: string; path: string }, content?: string) {

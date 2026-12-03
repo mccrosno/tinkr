@@ -17,6 +17,26 @@ const MAX_RECENT: usize = 10;
 /// is still read until a new one is written.
 const OLD_IDENTIFIER: &str = "dev.tinkr.app";
 
+/// A folder path in one canonical spelling, to tell whether two are the same folder.
+/// The same rules as `samePath` in `src/workspace/fs.ts`: a Windows path (a drive letter,
+/// or any backslash) ignores case and which slash is used.
+///
+/// `&str` is borrowed text; the function returns a new, owned `String`.
+fn path_key(p: &str) -> String {
+    let drive = p.as_bytes();
+    let windows = p.contains('\\') || (drive.len() > 1 && drive[0].is_ascii_alphabetic() && drive[1] == b':');
+    let spelled = if windows { p.replace('/', "\\").to_lowercase() } else { p.to_string() };
+    // The array is the set of characters to cut off the end.
+    spelled.trim_end_matches(['\\', '/']).to_string()
+}
+
+/// Keep the first of every folder that is listed more than once under different spellings.
+fn dedup_paths(paths: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    // `insert` returns false when the set had the value already, which drops the entry.
+    paths.retain(|p| seen.insert(path_key(p)));
+}
+
 /// Saved to `<app config dir>/config.json`.
 ///
 /// `#[derive(...)]` asks the compiler to generate code: `Serialize`/`Deserialize`
@@ -45,11 +65,14 @@ fn read_saved(path: &Path) -> Option<String> {
 
 /// Read the config, falling back to defaults if the file is missing or unreadable.
 pub fn load(app: &AppHandle) -> Config {
-    config_path(app)
+    let mut config: Config = config_path(app)
         .ok()
         .and_then(|p| read_saved(&p)) // Option chain: any None -> default below
         .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Lists saved by earlier versions can name one folder twice.
+    dedup_paths(&mut config.recent_projects);
+    config
 }
 
 fn save(app: &AppHandle, config: &Config) -> Result<(), String> {
@@ -87,7 +110,8 @@ pub fn open_project(app: AppHandle, path: String) -> Result<String, String> {
     let mut config = load(&app);
     config.last_project = Some(path.clone());
     // Move this project to the front of the recent list, without duplicates.
-    config.recent_projects.retain(|p| p != &path);
+    let key = path_key(&path);
+    config.recent_projects.retain(|p| path_key(p) != key);
     config.recent_projects.insert(0, path.clone());
     config.recent_projects.truncate(MAX_RECENT);
     save(&app, &config)?;
@@ -211,4 +235,19 @@ fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
     Err("Taking a picture of the window isn't supported on this system yet (Windows and macOS only).".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_folder_spelled_two_ways_is_listed_once() {
+        let mut paths: Vec<String> = [r"C:\Code\Tinkr", "C:/code/tinkr/", "/home/me/App", "/home/me/app"]
+            .map(String::from)
+            .to_vec();
+        dedup_paths(&mut paths);
+        // Windows ignores case and slash style; other systems tell "App" from "app".
+        assert_eq!(paths, [r"C:\Code\Tinkr", "/home/me/App", "/home/me/app"]);
+    }
 }

@@ -15,8 +15,11 @@ export interface StoredArtifact {
   artifact: Artifact
 }
 
-/** `~/.config/tinkr/artifacts`: the same path on every OS, like the plugins folder (SPEC.md). */
-export const defaultArtifactsDir = () => join(homedir(), '.config', 'tinkr', 'artifacts')
+/**
+ * `~/.config/tinkr/artifacts`: the same path on every OS, like the plugins folder (SPEC.md).
+ * `TINKR_CONFIG_DIR` moves the config folder for a second development copy (plugins.rs).
+ */
+export const defaultArtifactsDir = () => join(process.env.TINKR_CONFIG_DIR || join(homedir(), '.config', 'tinkr'), 'artifacts')
 
 /** Chat ids are UUIDs; anything else isn't used as a file name. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/

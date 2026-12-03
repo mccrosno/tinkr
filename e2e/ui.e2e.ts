@@ -51,7 +51,8 @@ const same = (a: string, b: string) => `['x', 'y', 'width', 'height'].every((k) 
 
 /** Made-up chat entries have ids far above real ones, so they can be taken out again. */
 const FAKE = 900_000
-const removeFake = `${chat}.messages = ${chat}.messages.filter((m) => m.id < ${FAKE})`
+// In place: `messages` is computed from the chat on screen, so assigning to it does nothing.
+const removeFake = `(() => { const all = ${chat}.messages; for (let i = all.length - 1; i >= 0; i--) if (all[i].id >= ${FAKE}) all.splice(i, 1) })()`
 let safeModeWas: unknown
 
 try {
@@ -82,6 +83,8 @@ try {
     { id: ${FAKE + 1}, role: 'assistant', text: 'A made-up reply, long enough to give the ball and the text reader something to find.' },
     { id: ${FAKE + 2}, role: 'tool', text: '', tool: { id: 'e2e', name: 'Read', summary: 'a.ts', status: 'done' } },
   )`)
+  // Enough text to fill the conversation, so the ball can't settle where there's none.
+  await js(`for (let i = 0; i < 12; i++) ${chat}.messages.push({ id: ${FAKE + 10} + i, role: 'assistant', text: 'Filler words for the ball to run into, again and again, from one side of the conversation to the other.' })`)
   await sleep(500)
   const names = ['window', 'titlebar', 'titlebar.search', 'dock', 'card', 'card.header', 'tab', 'panel', 'chat', 'chat.messages', 'chat.message', 'chat.bubble', 'chat.tool', 'chat.composer', 'chat.input', 'chat.toolbar', 'chat.attach', 'chat.picker', 'chat.send']
   const missing = await js<string[]>(`${JSON.stringify(names)}.filter((n) => !document.querySelector('[data-tk-part~="' + n + '"]'))`)

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, in sections, ending
-// with the keyboard shortcuts and the files it all lives in (theme previews are in
-// Appearance). "Plugin settings": each plugin's own, like a game's mod menu.
-import { computed, ref } from 'vue'
+// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, one section at a time,
+// picked from a side list with a search box above it (a drop-down instead of the list in
+// a narrow panel); searching shows the matches from every section. "Plugin settings":
+// each plugin's own, like a game's mod menu.
+import { computed, onMounted, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
@@ -39,13 +41,37 @@ const PAGES: { value: SettingsPage; label: string }[] = [
 
 const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 const scroller = ref<HTMLElement>()
+const currentSection = ref<string>(SECTIONS[0])
+const query = ref('')
+const nothingFound = ref(false)
 
 function goTo(section: string) {
-  const box = scroller.value
-  const target = box?.querySelector<HTMLElement>(`[data-section="${section}"]`)
-  // Not `scrollIntoView`: that can also scroll the dock around the panel.
-  if (box && target) box.scrollTo({ top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top })
+  query.value = ''
+  currentSection.value = section
 }
+
+// Which sections show: the picked one, or while searching, every one with a match. It
+// reads the rows' own text, so search also covers the parts of this page that are other
+// components (sounds, see-through, shortcuts).
+function showSections() {
+  const q = query.value.trim()
+  let shown = 0
+  for (const section of scroller.value?.querySelectorAll<HTMLElement>('[data-section]') ?? []) {
+    const whole = !q || matchesQuery(section.querySelector('h2')?.textContent ?? '', q)
+    let rows = 0
+    for (const row of section.querySelectorAll<HTMLElement>('.setting, [data-shortcut]')) {
+      row.hidden = !whole && !matchesQuery(row.textContent ?? '', q)
+      if (!row.hidden) rows++
+    }
+    section.hidden = q ? !whole && !rows : section.dataset.section !== currentSection.value
+    if (!section.hidden) shown++
+  }
+  nothingFound.value = !!q && !shown
+  scroller.value?.scrollTo({ top: 0 })
+}
+
+onMounted(showSections)
+watch([query, currentSection], showSections, { flush: 'post' })
 
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
@@ -65,18 +91,19 @@ function setNumber(pref: NumberPreference, e: Event) {
 const defaultModeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.defaultMode)?.description)
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 /** The saved model may not be in the list (it isn't loaded yet, or is no longer offered). */
-const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.model) ? null : chat.model))
+const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.defaultModel) ? null : chat.defaultModel))
 const unlistedLabel = computed(() => {
-  if (chat.model === 'default') return 'Default'
+  if (chat.defaultModel === 'default') return 'Default'
   // A typed model id has a name; an alias that is gone is shown as it was saved.
-  return chat.modelOption?.value === chat.model ? chat.modelOption.displayName : chat.model
+  return chat.defaultModelOption?.value === chat.defaultModel ? chat.defaultModelOption.displayName : chat.defaultModel
 })
 const modelGroups = computed(() => groupModels(chat.models))
 
 const effortDescription = computed(() => {
-  if (chat.effortLevels.length) return 'How hard the model works on a reply.'
-  return chat.models.length ? 'This model has no effort levels.' : 'The choices appear once the agent has started.'
+  if (chat.defaultEffortLevels.length) return 'How hard the model works on a reply, in new chats.'
+  return chat.models.length ? 'The default model has no effort levels.' : 'The choices appear once the agent has started.'
 })
+const shownDefaultEffort = computed(() => (chat.defaultEffort && chat.defaultEffortLevels.includes(chat.defaultEffort) ? chat.defaultEffort : ''))
 
 const report = (what: string) => (e: unknown) => plugins.addLog('tinkr', 'error', `couldn't ${what}: ${String(e)}`)
 
@@ -100,11 +127,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
     <PluginSettings v-if="view.page === 'plugins'" />
     <!-- Hidden rather than removed, so it keeps its place while the other page shows. -->
     <div v-show="view.page === 'tinkr'" class="tinkr">
-      <nav aria-label="Settings sections">
-        <button v-for="s in SECTIONS" :key="s" type="button" @click="goTo(s)">{{ s }}</button>
-      </nav>
+      <div class="side">
+        <input v-model="query" type="search" class="tk-input search" placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" />
+        <nav aria-label="Settings sections">
+          <button v-for="n in SECTIONS" :key="n" type="button" :data-go="n" :aria-pressed="!query.trim() && currentSection === n" @click="goTo(n)">{{ n }}</button>
+        </nav>
+        <select class="jump" aria-label="Go to section" :value="currentSection" @change="goTo(select($event).value)">
+          <option v-for="n in SECTIONS" :key="n" :value="n">{{ n }}</option>
+        </select>
+      </div>
       <div ref="scroller" class="scroll">
-        <h2 data-section="General">General</h2>
+        <div class="column">
+        <p v-if="nothingFound" class="hint">No setting matches “{{ query }}”.</p>
+        <section data-section="General">
+        <h2>General</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -113,7 +149,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.reopenFolder.isDefault()"
             @reset="prefs.reopenFolder.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -122,14 +158,17 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!!plugins.safeMode"
             @reset="setSafeMode(false)"
           >
-            <input v-bind="bind" type="checkbox" data-testid="safe-mode-setting" :checked="!!plugins.safeMode" @change="setSafeMode(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="safe-mode-setting" :checked="!!plugins.safeMode" @change="setSafeMode(input($event).checked)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Show the side bar" description="The strip of pinned panels on the left." :changed="rail.collapsed" @reset="rail.toggleCollapsed()">
-            <input v-bind="bind" type="checkbox" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />
           </SettingRow>
         </div>
 
-        <h2 data-section="Chat">Chat</h2>
+        </section>
+
+        <section data-section="Chat">
+        <h2>Chat</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -149,16 +188,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.autoPluginEdits.isDefault()"
             @reset="prefs.autoPluginEdits.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="auto-plugin-edits" :checked="prefs.autoPluginEdits.get()" @change="prefs.autoPluginEdits.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="auto-plugin-edits" :checked="prefs.autoPluginEdits.get()" @change="prefs.autoPluginEdits.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
-            label="Model"
-            description="Used for the next message, same as the picker in the message box."
-            :changed="chat.model !== 'default'"
-            @reset="chat.setModel('default')"
+            label="Default model"
+            description="What new chats start with. The picker under the message box changes just that chat."
+            :changed="chat.defaultModel !== 'default'"
+            @reset="chat.setDefaultModel('default')"
           >
-            <select v-bind="bind" data-testid="setting-model" :value="chat.model" @change="chat.setModel(select($event).value)">
+            <select v-bind="bind" data-testid="setting-model" :value="chat.defaultModel" @change="chat.setDefaultModel(select($event).value)">
               <option v-if="unlistedModel" :value="unlistedModel">{{ unlistedLabel }}</option>
               <template v-for="g in modelGroups" :key="g.models[0]!.value">
                 <optgroup v-if="g.family && g.models.length > 1" :label="g.family">
@@ -170,19 +209,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
-            label="Effort"
+            label="Default effort"
             :description="effortDescription"
-            :changed="chat.effort !== null"
-            @reset="chat.setEffort(null)"
+            :changed="chat.defaultEffort !== null"
+            @reset="chat.setDefaultEffort(null)"
           >
             <select
               v-bind="bind"
-              :disabled="!chat.effortLevels.length"
-              :value="chat.effectiveEffort ?? ''"
-              @change="chat.setEffort((select($event).value || null) as EffortLevel | null)"
+              :disabled="!chat.defaultEffortLevels.length"
+              data-testid="setting-effort"
+              :value="shownDefaultEffort"
+              @change="chat.setDefaultEffort((select($event).value || null) as EffortLevel | null)"
             >
               <option value="">Default</option>
-              <option v-for="e in chat.effortLevels" :key="e" :value="e">{{ EFFORT_LABELS[e] }}</option>
+              <option v-for="e in chat.defaultEffortLevels" :key="e" :value="e">{{ EFFORT_LABELS[e] }}</option>
             </select>
           </SettingRow>
           <SettingRow
@@ -206,7 +246,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.showCost.isDefault()"
             @reset="prefs.showCost.reset()"
           >
-            <input v-bind="bind" type="checkbox" :checked="prefs.showCost.get()" @change="prefs.showCost.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="prefs.showCost.get()" @change="prefs.showCost.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -215,11 +255,14 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.progressDetail.isDefault()"
             @reset="prefs.progressDetail.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
           </SettingRow>
         </div>
 
-        <h2 data-section="Editor">Editor</h2>
+        </section>
+
+        <section data-section="Editor">
+        <h2>Editor</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -241,11 +284,14 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             </select>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Wrap long lines" :changed="!prefs.wordWrap.isDefault()" @reset="prefs.wordWrap.reset()">
-            <input v-bind="bind" type="checkbox" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
           </SettingRow>
         </div>
 
-        <h2 data-section="Terminal">Terminal</h2>
+        </section>
+
+        <section data-section="Terminal">
+        <h2>Terminal</h2>
         <div class="group">
           <SettingRow v-slot="{ bind }" label="Font size" description="In pixels." :changed="!prefs.terminalFontSize.isDefault()" @reset="prefs.terminalFontSize.reset()">
             <input v-bind="bind" type="number" :min="prefs.terminalFontSize.min" :max="prefs.terminalFontSize.max" :step="prefs.terminalFontSize.step" :value="prefs.terminalFontSize.get()" @change="setNumber(prefs.terminalFontSize, $event)" />
@@ -254,14 +300,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="number" :min="prefs.terminalScrollback.min" :max="prefs.terminalScrollback.max" :step="prefs.terminalScrollback.step" :value="prefs.terminalScrollback.get()" @change="setNumber(prefs.terminalScrollback, $event)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Blinking cursor" :changed="!prefs.cursorBlink.isDefault()" @reset="prefs.cursorBlink.reset()">
-            <input v-bind="bind" type="checkbox" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
           </SettingRow>
         </div>
 
-        <h2 data-section="Sound">Sound</h2>
+        </section>
+
+        <section data-section="Sound">
+        <h2>Sound</h2>
         <SoundSettings />
 
-        <h2 data-section="Appearance">Appearance</h2>
+        </section>
+
+        <section data-section="Appearance">
+        <h2>Appearance</h2>
         <div class="group">
           <SettingRow v-slot="{ bind }" label="Theme" :changed="appearance.selectedId !== 'system'" @reset="appearance.select('system')">
             <select v-bind="bind" data-testid="setting-theme" :value="appearance.theme.id" @change="appearance.select(select($event).value)">
@@ -270,16 +322,22 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <button type="button" class="tk-button" @click="plugins.executeCommand('view.appearance')">Previews…</button>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Reduce effects" description="Turns off the blur over a theme’s picture.">
-            <input v-bind="bind" type="checkbox" :checked="appearance.reduceEffects === true" @change="appearance.setReduceEffects(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="appearance.reduceEffects === true" @change="appearance.setReduceEffects(input($event).checked)" />
           </SettingRow>
         </div>
 
         <TransparencySettings class="see-through" />
 
-      <h2 data-section="Shortcuts">Keyboard shortcuts</h2>
+        </section>
+
+        <section data-section="Shortcuts">
+        <h2>Keyboard shortcuts</h2>
         <div class="group"><ShortcutSettings /></div>
 
-        <h2 data-section="Files">Files</h2>
+        </section>
+
+        <section data-section="Files">
+        <h2>Files</h2>
         <div v-if="settings.file" class="group">
           <SettingRow
             label="Settings file"
@@ -294,11 +352,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
         <p v-else class="hint">Settings files on disk are off, so changes last until Tinkr closes. See the Console.</p>
 
-        <h2 data-section="About">About</h2>
+        </section>
+
+        <section data-section="About">
+        <h2>About</h2>
         <div class="group">
           <SettingRow label="Version" :description="`Tinkr ${TINKR_VERSION}. It doesn't update itself; newer versions are on GitHub.`">
             <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
           </SettingRow>
+        </div>
+        </section>
         </div>
       </div>
     </div>
@@ -311,13 +374,28 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 .pages button { padding: 4px 14px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-weight: 600; }
 .pages button:hover { color: var(--tk-text); }
 .pages button[aria-pressed='true'] { border-color: var(--tk-accent); background: var(--tk-surface-2); color: var(--tk-text); }
-.tinkr { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-nav { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--tk-border); }
-nav button { padding: 2px 8px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; }
+.tinkr { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+/* Narrow: search and a drop-down above the settings. Wide: a list down the side. */
+.side { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--tk-border); }
+.search, .jump { flex: 1 1 120px; min-width: 0; }
+.jump { height: var(--tk-control-height); padding: 0 6px; background: var(--tk-bg); color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+nav { display: none; }
+nav button { overflow: hidden; padding: var(--tk-row-padding) 10px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 nav button:hover { background: var(--tk-surface-2); color: var(--tk-text); }
+nav button[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-text); }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 24px; }
+.column { max-width: 640px; margin: 0 auto; }
+@container (min-width: 520px) {
+  .tinkr > .side { flex-direction: column; flex-wrap: nowrap; width: 170px; height: 100%; overflow-y: auto; border-right: 1px solid var(--tk-border); border-bottom: 0; }
+  .search { flex: none; width: 100%; }
+  .jump { display: none; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  .tinkr > .scroll { position: absolute; inset: 0 0 0 170px; }
+}
+/* The search hides rows, which set their own `display`. */
+.tinkr :deep([hidden]) { display: none !important; }
 h2 { margin: 0; padding: 16px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
-.group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
+.group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .see-through { margin-top: 10px; }
 .hint { color: var(--tk-text-muted); font-size: 12px; }
 .error { margin: 0; padding: 6px 12px; background: var(--tk-danger-bg); color: var(--tk-danger); }

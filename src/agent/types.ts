@@ -67,7 +67,7 @@ export type AgentEvent =
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
-  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string }
+  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; contextPercent?: number | null }
   | { type: 'log'; message: string }
 
 export interface AgentProvider {

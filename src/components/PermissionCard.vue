@@ -62,13 +62,22 @@ const outcome = computed(() => {
       return ''
   }
 })
+
+// What was asked about, to show beside the answer: the file or command itself. An edit's
+// verb names its file already, and a plan stays readable below.
+const subject = computed(() => {
+  if (isPlan.value) return ''
+  if (props.request.outsideEdit) return props.request.outsideEdit.path
+  if (props.request.appChange || (isEdit.value && !props.request.pluginEdit)) return ''
+  return props.request.summary
+})
 </script>
 
 <template>
-  <div class="card" :class="request.state" data-testid="permission" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Permission: ${verb}`">
+  <div v-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
+    <!-- Pending card: full detail with actions -->
     <div class="head">
       <span>Claude wants to <strong>{{ verb }}</strong></span>
-      <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
     </div>
     <div v-if="request.outsideEdit" class="path">{{ request.outsideEdit.path }}</div>
     <div v-if="isPlan" class="plan">
@@ -76,7 +85,7 @@ const outcome = computed(() => {
       <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
     </div>
     <pre v-else-if="request.detail || (request.summary && !request.outsideEdit)" class="detail">{{ shownDetail }}</pre>
-    <button v-if="isLong && !isPlan && request.state === 'pending'" class="tk-button more" @click="showAll = !showAll">
+    <button v-if="isLong && !isPlan" class="tk-button more" @click="showAll = !showAll">
       {{ showAll ? 'Show less' : `Show all ${full.length.toLocaleString()} characters` }}
     </button>
     <p v-if="request.outsideEdit && request.state === 'pending'" class="note">
@@ -111,21 +120,38 @@ const outcome = computed(() => {
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
     </div>
   </div>
+  <!-- Answered: one line. What was approved can still be opened and read. -->
+  <details v-else class="answered" :class="request.state" data-testid="permission" data-tk-part="chat.permission" :open="isPlan">
+    <summary>
+      <span class="tk-chip outcome">{{ outcome }}</span>
+      <span class="what" :title="subject || verb">{{ verb }}<code v-if="subject"> {{ subject }}</code></span>
+    </summary>
+    <div v-if="isPlan" class="plan">
+      <MessageBody v-if="request.plan" :text="request.plan" />
+      <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
+    </div>
+    <pre v-else class="detail">{{ full }}</pre>
+  </details>
 </template>
 
 <style scoped>
-.card { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 6px; }
-.card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: 13px; color: var(--tk-text-muted); }
-.card:not(.pending) .detail { display: none; }
+.card.pending { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 6px; }
 .note { margin: 0; font-size: 12.5px; color: var(--tk-text-muted); }
 .path { font-family: var(--tk-font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .head { display: flex; gap: 8px; }
 .head span:first-child { flex: 1; }
-.outcome { font-size: 12px; }
-.card.denied .outcome { color: var(--tk-danger); }
-.card.allowed .outcome, .card.allowedForChat .outcome { color: var(--tk-ok); }
 .detail { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .plan { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
 .more { align-self: flex-start; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.answered { min-width: 0; font-size: 13px; color: var(--tk-text-muted); }
+.answered summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
+.answered summary::-webkit-details-marker { display: none; }
+.answered .outcome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answered.allowed .outcome, .answered.allowedForChat .outcome { color: var(--tk-ok); }
+.answered.denied .outcome { color: var(--tk-danger); }
+.answered .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answered code { margin-left: 8px; font-family: var(--tk-font-mono); font-size: 12px; }
+.answered > .detail, .answered > .plan { margin-top: 6px; }
 </style>

@@ -52,7 +52,7 @@ function test(id: string) {
 <template>
   <div class="group">
     <SettingRow v-slot="{ bind }" label="Play sounds" description="All of them: the ones below and plugins’ own. Volume is also beside the agent dot." :changed="!prefs.soundEnabled.isDefault()" @reset="prefs.soundEnabled.reset()">
-      <input v-bind="bind" type="checkbox" data-testid="sound-enabled" :checked="prefs.soundEnabled.get()" @change="prefs.soundEnabled.set(input($event).checked)" />
+      <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="sound-enabled" :checked="prefs.soundEnabled.get()" @change="prefs.soundEnabled.set(input($event).checked)" />
     </SettingRow>
     <SettingRow v-slot="{ bind }" label="Volume" description="For all sounds, in percent." :changed="!prefs.soundVolume.isDefault()" @reset="prefs.soundVolume.reset()">
       <input v-bind="bind" type="number" :min="prefs.soundVolume.min" :max="prefs.soundVolume.max" :step="prefs.soundVolume.step" :value="prefs.soundVolume.get()" @change="setNumber(prefs.soundVolume, $event)" />
@@ -65,7 +65,7 @@ function test(id: string) {
       :changed="!prefs.soundOnlyWhenAway.isDefault()"
       @reset="prefs.soundOnlyWhenAway.reset()"
     >
-      <input v-bind="bind" type="checkbox" data-testid="sound-only-away" :checked="prefs.soundOnlyWhenAway.get()" @change="prefs.soundOnlyWhenAway.set(input($event).checked)" />
+      <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="sound-only-away" :checked="prefs.soundOnlyWhenAway.get()" @change="prefs.soundOnlyWhenAway.set(input($event).checked)" />
     </SettingRow>
   </div>
 
@@ -75,7 +75,7 @@ function test(id: string) {
 
   <div class="group events">
     <SettingRow v-for="row in rows" :key="row.id" v-slot="{ bind }" :label="row.label" :description="row.description" :changed="row.changed" @reset="reset(row.id)">
-      <input v-bind="bind" type="checkbox" :data-testid="`sound-event-${row.id}`" :checked="row.enabled.get()" @change="row.enabled.set(input($event).checked)" />
+      <input v-bind="bind" type="checkbox" class="tk-switch" :data-testid="`sound-event-${row.id}`" :checked="row.enabled.get()" @change="row.enabled.set(input($event).checked)" />
       <select :aria-label="`Sound for “${row.label}”`" :value="row.chosen" @change="row.sound.set(select($event).value)">
         <option :value="DEFAULT_SOUND">{{ store.defaultLabel(row.id) }}</option>
         <option v-for="s in store.sounds" :key="s.id" :value="s.id">{{ s.from ? `${s.title} (${s.from})` : s.title }}</option>

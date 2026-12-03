@@ -2,6 +2,7 @@
 // from plugins on disk use the same `api.themes.register` (or a JSON file in plugin.json).
 
 import AppearancePanel from '../components/AppearancePanel.vue'
+import { useSettingsView } from '../stores/settingsView'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import { useAppearance } from '../stores/appearance'
@@ -40,15 +41,64 @@ async function activate(api: TinkrApi) {
     },
   })
 
-  // An animated SVG behind see-through, blurred panels.
+  // Two themes that change shape as well as color, using nothing but tokens.
+  // Refined: flatter, with squarer controls and underlined tabs instead of outlined cards.
+  const flat = { 'card-border': 'transparent', 'tab-radius': '0', 'tab-line': 'var(--tk-accent)' }
+  api.themes.register({
+    id: 'refined',
+    name: 'Refined',
+    kind: 'dark',
+    tokens: { ...flat, gap: '6px', 'radius-card': '10px', radius: '8px', 'radius-control': '8px', 'tab-bg-active': 'transparent' },
+  })
+
+  // Console: dense, nearly square, with a mint accent.
+  api.themes.register({
+    id: 'console',
+    name: 'Console',
+    kind: 'dark',
+    tokens: {
+      ...flat,
+      gap: '1px',
+      'radius-card': '0px',
+      radius: '3px',
+      'radius-sm': '3px',
+      'radius-control': '3px',
+      'control-height': '26px',
+      'row-padding': '4px',
+      window: '#24272c',
+      bg: '#101215',
+      surface: '#16191d',
+      'surface-2': '#1f2328',
+      accent: '#6fe0ad',
+      'accent-hover': '#8ee8c0',
+      'on-accent': '#06150e',
+      'user-bubble': '#173328',
+      focus: '#6fe0ad80',
+      selection: '#6fe0ad33',
+    },
+  })
+
+  // An evening gradient behind slightly see-through panels.
   api.themes.register({
     id: 'dusk',
     name: 'Dusk',
     kind: 'dark',
-    tokens: { bg: '#15131c', surface: '#1b1824', 'surface-2': '#25212f', border: '#3a3346' },
+    tokens: {
+      window: '#1b1622',
+      bg: '#1a1822',
+      surface: '#242030',
+      'surface-2': '#332c40',
+      border: '#ffffff1c',
+      // The violet of the picture, in place of Tinkr's coral.
+      accent: '#b49af0',
+      'accent-hover': '#c6b2f5',
+      'on-accent': '#171029',
+      'user-bubble': '#322951',
+      focus: '#b49af080',
+      selection: '#b49af033',
+    },
     background: { image: duskUrl, size: 'cover' },
-    translucency: 0.5,
-    blur: 18,
+    translucency: 0.2,
   })
 
   // A light, tiled pattern, slightly see-through panels, no blur.
@@ -74,7 +124,7 @@ async function activate(api: TinkrApi) {
   })
 
   api.panels.register({ id: 'appearance', title: 'Appearance', location: 'right', icon: PANEL_ICONS.appearance, mount: vueMount(AppearancePanel) })
-  api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => api.layout.show('appearance') })
+  api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => ((useSettingsView().theme = null), api.layout.show('appearance')) })
   api.commands.register({
     id: 'theme.next',
     title: 'Theme: switch to the next one',

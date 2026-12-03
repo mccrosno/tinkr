@@ -15,10 +15,14 @@ const now = ref(Date.now())
 const timer = setInterval(() => (now.value = Date.now()), 1000)
 onBeforeUnmount(() => clearInterval(timer))
 
-// Running ones first, then the rest with the newest on top.
-const sorted = computed(() =>
-  chat.tasks.slice().sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt),
+// Split into running and finished groups
+const running = computed(() =>
+  chat.tasks.filter((t) => isLive(t)).sort((a, b) => b.startedAt - a.startedAt),
 )
+const finished = computed(() =>
+  chat.tasks.filter((t) => !isLive(t)).sort((a, b) => b.startedAt - a.startedAt),
+)
+
 const task = computed(() => chat.tasks.find((t) => t.id === peeked.value) ?? null)
 const steps = computed(() => chat.stepsOf(task.value?.toolUseId))
 
@@ -38,7 +42,7 @@ const canStop = (t: (typeof chat.tasks)[number]) => isLive(t) && chat.busy
         <button v-if="canStop(task)" class="tk-button" @click="chat.stopTask(task.id)">Stop</button>
       </header>
       <div class="detail">
-        <h2>{{ taskTitle(task) }}</h2>
+        <h2 :title="taskTitle(task)">{{ taskTitle(task) }}</h2>
         <p class="meta">
           {{ taskKind(task) }} · <span :class="['state', task.status]">{{ statusLabel(task) }}</span> · {{ numbers(task) }}
           <template v-if="!task.background && isLive(task)"> · Claude is waiting for it</template>
@@ -70,38 +74,60 @@ const canStop = (t: (typeof chat.tasks)[number]) => isLive(t) && chat.busy
     </template>
 
     <template v-else>
-      <ul v-if="sorted.length" class="list">
-        <li v-for="t in sorted" :key="t.id" :data-task="t.id" :class="t.status">
-          <button class="row" @click="peeked = t.id">
-            <span class="dot" aria-hidden="true" />
-            <span class="main">
-              <span class="title">{{ taskTitle(t) }}</span>
-              <span class="sub">{{ taskKind(t) }} · {{ statusLabel(t) }} · {{ numbers(t) }}</span>
-              <span v-if="isLive(t) && (t.summary || t.lastTool)" class="doing">{{ t.summary || `Using ${t.lastTool}` }}</span>
-            </span>
-            <AppIcon :icon="{ path: 'M9 6l6 6-6 6' }" :size="14" />
-          </button>
-          <button v-if="canStop(t)" class="tk-button stop" @click="chat.stopTask(t.id)">Stop</button>
-        </li>
-      </ul>
-      <p v-else class="empty pad">
-        No tasks yet. When Claude starts a sub-agent or runs a command in the background, it shows up here, and you can look
-        inside it as it works.
-      </p>
+      <div v-if="running.length || finished.length" class="groups">
+        <div v-if="running.length" class="group">
+          <h2 class="group-title">Running</h2>
+          <ul class="list">
+            <li v-for="t in running" :key="t.id" :data-task="t.id" :class="t.status">
+              <button class="row" @click="peeked = t.id" :title="taskTitle(t)">
+                <span class="dot" aria-hidden="true" />
+                <span class="main">
+                  <span class="title">{{ taskTitle(t) }}</span>
+                  <span class="sub">{{ taskKind(t) }} · {{ statusLabel(t) }} · {{ numbers(t) }}</span>
+                  <span v-if="t.summary || t.lastTool" class="doing">{{ t.summary || `Using ${t.lastTool}` }}</span>
+                </span>
+                <AppIcon :icon="{ path: 'M9 6l6 6-6 6' }" :size="14" />
+              </button>
+              <button v-if="canStop(t)" class="tk-button stop" @click="chat.stopTask(t.id)">Stop</button>
+            </li>
+          </ul>
+        </div>
+        <div v-if="finished.length" class="group">
+          <h2 class="group-title">Finished</h2>
+          <ul class="list">
+            <li v-for="t in finished" :key="t.id" :data-task="t.id" :class="t.status">
+              <button class="row" @click="peeked = t.id" :title="taskTitle(t)">
+                <span class="dot" aria-hidden="true" />
+                <span class="main">
+                  <span class="title">{{ taskTitle(t) }}</span>
+                  <span class="sub">{{ taskKind(t) }} · {{ statusLabel(t) }} · {{ numbers(t) }}</span>
+                </span>
+                <AppIcon :icon="{ path: 'M9 6l6 6-6 6' }" :size="14" />
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div v-else class="tk-empty">
+        <span>Background commands and sub-agents appear here as they work.</span>
+      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
 .tasks { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; font-size: 13px; }
-.bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
-.list { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.groups { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; }
+.group { display: flex; flex-direction: column; gap: 4px; }
+.group-title { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); padding: 0 4px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .list li { display: flex; align-items: center; gap: 4px; min-width: 0; border-radius: var(--tk-radius-sm); }
 .list li:hover { background: var(--tk-surface-2); }
 .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; background: none; color: inherit; text-align: left; font-size: inherit; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
+.title { color: var(--tk-text); overflow-wrap: anywhere; }
 .sub, .doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--tk-text-muted); }
 .doing { font-style: italic; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tk-text-muted); }
@@ -109,16 +135,16 @@ li.running .dot, li.paused .dot { background: var(--tk-accent); animation: pulse
 li.completed .dot { background: var(--tk-ok); }
 li.failed .dot { background: var(--tk-danger); }
 .stop { flex: none; margin-right: 6px; }
-.detail { padding: 0 12px 16px; min-width: 0; }
-.detail h2 { margin: 4px 0; font-size: 15px; overflow-wrap: anywhere; }
+.detail { padding: 10px 12px 16px; min-width: 0; overflow: auto; }
+.detail h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
 .detail h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tk-text-muted); }
-.meta, .summary { margin: 2px 0; color: var(--tk-text-muted); }
+.meta, .summary { margin: 2px 0; color: var(--tk-text-muted); font-size: 12px; }
 .state.running { color: var(--tk-accent); }
 .state.completed { color: var(--tk-ok); }
 .state.failed { color: var(--tk-danger); }
-.error { color: var(--tk-danger); }
+.error { color: var(--tk-danger); font-size: 12px; }
 .prompt { margin-top: 8px; }
-.prompt summary { cursor: pointer; color: var(--tk-text-muted); }
+.prompt summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12px; }
 .prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); padding: 8px; font-size: 12px; max-height: 240px; overflow: auto; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .steps li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -128,8 +154,7 @@ li.failed .dot { background: var(--tk-danger); }
 .steps li.tool.error .dot { background: var(--tk-danger); }
 .steps .name { color: var(--tk-text); }
 .steps .what { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps li.text { padding: 4px 8px; border-left: 2px solid var(--tk-border); color: var(--tk-text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.empty { color: var(--tk-text-muted); }
-.pad { padding: 12px; }
+.steps li.text { padding: 4px 8px; border-left: 2px solid var(--tk-border); color: var(--tk-text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.empty { color: var(--tk-text-muted); padding: 10px; }
 @keyframes pulse { to { opacity: 0.3; } }
 </style>

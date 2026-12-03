@@ -156,8 +156,8 @@ try {
   write(OFF, { 'plugin.json': JSON.stringify({ name: OFF, main: 'index.js' }), 'index.js': `export function activate() { throw new Error('should not run') }\n` })
   await until('off', `${plugins}.record('${OFF}')?.state === 'disabled'`)
   await js(`${store('layout')}.show('plugins')`)
-  await until('listed', `[...document.querySelectorAll('[data-testid=plugins-panel] li[data-plugin="${OFF}"] button')].some(b => b.textContent.trim() === 'Turn on')`)
-  pass('a plugin that was turned down stays off (its code never runs) and offers "Turn on"')
+  await until('listed', `document.querySelector('[data-testid=plugins-panel] li[data-plugin="${OFF}"] [data-action=toggle]')?.checked === false`)
+  pass('a plugin that was turned down stays off (its code never runs) and offers its switch')
 
   // 10. Deleting a plugin's folder unloads it and closes its panel.
   rmSync(dir(SAMPLE), { recursive: true, force: true })

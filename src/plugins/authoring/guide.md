@@ -866,7 +866,16 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **`mount` runs once per load.** The element is moved when the layout changes, not rebuilt.
 - **Colors come from tokens:** `var(--tk-text)`, `var(--tk-surface)`, `var(--tk-accent)`...
   so the panel follows every theme. Ready-made classes: `tk-button` (add `primary`),
-  `tk-icon-button`, and `tk-fill` (take the rest of the panel; a panel is a flex column).
+  `tk-icon-button`, `tk-switch` (on a checkbox), `tk-input`, `tk-chip`, `tk-group`, `tk-empty`
+  and `tk-fill` (take the rest of the panel;
+  a panel is a flex column). Themes also set shape, so use `--tk-radius`,
+  `--tk-radius-control`, `--tk-control-height` and `--tk-row-padding` rather than fixed sizes.
+  A theme can also keep the side bar as icons with the token `nav: "rail"`.
+  A plugin that only themes belongs in the themes folder beside this one
+  (`../themes/<name>/`, with the same files as any plugin), and is picked in the Appearance panel and isn't listed in the Plugins
+  panel. If it registers its theme from code, also name it in plugin.json
+  (`"contributes": { "themes": ["My theme"] }`), so it's still known as a theme while it
+  isn't loaded. A plugin with panels or background tasks stays in the Plugins panel.
 - **Styles are global.** Prefix your class names, animations and CSS variables with the
   plugin name.
 - **Don't move or remove Tinkr's own elements** by hand. Tinkr redraws them, and classes

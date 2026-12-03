@@ -93,6 +93,25 @@ const changed = (plan: UpdatePlan) => {
 }
 
 describe('installing', () => {
+  test('puts a theme in the themes folder, and finds it there to delete it', async () => {
+    const themes = join(plugins, '..', 'themes')
+    installer = new PluginInstaller({
+      git: new Git(runner),
+      fs: disk,
+      pluginsDir: plugins,
+      themesDir: themes,
+      stagingDir: staging,
+      loader: { reload: async () => {}, uninstall: async (_name, remove) => remove() },
+    })
+    const repo = await repository({ 'plugin.json': manifest({ contributes: { themes: ['Notes'] } }), 'index.js': '' })
+    await installer.install(repo.dir)
+    expect(existsSync(join(themes, 'notes', 'plugin.json'))).toBe(true)
+    expect(existsSync(join(plugins, 'notes'))).toBe(false)
+    await expect(installer.install(repo.dir)).rejects.toThrow('already')
+    await installer.uninstall('notes')
+    expect(existsSync(join(themes, 'notes'))).toBe(false)
+  })
+
   test("puts the repository in the plugins folder under the plugin's name and records where it came from", async () => {
     const repo = await plugin()
     expect(await installer.install(` ${repo.dir} `)).toBe('notes')

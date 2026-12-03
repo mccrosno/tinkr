@@ -45,8 +45,8 @@ const file = computed(() => {
 .tool.running .status { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
 .tool.done .status { background: var(--tk-ok); }
 .tool.error .status { background: var(--tk-danger); }
-.tool .name { color: var(--tk-text); }
-.tool .summary { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool .name { color: var(--tk-text); flex: none; }
+.tool .summary { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .tool .link { border: 0; padding: 0; background: none; color: inherit; }
 .tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
 @keyframes pulse { to { opacity: 0.3; } }

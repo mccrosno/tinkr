@@ -64,6 +64,9 @@ const click = (action: string) => js(`${item}.querySelector('[data-action=${acti
 const type = (selector: string, value: string) =>
   js(`(() => { const i = document.querySelector(${JSON.stringify(selector)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('input')) })()`)
 async function install(url: string, version: string) {
+  // The form is behind the "Install from Git" button.
+  await js(`document.querySelector('[data-testid=plugin-install]') || ${panel}.querySelector('[data-action=install-git]').click()`)
+  await sleep(100)
   await type('[data-testid=plugin-install] input.url', url)
   await type('[data-testid=plugin-install] input.version', version)
   await sleep(100)
@@ -128,7 +131,9 @@ try {
   pass('local changes are named and not overwritten')
 
   // 5. Remove: the folder (with git's read-only files), the panel and the record go.
-  await click('remove')
+  await click('menu')
+  await sleep(100)
+  await js(`document.querySelector('.context-menu [data-action=remove]').click()`)
   await until('confirm', `!!${item}.querySelector('[data-action=confirm-remove]')`)
   await click('confirm-remove')
   await until('removed', `!${plugins}.record('${NAME}') && !${plugins}.panels.has('${NAME}.main') && !${settings}.source('${NAME}')`)

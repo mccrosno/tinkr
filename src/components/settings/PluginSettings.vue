@@ -5,6 +5,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { openPluginFolder } from '../../plugins/folder'
 import { declaredSettings } from '../../plugins/settingsSchema'
+import { isThemePlugin } from '../../plugins/themePlugins'
 import { useLayout } from '../../stores/layout'
 import { usePlugins, type PluginRecord } from '../../stores/plugins'
 import { useSettingsView } from '../../stores/settingsView'
@@ -16,10 +17,10 @@ const layout = useLayout()
 const view = useSettingsView()
 const back = ref<HTMLButtonElement>()
 
-/** Every plugin from disk: those with settings first. */
+/** Every plugin from disk, except themes (their settings are in Appearance): those with settings first. */
 const entries = computed(() =>
   registry.plugins
-    .filter((p) => !p.builtIn)
+    .filter((p) => !p.builtIn && !isThemePlugin(p, registry.themes, registry.panels.values()))
     .map((record) => ({ name: record.name, title: record.manifest.displayName ?? record.name, record, settings: declaredSettings(record.manifest).settings }))
     .sort((a, b) => Number(!a.settings.length) - Number(!b.settings.length) || a.title.localeCompare(b.title)),
 )

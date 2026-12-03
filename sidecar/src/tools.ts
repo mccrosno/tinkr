@@ -36,7 +36,10 @@ export function isInside(path: string, root: string, windows = process.platform 
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-/** Is a file in the plugins folder part of a ".git" folder (or a ".git" file)? */
+/** Theme plugins live in folders beside the plugins folder. */
+const themesFolder = (pluginsDir: string) => join(dirname(pluginsDir), 'themes')
+
+/** Is a file in the plugins or themes folder part of a ".git" folder (or a ".git" file)? */
 function inGitData(path: string, pluginsDir: string) {
   return relative(resolve(pluginsDir), resolve(path)).split(sep).some((part) => part.toLowerCase() === '.git')
 }
@@ -256,7 +259,7 @@ export function decide(toolName: string, input: unknown, project: string | undef
     if (pluginsDir && isInside(path, settingsFile(pluginsDir))) {
       return { kind: 'deny', message: "Tinkr manages its settings file itself; Claude can't edit it." }
     }
-    if (pluginsDir && isInside(path, pluginsDir) && inGitData(path, pluginsDir)) {
+    if (pluginsDir && [pluginsDir, themesFolder(pluginsDir)].some((root) => isInside(path, root) && inGitData(path, root))) {
       return { kind: 'deny', message: "That's a plugin's git data, which Tinkr uses to update it. Claude can't edit it." }
     }
     if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
@@ -307,7 +310,9 @@ async function pluginRunsCommands(name: string, pluginsDir: string | undefined) 
   // Only a plain folder name: nothing that would read a file elsewhere.
   if (!pluginsDir || !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) return true
   try {
-    const manifest = JSON.parse(await readFile(join(pluginsDir, name, 'plugin.json'), 'utf8'))
+    // In the plugins folder, or (a theme) in the themes folder.
+    const text = await readFile(join(pluginsDir, name, 'plugin.json'), 'utf8').catch(() => readFile(join(themesFolder(pluginsDir), name, 'plugin.json'), 'utf8'))
+    const manifest = JSON.parse(text)
     const permissions: unknown = manifest?.permissions
     return Array.isArray(permissions) && permissions.some(runsCommands)
   } catch {

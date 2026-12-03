@@ -12,6 +12,7 @@ import { withPinnedModels } from './pinnedModels'
 import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
+import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
@@ -187,6 +188,7 @@ export class Agent {
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
+    const context = new ContextUsage()
     const messages = new InputStream<SDKUserMessage>()
     let anyText = false
     const steering = new Steering(messages, end, (messageId, state) => {
@@ -208,6 +210,7 @@ export class Agent {
         durationMs: Date.now() - started,
         costUsd: extra.costUsd,
         message: extra.message,
+        contextPercent: context.percent,
       })
     }
 
@@ -273,6 +276,7 @@ export class Agent {
       for await (const m of q as AsyncIterable<SDKMessage>) {
         steering.take(m)
         noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
+        context.take(m)
         if (m.type === 'system' && m.subtype === 'init') {
           // A resumed chat can come back under a new id: its cards move with it.
           if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})

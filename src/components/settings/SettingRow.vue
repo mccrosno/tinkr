@@ -40,5 +40,6 @@ small { display: block; color: var(--tk-text-muted); font-size: 12px; }
 .control :deep(input[type='text']) { width: 200px; max-width: 100%; }
 .control :deep(option) { background: var(--tk-popup); color: var(--tk-text); }
 .control :deep(input[type='range']) { width: 150px; min-width: 0; max-width: calc(100% - 42px); margin: 0; accent-color: var(--tk-accent); }
-.control :deep(input[type='checkbox']) { width: 16px; height: 16px; margin: 0; accent-color: var(--tk-accent); }
+/* A plain checkbox (a plugin's own settings page may have one); switches style themselves. */
+.control :deep(input[type='checkbox']:not(.tk-switch)) { width: 16px; height: 16px; margin: 0; accent-color: var(--tk-accent); }
 </style>

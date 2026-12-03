@@ -2,7 +2,7 @@
 // The bottom panel: a tab per terminal, plus new/close/hide buttons. Every tab's view
 // stays mounted (hidden with v-show), so switching tabs or hiding the panel keeps
 // each shell's screen and scrollback.
-import { UI_ICONS } from '../builtins/icons'
+import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
@@ -45,7 +45,14 @@ function newTerminal() {
       </button>
     </header>
     <div class="views">
-      <template v-for="t in term.tabs" :key="t.key">
+      <div v-if="!term.tabs.length" class="tk-empty">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path :d="PANEL_ICONS.terminal" />
+        </svg>
+        <strong>No terminal running</strong>
+        <button class="tk-button primary" @click="newTerminal">New terminal</button>
+      </div>
+      <template v-else v-for="t in term.tabs" :key="t.key">
         <p v-if="t.status === 'failed'" v-show="t.key === term.activeKey" class="error" role="alert">
           Couldn't start a shell: {{ t.error }}
         </p>
@@ -69,4 +76,5 @@ function newTerminal() {
 .spacer { flex: 1; }
 .views { flex: 1; min-height: 0; }
 .error { margin: 0; padding: 10px 12px; color: var(--tk-danger); font-size: 13px; }
+.tk-empty svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--tk-text-muted); }
 </style>

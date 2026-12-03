@@ -92,7 +92,7 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   if (source) {
     // Beside the plugins folder, so a finished clone can be moved in without copying.
     const stagingDir = joinPath(parentOf(source.dir), 'staging')
-    installer = new PluginInstaller({ git: new Git(tauriRunner), fs: installFs, pluginsDir: source.dir, stagingDir, loader })
+    installer = new PluginInstaller({ git: new Git(tauriRunner), fs: installFs, pluginsDir: source.dir, themesDir: source.themesDir, stagingDir, loader })
   }
   try {
     await loader.loadBuiltIns(BUILT_IN_PLUGINS)

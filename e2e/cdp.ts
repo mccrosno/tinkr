@@ -7,7 +7,7 @@ export async function connect(port = 9222) {
     url: string
     webSocketDebuggerUrl: string
   }[]
-  const page = targets.find((t) => t.type === 'page' && (t.url.includes('localhost:1420') || t.url.includes('tauri.localhost')))
+  const page = targets.find((t) => t.type === 'page' && (/localhost:14\d\d/.test(t.url) || t.url.includes('tauri.localhost')))
   if (!page) throw new Error('Tinkr window not found on the debug port')
 
   const ws = new WebSocket(page.webSocketDebuggerUrl)

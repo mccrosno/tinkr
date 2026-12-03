@@ -5,8 +5,9 @@
 // double-click there maximizes: Tauri's `data-tauri-drag-region="deep"` on macOS and
 // Linux, our own handler on Windows (`app/titleBarDrag.ts` says why).
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { titleBarDrag } from '../app/titleBarDrag'
+import { isHeadFile, readGitBranch } from '../app/gitBranch'
 import { UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
@@ -52,6 +53,23 @@ function toggleProject() {
   const r = projectButton.value!.getBoundingClientRect()
   projectAt.value = { x: r.left, y: r.bottom + 4 }
 }
+
+/** The open folder's git branch, read again when the folder or its HEAD changes. */
+const branch = ref<string | null>(null)
+async function readBranch() {
+  const root = ws.root
+  const found = root ? await readGitBranch(root, ws.fs) : null
+  if (ws.root === root) branch.value = found // not if the folder changed meanwhile
+}
+watch(
+  () => ws.root,
+  () => {
+    branch.value = null
+    void readBranch()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && readBranch())))
 </script>
 
 <template>
@@ -78,12 +96,13 @@ function toggleProject() {
       </template>
       <button ref="projectButton" type="button" class="project" :title="ws.root ?? 'No folder open'" aria-haspopup="menu" :aria-expanded="!!projectAt" data-testid="project-menu" @click="toggleProject">
         <span class="name">{{ ws.name ?? 'No folder' }}</span>
+        <span v-if="branch" class="branch" :title="`Git branch: ${branch}`">{{ branch }}</span>
         <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
       </button>
       <ContextMenu v-if="projectAt" v-bind="projectAt" title="Folder" :items="projectItems" :anchor="projectButton" @close="projectAt = null" />
     </div>
     <button type="button" class="search" data-testid="command-search" data-tk-part="titlebar.search" @click="run('commands.palette')">
-      <span class="what">Search commands</span>
+      <span class="what">{{ ws.root ? 'Search commands, files and chats' : 'Search commands and chats' }}</span>
       <kbd v-if="keys.label('commands.palette')">{{ keys.label('commands.palette') }}</kbd>
     </button>
     <div class="end">
@@ -99,7 +118,7 @@ function toggleProject() {
 
 <style scoped>
 /* Above the dock, so menus opening from here are never under a panel. */
-.titlebar { position: relative; z-index: 40; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 8px; height: 40px; user-select: none; }
+.titlebar { position: relative; z-index: 40; flex: none; display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 420px) minmax(max-content, 1fr); align-items: center; gap: 8px; height: 40px; user-select: none; }
 /* A background picture would make the text hard to see: give the bar a panel color. */
 :global(.tk-has-background .titlebar) { background: var(--tk-surface); }
 .start, .end { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -111,6 +130,8 @@ function toggleProject() {
 .project { display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-weight: 600; }
 .project:hover { background: var(--tk-surface-2); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Gives up its room long before the folder's name does. */
+.branch { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
 .search { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 26px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-bg); color: var(--tk-text-muted); font-size: 12px; white-space: nowrap; }
 .search:hover { border-color: var(--tk-text-muted); }
 .what { overflow: hidden; text-overflow: ellipsis; }

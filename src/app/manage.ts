@@ -32,6 +32,7 @@ const STATE_WORDS: Record<PluginState, string> = {
   disabled: 'off',
   'awaiting-approval': "waiting for the user's OK",
   paused: 'off while Tinkr is in safe mode',
+  blocked: 'on, but not running because of its dependencies',
 }
 
 function describePlugin(p: PluginRecord) {
@@ -45,7 +46,7 @@ function describePlugin(p: PluginRecord) {
   // plugin.json is written by hand, so these may be missing or not text.
   const title = [p.manifest.displayName, p.manifest.version].filter((t) => typeof t === 'string' && t).join(' ')
   const about = typeof p.manifest.description === 'string' ? ` ${p.manifest.description}` : ''
-  return `- ${p.name}${title ? ` (${title})` : ''}: ${facts.join('; ')}.${p.error ? ` Error: ${p.error}` : ''}${about}`
+  return `- ${p.name}${title ? ` (${title})` : ''}: ${facts.join('; ')}.${p.error ? (p.state === 'blocked' ? ` It ${p.error}.` : ` Error: ${p.error}`) : ''}${about}`
 }
 
 export function listPlugins(): Report {

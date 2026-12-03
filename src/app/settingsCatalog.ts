@@ -224,6 +224,8 @@ function fixedSettings(): CatalogSetting[] {
     number(prefs.terminalFontSize, 'Terminal font size'),
     number(prefs.terminalScrollback, 'Terminal scrollback lines'),
     flag(prefs.cursorBlink, 'Blinking terminal cursor'),
+    flag(prefs.soundEnabled, "Play plugins' sounds"),
+    number(prefs.soundVolume, "How loud plugins' sounds are, in percent"),
   ]
 }
 

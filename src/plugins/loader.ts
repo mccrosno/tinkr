@@ -7,21 +7,29 @@
 // remembered in settings.json. It's asked again if a plugin starts asking for a
 // permission the user hasn't agreed to.
 //
+// A plugin can depend on others (dependencies.ts). It starts after them, waits
+// ("blocked") while a required one isn't running, and is restarted whenever one starts,
+// stops or reloads, so it never holds on to another plugin's old code. `stopDependents`
+// does the stopping and `settle` the starting.
+//
 // In safe mode (`plugins.safeMode`) no plugin on disk runs, except ones the user turns
 // on by hand to find the one causing trouble. Approvals aren't changed.
 //
 // Disk access and `import()` go through `PluginSource`, so tests can feed plugins in.
 
 import { pointerControl } from '../pointer'
-import { usePlugins, type SafeModeReason } from '../stores/plugins'
+import { usePlugins, type PluginRecord, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
-import type { PluginManifest, PluginModule, ThemeFile } from './api'
+import type { PluginDependency, PluginManifest, PluginModule, ThemeFile } from './api'
 import { permissionsOf, type ApprovalRequest } from './approval'
 import { answerTask, cancelRuns, declaredTasks, taskStatus, type TaskDeclaration } from './backgroundTasks'
 import { removeClaudeTools } from './claudeTools'
+import { declaredDependencies, findCycle, isPluginName, loadOrder, type DependencyDeclaration } from './dependencies'
 import { createApi, type PluginHandle } from './host'
 import { declaredSettings } from './settingsSchema'
-import { versionProblem } from './version'
+import { atLeast, versionProblem } from './version'
+
+export { isPluginName }
 
 /** A plugin compiled into Tinkr. */
 export interface BuiltInPlugin {
@@ -51,10 +59,6 @@ export type Approve = (manifest: PluginManifest, dir: string, request: ApprovalR
 /** Asks whether a plugin may run one of its background tasks. */
 export type ApproveTask = (manifest: PluginManifest, task: TaskDeclaration) => Promise<boolean>
 
-const VALID_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
-/** Can a plugin folder be called this? (Letters, digits, `-`, `_`, `.`, not starting with a dot.) */
-export const isPluginName = (name: string) => VALID_NAME.test(name)
-
 /** How long `activate` may take before Tinkr stops waiting for it (and `deactivate` before it unloads anyway). */
 const ACTIVATE_TIMEOUT_MS = 10_000
 
@@ -71,7 +75,30 @@ async function isSlow(work: Promise<unknown>, ms: number) {
 interface Loaded {
   handle: PluginHandle
   module: PluginModule | null
+  /** Which load this is; every one gets a new number. */
+  version: number
+  /** `activate` has finished, so plugins that depend on this one can start. */
+  ready: boolean
+  /** What `activate` returned, for those plugins. */
+  exports: unknown
+  /** For each dependency: the load of it this plugin started with, or null if it wasn't running. */
+  used: Map<string, number | null>
+  fileUrl: (path: string) => string
 }
+
+/** Why a dependency that's installed isn't running, by its state. */
+const NOT_RUNNING = {
+  loading: "hasn't finished starting",
+  active: "hasn't finished starting",
+  error: 'failed to load',
+  disabled: 'is turned off',
+  'awaiting-approval': 'is waiting for your OK',
+  paused: 'is off while Tinkr is in safe mode',
+  blocked: 'is waiting for a plugin of its own',
+} as const
+
+/** The most rounds of restarts `settle` makes. Circles are refused, so it ends long before. */
+const MAX_SETTLE_ROUNDS = 20
 
 export class PluginLoader {
   private loaded = new Map<string, Loaded>()
@@ -89,6 +116,11 @@ export class PluginLoader {
   private awaiting: string[] = []
   /** Plugins the user turned on during safe mode. */
   private tried = new Set<string>()
+  /** Panels kept in their place while their plugin is stopped for a dependency. */
+  private held = new Map<string, string[]>()
+  /** Operations queued or running (see `serial`). */
+  private operations = 0
+  private settling: Promise<void> = Promise.resolve()
   /** Told which files changed under the plugins folder (editor tabs and reviews follow them). */
   private fileListeners = new Set<(paths: string[]) => void>()
 
@@ -105,8 +137,16 @@ export class PluginLoader {
   }
 
   /** Run `op` for `name` after any operation already running for it. */
-  private serial(name: string, op: () => Promise<void>) {
-    const next = (this.queue.get(name) ?? Promise.resolve()).then(op, op)
+  private serial(name: string, op: () => Promise<void>): Promise<void> {
+    this.operations++
+    const run = async () => {
+      try {
+        await op()
+      } finally {
+        this.operations--
+      }
+    }
+    const next = (this.queue.get(name) ?? Promise.resolve()).then(run, run)
     this.queue.set(name, next)
     return next
   }
@@ -119,7 +159,7 @@ export class PluginLoader {
       const handle = createApi({ name, manifest: b.manifest, dir: null, builtIn: true })
       try {
         await b.activate(handle.api)
-        this.loaded.set(name, { handle, module: null })
+        this.loaded.set(name, { handle, module: null, version: 0, ready: true, exports: undefined, used: new Map(), fileUrl: (p) => p })
         this.registry.setState(name, 'active')
       } catch (e) {
         handle.disposeAll()
@@ -138,7 +178,17 @@ export class PluginLoader {
       this.registry.addLog('tinkr', 'error', `couldn't read the plugins folder ${this.source.dir}: ${String(e)}`)
       return
     }
-    for (const name of names.sort()) await this.serial(name, () => this.discover(name))
+    // Read the manifests first, to start each plugin after the ones it depends on.
+    const manifests = new Map<string, PluginManifest>()
+    for (const name of names.sort()) {
+      if (!isPluginName(name)) continue
+      await this.source.manifest(name).then(
+        (m) => manifests.set(name, m),
+        () => {}, // `discover` reports it
+      )
+    }
+    for (const name of loadOrder(names, (n) => manifests.get(n))) await this.serial(name, () => this.discover(name))
+    await this.settle()
     try {
       this.unwatch = await this.source.watch((paths) => this.onDiskChange(paths))
     } catch (e) {
@@ -151,6 +201,7 @@ export class PluginLoader {
     this.deferApprovals = false
     const names = this.awaiting.splice(0)
     for (const name of names) await this.serial(name, () => this.discover(name))
+    await this.settle()
   }
 
   onFilesChanged(listener: (paths: string[]) => void) {
@@ -173,7 +224,7 @@ export class PluginLoader {
   /** Read a plugin's manifest and load it, or wait for approval / stay disabled. */
   private async discover(name: string) {
     const dir = this.pluginDir(name)
-    if (!VALID_NAME.test(name)) return // not a plugin folder (e.g. ".git", "my plugin")
+    if (!isPluginName(name)) return // not a plugin folder (e.g. ".git", "my plugin")
     let manifest: PluginManifest
     try {
       manifest = await this.source!.manifest(name)
@@ -243,13 +294,30 @@ export class PluginLoader {
   }
 
   private async activate(name: string, manifest: PluginManifest) {
+    const { dependencies, problem } = declaredDependencies(manifest)
+    if (problem) return this.fail(name, problem)
+    const blocked = this.blockedBy(name, manifest)
+    if (blocked) {
+      this.registry.setState(name, 'blocked', blocked)
+      this.registry.addLog(name, 'warn', `not started: it ${blocked}`)
+      return
+    }
     this.registry.setState(name, 'loading')
     const version = ++this.version
     const source = this.source!
-    const handle = createApi({ name, manifest, dir: this.pluginDir(name), builtIn: false, fileUrl: (p) => source.fileUrl(name, p, version) })
+    const used = new Map<string, number | null>()
+    for (const dep of dependencies) {
+      const running = this.usable(dep)
+      used.set(dep.name, running?.version ?? null)
+      // A missing optional one is ordinary; one that's there but can't be used deserves a word.
+      if (!running && this.loaded.get(dep.name)?.ready) this.registry.addLog(name, 'warn', `running without ${this.unmet(dep)}`)
+    }
+    const fileUrl = (p: string) => source.fileUrl(name, p, version)
+    const handle = createApi({ name, manifest, dir: this.pluginDir(name), builtIn: false, fileUrl, dependency: (dep) => this.dependencyOf(name, used, dep) })
+    const entry: Loaded = { handle, module: null, version, ready: false, exports: undefined, used, fileUrl }
     try {
       // Register in `loaded` first, so whatever a failing plugin registered is still undone.
-      this.loaded.set(name, { handle, module: null })
+      this.loaded.set(name, entry)
       // Themes listed in plugin.json: JSON (and CSS) files, no code needed.
       for (const file of manifest.themes ?? []) {
         let theme: ThemeFile
@@ -264,24 +332,38 @@ export class PluginLoader {
       }
       // A themes-only plugin (no "main") runs no code.
       if (manifest.themes?.length && !manifest.main) {
+        entry.ready = true
         this.registry.setState(name, 'active')
         this.registry.addLog(name, 'info', `loaded ${manifest.themes.length} theme(s)`)
         return
       }
       const module = await source.importModule(name, manifest.main ?? 'index.js', version)
       if (typeof module.activate !== 'function') throw new Error(`${manifest.main ?? 'index.js'} doesn't export an activate(api) function`)
-      this.loaded.set(name, { handle, module })
+      entry.module = module
       const work = Promise.resolve(module.activate(handle.api))
       if (await isSlow(work, this.activateTimeoutMs)) {
         // Carry on without it, so one plugin can't hold up the window.
         this.registry.addLog(name, 'warn', `activate() hasn't finished after ${this.activateTimeoutMs / 1000} s; Tinkr stopped waiting for it`)
-        work.catch((e) =>
-          this.serial(name, async () => {
-            if (this.loaded.get(name)?.handle !== handle) return // reloaded or unloaded since
-            await this.deactivate(name)
-            this.fail(name, e)
-          }),
+        // Later, unless it was reloaded or unloaded since.
+        const later = (op: () => Promise<void>) =>
+          void this.serial(name, async () => {
+            if (this.loaded.get(name) === entry) await op()
+          }).then(() => this.settle())
+        work.then(
+          (exports) =>
+            later(async () => {
+              entry.exports = exports
+              entry.ready = true
+            }),
+          (e) =>
+            later(async () => {
+              await this.deactivate(name)
+              this.fail(name, e)
+            }),
         )
+      } else {
+        entry.exports = await work
+        entry.ready = true
       }
       this.registry.setState(name, 'active')
       this.registry.addLog(name, 'info', `loaded${manifest.version ? ` (version ${manifest.version})` : ''}`)
@@ -301,6 +383,9 @@ export class PluginLoader {
     cancelRuns(name)
     const entry = this.loaded.get(name)
     if (!entry) return
+    // First stop the plugins using it, while it still works.
+    entry.ready = false
+    await this.stopDependents(name, entry.version)
     this.loaded.delete(name)
     try {
       if (await isSlow(Promise.resolve(entry.module?.deactivate?.()), this.activateTimeoutMs)) {
@@ -310,6 +395,115 @@ export class PluginLoader {
       this.registry.addLog(name, 'warn', `deactivate() failed: ${String(e)}`)
     }
     entry.handle.disposeAll()
+  }
+
+  /** Unload the plugins that started with this load of `name`; `settle` starts them again. */
+  private async stopDependents(name: string, version: number) {
+    for (const [other, dependent] of [...this.loaded]) {
+      if (dependent.used.get(name) !== version) continue
+      await this.serial(other, async () => {
+        if (this.loaded.get(other) !== dependent) return
+        this.hold(other)
+        await this.deactivate(other)
+        this.registry.setState(other, 'blocked', `is waiting for "${name}"`)
+      })
+    }
+  }
+
+  /** What `api.dependencies.get` answers a plugin that started with `used`. */
+  private dependencyOf(plugin: string, used: Map<string, number | null>, name: string): PluginDependency | null {
+    if (!used.has(name)) {
+      throw new Error(`api.dependencies.get("${name}"): list it under "dependencies" or "optionalDependencies" in ${plugin}/plugin.json`)
+    }
+    const entry = this.loaded.get(name)
+    if (!entry || entry.version !== used.get(name)) return null
+    const version = this.registry.record(name)?.manifest.version
+    return { name, ...(typeof version === 'string' ? { version } : {}), exports: entry.exports, url: entry.fileUrl }
+  }
+
+  /** Why `dep` can't be used right now, or null if it can. */
+  private unmet(dep: DependencyDeclaration): string | null {
+    const record = this.registry.record(dep.name)
+    if (!record) return `"${dep.name}", which isn't installed`
+    const { version } = record.manifest
+    if (dep.minVersion && !atLeast(version, dep.minVersion)) {
+      return `"${dep.name}" ${dep.minVersion} or newer (${version ? `version ${version} is installed` : 'the one installed has no version'})`
+    }
+    return this.loaded.get(dep.name)?.ready ? null : `"${dep.name}", which ${NOT_RUNNING[record.state]}`
+  }
+
+  private usable(dep: DependencyDeclaration) {
+    return this.unmet(dep) ? null : this.loaded.get(dep.name)!
+  }
+
+  private cycleOf(name: string) {
+    return findCycle(name, (n) => this.registry.record(n)?.manifest)
+  }
+
+  /** Why other plugins keep this one from starting ("needs ..."), or null if they don't. */
+  private blockedBy(name: string, manifest: PluginManifest): string | null {
+    const cycle = this.cycleOf(name)
+    if (cycle) return `is in a circle of plugins that depend on each other: ${cycle.join(' → ')}`
+    const missing = declaredDependencies(manifest)
+      .dependencies.filter((d) => !d.optional)
+      .flatMap((d) => this.unmet(d) ?? [])
+    return missing.length ? `needs ${missing.join('; and ')}` : null
+  }
+
+  /** Does this plugin have to be (re)started to match what its dependencies are doing now? */
+  private isDue({ name, manifest, state }: PluginRecord) {
+    if (state === 'blocked') return !this.blockedBy(name, manifest)
+    const entry = this.loaded.get(name)
+    if (state !== 'active' || !entry) return false
+    const { dependencies } = declaredDependencies(manifest)
+    if (!dependencies.length) return false
+    return !!this.cycleOf(name) || dependencies.some((d) => (this.usable(d)?.version ?? null) !== entry.used.get(d.name))
+  }
+
+  /**
+   * Start, or restart, every plugin whose dependencies have changed. Called after each
+   * operation, and never from inside one (it waits for them).
+   */
+  private settle() {
+    this.settling = this.settling
+      .then(() => this.settleNow())
+      .catch((e) => this.registry.addLog('tinkr', 'error', `couldn't update plugins after a dependency changed: ${String(e)}`))
+    return this.settling
+  }
+
+  private async settleNow() {
+    for (let round = 0; round < MAX_SETTLE_ROUNDS; round++) {
+      const due = this.registry.plugins.filter((p) => !p.builtIn && this.isDue(p)).map((p) => p.name)
+      if (!due.length) break
+      for (const name of due) {
+        const record = this.registry.record(name)
+        if (record && this.isDue(record)) await this.restart(name)
+      }
+    }
+    // Say what the ones still waiting are waiting for now.
+    for (const p of this.registry.plugins) {
+      if (p.state !== 'blocked') continue
+      const why = this.blockedBy(p.name, p.manifest)
+      if (why) this.registry.setState(p.name, 'blocked', why)
+    }
+    // Whatever didn't come back loses its place in the dock, once nothing is still on its way.
+    if (this.operations === 0) for (const name of [...this.held.keys()]) this.release(name)
+  }
+
+  private panelsOf(name: string) {
+    return [...this.registry.panels.values()].filter((p) => p.plugin === name).map((p) => p.id)
+  }
+
+  /** Keep a plugin's panels in their place until `release`. */
+  private hold(name: string) {
+    if (!this.held.has(name)) this.held.set(name, this.panelsOf(name))
+    this.registry.beginReload(name)
+  }
+
+  private release(name: string) {
+    const before = this.held.get(name) ?? []
+    this.held.delete(name)
+    this.registry.endReload(name, before)
   }
 
   private fail(name: string, e: unknown) {
@@ -323,8 +517,12 @@ export class PluginLoader {
     // This reload covers any change the watcher was about to reload for.
     clearTimeout(this.pending.get(name))
     this.pending.delete(name)
+    return this.restart(name).then(() => this.settle())
+  }
+
+  private restart(name: string) {
     return this.serial(name, async () => {
-      const panelsBefore = [...this.registry.panels.values()].filter((p) => p.plugin === name).map((p) => p.id)
+      const panelsBefore = this.panelsOf(name)
       this.registry.beginReload(name)
       try {
         await this.deactivate(name)
@@ -349,7 +547,7 @@ export class PluginLoader {
         throw e
       }
       this.registry.removePlugin(name)
-    })
+    }).finally(() => this.settle())
   }
 
   /**
@@ -362,7 +560,8 @@ export class PluginLoader {
     if (!!was === !!reason) return
     this.tried.clear()
     this.awaiting.length = 0
-    const names = this.registry.plugins.filter((p) => !p.builtIn).map((p) => p.name)
+    const onDisk = this.registry.plugins.filter((p) => !p.builtIn).map((p) => p.name)
+    const names = loadOrder(onDisk, (n) => this.registry.record(n)?.manifest)
     for (const name of names) {
       await this.serial(name, async () => {
         const state = this.registry.record(name)?.state
@@ -372,6 +571,7 @@ export class PluginLoader {
         } else if (state === 'paused') await this.discover(name)
       })
     }
+    await this.settle()
   }
 
   /** The user turned a plugin on or off (Plugins panel). */
@@ -391,7 +591,7 @@ export class PluginLoader {
         await this.deactivate(name)
         this.registry.setState(name, 'disabled')
       }
-    })
+    }).then(() => this.settle())
   }
 
   /**
@@ -415,7 +615,7 @@ export class PluginLoader {
     for (const p of paths) {
       if (p.length <= root.length || p.slice(0, root.length).toLowerCase() !== root.toLowerCase()) continue
       const [name, ...inside] = p.slice(root.length + 1).split(/[\\/]/)
-      if (!name || !VALID_NAME.test(name)) continue
+      if (!name || !isPluginName(name)) continue
       // Git's own files (an update fetches into them) aren't the plugin's code, and neither is
       // what background tasks save: reloading for that would restart the plugin it's about.
       if (inside[0] === '.git' || inside[0] === '.tinkr') continue
@@ -441,6 +641,7 @@ export class PluginLoader {
         // A folder made under this name later didn't come from there.
         if (useSettings().source(name)) useSettings().setSource(name, undefined)
       })
+      await this.settle()
       return
     }
     const state = this.registry.record(name)?.state

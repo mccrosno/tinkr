@@ -613,6 +613,38 @@ Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
 
+`activity()` is about the chat on screen only. With `"minTinkr": "0.10.0"`,
+`onDidNeedAttention(({ kind, onScreen }) => ...)` says when any chat is waiting for the
+user (`kind` is `'question'`, `'plan'` or `'permission'`), and `onDidFinishTurn` also gives
+`onScreen`. Use these to alert someone who is looking elsewhere.
+
+## Notifications and sounds
+
+Both need no permission. The options, the handle and `api.sounds` need
+`"minTinkr": "0.10.0"`.
+
+```js
+const note = api.notifications.info('Building...', { duration: 0 }) // stays until dismissed
+// later: changes the same message, and its time starts again
+note.update('The build failed', {
+  level: 'error',
+  sound: 'error',
+  actions: [{ label: 'Show log', run: () => api.layout.show(`${api.plugin.name}.log`) }],
+})
+```
+
+- `duration` is milliseconds (1000 to 600000), or 0 to stay. Left out, errors stay and the
+  rest go after 5 seconds. At most 3 `actions`; a click closes the message unless the
+  action has `keepOpen: true`.
+- Five show at once and the oldest is dropped, so update one rather than adding many.
+- `api.sounds.play(source, { volume? })` takes a built-in (`'info'`, `'done'`, `'error'`,
+  `'attention'`), `{ notes: [{ frequency, duration, at?, wave?, volume? }] }` (hertz and
+  milliseconds), or `{ file: 'ding.wav' }` in the plugin's folder (WAV or MP3, 5 MB).
+  It returns `{ stop(), done }`; `done` resolves to false if nothing was heard.
+- The user's "Play sounds" switch and volume apply. Nothing plays until the window has
+  been clicked or typed in. Keep sounds short and rare, and don't add a volume setting
+  that repeats Tinkr's.
+
 ## The terminal
 
 `api.terminal` needs `"pty"`. Handles and startup need `"minTinkr": "0.4.0"`.
@@ -651,6 +683,78 @@ api.terminal.registerStartup({
 `api.plugins.list()` names the installed plugins and their state, and
 `api.plugins.onDidChange(...)` says when that changes (`"minTinkr": "0.4.0"`, no
 permission). It's read only.
+
+## Plugins that use other plugins
+
+A plugin can bring in another one: a pack of sprites several plugins draw, or a theme that
+makes a pet change its look. List them in `plugin.json`, with `"minTinkr": "0.9.0"`:
+
+```json
+{
+  "name": "pet",
+  "minTinkr": "0.9.0",
+  "dependencies": { "clawd-sprites": "1.0.0" },
+  "optionalDependencies": { "harbor-theme": "*" }
+}
+```
+
+Each value is `"*"` (any version) or the oldest version that will do. `dependencies` are
+required: while one is missing, off, broken or too old, your plugin isn't run, and Tinkr
+says why. `optionalDependencies` are used when they're there.
+
+What the other plugin's `activate` returns is what you get as `exports`:
+
+```js
+// clawd-sprites/index.js: its pictures are in img/
+export function activate() {
+  return { walk: ['img/walk1.png', 'img/walk2.png'] }
+}
+
+// pet/index.js
+export function activate(api) {
+  const sprites = api.dependencies.get('clawd-sprites') // never null: it's required
+  const frames = sprites.exports.walk.map((path) => sprites.url(path)) // URLs for its files
+
+  const harbor = api.dependencies.get('harbor-theme') // null while it isn't running
+  if (harbor) {
+    const look = () => setHat(api.themes.current() === 'harbor-theme.harbor')
+    api.themes.onDidChange(look)
+    look()
+  }
+}
+```
+
+It also works the other way round: a plugin with a theme can list the pet as optional and
+call a function the pet exports.
+
+```js
+// my-theme/index.js ("optionalDependencies": { "pet": "*" })
+let undo
+
+export function activate(api) {
+  const pet = api.dependencies.get('pet')?.exports
+  const apply = () => pet?.setHat(api.themes.current() === 'my-theme.sea')
+  api.themes.onDidChange(apply)
+  apply()
+  undo = () => pet?.setHat(false)
+}
+
+export const deactivate = () => undo?.()
+```
+
+- You never have to watch for a dependency coming or going. When one starts, stops or
+  reloads, Tinkr restarts the plugins that depend on it, so `get` and `exports` are right
+  for as long as you're loaded.
+- Dependents are stopped before the dependency, so `deactivate` can still call it. Undo
+  there whatever you changed in it: unloading only removes what you added through your own
+  `api`.
+- An exported function that registers something with the other plugin's `api` registers it
+  as that plugin's. Return a function that removes it, and call it from `deactivate`.
+- A theme with no code can be a dependency too: it has `url()` for its pictures and no
+  `exports`.
+- Plugins can't depend on each other in a circle, optional or not.
+- The user still approves each plugin on its own. Installing one doesn't install what it
+  depends on, so say in your description where to get it.
 
 ## If a plugin breaks the window
 

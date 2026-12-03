@@ -78,6 +78,10 @@ Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real el
 
 The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in Settings or Appearance, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
 
+A plugin can depend on others, by listing them under `dependencies` or `optionalDependencies` in its `plugin.json`. It gets what the other plugin exports and can use its files, so sprites can live in one plugin and be drawn by another, and a theme can make a pet change its look (not yet tried in Tinkr itself).
+
+Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. [`examples/plugins/chimes`](examples/plugins/chimes) gives a finished reply, an error and a question each its own sound (not yet tried in Tinkr itself).
+
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels. See [`examples/plugins/harbor-theme`](examples/plugins/harbor-theme).
 
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.

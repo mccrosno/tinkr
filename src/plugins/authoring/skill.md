@@ -327,7 +327,15 @@ await api.agent.send('Run the tests') // "agent"; false if Claude is busy
 api.agent.onDidReceive((e) => {}) // { type: 'text', text } or { type: 'done', outcome }
 api.plugins.list() // [{ name, displayName, state, ... }], read only
 api.settings.set('key', value) // the plugin's own data, per plugin, survives restarts
-api.notifications.info('Done')
+api.notifications.info('Done') // options (duration, actions, sound) with "minTinkr": "0.10.0"
+api.sounds.play('done') // or 'error', 'attention', 'info', { notes }, { file }; "0.10.0"
 api.log.warn('details for the Console panel')
 api.plugin.url('img/logo.png') // a URL for a file in this plugin
 ```
+
+## Using other plugins
+
+`"dependencies"` (required) and `"optionalDependencies"` in `plugin.json`, e.g.
+`{ "clawd-sprites": "*" }`, with `"minTinkr": "0.9.0"`. What the other plugin's `activate`
+returns is `api.dependencies.get(name).exports`, and `.url(path)` reaches its files. See
+"Plugins that use other plugins" in `CLAUDE.md`.

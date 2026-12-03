@@ -145,7 +145,18 @@ export function createAppApi(scope: PluginScope): AppApi {
       const tell = scope.guard('an app.onDidFinishTurn listener', listener)
       return listen(() =>
         useChat().onAgentEvent((e) => {
-          if (e.type === 'turnFinished') tell({ outcome: e.outcome })
+          if (e.type === 'turnFinished') tell({ outcome: e.outcome, onScreen: useChat().isTurnOnScreen(e.turnId) })
+        }),
+      )
+    },
+    onDidNeedAttention(listener) {
+      const tell = scope.guard('an app.onDidNeedAttention listener', listener)
+      return listen(() =>
+        useChat().onAgentEvent((e) => {
+          if (e.type !== 'permissionRequest') return
+          // Only the kind: what's being asked is part of the conversation.
+          const kind = e.questions ? 'question' : e.plan ? 'plan' : 'permission'
+          tell({ kind, onScreen: useChat().isTurnOnScreen(e.turnId) })
         }),
       )
     },

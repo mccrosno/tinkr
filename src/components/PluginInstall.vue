@@ -52,6 +52,7 @@ async function install() {
     <p v-if="record" role="status">
       Installed "{{ record.name }}".
       <template v-if="record.state === 'disabled' || record.state === 'awaiting-approval' || record.state === 'paused'">It runs once you turn it on.</template>
+      <template v-else-if="record.state === 'blocked'">It isn't running yet: it {{ record.error }}.</template>
     </p>
   </form>
 </template>

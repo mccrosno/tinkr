@@ -468,7 +468,7 @@ export const useChat = defineStore('chat', () => {
     useNotifications().show({
       level: 'info',
       text: `“${titleOf(conv)}” ${what}`,
-      ...(id ? { action: { label: 'Open', run: () => void reveal(id) } } : {}),
+      ...(id ? { actions: [{ label: 'Open', run: () => void reveal(id) }] } : {}),
     })
   }
 
@@ -1160,6 +1160,11 @@ export const useChat = defineStore('chat', () => {
     focusRequests.value++
   }
 
+  /** Is this turn's chat the one on screen? False for one running behind it. */
+  function isTurnOnScreen(turnId: string) {
+    return conversationOf(turnId) === current.value
+  }
+
   function onAgentEvent(listener: (e: AgentEvent) => void) {
     eventListeners.add(listener)
     return () => eventListeners.delete(listener)
@@ -1222,7 +1227,7 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    activityKind, activityTool, setDraft, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, isTurnOnScreen, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveElsewhere, stopChat,
     agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }

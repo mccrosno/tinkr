@@ -1,0 +1,18 @@
+{
+  "name": "chimes",
+  "displayName": "Chimes",
+  "version": "1.0.0",
+  "description": "A different sound for a finished reply, an error, and Claude needing your answer.",
+  "main": "index.js",
+  "minTinkr": "0.10.0",
+  "settings": [
+    {
+      "key": "onlyAway",
+      "label": "Only when you're not looking",
+      "description": "Stay quiet while Tinkr is in front and the chat is the one on screen.",
+      "type": "boolean",
+      "default": false
+    }
+  ],
+  "contributes": { "commands": ["Chimes: play each sound"] }
+}

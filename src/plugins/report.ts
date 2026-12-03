@@ -34,6 +34,7 @@ const STATES = {
   disabled: 'off (the user turned it off or declined it; leave it off unless they ask for it on)',
   'awaiting-approval': "waiting for the user's OK to run",
   paused: 'off because Tinkr is in safe mode, which keeps plugins off (ask the user to leave safe mode, or to turn just this one on in the Plugins panel)',
+  blocked: 'on, but not running because of the plugins it depends on',
 } as const
 
 /** "panels: notes.panel; commands: notes.open (ctrl+alt+n)", or "nothing". */
@@ -94,7 +95,7 @@ export async function reportPlugin(
   const trouble = errors ? ', but it logged errors' : onScreen.problem ? ', but there are problems below' : ''
   const text = [
     `Plugin "${name}": ${STATES[record.state]}${record.state === 'active' ? trouble : ''}`,
-    ...(record.error ? [`Error: ${record.error}`] : []),
+    ...(record.error ? [record.state === 'blocked' ? `It ${record.error}.` : `Error: ${record.error}`] : []),
     // "Registered nothing" would read as a failure above a list of what it has on screen.
     ...(record.state === 'active' && !(onScreen.lines.length && registered(name) === 'nothing') ? [`Registered ${registered(name)}`] : []),
     ...onScreen.lines,

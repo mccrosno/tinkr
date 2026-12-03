@@ -5,25 +5,28 @@
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
+import { prefs } from '../app/preferences'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
-import { useNotifications } from '../stores/notifications'
 import { usePluginStyles } from '../stores/pluginStyles'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { useSlash } from '../stores/slash'
 import { useTerminal, type StartedTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
+import { createSounds, type AudioOut } from '../sound/player'
+import { loadBytes, webAudio } from '../sound/webAudio'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
-import type { ClaudeToolDefinition, Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
+import { createNotifications } from './notifications'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
 import { startupEnv, startupScript } from './terminalStartup'
@@ -36,6 +39,8 @@ export interface PluginIdentity {
   builtIn: boolean
   /** A URL for a file in the plugin's folder (plugins on disk; built-ins use URLs directly). */
   fileUrl?: (path: string) => string
+  /** Answers `api.dependencies.get`; the loader knows what's running. Left out = no dependencies. */
+  dependency?: (name: string) => PluginDependency | null
 }
 
 /** What a call made after unload gets back: there's nothing to undo or change. */
@@ -68,7 +73,12 @@ function isInside(path: string, root: string) {
   return samePath(path, root) || relativeTo(root, path) !== path
 }
 
-export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runner: ProgramRunner = tauriRunner): PluginHandle {
+export function createApi(
+  plugin: PluginIdentity,
+  fs: FileSystem = tauriFs,
+  runner: ProgramRunner = tauriRunner,
+  audio: AudioOut = webAudio,
+): PluginHandle {
   const registry = usePlugins()
   const disposables: Disposable[] = []
   let disposed = false
@@ -174,10 +184,20 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
   const fileUrl = (path: string) => plugin.fileUrl?.(path) ?? path
 
   const log = (level: 'info' | 'warn' | 'error') => (...parts: unknown[]) => registry.addLog(plugin.name, level, format(parts))
-  const toast = (level: 'info' | 'warn' | 'error') => (message: string) => {
-    useNotifications().show({ level, text: message, source: plugin.manifest.displayName ?? plugin.name })
-    registry.addLog(plugin.name, level, message)
-  }
+  const sounds = createSounds({
+    out: audio,
+    settings: { enabled: () => prefs.soundEnabled.get(), volume: () => prefs.soundVolume.get() / 100 },
+    fileUrl,
+    load: loadBytes,
+    warn: log('warn'),
+  })
+  const notifications = createNotifications({
+    source: plugin.manifest.displayName ?? plugin.name,
+    sounds: sounds.api,
+    disposed: () => disposed,
+    log: (level, message) => registry.addLog(plugin.name, level, message),
+    guard,
+  })
 
   const declared = new Map(declaredSettings(plugin.manifest).settings.map((s) => [s.key, s]))
   const getSetting = (key: string, fallback?: unknown) => {
@@ -418,6 +438,13 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
 
     programs: { run: runProgram },
 
+    dependencies: {
+      get(name) {
+        if (!plugin.dependency) throw new Error(`api.dependencies.get("${name}"): ${plugin.name} lists no dependencies`)
+        return plugin.dependency(name)
+      },
+    },
+
     settings: {
       get: getSetting as SettingsApi['get'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
@@ -428,7 +455,14 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
         })),
     },
 
-    notifications: { info: toast('info'), warn: toast('warn'), error: toast('error') },
+    notifications: notifications.api,
+    sounds: {
+      play(source, options) {
+        if (!disposed) return sounds.api.play(source, options)
+        log('warn')('the api was used after the plugin was unloaded; no sound was played')
+        return { stop: () => {}, done: Promise.resolve(false) }
+      },
+    },
     log: { info: log('info'), warn: log('warn'), error: log('error') },
   }
 
@@ -437,6 +471,8 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     pointerControl()?.releasePlugin(plugin.name, 'unloaded')
     removeClaudeTools(plugin.name)
     cancelRuns(plugin.name)
+    sounds.stopAll()
+    notifications.close()
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

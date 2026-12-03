@@ -185,6 +185,29 @@ export function activate(api: TinkrApi) {
 - **Lifecycle** (tightened in Milestone 12): whatever a plugin adds through `api` after it's been unloaded (from a timer, or a slow `activate`) is ignored and logged once. Errors from a plugin's callbacks are logged under its name. An `activate` that hasn't finished after 10 s is logged and no longer holds up the other plugins or the dock; if it fails later, the plugin fails then.
 - **Running programs** (added 2026-11-27, so a plugin can use a login the user already has, such as `gh`, instead of asking for a token): `api.programs.run(program, args, options)` starts a program without a shell and returns its exit code and output. plugin.json lists each program (`"permissions": ["run:gh"]`), by bare name. The approval dialog names them, and a plugin that's already on is asked about again before it may run one that isn't approved. Approval is per program, not per command: an approved program can be given any arguments. Output is capped at 10 MB, runs are stopped after 30 s by default (10 minutes at most), and the default folder is the home folder. Only the program Tinkr started is stopped on a timeout, not processes it started itself. On macOS, apps opened from the Dock get a short PATH, so programs from Homebrew may not be found (untested).
 
+### Dependencies between plugins (added 2026-12-03, 0.9.0)
+The author wanted one plugin to bring in another (a pack of Claw'd sprites), and a theme to make a particular plugin do something.
+
+- plugin.json has `dependencies` (required) and `optionalDependencies`, each `{ "name": "*" or oldest version }`. A name in both is required. A declaration that can't be read fails the plugin, rather than running it without something it needs.
+- What `activate` returns is the plugin's exports. `api.dependencies.get(name)` gives `{ name, version, exports, url(path) }`, or null for an optional one that isn't running; a name that isn't listed throws. No permission: plugins are trusted code in one webview anyway.
+- **A dependent is restarted whenever a dependency starts, stops or reloads**, instead of being told about it. Authors never hold on to old exports or file URLs, at the price of a dependent losing its state then.
+- Dependencies start first. Dependents are stopped before the dependency, so their `deactivate` can still call it. A dependency counts as running once its `activate` has finished, however long it takes.
+- A new state, `blocked`: the user has it on, but it needs a plugin that isn't running (or is too old), or it's in a circle. Its panels keep their place during a restart and are closed if it stays blocked.
+- Circles are refused, through optional dependencies too, since each side would restart the other forever.
+- Each plugin is still approved on its own, and what one asks a dependency to do isn't undone for it when it unloads.
+- Not included: fetching missing dependencies (an install shows what's missing; a git URL in the declaration could come later), version upper limits, and turning dependencies on automatically.
+
+### Sounds and notifications (added 2026-12-03, 0.10.0)
+The author wanted distinct notification sounds, and toasts that plugins can do more with.
+
+- Tinkr still makes no sound of its own: a plugin decides what's worth hearing (`examples/plugins/chimes`). Settings > Sound has the user's switch and volume (`sound.enabled`, `sound.volume`), which apply to every plugin.
+- `api.sounds.play` takes a built-in name, generated notes, or a file in the plugin's folder. All go through one Web Audio context; files are fetched and decoded, so the `tinkr-plugin` scheme's content types don't matter and Rust is unchanged.
+- No permission: a sound reads and changes nothing, and the user can turn them all off. Limits: 30 s, 64 notes, 5 MB, 4 at once per plugin. Unloading stops them.
+- A sound the webview holds back (no click or key press yet) is dropped, not played later.
+- Notifications take `duration`, up to 3 `actions` and a `sound`, and return a handle with `update` and `dismiss`. On unload, those with buttons or told to stay are removed.
+- `app.onDidNeedAttention` and `onScreen` on `onDidFinishTurn` cover chats running behind the one shown, which `activity()` can't see. Only the kind of request is passed on, never what it says.
+- Not included: OS (system tray) notifications, per-plugin mute, and moving the toast corner (CSS on the `toast` part can restyle it).
+
 ### Claude-authored plugins
 The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.ts` (typed API), and a skill describing the contribution types. A `reload_plugin` tool / error feedback loop lets Claude iterate on its own plugins.
 

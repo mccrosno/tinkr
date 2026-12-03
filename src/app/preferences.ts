@@ -97,6 +97,9 @@ export const prefs = {
   terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
   terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
   cursorBlink: flag('terminal.cursorBlink', true),
+  /** Sounds from plugins (`api.sounds`), and how loud, in percent. */
+  soundEnabled: flag('sound.enabled', true),
+  soundVolume: numberBetween('sound.volume', 70, 0, 100, 5),
   /** Keep plugins on disk off (plugins/safeMode.ts). */
   safeMode: flag('plugins.safeMode', false),
 }

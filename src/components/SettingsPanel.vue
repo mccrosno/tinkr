@@ -8,6 +8,8 @@ import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
+import { createSounds } from '../sound/player'
+import { loadBytes, webAudio } from '../sound/webAudio'
 import { useAppearance } from '../stores/appearance'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -35,7 +37,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Appearance', 'Shortcuts', 'Files'] as const
+const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files'] as const
 const scroller = ref<HTMLElement>()
 
 function goTo(section: string) {
@@ -75,6 +77,15 @@ const effortDescription = computed(() => {
   if (chat.effortLevels.length) return 'How hard the model works on a reply.'
   return chat.models.length ? 'This model has no effort levels.' : 'The choices appear once the agent has started.'
 })
+
+// The "Test" button plays through the same path as a plugin's sound.
+const testSounds = createSounds({
+  out: webAudio,
+  settings: { enabled: () => prefs.soundEnabled.get(), volume: () => prefs.soundVolume.get() / 100 },
+  fileUrl: (path) => path,
+  load: loadBytes,
+  warn: (message) => plugins.addLog('tinkr', 'warn', message),
+}).api
 
 const report = (what: string) => (e: unknown) => plugins.addLog('tinkr', 'error', `couldn't ${what}: ${String(e)}`)
 
@@ -251,6 +262,17 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Blinking cursor" :changed="!prefs.cursorBlink.isDefault()" @reset="prefs.cursorBlink.reset()">
             <input v-bind="bind" type="checkbox" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
+          </SettingRow>
+        </div>
+
+        <h2 data-section="Sound">Sound</h2>
+        <div class="group">
+          <SettingRow v-slot="{ bind }" label="Play sounds" description="Tinkr makes none by itself: these are plugins’ sounds." :changed="!prefs.soundEnabled.isDefault()" @reset="prefs.soundEnabled.reset()">
+            <input v-bind="bind" type="checkbox" data-testid="sound-enabled" :checked="prefs.soundEnabled.get()" @change="prefs.soundEnabled.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Volume" description="In percent." :changed="!prefs.soundVolume.isDefault()" @reset="prefs.soundVolume.reset()">
+            <input v-bind="bind" type="number" :min="prefs.soundVolume.min" :max="prefs.soundVolume.max" :step="prefs.soundVolume.step" :value="prefs.soundVolume.get()" @change="setNumber(prefs.soundVolume, $event)" />
+            <button type="button" class="tk-button" :disabled="!prefs.soundEnabled.get()" @click="testSounds.play('done')">Test</button>
           </SettingRow>
         </div>
 

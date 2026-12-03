@@ -9,6 +9,7 @@ import type { FileEvent } from '../src/stores/chat'
 import { toAgentEvent } from '../src/agent/claudeSidecar'
 import { KEY_DEFAULT_MODE, useChat } from '../src/stores/chat'
 import { useNotifications } from '../src/stores/notifications'
+import { createApi } from '../src/plugins/host'
 import { usePlugins } from '../src/stores/plugins'
 import { useSlash } from '../src/stores/slash'
 import { submitComposer } from '../src/app/composer'
@@ -790,6 +791,24 @@ describe('history', () => {
     expect(chat.pendingPermissions).toBe(1)
     await chat.respondToPermission('p1', 'allow')
     expect(fake.answers).toEqual([['p1', 'allow']])
+  })
+
+  test('plugins hear of a chat that needs the user or finishes, and whether it is the one on screen', async () => {
+    const { api } = createApi({ name: 'p', manifest: { name: 'p' }, dir: null, builtIn: false })
+    const heard: unknown[] = []
+    api.app.onDidNeedAttention((r) => void heard.push(r))
+    api.app.onDidFinishTurn((r) => void heard.push(r))
+    await chat.send('first')
+    started('turn1', 's1')
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p1', toolName: 'Bash', summary: 'npm i' })
+    chat.newChat()
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p2', toolName: 'ExitPlanMode', summary: '', plan: 'secret plan' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    expect(heard).toEqual([
+      { kind: 'permission', onScreen: true },
+      { kind: 'plan', onScreen: false },
+      { outcome: 'success', onScreen: false },
+    ])
   })
 
   test('a chat that finishes out of sight is marked until it is opened, then forgotten once idle', async () => {

@@ -68,13 +68,23 @@ export interface PluginManifest {
    * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
    * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"; `api.usage` and
    * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0";
-   * `backgroundTasks` and `api.agent.background` need "0.8.0"). An older
+   * `backgroundTasks` and `api.agent.background` need "0.8.0"; `dependencies`,
+   * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
+   * notifications and `app.onDidNeedAttention` need "0.10.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
   /** Theme files (JSON, see `ThemeFile`), relative to the folder. Loaded without any code. */
   themes?: string[]
   permissions?: Permission[]
+  /**
+   * Plugins this one can't run without, each with "*" (any version) or the oldest version
+   * that will do: `{ "clawd-sprites": "1.2.0" }`. They start first, and while one is
+   * missing, off or too old this plugin waits ("blocked"). Since 0.9.0.
+   */
+  dependencies?: Record<string, string>
+  /** Plugins this one uses when they're there, written like `dependencies`. Since 0.9.0. */
+  optionalDependencies?: Record<string, string>
   /** Settings the user can change: Settings > Plugin settings draws a control for each. */
   settings?: PluginSetting[]
   /**
@@ -628,8 +638,16 @@ export interface AppApi {
   /** What Claude is doing now. "waiting" means it needs the user's answer. */
   activity(): Activity
   onDidChangeActivity(listener: (activity: Activity) => void): Disposable
-  /** A reply ended. */
-  onDidFinishTurn(listener: (turn: { outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+  /**
+   * A reply ended, in any chat. `onScreen` (since 0.10.0) is false for a chat running
+   * behind the one shown.
+   */
+  onDidFinishTurn(listener: (turn: { outcome: 'success' | 'aborted' | 'error'; onScreen: boolean }) => void): Disposable
+  /**
+   * Claude is waiting for the user, in any chat: a question card, a plan to approve, or
+   * permission for something. What's asked isn't included. Since 0.10.0.
+   */
+  onDidNeedAttention(listener: (request: { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
   /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
   reducedMotion(): boolean
   onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
@@ -933,8 +951,41 @@ export interface TerminalApi {
   registerStartup(startup: TerminalStartup): Disposable
 }
 
-/** Where a plugin is: "paused" = off because Tinkr is in safe mode. */
-export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval' | 'paused'
+/**
+ * Where a plugin is: "paused" = off because Tinkr is in safe mode; "blocked" = on, but
+ * waiting for a plugin it depends on (since 0.9.0).
+ */
+export type PluginState = 'loading' | 'active' | 'error' | 'disabled' | 'awaiting-approval' | 'paused' | 'blocked'
+
+/** A plugin this one depends on, while it's running. */
+export interface PluginDependency {
+  readonly name: string
+  /** The `version` in its plugin.json. */
+  readonly version?: string
+  /**
+   * Whatever its `activate` returned (or resolved with); undefined if nothing. It's
+   * another plugin's code, so check what's there before using it.
+   */
+  readonly exports: unknown
+  /** A URL for a file in its folder (images, sounds, JSON to `fetch`). */
+  url(path: string): string
+}
+
+/**
+ * The plugins listed in plugin.json's `dependencies` and `optionalDependencies`. No
+ * permission needed. Since 0.9.0.
+ *
+ * What `get` answers stays the same for as long as this plugin is loaded: when a
+ * dependency starts, stops or reloads, Tinkr restarts the plugins that depend on it. They
+ * are unloaded first, so `deactivate` can still call the dependency to undo something.
+ */
+export interface DependenciesApi {
+  /**
+   * The plugin named `name`, or null if it's an optional one that isn't running (a
+   * required one always is). Throws for a name plugin.json doesn't list.
+   */
+  get(name: string): PluginDependency | null
+}
 
 /** Another plugin (or this one), as `api.plugins` shows it. */
 export interface PluginInfo {
@@ -1025,10 +1076,89 @@ export interface SettingsApi {
   onDidChange(listener: (key: string) => void): Disposable
 }
 
+export interface NotificationAction {
+  /** The button's text, at most 40 characters. */
+  label: string
+  run(): void
+  /** Leave the notification up after the click. It closes otherwise. */
+  keepOpen?: boolean
+}
+
+/** Since 0.10.0. */
+export interface NotificationOptions {
+  /**
+   * Milliseconds until it goes by itself, 1000 to 600000, or 0 to stay until dismissed.
+   * Left out: errors stay, the rest go after 5 seconds.
+   */
+  duration?: number
+  /** At most 3 buttons. */
+  actions?: NotificationAction[]
+  /** Play this as it appears (see `api.sounds`). */
+  sound?: SoundSource
+}
+
+/** A notification that was shown. Since 0.10.0. */
+export interface NotificationHandle extends Disposable {
+  /** Still on screen. */
+  readonly active: boolean
+  /**
+   * Change its text and anything given in `changes`; its time starts again. False if
+   * it has gone (dismissed, timed out, or pushed out by newer ones: five show at once).
+   */
+  update(message: string, changes?: NotificationOptions & { level?: 'info' | 'warn' | 'error' }): boolean
+  dismiss(): void
+}
+
+/**
+ * Short messages in the corner, under the plugin's name. When the plugin unloads, ones
+ * with buttons or a `duration` of 0 are taken down.
+ */
 export interface NotificationsApi {
-  info(message: string): void
-  warn(message: string): void
-  error(message: string): void
+  info(message: string, options?: NotificationOptions): NotificationHandle
+  warn(message: string, options?: NotificationOptions): NotificationHandle
+  error(message: string, options?: NotificationOptions): NotificationHandle
+}
+
+/** Tinkr's own sounds, made to be told apart. */
+export type SoundName = 'info' | 'done' | 'error' | 'attention'
+
+export interface SoundNote {
+  /** Hertz, 20 to 20000. */
+  frequency: number
+  /** Milliseconds. */
+  duration: number
+  /** When it starts, in milliseconds from the beginning of the sound (default 0). */
+  at?: number
+  /** Default "sine". */
+  wave?: 'sine' | 'square' | 'triangle' | 'sawtooth'
+  /** 0 to 1 (default 1). */
+  volume?: number
+}
+
+/**
+ * A built-in sound by name; notes to generate (at most 64); or an audio file in the
+ * plugin's folder (at most 5 MB). WAV and MP3 are safe choices. A sound lasts at most
+ * 30 seconds.
+ */
+export type SoundSource = SoundName | { notes: SoundNote[] } | { file: string }
+
+export interface Sound {
+  stop(): void
+  /**
+   * Resolves when it's over: true if it was played, false if not (sounds are off, the
+   * file couldn't be read, or the window hasn't been clicked or typed in yet).
+   */
+  readonly done: Promise<boolean>
+}
+
+/**
+ * Short sounds. No permission needed. The user's volume and "Play sounds" setting
+ * apply. A plugin has at most 4 playing at once (one more stops the oldest), and
+ * unloading it stops them. Since 0.10.0.
+ */
+export interface SoundsApi {
+  /** Throws for a source that isn't one. `volume` is 0 to 1, of the user's volume. */
+  play(source: SoundSource, options?: { volume?: number }): Sound
 }
 
 /** Messages in Tinkr's Console panel, under the plugin's name. */
@@ -1094,14 +1224,19 @@ export interface TinkrApi {
   plugins: PluginsApi
   /** `run` rejects unless plugin.json lists "run:<program>" in `permissions`. */
   programs: ProgramsApi
+  /** The plugins this one depends on. Since 0.9.0. */
+  dependencies: DependenciesApi
   settings: SettingsApi
   notifications: NotificationsApi
+  /** Since 0.10.0. */
+  sounds: SoundsApi
   log: LogApi
 }
 
 /** What a plugin module exports. */
 export interface PluginModule {
-  activate(api: TinkrApi): void | Promise<void>
+  /** What it returns (or resolves with) is what plugins that depend on this one get as `exports`. */
+  activate(api: TinkrApi): unknown
   /** Optional: runs before unloading, after which everything the plugin registered is removed anyway. */
   deactivate?(): void | Promise<void>
 }

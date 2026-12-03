@@ -258,7 +258,7 @@ describe('plugins', () => {
     await nextTick()
     emit({ type: 'turnFinished', turnId: 't1', sessionId: 's', outcome: 'success', durationMs: 1 })
     await nextTick()
-    expect(seen).toEqual([{ kind: 'thinking' }, { kind: 'tool', tool: 'Bash' }, { kind: 'replying' }, { outcome: 'success' }, { kind: 'idle' }])
+    expect(seen).toEqual([{ kind: 'thinking' }, { kind: 'tool', tool: 'Bash' }, { kind: 'replying' }, { outcome: 'success', onScreen: true }, { kind: 'idle' }])
 
     disposeAll()
     await chat.send('again')

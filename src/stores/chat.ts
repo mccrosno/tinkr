@@ -61,8 +61,12 @@ const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.v
 /** settings.json keys: the mode new chats start in, and each chat's own mode by session id. */
 export const KEY_DEFAULT_MODE = 'chat.defaultMode'
 const KEY_MODES = 'chat.modes'
-const KEY_MODEL = 'chat.model'
-const KEY_EFFORT = 'chat.effort'
+// The model and effort new chats start with (the key names are from when there was only one of each)...
+export const KEY_DEFAULT_MODEL = 'chat.model'
+export const KEY_DEFAULT_EFFORT = 'chat.effort'
+// ...and each chat's own, by session id.
+const KEY_MODELS = 'chat.models'
+const KEY_EFFORTS = 'chat.efforts'
 const KEY_ALL_FOLDERS = 'chat.allFolders'
 const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -209,6 +213,9 @@ interface Conversation {
   sendNext: number | null
   /** The mode picked for a chat that has no session id yet. */
   draftMode: ChatMode | null
+  /** The model and effort picked before the chat has a session id ('default' effort: the model's). */
+  draftModel: string | null
+  draftEffort: EffortLevel | 'default' | null
   /** The mode its latest message was sent with, to tell when Claude Code used another. */
   sentMode: ChatMode | null
   /** The folder it works in (null = none). */
@@ -234,6 +241,8 @@ const blankConversation = (folder: string | null): Conversation => ({
   startedTurnId: null,
   sendNext: null,
   draftMode: null,
+  draftModel: null,
+  draftEffort: null,
   sentMode: null,
   folder,
   unseen: false,
@@ -285,19 +294,44 @@ export const useChat = defineStore('chat', () => {
   // Model and effort. The list comes from Claude Code (it depends on the account).
   // "default" is Claude Code's own default, which follows the user's settings.
   const models = ref<ModelOption[]>([])
-  const model = computed(() => {
-    const saved = settings.appValue<unknown>(KEY_MODEL, 'default')
+  // As with modes (below): each chat has its own model and effort, and one without yet
+  // uses the default picked in Settings.
+  const savedChoices = (key: string) => settings.appValue<Record<string, unknown>>(key, {})
+  function saveChoice(key: string, id: string, value: string | undefined) {
+    const { [id]: _previous, ...others } = savedChoices(key)
+    settings.setAppValue(key, value ? { ...others, [id]: value } : others)
+  }
+  const defaultModel = computed(() => {
+    const saved = settings.appValue<unknown>(KEY_DEFAULT_MODEL, 'default')
     return typeof saved === 'string' ? saved : 'default'
   })
-  const effort = computed<EffortLevel | null>(() => {
-    const saved = settings.appValue<unknown>(KEY_EFFORT, null)
+  const defaultEffort = computed<EffortLevel | null>(() => {
+    const saved = settings.appValue<unknown>(KEY_DEFAULT_EFFORT, null)
     return EFFORTS.find((e) => e === saved) ?? null
   })
+  const modelOf = (conv: Conversation): string => {
+    const saved = conv.sessionId ? savedChoices(KEY_MODELS)[conv.sessionId] : conv.draftModel
+    return typeof saved === 'string' ? saved : defaultModel.value
+  }
+  const effortOf = (conv: Conversation): EffortLevel | null => {
+    const saved = conv.sessionId ? savedChoices(KEY_EFFORTS)[conv.sessionId] : conv.draftEffort
+    if (saved === 'default') return null
+    return EFFORTS.find((e) => e === saved) ?? defaultEffort.value
+  }
+  /** This chat's model and effort. */
+  const model = computed(() => modelOf(current.value))
+  const effort = computed(() => effortOf(current.value))
   /** The picked model (see `pickedModel` for a pick that isn't in the list). */
   const modelOption = computed(() => pickedModel(models.value, model.value))
   const effortLevels = computed(() => modelOption.value?.efforts ?? [])
+  const defaultModelOption = computed(() => pickedModel(models.value, defaultModel.value))
+  const defaultEffortLevels = computed(() => defaultModelOption.value?.efforts ?? [])
   /** The effort sent with a message: null (the model's default) if the picked level isn't offered. */
-  const effectiveEffort = computed(() => (effort.value && effortLevels.value.includes(effort.value) ? effort.value : null))
+  const effortFor = (conv: Conversation) => {
+    const picked = effortOf(conv)
+    return picked && pickedModel(models.value, modelOf(conv))?.efforts.includes(picked) ? picked : null
+  }
+  const effectiveEffort = computed(() => effortFor(current.value))
 
   /** Files waiting in the composer, sent with the next message. */
   const draftAttachments = ref<DraftAttachment[]>([])
@@ -322,10 +356,7 @@ export const useChat = defineStore('chat', () => {
   /** The mode a message is sent with: manual stands in for auto on a model without it. */
   const mode = computed<ChatMode>(() => (chosenMode.value === 'auto' && !autoAvailable.value ? 'default' : chosenMode.value))
 
-  function saveMode(id: string, value: ChatMode | undefined) {
-    const { [id]: _previous, ...others } = savedModes()
-    settings.setAppValue(KEY_MODES, value ? { ...others, [id]: value } : others)
-  }
+  const saveMode = (id: string, value: ChatMode | undefined) => saveChoice(KEY_MODES, id, value)
 
   /** Change this chat's mode, including that of a turn that's running. */
   async function setMode(value: ChatMode) {
@@ -577,13 +608,22 @@ export const useChat = defineStore('chat', () => {
         break
       case 'turnStarted': {
         if (!conv) break
-        const chosen = modeOf(conv) // read before the chat gets its session id
+        // Read before the chat gets its session id.
+        const chosen = modeOf(conv)
+        const chosenModel = modelOf(conv)
+        const chosenEffort = effortOf(conv) ?? 'default'
         const isNew = conv.sessionId === null
         conv.sessionId = e.sessionId
         conv.resumeAt = null // the rewind has happened
-        // A new chat keeps the mode it started with, even if the default changes later.
+        // A new chat keeps the mode, model and effort it started with, even if the defaults change later.
         if (!isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
+        if (isNew) {
+          saveChoice(KEY_MODELS, e.sessionId, chosenModel)
+          saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
+        }
         conv.draftMode = null
+        conv.draftModel = null
+        conv.draftEffort = null
         turnModels.set(e.turnId, e.model)
         addLog(`turn ${e.turnId} started on ${e.model}`)
         if (e.mode && conv.sentMode && e.mode !== conv.sentMode) {
@@ -784,7 +824,7 @@ export const useChat = defineStore('chat', () => {
   /** The mode a message to `conv` is sent with: manual stands in for auto on a model without it. */
   const modeFor = (conv: Conversation): ChatMode => {
     const chosen = modeOf(conv)
-    return chosen === 'auto' && !autoAvailable.value ? 'default' : chosen
+    return chosen === 'auto' && pickedModel(models.value, modelOf(conv))?.supportsAutoMode === false ? 'default' : chosen
   }
 
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
@@ -808,7 +848,8 @@ export const useChat = defineStore('chat', () => {
     const { text, refs, files } = item
     const messageId = crypto.randomUUID()
     showSent(conv, item, messageId)
-    const picked = modelOption.value
+    // The chat's own model: a queued message may belong to a chat that isn't on screen.
+    const picked = pickedModel(models.value, modelOf(conv))
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
       conv.activeTurnId = 'pending'
@@ -816,7 +857,7 @@ export const useChat = defineStore('chat', () => {
       const turnId = await provider.value.send(conv.sessionId, formatPrompt(text, refs), {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
-        effort: effectiveEffort.value ?? undefined,
+        effort: effortFor(conv) ?? undefined,
         attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
@@ -964,6 +1005,8 @@ export const useChat = defineStore('chat', () => {
     if (!message?.messageId || !conv.sessionId || !provider.value || branching.value || openingChat.value) return
     if (how === 'rewind' && conv.activeTurnId) return
     const chosen = modeOf(conv)
+    const chosenModel = modelOf(conv)
+    const chosenEffort = effortOf(conv) ?? 'default'
     branching.value = true
     try {
       const branch = await provider.value.branchChat(conv.sessionId, message.messageId, how, conv.folder ?? undefined)
@@ -972,9 +1015,13 @@ export const useChat = defineStore('chat', () => {
         // It was the first message: there's nothing to carry over.
         const fresh = blankConversation(conv.folder)
         fresh.draftMode = chosen
+        fresh.draftModel = chosenModel
+        fresh.draftEffort = chosenEffort
         showConversation(fresh)
       } else if (how === 'fork') {
         saveMode(branch.sessionId, chosen)
+        saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
+        saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
         await refreshChats()
         if (!(await openChat(branch.sessionId))) return
       } else {
@@ -1075,12 +1122,26 @@ export const useChat = defineStore('chat', () => {
     draftRefs.value.splice(index, 1)
   }
 
+  /** Change this chat's model (the picker, `/model`). */
   function setModel(value: string) {
-    settings.setAppValue(KEY_MODEL, value === 'default' ? undefined : value)
+    const conv = current.value
+    if (conv.sessionId) saveChoice(KEY_MODELS, conv.sessionId, value)
+    else conv.draftModel = value
   }
 
   function setEffort(value: EffortLevel | null) {
-    settings.setAppValue(KEY_EFFORT, value ?? undefined)
+    const conv = current.value
+    if (conv.sessionId) saveChoice(KEY_EFFORTS, conv.sessionId, value ?? 'default')
+    else conv.draftEffort = value ?? 'default'
+  }
+
+  /** What new chats start with (Settings). */
+  function setDefaultModel(value: string) {
+    settings.setAppValue(KEY_DEFAULT_MODEL, value === 'default' ? undefined : value)
+  }
+
+  function setDefaultEffort(value: EffortLevel | null) {
+    settings.setAppValue(KEY_DEFAULT_EFFORT, value ?? undefined)
   }
 
   /** Read files into the composer. Files that can't be attached are skipped, with a message. */
@@ -1223,6 +1284,8 @@ export const useChat = defineStore('chat', () => {
     parked.value = parked.value.filter((c) => c.sessionId !== id)
     if (id === current.value.sessionId) showConversation(blankConversation(projectRoot.value))
     saveMode(id, undefined)
+    saveChoice(KEY_MODELS, id, undefined)
+    saveChoice(KEY_EFFORTS, id, undefined)
     await refreshChats()
   }
 
@@ -1308,7 +1371,7 @@ export const useChat = defineStore('chat', () => {
     blocker, busy, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
-    setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
+    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
     branching, branchAt, agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,

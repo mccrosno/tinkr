@@ -533,6 +533,26 @@ describe('model and effort', () => {
     expect(fake.sent[0]).toMatchObject({ model: 'opus', effort: 'high' })
   })
 
+  test('new chats start with the default; a chat keeps its own', async () => {
+    chat.setDefaultModel('opus')
+    chat.setDefaultEffort('high')
+    await chat.send('first')
+    expect(fake.sent.at(-1)).toMatchObject({ model: 'opus', effort: 'high' })
+
+    // Changing the default doesn't change a chat that has already started.
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'opus' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    chat.setDefaultModel('default')
+    chat.setDefaultEffort(null)
+    expect([chat.model, chat.effort]).toEqual(['opus', 'high'])
+
+    // Nor does a pick in one chat change the default.
+    chat.newChat()
+    expect([chat.model, chat.effort]).toEqual(['default', null])
+    chat.setModel('opus')
+    expect(chat.defaultModel).toBe('default')
+  })
+
   test('effort is dropped for a model without effort levels', async () => {
     chat.setEffort('max')
     chat.setModel('claude-haiku-4-5-20251001')

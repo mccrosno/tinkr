@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, in sections, with a
-// side list of sections and a search box above it (a drop-down instead of the list in a
-// narrow panel). "Plugin settings": each plugin's own, like a game's mod menu.
-import { computed, nextTick, ref, watch } from 'vue'
+// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, one section at a time,
+// picked from a side list with a search box above it (a drop-down instead of the list in
+// a narrow panel); searching shows the matches from every section. "Plugin settings":
+// each plugin's own, like a game's mod menu.
+import { computed, onMounted, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
@@ -44,48 +45,33 @@ const currentSection = ref<string>(SECTIONS[0])
 const query = ref('')
 const nothingFound = ref(false)
 
-const sectionElement = (name: string) => scroller.value?.querySelector<HTMLElement>(`[data-section="${name}"]`)
-
 function goTo(section: string) {
+  query.value = ''
   currentSection.value = section
-  const box = scroller.value
-  const target = sectionElement(section)
-  // Not `scrollIntoView`: that can also scroll the dock around the panel.
-  if (box && target) box.scrollTo({ top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top })
 }
 
-/** Highlight the section at the top of what's on screen. */
-function onScroll() {
-  const box = scroller.value
-  if (!box) return
-  // The last sections can be too short to ever reach the top: leave a clicked one lit.
-  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) return
-  const top = box.getBoundingClientRect().top + 40
-  const above = SECTIONS.filter((s) => {
-    const el = sectionElement(s)
-    return el && !el.hidden && el.getBoundingClientRect().top < top
-  })
-  currentSection.value = above.at(-1) ?? SECTIONS[0]
-}
-
-// Search hides what doesn't match. It reads the rows' own text, so it also covers the
-// parts of this page that are other components (sounds, see-through, shortcuts).
-watch(query, async (q) => {
-  await nextTick()
+// Which sections show: the picked one, or while searching, every one with a match. It
+// reads the rows' own text, so search also covers the parts of this page that are other
+// components (sounds, see-through, shortcuts).
+function showSections() {
+  const q = query.value.trim()
   let shown = 0
   for (const section of scroller.value?.querySelectorAll<HTMLElement>('[data-section]') ?? []) {
-    const whole = !q.trim() || matchesQuery(section.querySelector('h2')?.textContent ?? '', q)
+    const whole = !q || matchesQuery(section.querySelector('h2')?.textContent ?? '', q)
     let rows = 0
     for (const row of section.querySelectorAll<HTMLElement>('.setting, [data-shortcut]')) {
       row.hidden = !whole && !matchesQuery(row.textContent ?? '', q)
       if (!row.hidden) rows++
     }
-    section.hidden = !whole && !rows
+    section.hidden = q ? !whole && !rows : section.dataset.section !== currentSection.value
     if (!section.hidden) shown++
   }
-  nothingFound.value = !shown
+  nothingFound.value = !!q && !shown
   scroller.value?.scrollTo({ top: 0 })
-})
+}
+
+onMounted(showSections)
+watch([query, currentSection], showSections, { flush: 'post' })
 
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
@@ -105,18 +91,19 @@ function setNumber(pref: NumberPreference, e: Event) {
 const defaultModeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.defaultMode)?.description)
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 /** The saved model may not be in the list (it isn't loaded yet, or is no longer offered). */
-const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.model) ? null : chat.model))
+const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.defaultModel) ? null : chat.defaultModel))
 const unlistedLabel = computed(() => {
-  if (chat.model === 'default') return 'Default'
+  if (chat.defaultModel === 'default') return 'Default'
   // A typed model id has a name; an alias that is gone is shown as it was saved.
-  return chat.modelOption?.value === chat.model ? chat.modelOption.displayName : chat.model
+  return chat.defaultModelOption?.value === chat.defaultModel ? chat.defaultModelOption.displayName : chat.defaultModel
 })
 const modelGroups = computed(() => groupModels(chat.models))
 
 const effortDescription = computed(() => {
-  if (chat.effortLevels.length) return 'How hard the model works on a reply.'
-  return chat.models.length ? 'This model has no effort levels.' : 'The choices appear once the agent has started.'
+  if (chat.defaultEffortLevels.length) return 'How hard the model works on a reply, in new chats.'
+  return chat.models.length ? 'The default model has no effort levels.' : 'The choices appear once the agent has started.'
 })
+const shownDefaultEffort = computed(() => (chat.defaultEffort && chat.defaultEffortLevels.includes(chat.defaultEffort) ? chat.defaultEffort : ''))
 
 const report = (what: string) => (e: unknown) => plugins.addLog('tinkr', 'error', `couldn't ${what}: ${String(e)}`)
 
@@ -143,13 +130,13 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
       <div class="side">
         <input v-model="query" type="search" class="tk-input search" placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" />
         <nav aria-label="Settings sections">
-          <button v-for="n in SECTIONS" :key="n" type="button" :aria-pressed="currentSection === n" @click="goTo(n)">{{ n }}</button>
+          <button v-for="n in SECTIONS" :key="n" type="button" :data-go="n" :aria-pressed="!query.trim() && currentSection === n" @click="goTo(n)">{{ n }}</button>
         </nav>
         <select class="jump" aria-label="Go to section" :value="currentSection" @change="goTo(select($event).value)">
           <option v-for="n in SECTIONS" :key="n" :value="n">{{ n }}</option>
         </select>
       </div>
-      <div ref="scroller" class="scroll" @scroll="onScroll">
+      <div ref="scroller" class="scroll">
         <div class="column">
         <p v-if="nothingFound" class="hint">No setting matches “{{ query }}”.</p>
         <section data-section="General">
@@ -205,12 +192,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
-            label="Model"
-            description="Used for the next message, same as the picker in the message box."
-            :changed="chat.model !== 'default'"
-            @reset="chat.setModel('default')"
+            label="Default model"
+            description="What new chats start with. The picker under the message box changes just that chat."
+            :changed="chat.defaultModel !== 'default'"
+            @reset="chat.setDefaultModel('default')"
           >
-            <select v-bind="bind" data-testid="setting-model" :value="chat.model" @change="chat.setModel(select($event).value)">
+            <select v-bind="bind" data-testid="setting-model" :value="chat.defaultModel" @change="chat.setDefaultModel(select($event).value)">
               <option v-if="unlistedModel" :value="unlistedModel">{{ unlistedLabel }}</option>
               <template v-for="g in modelGroups" :key="g.models[0]!.value">
                 <optgroup v-if="g.family && g.models.length > 1" :label="g.family">
@@ -222,19 +209,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
-            label="Effort"
+            label="Default effort"
             :description="effortDescription"
-            :changed="chat.effort !== null"
-            @reset="chat.setEffort(null)"
+            :changed="chat.defaultEffort !== null"
+            @reset="chat.setDefaultEffort(null)"
           >
             <select
               v-bind="bind"
-              :disabled="!chat.effortLevels.length"
-              :value="chat.effectiveEffort ?? ''"
-              @change="chat.setEffort((select($event).value || null) as EffortLevel | null)"
+              :disabled="!chat.defaultEffortLevels.length"
+              data-testid="setting-effort"
+              :value="shownDefaultEffort"
+              @change="chat.setDefaultEffort((select($event).value || null) as EffortLevel | null)"
             >
               <option value="">Default</option>
-              <option v-for="e in chat.effortLevels" :key="e" :value="e">{{ EFFORT_LABELS[e] }}</option>
+              <option v-for="e in chat.defaultEffortLevels" :key="e" :value="e">{{ EFFORT_LABELS[e] }}</option>
             </select>
           </SettingRow>
           <SettingRow

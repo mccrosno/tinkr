@@ -14,6 +14,41 @@ button:disabled { cursor: default; opacity: 0.5; }
 :focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 1px; }
 code, pre, kbd { font-family: var(--tk-font-mono); font-size: 0.92em; }
 
+/* Drop-downs, list and all, in the theme's colors, where the webview can draw them
+   (Chromium's "customizable select"); elsewhere they stay the system's. `:where` keeps
+   these easy to override. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  :where(select) {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: var(--tk-control-height); padding: 0 10px;
+    border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm);
+    background: var(--tk-bg); color: var(--tk-text); font: inherit; cursor: pointer;
+  }
+  :where(select):hover:enabled { background: var(--tk-surface-2); }
+  :where(select):disabled { cursor: default; opacity: 0.5; }
+  :where(select)::picker-icon {
+    content: ''; flex: none; width: 5px; height: 5px; margin-right: 2px;
+    border: solid var(--tk-text-muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg);
+  }
+  ::picker(select) {
+    min-width: anchor-size(width); max-height: min(340px, 60vh); margin-block: 4px; padding: 5px; overflow-y: auto;
+    border: 1px solid var(--tk-border); border-radius: var(--tk-radius-popup);
+    background: var(--tk-popup); color: var(--tk-text); box-shadow: var(--tk-shadow); font-size: 13px;
+    /* A theme's popups may be a little see-through: keep what's behind from competing. */
+    backdrop-filter: blur(18px);
+  }
+  :where(option) {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    min-height: 0; padding: var(--tk-row-padding) 10px; border-radius: var(--tk-radius-sm); cursor: pointer; outline: none;
+  }
+  :where(option):hover, :where(option):focus-visible { background: var(--tk-surface-2); }
+  :where(option):checked { background: var(--tk-selection); }
+  /* The tick goes after the name. */
+  :where(option)::checkmark { order: 1; color: var(--tk-accent); }
+  :where(optgroup) > :where(option) { padding-left: 18px; }
+}
+
 /* Scrollbars: a rounded thumb floating on no track. All three engines Tinkr runs in
    take the ::-webkit-scrollbar rules. Don't add `scrollbar-width` or `scrollbar-color`
    to an element to restyle it: Chromium (WebView2) then ignores all of these for it. */

@@ -454,8 +454,9 @@ describe('room for the labelled side bar', () => {
     expect(box(dock, 'chat').y).toBe(0)
   })
 
-  test('leaves the card some height', () => {
-    expect(headed(900).view().head!.height).toBe(800 - 8 - 180)
+  test('is left out when it wouldn’t fit whole above a usable card', () => {
+    expect(headed(800 - 8 - 220).view().head!.height).toBe(572)
+    expect(headed(800 - 8 - 219).view().head).toBeUndefined()
   })
 
   test('is not made when nothing wants it, in a narrow window, or above another panel', () => {

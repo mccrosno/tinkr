@@ -155,7 +155,7 @@ export interface DockView {
 const HEAD_MAX_WIDTH = 380
 const HEAD_MIN_AREA = 700
 /** The least height left to the card under it. */
-const HEAD_MIN_CARD = 180
+const HEAD_MIN_CARD = 220
 
 /** Default lengths (px). */
 const SIDEBAR_WIDTH = 240
@@ -252,8 +252,9 @@ export class Dock implements DockHost {
     const card = views.find((c) => !c.hidden && c.box.x === 0 && c.box.y === 0 && c.box.width > 0)
     if (!card || card.box.width > HEAD_MAX_WIDTH || !card.tabs.some((t) => t === 'chats' || t === 'files')) return
     const gap = this.gap()
-    const height = Math.min(wanted, card.box.height - gap - HEAD_MIN_CARD)
-    if (height <= 0) return
+    // All of it or none: a cut-off side bar would scroll, and the icon rail fits better.
+    const height = wanted
+    if (card.box.height - gap - height < HEAD_MIN_CARD) return
     const head = { x: 0, y: 0, width: card.box.width, height }
     card.box = { ...card.box, y: height + gap, height: card.box.height - height - gap }
     return head

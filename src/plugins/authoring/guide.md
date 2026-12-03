@@ -870,6 +870,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   and `tk-fill` (take the rest of the panel;
   a panel is a flex column). Themes also set shape, so use `--tk-radius`,
   `--tk-radius-control`, `--tk-control-height` and `--tk-row-padding` rather than fixed sizes.
+  A theme can also keep the side bar as icons with the token `nav: "rail"`.
 - **Styles are global.** Prefix your class names, animations and CSS variables with the
   plugin name.
 - **Don't move or remove Tinkr's own elements** by hand. Tinkr redraws them, and classes

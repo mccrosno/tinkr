@@ -120,7 +120,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
       <h2>Effects</h2>
       <label class="option">
         <input
-          type="checkbox"
+          type="checkbox" class="tk-switch"
           data-testid="reduce-effects"
           :checked="appearance.reduceEffects === true"
           @change="appearance.setReduceEffects(($event.target as HTMLInputElement).checked)"

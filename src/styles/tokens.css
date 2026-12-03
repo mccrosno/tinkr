@@ -77,13 +77,20 @@
 
   --tk-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --tk-font-mono: ui-monospace, 'Cascadia Code', Consolas, 'DejaVu Sans Mono', monospace;
-  --tk-radius: 8px;
-  --tk-radius-sm: 5px;
+  --tk-radius: 10px;
+  --tk-radius-sm: 7px;
   /* The gap between panel cards and around them, in px (0 to 24). */
-  --tk-gap: 3px;
-  /* Panel cards' corners. They sit inside the window's own corners (8px on Windows 11),
-     so they follow the same curve when their radius is the window's less the gap. */
-  --tk-radius-card: max(5px, calc(8px - var(--tk-gap)));
+  --tk-gap: 8px;
+  /* Panel cards' corners. */
+  --tk-radius-card: 14px;
+  /* Shape: with the colors above, what makes one theme look unlike another. */
+  --tk-radius-control: 999px; /* buttons */
+  --tk-control-height: 30px; /* the least height of a button */
+  --tk-row-padding: 6px; /* above and below a row in a list or menu */
+  --tk-card-border: var(--tk-border);
+  --tk-tab-bg-active: var(--tk-surface-2);
+  --tk-tab-radius: 999px;
+  --tk-tab-line: transparent; /* a line under the front tab */
   /* Menus and other popups. */
   --tk-radius-popup: 10px;
   /* Popups and menus. */

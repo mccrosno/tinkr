@@ -10,7 +10,7 @@
    card (`position: relative` to hold a ::after border is a natural thing to write), and
    would otherwise push the other cards off the screen. Inside @layer tinkr, `!important`
    beats any style outside the layer. */
-.tk-card { position: absolute !important; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--tk-radius-card); background: var(--tk-bg); }
+.tk-card { position: absolute !important; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--tk-card-border); border-radius: var(--tk-radius-card); background: var(--tk-bg); }
 .tk-card-body { position: relative; flex: 1; min-height: 0; }
 
 /* See-through (a picture or the desktop behind): each card is tinted once, so what fills
@@ -22,7 +22,7 @@ html.tk-desktop .titlebar,
 html.tk-desktop .rail { background: var(--tk-surface); }
 
 /* The header and its pills. */
-.tk-card-header { display: flex; flex: none; align-items: center; height: 38px; padding-left: 6px; font-size: 12.5px; user-select: none; }
+.tk-card-header { display: flex; flex: none; align-items: center; height: 42px; padding-left: 8px; font-size: 12.5px; user-select: none; }
 .tk-tabs { display: flex; flex: 1; min-width: 0; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tk-tab {
   display: flex;
@@ -31,13 +31,13 @@ html.tk-desktop .rail { background: var(--tk-surface); }
   gap: 4px;
   height: 26px;
   padding: 0 4px 0 10px;
-  border-radius: var(--tk-radius-sm);
+  border-radius: var(--tk-tab-radius);
   color: var(--tk-text-muted);
   font-weight: 600;
   cursor: grab;
 }
 .tk-tab:hover { color: var(--tk-text); }
-.tk-tab[data-tk-state~='active'] { background: var(--tk-surface-2); color: var(--tk-text); }
+.tk-tab[data-tk-state~='active'] { background: var(--tk-tab-bg-active); box-shadow: inset 0 -2px var(--tk-tab-line); color: var(--tk-text); }
 .tk-tab:focus-visible { outline-offset: -2px; }
 /* A tab's close button keeps its room, so tabs don't move as the pointer passes; it
    shows on the front tab and on the one under the pointer. */

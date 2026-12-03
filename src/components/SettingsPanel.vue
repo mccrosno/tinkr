@@ -113,7 +113,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.reopenFolder.isDefault()"
             @reset="prefs.reopenFolder.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -122,10 +122,10 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!!plugins.safeMode"
             @reset="setSafeMode(false)"
           >
-            <input v-bind="bind" type="checkbox" data-testid="safe-mode-setting" :checked="!!plugins.safeMode" @change="setSafeMode(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="safe-mode-setting" :checked="!!plugins.safeMode" @change="setSafeMode(input($event).checked)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Show the side bar" description="The strip of pinned panels on the left." :changed="rail.collapsed" @reset="rail.toggleCollapsed()">
-            <input v-bind="bind" type="checkbox" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />
           </SettingRow>
         </div>
 
@@ -149,7 +149,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.autoPluginEdits.isDefault()"
             @reset="prefs.autoPluginEdits.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="auto-plugin-edits" :checked="prefs.autoPluginEdits.get()" @change="prefs.autoPluginEdits.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="auto-plugin-edits" :checked="prefs.autoPluginEdits.get()" @change="prefs.autoPluginEdits.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -206,7 +206,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.showCost.isDefault()"
             @reset="prefs.showCost.reset()"
           >
-            <input v-bind="bind" type="checkbox" :checked="prefs.showCost.get()" @change="prefs.showCost.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="prefs.showCost.get()" @change="prefs.showCost.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -215,7 +215,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             :changed="!prefs.progressDetail.isDefault()"
             @reset="prefs.progressDetail.reset()"
           >
-            <input v-bind="bind" type="checkbox" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
           </SettingRow>
         </div>
 
@@ -241,7 +241,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             </select>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Wrap long lines" :changed="!prefs.wordWrap.isDefault()" @reset="prefs.wordWrap.reset()">
-            <input v-bind="bind" type="checkbox" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
           </SettingRow>
         </div>
 
@@ -254,7 +254,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="number" :min="prefs.terminalScrollback.min" :max="prefs.terminalScrollback.max" :step="prefs.terminalScrollback.step" :value="prefs.terminalScrollback.get()" @change="setNumber(prefs.terminalScrollback, $event)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Blinking cursor" :changed="!prefs.cursorBlink.isDefault()" @reset="prefs.cursorBlink.reset()">
-            <input v-bind="bind" type="checkbox" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
           </SettingRow>
         </div>
 
@@ -270,7 +270,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <button type="button" class="tk-button" @click="plugins.executeCommand('view.appearance')">Previews…</button>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Reduce effects" description="Turns off the blur over a theme’s picture.">
-            <input v-bind="bind" type="checkbox" :checked="appearance.reduceEffects === true" @change="appearance.setReduceEffects(input($event).checked)" />
+            <input v-bind="bind" type="checkbox" class="tk-switch" :checked="appearance.reduceEffects === true" @change="appearance.setReduceEffects(input($event).checked)" />
           </SettingRow>
         </div>
 

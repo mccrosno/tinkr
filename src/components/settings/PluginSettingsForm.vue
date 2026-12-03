@@ -35,7 +35,7 @@ function setNumber(s: PluginSetting, e: Event) {
   <div class="form">
     <div class="group">
       <SettingRow v-for="s in settings" :key="s.key" v-slot="{ bind }" :label="s.label" :description="s.description" :changed="changed(s)" @reset="reset(s)">
-        <input v-if="s.type === 'boolean'" v-bind="bind" type="checkbox" :data-setting="s.key" :checked="valueOf(s) === true" @change="set(s, input($event).checked)" />
+        <input v-if="s.type === 'boolean'" v-bind="bind" type="checkbox" class="tk-switch" :data-setting="s.key" :checked="valueOf(s) === true" @change="set(s, input($event).checked)" />
         <input v-else-if="s.type === 'text'" v-bind="bind" type="text" spellcheck="false" :data-setting="s.key" :placeholder="s.placeholder" :value="valueOf(s)" @change="set(s, input($event).value)" />
         <input v-else-if="s.type === 'number'" v-bind="bind" type="number" :data-setting="s.key" :min="s.min" :max="s.max" :step="s.step" :value="valueOf(s)" @change="setNumber(s, $event)" />
         <select v-else v-bind="bind" :data-setting="s.key" :value="valueOf(s)" @change="set(s, input($event).value)">

@@ -2,9 +2,10 @@
 // The text lives here; EditorPane.vue keeps a CodeMirror state per tab (for undo history)
 // and syncs with this store.
 
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { baseName, samePath } from '../workspace/fs'
+import { baseName, joinPath, samePath } from '../workspace/fs'
 import { languageOf } from '../editor/languages'
 import { useReview } from './review'
 import { useWorkspace } from './workspace'
@@ -12,8 +13,18 @@ import { useWorkspace } from './workspace'
 /** Files above this size open as a notice instead of in the editor. */
 export const MAX_EDITABLE_BYTES = 2 * 1024 * 1024
 
+/** Ask where to save a new file. Null if the user cancels. */
+export type ChooseSavePath = (suggested: string) => Promise<string | null>
+
+// The system's Save As dialog. Tauri also lets the webview reach the file chosen there,
+// so it can be anywhere, not only in the open folder.
+const askSavePath: ChooseSavePath = (suggested) => saveDialog({ title: 'Save As', defaultPath: suggested })
+
 export interface Tab {
+  /** For a new file that has no place yet, a stand-in like "untitled:1". */
   path: string
+  /** A new file, never saved: saving it asks where. */
+  untitled?: boolean
   name: string
   language: string
   /** Current text in the editor. */
@@ -46,6 +57,27 @@ export const useEditor = defineStore('editor', () => {
   const find = (path: string) => tabs.value.find((t) => samePath(t.path, path))
 
   const fs = () => useWorkspace().fs
+  let untitledCount = 0
+  /** Untitled tabs whose Save As dialog is up. */
+  const choosing = new Set<string>()
+  const renameListeners = new Set<(from: string, to: string) => void>()
+
+  /** Told when a new file gets its real path, before the tab changes. */
+  function onRenamed(listener: (from: string, to: string) => void) {
+    renameListeners.add(listener)
+    return () => renameListeners.delete(listener)
+  }
+
+  /** A blank file in a new tab. Nothing is written to disk until it's saved. */
+  function newFile() {
+    const n = ++untitledCount
+    const path = `untitled:${n}`
+    tabs.value.push({ path, untitled: true, name: `Untitled-${n}`, language: 'text', text: '', savedText: '', conflict: false, unsupported: null, revision: 0 })
+    activePath.value = path
+    panelOpen.value = true
+    // Puts the keyboard in the new file, even if it was in the message box.
+    reveal.value = { path, line: 1 }
+  }
 
   async function readForEditing(path: string): Promise<{ text: string; unsupported: string | null }> {
     const size = await fs().size(path)
@@ -85,9 +117,44 @@ export const useEditor = defineStore('editor', () => {
     if (tab) tab.text = text
   }
 
-  async function save(path = activePath.value) {
+  /** The first save of a new file: ask where, write it there, and make the tab that file. */
+  async function saveAs(tab: Tab, choose: ChooseSavePath) {
+    const from = tab.path
+    if (choosing.has(from)) return false
+    choosing.add(from)
+    lastError.value = null
+    try {
+      const root = useWorkspace().root
+      const suggested = `${tab.name}.txt`
+      const to = await choose(root ? joinPath(root, suggested) : suggested)
+      // Cancelled, or the tab was closed while the dialog was up.
+      if (!to || !tabs.value.includes(tab)) return false
+      const other = find(to)
+      if (other && isDirty(other)) {
+        lastError.value = `${other.name} is open with unsaved changes. Save or close it first, or choose another name.`
+        return false
+      }
+      const text = tab.text
+      await fs().writeText(to, text)
+      if (other) close(other.path)
+      const name = baseName(to)
+      for (const listener of renameListeners) listener(from, to)
+      if (activePath.value === from) activePath.value = to
+      Object.assign(tab, { path: to, name, language: languageOf(name), savedText: text, untitled: false })
+      useReview().noteText(to, text)
+      return true
+    } catch (e) {
+      lastError.value = `Couldn't save ${tab.name}: ${e}`
+      return false
+    } finally {
+      choosing.delete(from)
+    }
+  }
+
+  async function save(path = activePath.value, choose = askSavePath) {
     const tab = path ? find(path) : undefined
     if (!tab || tab.unsupported) return false
+    if (tab.untitled) return saveAs(tab, choose)
     try {
       const text = tab.text
       await fs().writeText(tab.path, text)
@@ -167,6 +234,6 @@ export const useEditor = defineStore('editor', () => {
 
   return {
     tabs, activePath, active, lastError, dirtyCount, panelOpen, reveal,
-    isDirty, open, updateText, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
+    isDirty, newFile, onRenamed, open, updateText, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
   }
 })

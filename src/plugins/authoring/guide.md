@@ -105,7 +105,7 @@ export function activate(api) {
   api.commands.register({
     id: 'open',
     title: 'Notes: open',
-    keybinding: 'Ctrl+Alt+N',
+    keybinding: 'Ctrl+Alt+O',
     run: () => api.layout.show('notes.panel'),
   })
 }

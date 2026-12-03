@@ -16,7 +16,7 @@ defineEmits<{ hide: [] }>()
       class="tab"
       role="tab"
       :aria-selected="t.path === editor.activePath"
-      :title="t.path"
+      :title="t.untitled ? 'Not saved yet' : t.path"
       :data-path="t.path"
       @click="editor.activePath = t.path"
       @auxclick.middle="close(t.path)"
@@ -25,6 +25,7 @@ defineEmits<{ hide: [] }>()
       <span v-if="editor.isDirty(t)" class="dirty" aria-label="unsaved changes">●</span>
       <button class="close" :aria-label="`Close ${t.name}`" @click.stop="close(t.path)">×</button>
     </div>
+    <button class="new" :title="keys.hint('New file', 'file.new')" aria-label="New file" @click="editor.newFile()">+</button>
     <span class="fill" />
     <button class="hide" :title="keys.hint('Hide the editor', 'editor.toggle')" aria-label="Hide the editor" @click="$emit('hide')">⟩</button>
   </div>
@@ -38,6 +39,8 @@ defineEmits<{ hide: [] }>()
 .close { background: none; border: 0; padding: 0 4px; color: var(--tk-text-muted); font-size: 16px; line-height: 1; border-radius: 4px; }
 .close:hover { background: var(--tk-surface-2); color: var(--tk-text); }
 .fill { flex: 1; }
+.new { flex: none; padding: 0 10px; border: 0; background: none; color: var(--tk-text-muted); font-size: 17px; }
+.new:hover { color: var(--tk-text); }
 .hide { position: sticky; right: 0; flex: none; padding: 0 10px; border: 0; border-left: 1px solid var(--tk-border); background: var(--tk-bg); color: var(--tk-text-muted); font-size: 15px; }
 .hide:hover { color: var(--tk-text); }
 </style>

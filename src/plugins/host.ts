@@ -396,7 +396,8 @@ export function createApi(
       open: async (path) => {
         await useEditor().open(projectPath(path))
       },
-      activePath: () => useEditor().activePath,
+      // A new file that hasn't been saved has no path to give.
+      activePath: () => (useEditor().active?.untitled ? null : useEditor().activePath),
     },
 
     agent: {

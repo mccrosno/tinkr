@@ -273,7 +273,7 @@ describe('the authoring kit', () => {
       const manifest = JSON.parse(block('json')) as PluginManifest
       disk.add(manifest.name, (await import(pathToFileURL(join(folder, 'index.mjs')).href)) as PluginModule, manifest)
       const r = await report('reload', manifest.name)
-      expect(r.text).toContain('panels: notes.panel; commands: notes.open (ctrl+alt+n)')
+      expect(r.text).toContain('panels: notes.panel; commands: notes.open (ctrl+alt+o)')
       expect(r.isError).toBe(false)
     } finally {
       rmSync(folder, { recursive: true, force: true })

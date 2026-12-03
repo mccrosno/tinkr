@@ -24,7 +24,7 @@ import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
-import { relativeTo, samePath } from '../workspace/fs'
+import { baseName, relativeTo, samePath } from '../workspace/fs'
 import { PANEL_ICONS } from '../builtins/icons'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
@@ -37,7 +37,9 @@ const ws = useWorkspace()
 const host = ref<HTMLElement>()
 let view: EditorView | null = null
 let shownPath: string | null = null
-const states = new Map<string, { state: EditorState; revision: number }>()
+// `at` is where the document's extensions look up their path, so a new file can get its
+// real one without losing its undo history.
+const states = new Map<string, { state: EditorState; revision: number; at: { path: string } }>()
 const language = new Compartment()
 /** Holds what follows Settings: font size, indentation, line wrapping. */
 const preferences = new Compartment()
@@ -56,18 +58,23 @@ function diffFor(baseline: string | null | undefined): Extension {
 /** Send the selection (or the cursor's line) to the chat composer. */
 function ask(purpose: RefPurpose) {
   if (!view || !shownPath) return
+  // Claude has no way to find a file that isn't on disk.
+  if (editor.active?.untitled) {
+    editor.lastError = 'Save the file first, then ask Claude about it.'
+    return
+  }
   chat.addRef(selectionRef(view.state, shownPath, relativeTo(ws.root, shownPath), purpose))
 }
 
 const SHORTCUT_FOR = { question: 'editor.askClaude', change: 'editor.requestChanges' } as const
 
 // Plain (non-reactive) list so the update listener can't trigger Vue work per keystroke.
-function extensionsFor(path: string): Extension[] {
-  const underReview = review.find(path)
-  if (underReview) shownBaselines.set(path, underReview.baseline)
+function extensionsFor(at: { path: string }): Extension[] {
+  const underReview = review.find(at.path)
+  if (underReview) shownBaselines.set(at.path, underReview.baseline)
   return [
     editorShortcuts({
-      'editor.save': () => void editor.save(path),
+      'editor.save': () => void editor.save(at.path),
       'editor.askClaude': () => ask('question'),
       'editor.requestChanges': () => ask('change'),
     }),
@@ -83,32 +90,48 @@ function extensionsFor(path: string): Extension[] {
       contextMenu: (x, y) => (menu.value = { x, y }),
     }),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged) editor.updateText(path, u.state.doc.toString())
+      if (u.docChanged) editor.updateText(at.path, u.state.doc.toString())
       for (const tr of u.transactions) {
         // "Accept" on a chunk moves the diff's baseline forward: tell the review store.
         if (tr.effects.some((e) => e.is(updateOriginalDoc))) {
           const accepted = getOriginalDoc(u.state).toString()
-          shownBaselines.set(path, accepted) // so the store update below doesn't reset the diff
-          review.setBaseline(path, accepted)
+          shownBaselines.set(at.path, accepted) // so the store update below doesn't reset the diff
+          review.setBaseline(at.path, accepted)
         }
         // "Reject" on a chunk puts the old text back in the document. That's a review
         // decision, not a draft, so save it to disk right away.
-        if (tr.isUserEvent('revert')) queueMicrotask(() => editor.save(path))
+        if (tr.isUserEvent('revert')) queueMicrotask(() => editor.save(at.path))
       }
     }),
   ]
 }
 
 function createState(tab: Tab) {
-  const state = EditorState.create({ doc: tab.text, extensions: extensionsFor(tab.path) })
-  states.set(tab.path, { state, revision: tab.revision })
-  // Load the grammar in the background, then switch it on for this document.
-  loadLanguage(tab.name).then((lang) => {
-    if (!lang) return
-    reconfigure(tab.path, language.reconfigure(lang))
-  })
+  const at = { path: tab.path }
+  const state = EditorState.create({ doc: tab.text, extensions: extensionsFor(at) })
+  states.set(tab.path, { state, revision: tab.revision, at })
+  highlight(at, tab.name)
   return state
 }
+
+/** Load the grammar in the background, then switch it on for this document. */
+function highlight(at: { path: string }, name: string) {
+  loadLanguage(name).then((lang) => {
+    if (lang) reconfigure(at.path, language.reconfigure(lang))
+  })
+}
+
+// A new file was saved: its document moves to the real path.
+const stopRenaming = editor.onRenamed((from, to) => {
+  const entry = states.get(from)
+  if (!entry) return
+  states.delete(from)
+  states.set(to, entry)
+  entry.at.path = to
+  if (shownPath === from) shownPath = to
+  highlight(entry.at, baseName(to))
+})
+onBeforeUnmount(stopRenaming)
 
 /** Apply an effect to a document, whether it's on screen or stored away. */
 function reconfigure(path: string, effect: StateEffect<unknown>) {
@@ -249,7 +272,7 @@ async function clipboard(action: 'cut' | 'copy' | 'paste') {
 /** Plugins' "selection" actions, given the selected lines (a selectionRef without the purpose). */
 function pluginItems(): MenuItem[] {
   const path = editor.activePath
-  if (!view || !path) return []
+  if (!view || !path || editor.active?.untitled) return []
   const r = selectionRef(view.state, path, path, 'question')
   const selection = { path, fromLine: r.fromLine, toLine: r.toLine, text: r.text }
   return plugins.actionsIn('selection').map((a, i) => ({

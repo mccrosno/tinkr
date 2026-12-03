@@ -39,6 +39,13 @@ windows-sys = { version = "0.61", features = [
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 xcap = "0.9"
 
+# Copying a picture of the window pixel by pixel is many times slower unoptimized, which
+# would make recordings in development builds jerky.
+[profile.dev.package.xcap]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true

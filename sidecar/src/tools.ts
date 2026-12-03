@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -83,6 +83,7 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
     case QUESTION_TOOL:
       return clip(toQuestions(i)[0]?.question ?? '')
     case SCREENSHOT_TOOL:
+    case RECORD_TOOL:
       return str('panel') ? `${str('panel')} panel` : "Tinkr's window"
     case SHOW_TOOL:
       return clip(str('image_path') || str('html_path') || str('title') || 'a page')
@@ -243,7 +244,7 @@ export function decide(toolName: string, input: unknown, project: string | undef
       ? { kind: 'deny', message: "This chat is in plan mode: don't run plugins' tools until the user approves your plan." }
       : { kind: 'ask', pluginCall: true }
   }
-  if (toolName === SCREENSHOT_TOOL) return { kind: 'ask', appChange: true } // even while planning: it only looks
+  if (toolName === SCREENSHOT_TOOL || toolName === RECORD_TOOL) return { kind: 'ask', appChange: true } // even while planning: they only look
   if (CHANGE_TOOLS.has(toolName)) {
     return planning
       ? { kind: 'deny', message: "This chat is in plan mode: don't change settings, plugins, the layout or the pointer until the user approves your plan." }
@@ -276,6 +277,10 @@ export function decide(toolName: string, input: unknown, project: string | undef
 function changeLine(toolName: string, input: unknown) {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  if (toolName === RECORD_TOOL) {
+    const seconds = typeof i.seconds === 'number' ? i.seconds : RECORD_LIMITS.seconds.usual
+    return `${seconds} seconds of ${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
+  }
   if (toolName === SCREENSHOT_TOOL) {
     return `${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
   }
@@ -345,6 +350,18 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         askInAuto: true,
         note: 'The picture goes to Claude and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so keep other windows off Tinkr while it is taken.',
         allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
+      },
+    }
+  }
+  if (toolName === RECORD_TOOL) {
+    return {
+      line,
+      appChange: {
+        verb: 'record the Tinkr window',
+        once: false,
+        askInAuto: true,
+        note: 'The recording is shown in the chat, and Claude sees its last frame. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so keep other windows off Tinkr until it is done.',
+        allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },
     }
   }

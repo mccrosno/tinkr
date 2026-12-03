@@ -4,7 +4,7 @@
 
 The quickest way is to ask: "New plugin with Claude" in the Plugins panel (or just ask in any chat). Claude asks before it edits the plugins folder, in every mode, since plugin code runs inside Tinkr, and you review its changes as diffs like any other. If you'd rather auto mode didn't ask, turn on "Let auto mode edit plugins without asking" in Settings (off by default; a new plugin still needs your OK to run). Tinkr also puts a guide (`CLAUDE.md`), the typed API (`tinkr-api.d.ts`) and a Claude Code skill in that folder, for writing plugins by hand or from the CLI.
 
-To check its work, Claude can ask to take a picture of Tinkr's window, and it has an `inspect_ui` tool. The tool says which named parts are on screen and where, what's inside one (elements, classes and computed styles), and what a plugin has put there (its overlays, whether its canvas has drawn anything, how long each frame takes). It never includes text from the screen, such as your messages, file names or terminal output.
+To check its work, Claude can ask to take a picture of Tinkr's window or record a few seconds of it, and it has an `inspect_ui` tool. The tool says which named parts are on screen and where, what's inside one (elements, classes and computed styles), and what a plugin has put there (its overlays, whether its canvas has drawn anything, how long each frame takes). It never includes text from the screen, such as your messages, file names or terminal output.
 
 By hand: a plugin is a folder in `~/.config/tinkr/plugins/<name>/` with a `plugin.json` and an ES module. No build step:
 

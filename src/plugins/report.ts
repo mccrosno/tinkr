@@ -3,6 +3,7 @@
 // Claude can act on - its state, what it registered, what it has on screen and what it
 // logged - or describe the window. The ones that manage the app are in app/manage.ts.
 
+import { takeRecording } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
@@ -139,6 +140,18 @@ async function screenshotReport(panel?: string): Promise<Report> {
   }
 }
 
+/** Make the recording the record tool asked for, and say what it holds. */
+async function recordReport(ask: { panel?: string; seconds: number; delay: number }): Promise<Report> {
+  try {
+    const made = await takeRecording(ask)
+    const of = ask.panel ? `the "${ask.panel}" panel` : "Tinkr's window"
+    const still = made.frames === 1 ? ' Nothing moved while it recorded.' : ''
+    return { text: `Recorded ${made.seconds} seconds of ${of} (${made.width} x ${made.height} pixels, ${made.frames} frames).${still}`, isError: false, image: made.still, recording: made.animation }
+  } catch (e) {
+    return failure(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
 /** Whatever one of Tinkr's tools asks for. */
 export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report & { check?: PluginToolCheck }> {
   switch (ask.action) {
@@ -149,6 +162,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return reportPlugin(loader, ask.action, ask.name, SETTLE_MS, page)
     case 'screenshot':
       return screenshotReport(ask.panel)
+    case 'record':
+      return recordReport(ask)
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':

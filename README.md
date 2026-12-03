@@ -30,6 +30,7 @@ Tinkr runs on your own Claude Code installation and login. It is an independent 
 - Built-in themes, see-through windows, animated backgrounds, and your own themes as JSON files.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.
+- Ask Claude for a screenshot or a short recording of the window, shown in the chat or saved into your project. (Recording has only been tested on Windows.)
 
 ![The terminal docked below the chat and editor, in the Dusk theme](docs/screenshots/terminal-dusk.png)
 
@@ -71,7 +72,7 @@ A plugin is a folder with a `plugin.json` and an ES module. It can add panels, c
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running one it hasn't seen, so only turn on plugins you trust.
 
-See [docs/plugins.md](docs/plugins.md) to write or install one, and [`examples/plugins`](examples/plugins) for working examples.
+See [docs/plugins.md](docs/plugins.md) to write or install one, and the [example plugins and themes](examples/plugins) to see them in action.
 
 ## How it works
 

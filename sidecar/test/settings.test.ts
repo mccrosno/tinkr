@@ -28,12 +28,12 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })
       // A picture changes nothing, so plan mode still lets the user be asked (see screenshot.test.ts).
-      if (name.endsWith('screenshot')) continue
+      if (name.endsWith('screenshot') || name.endsWith('record')) continue
       expect(decide(name, {}, undefined, plugins, true)).toMatchObject({ kind: 'deny', message: expect.stringContaining('plan mode') })
     }
     expect(decide('mcp__tinkr__list_settings', {}, undefined, plugins, true)).toEqual({ kind: 'allow' })

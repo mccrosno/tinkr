@@ -226,8 +226,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'permissionResponse', requestId, decision, answers })
   }
 
-  respondToPluginRequest(requestId: string, { text, isError, image, check }: { text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }) {
-    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(check ? { check } : {}) })
+  respondToPluginRequest(requestId: string, { text, isError, image, recording, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; check?: PluginToolCheck }) {
+    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(check ? { check } : {}) })
   }
 
   async restart() {

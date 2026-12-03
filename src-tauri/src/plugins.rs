@@ -26,7 +26,18 @@ use tauri::{AppHandle, Manager, Runtime, UriSchemeContext};
 use tauri_plugin_fs::FsExt;
 
 /// `~/.config/tinkr`: plugins and settings. The same path on every OS (SPEC.md).
+///
+/// A debug build can be pointed somewhere else with `TINKR_CONFIG_DIR`, so that a second
+/// development copy doesn't share (and overwrite) the settings of the one in use. The
+/// sidecar reads the same variable (sidecar/src/artifactStore.ts).
 fn tinkr_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    // `cfg!` is true or false at compile time, so release builds never look. `var_os`
+    // gives an `Option`: `Some` only if the variable is set.
+    if cfg!(debug_assertions) {
+        if let Some(dir) = std::env::var_os("TINKR_CONFIG_DIR") {
+            return Ok(PathBuf::from(dir));
+        }
+    }
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     Ok(home.join(".config").join("tinkr"))
 }

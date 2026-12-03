@@ -77,16 +77,17 @@ async function activate(api: TinkrApi) {
     },
   })
 
-  // An animated SVG behind see-through, blurred panels.
+  // An evening gradient behind slightly see-through panels.
   api.themes.register({
     id: 'dusk',
     name: 'Dusk',
     kind: 'dark',
     tokens: {
-      bg: '#15131c',
-      surface: '#1b1824',
-      'surface-2': '#25212f',
-      border: '#3a3346',
+      window: '#1b1622',
+      bg: '#1a1822',
+      surface: '#242030',
+      'surface-2': '#332c40',
+      border: '#ffffff1c',
       // The violet of the picture, in place of Tinkr's coral.
       accent: '#b49af0',
       'accent-hover': '#c6b2f5',
@@ -96,8 +97,7 @@ async function activate(api: TinkrApi) {
       selection: '#b49af033',
     },
     background: { image: duskUrl, size: 'cover' },
-    translucency: 0.5,
-    blur: 18,
+    translucency: 0.2,
   })
 
   // A light, tiled pattern, slightly see-through panels, no blur.

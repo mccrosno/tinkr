@@ -53,18 +53,14 @@ try {
   if ((await js<string | null>(`${settings}.appValue('appearance.theme', null)`)) !== 'midnight') throw new Error('choice not saved')
   pass('the Appearance panel switches themes (light set, token overrides) and remembers the choice')
 
-  // 2. A picture with see-through, blurred panels (Dusk), unless effects are reduced.
+  // 2. A picture with see-through panels (Dusk).
   await js(`${settings}.setAppValue('appearance.reduceEffects', false)`)
   await js(`${card('dusk')}.click()`)
-  await until('dusk', `!!document.querySelector('[data-testid=background]') && ${root}.classList.contains('tk-glass')`)
+  await until('dusk', `!!document.querySelector('[data-testid=background]')`)
   if (!(await cssVar('--tk-bg')).startsWith('color-mix(')) throw new Error('panels not see-through')
-  const blur = await js<string>(`getComputedStyle(document.querySelector('.tk-card')).backdropFilter`)
-  if (!blur.includes('blur(18px)')) throw new Error('no blur on panels: ' + blur)
   const popup = await cssVar('--tk-popup')
   if (popup.includes('color-mix')) throw new Error('popups should stay opaque')
-  await js(`document.querySelector('[data-testid=reduce-effects]').click()`)
-  await until('no glass', `!${root}.classList.contains('tk-glass') && ${appearance}.reduceEffects === true`)
-  pass('Dusk: animated SVG behind see-through panels with blur; "Reduce effects" turns the blur off (menus stay opaque)')
+  pass('Dusk: a picture behind see-through panels (menus stay opaque)')
 
   // 3. The one-time blur check: with the setting undecided, it measures and decides.
   await js(`${settings}.setAppValue('appearance.reduceEffects', undefined); ${settings}.setAppValue('appearance.blurProbe', undefined)`)

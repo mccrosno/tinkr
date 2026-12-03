@@ -253,21 +253,23 @@ fn grab_screen_rect(rect: ScreenRect) -> Result<xcap::image::RgbaImage, String> 
             cx >= x && cx < x + w && cy >= y && cy < y + h
         })
         .ok_or("couldn't tell which monitor Tinkr's window is on.")?;
-    let screen = monitor.capture_image().map_err(|e| format!("couldn't capture the screen: {e}"))?;
-
-    // The picture is in physical pixels; if it isn't the monitor's size, scale the window's place to match.
-    let scale = f64::from(screen.width()) / f64::from(monitor.width().unwrap_or(screen.width()).max(1));
-    let left = ((f64::from(rect.x) - f64::from(monitor.x().unwrap_or(0))) * scale).round() as i64;
-    let top = ((f64::from(rect.y) - f64::from(monitor.y().unwrap_or(0))) * scale).round() as i64;
-    // Keep what is on this monitor (a window can reach over onto the next one).
+    // The part of the page that is on this monitor (a window can reach over onto the next
+    // one), counted from the monitor's own top left corner. Monitor sizes and window
+    // positions are both in physical pixels.
+    let left = i64::from(rect.x) - i64::from(monitor.x().unwrap_or(0));
+    let top = i64::from(rect.y) - i64::from(monitor.y().unwrap_or(0));
     let x0 = left.max(0);
     let y0 = top.max(0);
-    let x1 = (left + (f64::from(rect.w) * scale).round() as i64).min(i64::from(screen.width()));
-    let y1 = (top + (f64::from(rect.h) * scale).round() as i64).min(i64::from(screen.height()));
+    let x1 = (left + i64::from(rect.w)).min(i64::from(monitor.width().unwrap_or(0)));
+    let y1 = (top + i64::from(rect.h)).min(i64::from(monitor.height().unwrap_or(0)));
     if x1 <= x0 || y1 <= y0 {
         return Err("Tinkr's window is outside the screen.".into());
     }
-    Ok(xcap::image::imageops::crop_imm(&screen, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image())
+    // Only that region is copied from the screen, which is quicker than copying the whole
+    // monitor and cutting it out afterwards (it matters when recording).
+    monitor
+        .capture_region(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32)
+        .map_err(|e| format!("couldn't capture the screen: {e}"))
 }
 
 /// macOS: find the window by process id and capture it (xcap lists a process's own windows there).

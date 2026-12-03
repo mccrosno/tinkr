@@ -279,7 +279,7 @@ function changeLine(toolName: string, input: unknown) {
   const text = (v: unknown) => (typeof v === 'string' ? v : '')
   if (toolName === RECORD_TOOL) {
     const seconds = typeof i.seconds === 'number' ? i.seconds : RECORD_LIMITS.seconds.usual
-    return `${seconds} seconds of ${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
+    return `${seconds} seconds${text(i.format) ? ` as ${text(i.format)}` : ''} of ${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
   }
   if (toolName === SCREENSHOT_TOOL) {
     return `${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
@@ -360,7 +360,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         verb: 'record the Tinkr window',
         once: false,
         askInAuto: true,
-        note: 'The recording is shown in the chat, and Claude sees its last frame. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so keep other windows off Tinkr until it is done.',
+        note: 'The recording is shown in the chat, and Claude sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so keep other windows off Tinkr until it is done.',
         allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },
     }

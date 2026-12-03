@@ -56,7 +56,8 @@ api.commands.register({ id: 'refresh', title: 'Build status: refresh', keybindin
 
 ## Looking at the result
 
-`record` saves a few seconds of the window as an animated `.webp`, for something that moves.
+`record` saves a few seconds of the window (`.webp`, `.gif`, `.mp4` or `.webm`) for something that
+moves, and shows you frames from it.
 `screenshot` takes a picture of Tinkr's window (or one panel with `panel`; show it first) and
 shows it to the user and you; `save_to: "docs/x.png"` also saves it in the project, for a
 README. The user is asked each time. `show` puts a project picture or a small HTML page in the

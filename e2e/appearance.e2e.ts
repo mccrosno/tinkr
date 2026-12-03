@@ -62,14 +62,7 @@ try {
   if (popup.includes('color-mix')) throw new Error('popups should stay opaque')
   pass('Dusk: a picture behind see-through panels (menus stay opaque)')
 
-  // 3. The one-time blur check: with the setting undecided, it measures and decides.
-  await js(`${settings}.setAppValue('appearance.reduceEffects', undefined); ${settings}.setAppValue('appearance.blurProbe', undefined)`)
-  await js(`${appearance}.probeIfNeeded()`)
-  await until('probed', `${appearance}.reduceEffects !== null && !!${settings}.appValue('appearance.blurProbe', null)`, 5000)
-  const probe = await js<{ p95: number }>(`JSON.parse(JSON.stringify(${settings}.appValue('appearance.blurProbe', null)))`)
-  pass(`the blur check measured ${probe.p95} ms per frame and ${probe.p95 > 25 ? 'turned blur off' : 'kept blur on'}`)
-
-  // 4. A theme-only plugin on disk: JSON, CSS and an SVG picture, no code.
+  // 3. A theme-only plugin on disk: JSON, CSS and an SVG picture, no code.
   mkdirSync(join(dir, 'img'), { recursive: true })
   writeFileSync(
     join(dir, 'img', 'waves.svg'),
@@ -78,7 +71,7 @@ try {
   writeFileSync(join(dir, 'harbor.css'), `.titlebar { letter-spacing: 0.02em; }\n`)
   writeFileSync(
     join(dir, 'harbor.json'),
-    JSON.stringify({ id: 'harbor', name: 'Harbor', kind: 'dark', tokens: { accent: '#3fb0c9' }, background: { image: 'img/waves.svg', size: 'tile' }, translucency: 0.3, cssFile: 'harbor.css' }),
+    JSON.stringify({ id: 'harbor', name: 'Harbor', kind: 'dark', tokens: { accent: '#3fb0c9' }, background: { image: 'img/waves.svg', size: 'tile' }, translucency: 0.3, blur: 8, cssFile: 'harbor.css' }),
   )
   await js(`${settings}.setApproval('${PLUGIN}', true)`)
   writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ name: PLUGIN, displayName: 'E2E theme', themes: ['harbor.json'] }))
@@ -91,6 +84,14 @@ try {
   if (!loaded) throw new Error('the picture did not load from the plugin folder')
   if ((await js<string>(`getComputedStyle(document.querySelector('.titlebar')).letterSpacing`)) === 'normal') throw new Error("the theme's CSS file was not applied")
   pass('a theme-only plugin (JSON + CSS + SVG from its folder, no code) shows up, applies, and its picture loads')
+
+  // 4. The one-time blur check: with the setting undecided, it measures and decides. It
+  // only runs for a theme that blurs a picture, which the test's own theme does.
+  await js(`${settings}.setAppValue('appearance.reduceEffects', undefined); ${settings}.setAppValue('appearance.blurProbe', undefined)`)
+  await js(`${appearance}.probeIfNeeded()`)
+  await until('probed', `${appearance}.reduceEffects !== null && !!${settings}.appValue('appearance.blurProbe', null)`, 5000)
+  const probe = await js<{ p95: number }>(`JSON.parse(JSON.stringify(${settings}.appValue('appearance.blurProbe', null)))`)
+  pass(`the blur check measured ${probe.p95} ms per frame and ${probe.p95 > 25 ? 'turned blur off' : 'kept blur on'}`)
 
   // 5. The terminal's colors follow the theme (xterm needs real colors, even from color-mix).
   const termBg = await js<string>(`(() => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(${root}).getPropertyValue('--tk-bg').trim(); c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data.join(',') })()`)

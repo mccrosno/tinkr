@@ -350,6 +350,7 @@ export type PartName =
   | 'viewer.content'
   | 'chat.artifact'
   | 'chat.slashMenu'
+  | 'chat.fileMenu'
   | 'chat.local'
   | 'tasks'
   | 'chat.permission'

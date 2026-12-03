@@ -60,6 +60,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'viewer.content': { element: 'The area inside the viewer that its content is drawn in' },
   'chat.queue': { element: 'Messages written while Claude works that are not read yet, above the message box (only while there are some)' },
   'chat.slashMenu': { element: 'The list of slash commands that opens above the message box when "/" is typed' },
+  'chat.fileMenu': { element: 'The list of files that opens above the message box while "@" is being typed' },
   'chat.local': { element: "A slash command's output in the conversation (never sent to Claude)", repeats: true },
   tasks: { element: 'The Tasks panel: background tasks and sub-agents' },
   'chat.permission': { element: 'A card where Claude asks permission, shows a plan or asks a question', repeats: true, states: ['pending'] },

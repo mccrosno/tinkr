@@ -6,6 +6,7 @@ import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
+import { guardWindow } from './app/windowGuards'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { answerPluginTool } from './plugins/report'
@@ -27,6 +28,10 @@ import './styles/dock.css'
 const app = createApp(App)
 app.use(pinia)
 app.mount('#app')
+
+// A dropped file or a reload key would throw the session away. After mounting, so the
+// app's own key handler (a command bound to one of those keys) gets the event first.
+guardWindow(window, { lockPage: import.meta.env.PROD })
 
 // Dev only: expose the stores for e2e scripts that drive the window over CDP.
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.

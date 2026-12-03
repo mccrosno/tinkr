@@ -13,6 +13,9 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_fs::FsExt;
 
 const MAX_RECENT: usize = 10;
+/// The app's identifier before 1.0. It names the config folder, so a config saved there
+/// is still read until a new one is written.
+const OLD_IDENTIFIER: &str = "dev.tinkr.app";
 
 /// Saved to `<app config dir>/config.json`.
 ///
@@ -31,11 +34,20 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("config.json"))
 }
 
+/// The saved JSON, from the current folder or else the old identifier's beside it.
+fn read_saved(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok().or_else(|| {
+        // The `?`s return None early if the path has no folder two levels up.
+        let old = path.parent()?.parent()?.join(OLD_IDENTIFIER).join("config.json");
+        fs::read_to_string(old).ok()
+    })
+}
+
 /// Read the config, falling back to defaults if the file is missing or unreadable.
 pub fn load(app: &AppHandle) -> Config {
     config_path(app)
         .ok()
-        .and_then(|p| fs::read_to_string(p).ok()) // Option chain: any None -> default below
+        .and_then(|p| read_saved(&p)) // Option chain: any None -> default below
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }

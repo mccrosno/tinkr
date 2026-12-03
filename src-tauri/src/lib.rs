@@ -5,7 +5,8 @@ mod programs;
 mod pty;
 mod sidecar;
 
-use tauri::RunEvent;
+use tauri::{Manager, RunEvent};
+use tauri_plugin_window_state::StateFlags;
 
 /// Linux only: avoid WebKitGTK's slow path for themes with blur (SPEC.md "Spike findings",
 /// spike 4). Where WebKitGTK can't use DMA-BUF for drawing (no GPU render device, or
@@ -40,7 +41,31 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     prefer_working_webkit_renderer();
 
-    tauri::Builder::default()
+    // Each `.plugin(...)` takes the builder and hands back a new one, so it's declared
+    // `mut` and assigned again to add one conditionally.
+    let mut builder = tauri::Builder::default();
+
+    // One running copy, since two would overwrite each other's settings. Starting Tinkr
+    // again brings the open window forward instead. It has to be the first plugin. Not
+    // in debug builds, so an installed Tinkr doesn't stop `bun run app` from starting.
+    if !cfg!(debug_assertions) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                // `let _ =` ignores a failure: there's nothing useful to do about one here.
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+
+    builder
+        // Reopen the window where it was. Only these three: the rest (decorations,
+        // visibility, fullscreen) belong to tauri.conf.json. `|` combines the flags.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         // File access for the webview, limited to folders opened with `open_project`
         // (see capabilities/default.json for which fs commands are allowed). The

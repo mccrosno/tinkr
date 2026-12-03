@@ -1,7 +1,10 @@
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { ask } from '@tauri-apps/plugin-dialog'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
+import { closeHandler } from './app/closeGuard'
 import { openFolder } from './app/workspace'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
@@ -11,8 +14,11 @@ import { startEventSounds } from './sound/events'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
+import { useLayout } from './stores/layout'
 import { usePlugins } from './stores/plugins'
 import { useReview } from './stores/review'
+import { useSettings } from './stores/settings'
+import { useTerminal } from './stores/terminal'
 import { useWorkspace } from './stores/workspace'
 import './styles/tokens.css'
 import './styles/base.css'
@@ -31,6 +37,18 @@ const chat = useChat()
 const ws = useWorkspace()
 const editor = useEditor()
 const review = useReview()
+// Ask before closing the window would lose something. Tauri closes the window itself
+// unless the handler calls preventDefault (capability core:window:allow-destroy).
+void getCurrentWindow().onCloseRequested(
+  closeHandler({
+    atStake: () => ({ files: editor.dirtyCount, shells: useTerminal().runningCount, replies: chat.runningTurns().length }),
+    ask: ({ title, message, okLabel }) => ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Cancel' }),
+    save: async () => {
+      useLayout().flush()
+      await useSettings().flushPending()
+    },
+  }),
+)
 // Files changed on disk, in the open folder or the plugins folder.
 function onDiskChange(paths: string[]) {
   editor.onDiskChange(paths)

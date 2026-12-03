@@ -263,6 +263,17 @@ The author wanted Claude to resize, open and close panels. Like the settings too
 - The chat can't be hidden or closed, since that's where Claude's questions and permission cards appear. Tabbing a panel over it is allowed, and the answer says so. Switching to a preset without the chat adds it.
 - Not included: resetting a layout, and saving or deleting presets, because there's no undo for what they throw away.
 
+## Closing the window and pictures in replies (added 2026-12-03)
+- **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: reloading the page, and quitting on macOS with Cmd+Q, which doesn't ask the window.
+- **Pictures in replies and plan cards** are drawn only when embedded as `data:`. Any other becomes a link showing its address (`src/chat/images.ts`), because drawing it would fetch it, and a reply steered by something Claude read could put data in the address. The window still has no content security policy.
+
+## Preparing for 1.0 (added 2026-12-03)
+- **Window:** size, position and maximized are restored (`tauri-plugin-window-state`).
+- **One copy:** starting an installed Tinkr again focuses the open window (`tauri-plugin-single-instance`). Debug builds are left out so development works beside an installed copy; those two still share settings.
+- **Identifier:** `io.github.mccrosno.tinkr` (was `dev.tinkr.app`; Tauri advises against ending in `.app`). `config.rs` reads the old folder's `config.json` until a new one is saved. The webview's own storage starts empty; Tinkr keeps nothing there, but a plugin might have.
+- **Version:** Settings > About shows it and links to the latest GitHub release. There's no update check.
+- **Plugin API:** meant to stay compatible through 1.x (stated at the top of `api.ts`). No parts are marked experimental: only a few people use Tinkr, so a note per part wasn't worth it.
+
 ### Distribution
 - v1: local folder, and git URL (clone, pin commit/tag, update button).
 - **From git** (Plugins panel): a URL (`https://`, `ssh://`, `git@host:path`, `file://` or a folder) and optionally a tag, branch or commit; without one, the repository's main branch. The repository's top folder is the plugin, and `plugin.json`'s name is the folder name. Tinkr runs the user's own `git`, so saved logins work for private repositories; a URL carrying a user name or token is refused, since it would be saved and shown.

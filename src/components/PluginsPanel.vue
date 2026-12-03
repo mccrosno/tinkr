@@ -4,6 +4,7 @@
 // broken) handed to Claude to fix. New ones can be asked of Claude or installed from git; those can be updated.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
 import { pluginInstaller, pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
 import { openPluginFolder } from '../plugins/folder'
@@ -30,6 +31,9 @@ const STATE: Record<PluginRecord['state'], string> = {
 
 /** States with a "Turn on" button. */
 const isOff = (state: PluginRecord['state']) => state === 'disabled' || state === 'awaiting-approval' || state === 'paused'
+
+const tasksOf = (p: PluginRecord) => declaredTasks(p.manifest).tasks
+const runsOf = (name: string) => backgroundRuns.filter((r) => r.plugin === name)
 
 const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
 
@@ -113,6 +117,19 @@ function openFolder() {
           </div>
           <p v-if="p.manifest.description" class="desc">{{ p.manifest.description }}</p>
           <p v-if="p.manifest.permissions?.length" class="perms">Can use: {{ p.manifest.permissions.join(', ') }}</p>
+          <ul v-if="tasksOf(p).length || runsOf(p.name).length" class="tasks">
+            <li v-for="t in tasksOf(p)" :key="t.id" class="task">
+              <span class="label" :title="t.description">Background task: {{ t.title }}</span>
+              <span class="state">{{ taskStatus(p.name, t) === 'allowed' ? 'Allowed' : 'Not allowed' }}</span>
+              <button class="tk-button" data-action="background-task" @click="answerTask(p.name, t, taskStatus(p.name, t) !== 'allowed')">
+                {{ taskStatus(p.name, t) === 'allowed' ? "Don't allow" : 'Allow' }}
+              </button>
+            </li>
+            <li v-for="r in runsOf(p.name)" :key="r.key" class="task">
+              <span class="label">{{ r.queued ? 'Waiting' : 'Running' }}: {{ r.title }} ({{ r.about }})</span>
+              <button class="tk-button" data-action="stop-run" @click="r.stop()">Stop</button>
+            </li>
+          </ul>
           <div v-if="p.state === 'error'" class="error">
             <pre>{{ p.error }}</pre>
             <button class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
@@ -150,6 +167,9 @@ li.active .state { color: var(--tk-ok); }
 li.error .state { color: var(--tk-danger); }
 /* The buttons keep together: beside the name, or on their own lines below it. */
 .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.tasks { margin-top: 6px; gap: 4px; }
+.tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; }
+.tasks .label { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); }
 .desc, .perms { margin: 4px 0 0; color: var(--tk-text-muted); }
 .error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }

@@ -700,6 +700,12 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
+  /** The connected agent, for plugins' background tasks. */
+  function agent() {
+    if (!provider.value) throw new Error('the agent is not connected')
+    return provider.value
+  }
+
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
   async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
     let report: Awaited<ReturnType<PluginRequestHandler>>
@@ -1218,6 +1224,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveElsewhere, stopChat,
-    activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

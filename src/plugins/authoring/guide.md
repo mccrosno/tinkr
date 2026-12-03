@@ -403,6 +403,54 @@ if (typeof api.agent.registerTool === 'function') {
 
 `plugin_status` and `reload_plugin` list a plugin's tools.
 
+## Running Claude in the background
+
+A plugin can have Claude work something out apart from the chat, for example reading
+another plugin and answering with data. Needs `"minTinkr": "0.8.0"`, or check
+`api.agent?.background` first. Declare each task in `plugin.json`; the user is asked about
+each one, and again if its `reads`, `writes`, `tools` or `model` change:
+
+```json
+"backgroundTasks": [
+  {
+    "id": "summary",
+    "title": "Summarise other plugins",
+    "description": "Claude reads a plugin and answers with one line about it.",
+    "reads": ["<plugin>/**"],
+    "writes": ["<plugin>/.tinkr/notes/*.json"],
+    "tools": ["Read", "Glob", "Grep"],
+    "model": "haiku"
+  }
+]
+```
+
+`<plugin>` is the folder of whichever plugin a call names.
+
+```js
+const background = api.agent.background
+if (background.status('summary') === 'allowed') {
+  const job = await background.run('summary', {
+    plugin: 'notes',
+    prompt: 'Read this plugin and say in one line what it does.',
+    schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] },
+  })
+  const outcome = await job.done // { ok, result, error, cancelled, costUsd }
+  if (outcome.ok && typeof outcome.result?.line === 'string') {
+    await background.writeFile('summary', { plugin: 'notes', path: '.tinkr/notes/summary.json' }, JSON.stringify(outcome.result))
+  }
+}
+```
+
+- The session isn't part of a chat or the history. It sees none of the user's Claude Code
+  settings, and has only the read-only tools you list, limited to `reads`. It writes
+  nothing: you do, with `writeFile`, and only under `<plugin>/.tinkr/`.
+- **Check the result.** Claude read files someone else wrote, so treat what comes back as
+  data: never run it or put it in `innerHTML`.
+- It uses the user's plan. Save what you get (`readFile` it next time) rather than asking
+  again, and give a small `model` when it will do.
+- One run per plugin at a time, 5 minutes each, 40 until Tinkr is restarted. The user can
+  stop a run in the Plugins panel (`cancelled`), and unloading your plugin stops its runs.
+
 ## Holding and moving the mouse pointer
 
 Needs `"permissions": ["pointer"]` and `"minTinkr": "0.6.0"` (or keep your `minTinkr`

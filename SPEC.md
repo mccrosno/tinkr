@@ -177,7 +177,7 @@ export function activate(api: TinkrApi) {
 - Panels use `mount(el, ctx) => cleanup`: framework-agnostic, no build step needed. `mount` runs once per registration; the dock moves the element, it never rebuilds it. Optional esbuild step for Vue/React plugins.
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
-- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
+- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), background Claude sessions (`api.agent.background`, allowed per task), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json, with the permissions agreed to. A plugin that asks for another one later is asked about again (since 0.2.0; before, only for another program).
@@ -490,6 +490,31 @@ Added 2026-12-02 (version 0.7.0, protocol 14; no Rust change). Plugins offer Cla
 - **Never stalls:** the app times the call out; the sidecar gives up 10 s after that (30 s for the check) if the window doesn't answer; stopping the turn and unloading end the call and abort its `signal`. A synchronous endless loop freezes the window and only safe mode or a restart helps.
 - Tools go on reload, disable, unload and safe mode, before `deactivate` is awaited. Built-ins have none.
 - **Checked** with unit tests, and `bun sidecar/scripts/tools-smoke.ts` (real CLI, app faked): asked in manual and auto, refused in plan mode, a 200,000-character result read from Claude Code's file, a 75-second call. **Not checked:** inside Tinkr (the card, the app side with a real turn), calls near the 10-minute limit.
+
+## Background tasks notes
+Added 2026-12-03 (version 0.8.0, protocol 15; no Rust change). A plugin can start a light
+Claude session of its own; the first user is a pet plugin that has outfits designed for
+other plugins' panels. Rebuilt from that plugin's calls while the original was on another
+machine, so the two may differ and need merging.
+
+- **Declared, then allowed per task** (`backgroundTasks` in plugin.json). Not a permission
+  string: saying no to a task leaves the plugin on. The answer is kept in settings.json
+  against the task's `reads`, `writes`, `tools` and `model`; changing one asks again. The
+  Plugins panel allows or refuses it later, and lists running tasks with Stop.
+- **Sealed session** (`sidecar/src/background.ts`): no settings files, MCP servers or
+  history; only Read, Glob and Grep; a `PreToolUse` hook checks every call against `reads`
+  inside one plugin folder and refuses links. The answer is structured output.
+- **Writing is the app's**, never Claude's, and only under `<plugin>/.tinkr/`, so a task
+  can't change another plugin's code. Changes there don't reload that plugin.
+- File reads and writes go through the sidecar, which can check for links.
+- **Limits:** one run per plugin at a time (10 waiting), 5 minutes, 30 turns, 40 runs a
+  plugin until restart. Unloading, safe mode and refusing the task stop its runs.
+- **What stays risky:** a task with `<plugin>/**` shows Claude, and so the asking plugin,
+  everything in another plugin's folder. The runs spend the user's plan without asking each
+  time; the console shows each run and its estimated cost.
+- **Checked** with unit tests and `bun sidecar/scripts/background-smoke.ts` (real CLI,
+  Haiku). **Not checked:** inside Tinkr (the dialog, the Plugins panel, a real plugin), and
+  on macOS or Linux.
 
 ## Pointer notes
 Added 2026-12-02 (version 0.6.0, protocol 13). A plugin can hold the pointer in an area while the user drags something of the plugin's, and plugins and Claude can move it.

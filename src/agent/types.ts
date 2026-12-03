@@ -4,10 +4,13 @@
 import type {
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
-  OutsideEdit, SteerState,
+  OutsideEdit, SteerState, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
 
-export type {
+export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
+export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
+
+export type { BackgroundOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage,
   OutsideEdit, SteerState,
@@ -99,6 +102,10 @@ export interface AgentProvider {
   getUsage(cwd?: string): Promise<UsageReport>
   /** A quick question about a chat, answered without adding to it (`/btw`). */
   sideQuestion(text: string, sessionId: string | null, options?: { cwd?: string; model?: string }): Promise<string>
+  /** Run a plugin's background session. `done` never rejects; `cancel` stops it. */
+  runBackground(run: BackgroundRun): { done: Promise<BackgroundOutcome>; cancel(): void }
+  /** Read (null = no such file) or, with `content`, write a file for a background task. */
+  backgroundFile(access: BackgroundFileAccess): Promise<string | null>
   /** Restart the agent process (e.g. after installing or signing in to the CLI). */
   restart(): Promise<void>
 }

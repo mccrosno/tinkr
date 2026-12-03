@@ -4,11 +4,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { parseLine, type Attachment, type ChatMode, type PluginToolCheck, type ReportImage, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
-import type { AgentEvent, AgentProvider, Answers, PermissionDecision, SendOptions } from './types'
+import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'commandList' | 'usageReport' | 'sideAnswer' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'commandList', 'usageReport', 'sideAnswer'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -50,6 +50,8 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'commandList':
     case 'usageReport':
     case 'sideAnswer':
+    case 'backgroundResult':
+    case 'backgroundFileResult':
       return null // answers to requests; the provider resolves them (see `ask`)
   }
 }
@@ -114,8 +116,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
   }
 
   /** Send a history request and wait for the answer with the same request id. */
-  private async ask(req: HistoryRequest): Promise<Reply> {
-    const requestId = `r${this.nextRequest++}`
+  private async ask(req: HistoryRequest, requestId = this.newRequestId()): Promise<Reply> {
     const answer = new Promise<Reply>((resolve, reject) => this.waiting.set(requestId, { resolve, reject }))
     try {
       await this.request({ ...req, requestId } as SidecarRequest)
@@ -126,6 +127,26 @@ export class ClaudeSidecarProvider implements AgentProvider {
     const reply = await answer
     if (reply.type === 'requestDone' && reply.error) throw new Error(reply.error)
     return reply
+  }
+
+  private newRequestId() {
+    return `r${this.nextRequest++}`
+  }
+
+  runBackground(run: BackgroundRun) {
+    const requestId = this.newRequestId()
+    const done = this.ask({ type: 'backgroundRun', ...run }, requestId).then(
+      (r): BackgroundOutcome => (r.type === 'backgroundResult' ? r.outcome : { ok: false, error: 'the agent sent no result' }),
+      (e): BackgroundOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    )
+    // If this can't be sent, the run's own answer says why.
+    return { done, cancel: () => void this.request({ type: 'cancelBackgroundRun', requestId }).catch(() => {}) }
+  }
+
+  async backgroundFile(access: BackgroundFileAccess) {
+    const r = await this.ask({ type: 'backgroundFile', ...access })
+    if (r.type !== 'backgroundFileResult') throw new Error('the agent sent no file')
+    return r.content
   }
 
   private settle(reply: Reply) {

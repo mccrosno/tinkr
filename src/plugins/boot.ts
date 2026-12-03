@@ -6,6 +6,7 @@
 import { ask } from '@tauri-apps/plugin-dialog'
 import { exists, mkdir, remove, rename } from '@tauri-apps/plugin-fs'
 import { watch } from 'vue'
+import { useChat } from '../stores/chat'
 import { openConfigFolder } from '../app/configFolder'
 import { prefs } from '../app/preferences'
 import { BUILT_IN_PLUGINS } from '../builtins'
@@ -14,6 +15,7 @@ import { usePlugins } from '../stores/plugins'
 import { joinPath, parentOf, tauriFs } from '../workspace/fs'
 import type { PluginManifest } from './api'
 import { approvalPrompt, type ApprovalRequest } from './approval'
+import { setBackgroundBackend, taskPrompt, type TaskDeclaration } from './backgroundTasks'
 import { KIT } from './authoring/kit'
 import { writeKit } from './authoring/write'
 import { diskSource } from './diskSource'
@@ -47,6 +49,11 @@ async function approveDialog(manifest: PluginManifest, pluginDir: string, reques
   return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Keep off' })
 }
 
+async function approveTaskDialog(manifest: PluginManifest, task: TaskDeclaration) {
+  const { title, message, okLabel } = taskPrompt(manifest, task)
+  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: "Don't allow" })
+}
+
 const installFs: InstallFs = {
   list: async (dir) => (await tauriFs.readDir(dir)).map((e) => e.name),
   exists: (path) => exists(path),
@@ -76,7 +83,9 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
     // Before the watcher starts. Without the kit plugins still load; Claude just has less to go on.
     await writeKit(kitFs, source.dir, KIT).catch((e) => registry.addLog('tinkr', 'warn', `couldn't write the plugin authoring files: ${String(e)}`))
   }
-  loader = new PluginLoader(source, approveDialog)
+  const chat = useChat()
+  setBackgroundBackend({ run: (run) => chat.agent().runBackground(run), file: async (access) => chat.agent().backgroundFile(access) })
+  loader = new PluginLoader(source, approveDialog, undefined, undefined, approveTaskDialog)
   loader.onFilesChanged(onFilesChanged)
   const guard = source ? new StartupGuard(tauriFs, joinPath(parentOf(source.dir), 'startup.json')) : null
   await startSafeMode(loader, guard)

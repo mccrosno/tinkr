@@ -11,6 +11,7 @@ Tinkr ships with a minimal core. Everything else, including the editor, chat, fi
 - **Watch Claude work live.** Agent edits stream into the editor as inline diffs. Accept, reject, or comment on each hunk, or edit by hand at any time.
 - **Everything is a component.** Panels are dockable, resizable, and replaceable. Save layouts as presets (e.g. "Editor", "Agent") and switch with a hotkey.
 - **Plugins all the way down.** A plugin is a folder with a `plugin.json` and an ES module. No build step required. Hot reloads on save.
+- **Background tasks for plugins.** A plugin you allow can have Claude work something out apart from the chat, reading only what the task declares.
 - **Claude-authored plugins.** Ask Claude for a new panel or command; it writes the plugin, reloads it, and fixes its own errors.
 - **Full theming.** Design tokens as CSS variables, plus image or SVG (including animated) backgrounds.
 - **Uses your existing Claude login.** No separate sign-in. Tinkr uses your Claude Code subscription or an `ANTHROPIC_API_KEY`.

@@ -87,6 +87,12 @@ pointer" in the guide.
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
 
+## Background tasks
+Declared in `plugin.json` as `backgroundTasks`, run with `api.agent.background`
+(`"minTinkr": "0.8.0"`): a Claude session apart from the chat that reads another plugin and
+answers with data. The user allows each task. See "Running Claude in the background" in the
+guide.
+
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message

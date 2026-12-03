@@ -22,6 +22,7 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import type { ClaudeToolDefinition, Disposable, Permission, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
@@ -367,6 +368,8 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
           )
         },
       }),
+      // No permission string: the user is asked about each task in plugin.json's "backgroundTasks".
+      background: backgroundApi(plugin.name, plugin.manifest, () => disposed),
       // Apart from the rest: a plugin offering tools needn't read the conversation.
       ...needs('agent:tools', 'agent', {
         registerTool: (definition: ClaudeToolDefinition) => register(() => registerClaudeTool(plugin.name, definition)),
@@ -433,6 +436,7 @@ export function createApi(plugin: PluginIdentity, fs: FileSystem = tauriFs, runn
     disposed = true
     pointerControl()?.releasePlugin(plugin.name, 'unloaded')
     removeClaudeTools(plugin.name)
+    cancelRuns(plugin.name)
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

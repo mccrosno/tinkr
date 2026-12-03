@@ -101,6 +101,12 @@ class FakeProvider implements AgentProvider {
   async getUsage(): Promise<UsageReport> {
     return { plan: 'max', limitsAvailable: true, windows: [{ label: 'Current session (5 hours)', used: 12, resetsAt: null }] }
   }
+  runBackground() {
+    return { done: Promise.resolve({ ok: false }), cancel() {} }
+  }
+  async backgroundFile() {
+    return null
+  }
   sideQuestions: [string, string | null][] = []
   async sideQuestion(text: string, sessionId: string | null) {
     this.sideQuestions.push([text, sessionId])

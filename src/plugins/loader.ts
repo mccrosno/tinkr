@@ -17,6 +17,7 @@ import { usePlugins, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import type { PluginManifest, PluginModule, ThemeFile } from './api'
 import { permissionsOf, type ApprovalRequest } from './approval'
+import { answerTask, cancelRuns, declaredTasks, taskStatus, type TaskDeclaration } from './backgroundTasks'
 import { removeClaudeTools } from './claudeTools'
 import { createApi, type PluginHandle } from './host'
 import { declaredSettings } from './settingsSchema'
@@ -47,6 +48,8 @@ export interface PluginSource {
 
 /** Asks the user whether a plugin may run, with the permissions it asks for. */
 export type Approve = (manifest: PluginManifest, dir: string, request: ApprovalRequest) => Promise<boolean>
+/** Asks whether a plugin may run one of its background tasks. */
+export type ApproveTask = (manifest: PluginManifest, task: TaskDeclaration) => Promise<boolean>
 
 const VALID_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 /** Can a plugin folder be called this? (Letters, digits, `-`, `_`, `.`, not starting with a dot.) */
@@ -94,6 +97,7 @@ export class PluginLoader {
     private approve: Approve,
     private reloadDelayMs = 250,
     private activateTimeoutMs = ACTIVATE_TIMEOUT_MS,
+    private approveTask: ApproveTask = async () => false,
   ) {}
 
   private get registry() {
@@ -225,6 +229,16 @@ export class PluginLoader {
       this.registry.setState(name, 'disabled')
       return
     }
+    // Then its background tasks, each on its own: saying no leaves the plugin on.
+    const { tasks, problems } = declaredTasks(manifest)
+    for (const problem of problems) this.registry.addLog(name, 'warn', problem)
+    const undecided = tasks.filter((task) => taskStatus(name, task) === 'ask')
+    if (undecided.length && this.deferApprovals) {
+      this.registry.setState(name, 'awaiting-approval')
+      this.awaiting.push(name)
+      return
+    }
+    for (const task of undecided) answerTask(name, task, await this.approveTask(manifest, task))
     await this.activate(name, manifest)
   }
 
@@ -284,6 +298,7 @@ export class PluginLoader {
     pointerControl()?.releasePlugin(name, 'unloaded')
     // And Claude stops being offered its tools.
     removeClaudeTools(name)
+    cancelRuns(name)
     const entry = this.loaded.get(name)
     if (!entry) return
     this.loaded.delete(name)
@@ -401,8 +416,9 @@ export class PluginLoader {
       if (p.length <= root.length || p.slice(0, root.length).toLowerCase() !== root.toLowerCase()) continue
       const [name, ...inside] = p.slice(root.length + 1).split(/[\\/]/)
       if (!name || !VALID_NAME.test(name)) continue
-      // Git's own files (an update fetches into them) aren't the plugin's code.
-      if (inside[0] === '.git') continue
+      // Git's own files (an update fetches into them) aren't the plugin's code, and neither is
+      // what background tasks save: reloading for that would restart the plugin it's about.
+      if (inside[0] === '.git' || inside[0] === '.tinkr') continue
       clearTimeout(this.pending.get(name))
       this.pending.set(
         name,

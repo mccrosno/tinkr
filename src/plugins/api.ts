@@ -67,7 +67,8 @@ export interface PluginManifest {
    * The oldest Tinkr this plugin works with, e.g. "0.2.0" (what `api.ui` and `api.app`
    * need; `ui.modify` and `overlay.grab` need "0.3.0"; terminal handles and startup,
    * `themes.current`, updating a theme in place and `api.plugins` need "0.4.0"; `api.usage` and
-   * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0"). An older
+   * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0";
+   * `backgroundTasks` and `api.agent.background` need "0.8.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -76,8 +77,77 @@ export interface PluginManifest {
   permissions?: Permission[]
   /** Settings the user can change: Settings > Plugin settings draws a control for each. */
   settings?: PluginSetting[]
+  /**
+   * Claude sessions the plugin may run on its own (`api.agent.background`). The user is
+   * asked about each one. At most 5. Since 0.8.0.
+   */
+  backgroundTasks?: BackgroundTask[]
   /** Informational list of what the plugin adds (shown in the Plugins panel). */
   contributes?: { panels?: string[]; commands?: string[]; actions?: string[]; themes?: string[]; layouts?: string[] }
+}
+
+/** One entry of `backgroundTasks` in plugin.json. */
+export interface BackgroundTask {
+  /** What `api.agent.background` calls it by: letters, digits, `-`, `_`. */
+  id: string
+  /** Shown to the user when they're asked, and while it runs. */
+  title?: string
+  description?: string
+  /**
+   * What Claude (and `readFile`) may read in the plugin a run is about. Each starts with
+   * "<plugin>/"; `*` matches within a name, `**` any folders.
+   */
+  reads?: string[]
+  /** What `writeFile` may write. Each starts with "<plugin>/.tinkr/". Claude itself writes nothing. */
+  writes?: string[]
+  /** Claude's tools, all read-only. "Glob" and "Grep" need "<plugin>/**" in `reads`. */
+  tools?: ('Read' | 'Glob' | 'Grep')[]
+  /** E.g. "haiku" or "sonnet"; left out = the user's default model. */
+  model?: string
+}
+
+/**
+ * "refused": the user said no. "ask": not answered yet, or the declaration changed.
+ * "undeclared": plugin.json has no such task (or it was left out as wrong; see the Console).
+ */
+export type BackgroundTaskStatus = 'allowed' | 'refused' | 'ask' | 'undeclared'
+
+export interface BackgroundResult {
+  ok: boolean
+  /** The data Claude answered with, when `ok`. Check it: the schema is only a request. */
+  result?: unknown
+  error?: string
+  /** Stopped by the user, by `cancel`, or because the plugin was unloaded. */
+  cancelled?: boolean
+  costUsd?: number
+}
+
+export interface BackgroundJob {
+  /** Never rejects. */
+  done: Promise<BackgroundResult>
+  cancel(): void
+}
+
+/** A file in the folder of the plugin named `plugin`; `path` is relative to it, with forward slashes. */
+export interface BackgroundFile {
+  plugin: string
+  path: string
+}
+
+export interface BackgroundApi {
+  status(task: string): BackgroundTaskStatus
+  /**
+   * Start a Claude session about the plugin `plugin` (its folder is the session's). It
+   * isn't part of any chat and isn't saved. It answers with data matching `schema`, a JSON
+   * schema with "type": "object". One run per plugin at a time (others wait), at most 5
+   * minutes each, 40 until Tinkr is restarted. It uses the user's plan. Rejects if the
+   * task isn't allowed.
+   */
+  run(task: string, request: { plugin: string; prompt: string; schema: Record<string, unknown> }): Promise<BackgroundJob>
+  /** A file the task's `reads` or `writes` cover; null if there's none. */
+  readFile(task: string, file: BackgroundFile): Promise<string | null>
+  /** Write a file the task's `writes` cover, making folders as needed. Doesn't reload that plugin. */
+  writeFile(task: string, file: BackgroundFile, content: string): Promise<void>
 }
 
 /**
@@ -700,6 +770,11 @@ export interface ClaudeToolDefinition {
 }
 
 export interface AgentApi {
+  /**
+   * Run Claude apart from the chat, for tasks declared in plugin.json's `backgroundTasks`.
+   * No permission string: the user is asked about each task. Since 0.8.0.
+   */
+  background: BackgroundApi
   /**
    * Offer Claude a tool. Needs the "agent:tools" permission (not "agent"). Claude finds
    * tools by listing them, so one added later is found too. The user is asked before a

@@ -2,26 +2,29 @@
 // The Appearance panel: pick one theme (from Tinkr, from your files or from a plugin),
 // and turn effects (blur) down. Each card previews the theme's colors and picture without
 // applying it. Theme plugins are managed here too, from the ··· on their cards, as the
-// Plugins panel leaves them out.
-import { computed, ref } from 'vue'
+// Plugins panel leaves them out; their settings open here, in place of the cards.
+import { computed, nextTick, ref, watch } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import tokensCss from '../styles/tokens.css?raw'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToFix } from '../plugins/chatRequests'
 import { pluginMenuItems } from '../plugins/menu'
 import { declaredSettings } from '../plugins/settingsSchema'
+import { openPluginFolder } from '../plugins/folder'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useAppearance } from '../stores/appearance'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
+import { useSettingsView } from '../stores/settingsView'
 import type { ResolvedTheme } from '../theme/apply'
 import { USER_PREFIX, baseTokens, copyTheme } from '../theme/userThemes'
 import { joinPath } from '../workspace/fs'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PluginDelete from './PluginDelete.vue'
 import PluginFromGit from './PluginFromGit.vue'
+import PluginSettingsForm from './settings/PluginSettingsForm.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
@@ -137,10 +140,28 @@ async function pick(card: { theme: ResolvedTheme | null; plugin?: PluginRecord }
 }
 
 const broken = computed(() => themePlugins.value.filter((p) => p.state === 'error' || p.state === 'blocked'))
-/** The plugin of the theme in use, if it's from one: for its settings and git updates. */
+/** The plugin of the theme in use, if it's from one: where it can be updated from git. */
 const current = computed(() => themePlugins.value.find((p) => p.name === appearance.theme.plugin))
-const currentSettings = computed(() => (current.value && declaredSettings(current.value.manifest).settings.length ? current.value : null))
-const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
+
+// --- One theme's settings, in place of the cards --------------------------------
+
+const view = useSettingsView()
+const back = ref<HTMLButtonElement>()
+/** The theme plugin whose settings are showing, if it's still there and has some. */
+const editing = computed(() => {
+  const record = themePlugins.value.find((p) => p.name === view.theme)
+  const list = record ? declaredSettings(record.manifest).settings : []
+  return record && list.length ? { record, settings: list } : null
+})
+watch(
+  () => editing.value?.record.name,
+  async (name) => {
+    if (!name) return
+    await nextTick()
+    back.value?.focus()
+  },
+  { immediate: true },
+)
 
 /** The theme plugin whose ··· menu is open, and where. */
 const menu = ref<{ key: string; name: string; x: number; y: number; anchor: HTMLElement } | null>(null)
@@ -163,7 +184,20 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 
 <template>
   <section class="appearance" data-testid="appearance">
-    <div class="scroll">
+    <div v-if="editing" class="scroll theme-settings" data-testid="theme-settings">
+      <button ref="back" type="button" class="tk-button" data-action="back" @click="view.theme = null">← Appearance</button>
+      <header>
+        <h3>{{ titleOf(editing.record) }}</h3>
+        <small v-if="editing.record.manifest.version">{{ editing.record.manifest.version }}</small>
+        <span class="spacer" />
+        <button type="button" class="tk-button" :title="editing.record.dir ?? undefined" @click="openPluginFolder(editing.record.name)">Open folder</button>
+      </header>
+      <p v-if="editing.record.manifest.description" class="note">{{ editing.record.manifest.description }}</p>
+      <p v-if="editing.record.state !== 'active'" class="note" role="status">This theme isn’t loaded. Changes are saved, and used once it is.</p>
+      <PluginSettingsForm :key="editing.record.name" :plugin="editing.record.name" :settings="editing.settings" />
+    </div>
+    <!-- Hidden rather than removed, so the cards keep their place while settings show. -->
+    <div v-show="!editing" class="scroll">
       <h2>Theme</h2>
       <ul class="themes" role="radiogroup" aria-label="Theme">
         <li v-for="c in cards" :key="c.key" :data-plugin="c.plugin?.name">
@@ -203,7 +237,6 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
         <span>{{ titleOf(p) }}: {{ p.state === 'blocked' ? `not running, it ${p.error}.` : p.error }}</span>
         <button v-if="p.state === 'error'" type="button" class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
       </div>
-      <button v-if="currentSettings" type="button" class="tk-button current-settings" data-action="theme-settings" @click="showSettings(currentSettings.name)">{{ titleOf(currentSettings) }} settings</button>
       <PluginDelete v-if="deletingName" :key="deletingName" :name="deletingName" @close="deletingName = null" />
       <PluginFromGit v-if="current" :key="current.name" :name="current.name" />
 
@@ -259,7 +292,12 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .swatch.unloaded { align-items: center; justify-content: center; border-style: dashed; color: var(--tk-text-muted); font-size: 12px; }
 .broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
 .name { font-weight: 600; }
-.current-settings { margin-top: 10px; }
+.theme-settings { padding-top: 10px; }
+.theme-settings header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-top: 12px; }
+.theme-settings header small { color: var(--tk-text-muted); font-size: 12px; }
+.theme-settings .spacer { flex: 1; }
+.theme-settings h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.theme-settings .note { margin: 6px 0 12px; }
 .kind { color: var(--tk-text-muted); font-size: 12px; }
 .option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .option input { margin-top: 3px; accent-color: var(--tk-accent); }

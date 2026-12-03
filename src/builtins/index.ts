@@ -15,6 +15,7 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { isLive } from '../chat/tasks'
+import { isThemePlugin } from '../plugins/themePlugins'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
@@ -82,11 +83,17 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('settings', 'Settings', (api) => {
     api.panels.register({ id: 'settings', title: 'Settings', location: 'right', icon: icon.settings, mount: vueMount(SettingsPanel) })
     api.commands.register({ id: 'view.settings', title: 'View: Settings', keybinding: 'Ctrl+,', run: () => api.layout.show('settings') })
-    // With a plugin's name, opens at that plugin's settings.
+    // With a plugin's name, opens at that plugin's settings. A theme's are in the Appearance panel.
     api.commands.register({
       id: 'view.pluginSettings',
       title: 'View: Plugin settings',
       run(plugin) {
+        const registry = usePlugins()
+        const record = typeof plugin === 'string' ? registry.record(plugin) : undefined
+        if (record && isThemePlugin(record, registry.themes, registry.panels.values())) {
+          useSettingsView().theme = record.name
+          return api.layout.show('appearance')
+        }
         useSettingsView().showPlugins(typeof plugin === 'string' ? plugin : null)
         api.layout.show('settings')
       },

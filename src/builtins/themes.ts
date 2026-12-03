@@ -2,6 +2,7 @@
 // from plugins on disk use the same `api.themes.register` (or a JSON file in plugin.json).
 
 import AppearancePanel from '../components/AppearancePanel.vue'
+import { useSettingsView } from '../stores/settingsView'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import { useAppearance } from '../stores/appearance'
@@ -123,7 +124,7 @@ async function activate(api: TinkrApi) {
   })
 
   api.panels.register({ id: 'appearance', title: 'Appearance', location: 'right', icon: PANEL_ICONS.appearance, mount: vueMount(AppearancePanel) })
-  api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => api.layout.show('appearance') })
+  api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => ((useSettingsView().theme = null), api.layout.show('appearance')) })
   api.commands.register({
     id: 'theme.next',
     title: 'Theme: switch to the next one',

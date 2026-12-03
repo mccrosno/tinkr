@@ -11,11 +11,14 @@ export const useSettingsView = defineStore('settingsView', () => {
   /** The plugin chosen on the plugin settings page; null = none yet (the list). */
   const plugin = ref<string | null>(null)
 
+  /** The theme whose settings the Appearance panel shows (themes aren't on the page above). */
+  const theme = ref<string | null>(null)
+
   /** Go to the plugin settings page, at a plugin's settings or at the list. */
   function showPlugins(name: string | null = null) {
     page.value = 'plugins'
     plugin.value = name
   }
 
-  return { page, plugin, showPlugins }
+  return { page, plugin, theme, showPlugins }
 })

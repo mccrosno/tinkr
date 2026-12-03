@@ -80,7 +80,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 
 <template>
   <nav class="chats" data-tk-part="chat.list" aria-label="Chats">
-    <button type="button" class="new-chat" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" @click="emit('new-chat')">
+    <button type="button" class="new-chat primary" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" @click="emit('new-chat')">
       <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
       New chat
     </button>
@@ -170,11 +170,13 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 
 <style scoped>
 .chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: 13px; min-width: 0; }
-.new-chat { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; margin: 0 8px; border: 1px solid var(--tk-border); border-radius: 8px; background: none; font-weight: 600; white-space: nowrap; }
-.new-chat:hover:not(:disabled) { background: var(--tk-surface-2); }
+.new-chat { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--tk-control-height); margin: 0 8px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface-2); font-weight: 600; white-space: nowrap; }
+.new-chat:hover:not(:disabled) { border-color: var(--tk-text-muted); }
+.new-chat.primary { background: var(--tk-accent); border-color: var(--tk-accent); color: var(--tk-on-accent); }
+.new-chat.primary:hover:not(:disabled) { background: var(--tk-accent-hover); }
 .new-chat:disabled { opacity: 0.5; }
-.scope { flex: none; display: flex; gap: 2px; margin: 0 8px; padding: 2px; border-radius: 8px; background: var(--tk-surface); }
-.scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: 6px; background: none; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.scope { flex: none; display: flex; gap: 2px; margin: 0 8px; padding: 2px; border-radius: var(--tk-radius); background: var(--tk-surface); }
+.scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .scope button[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .folder { color: var(--tk-text); }
 .filter { flex: none; margin: 0 8px; padding: 4px 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
@@ -185,7 +187,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; align-items: center; }
 li:hover, li:focus-within { background: var(--tk-surface-2); }
 li.active { background: var(--tk-selection); }
-.open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 12px; border: 0; background: none; text-align: left; }
+.open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: var(--tk-row-padding) 12px; border: 0; background: none; text-align: left; }
 /* A chat that is running or wants you is picked out by its status text, not by color alone. */
 .status { flex: none; font-weight: 600; }
 .status[data-status='running'] { color: var(--tk-accent); }

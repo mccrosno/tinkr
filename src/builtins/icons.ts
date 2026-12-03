@@ -15,6 +15,9 @@ export const PANEL_ICONS = {
 } as const
 
 export const UI_ICONS = {
+  volumeHigh: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
+  volumeLow: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5',
+  volumeOff: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5',
   plus: 'M12 5v14M5 12h14',
   chevronDown: 'M6 9l6 6 6-6',
   collapseLeft: 'M13 6l-6 6 6 6M19 6l-6 6 6 6',

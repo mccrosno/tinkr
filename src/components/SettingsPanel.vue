@@ -19,6 +19,7 @@ import { useSettingsView, type SettingsPage } from '../stores/settingsView'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
+import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
@@ -35,7 +36,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Appearance', 'Shortcuts', 'Files'] as const
+const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files'] as const
 const scroller = ref<HTMLElement>()
 
 function goTo(section: string) {
@@ -253,6 +254,9 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="checkbox" :checked="prefs.cursorBlink.get()" @change="prefs.cursorBlink.set(input($event).checked)" />
           </SettingRow>
         </div>
+
+        <h2 data-section="Sound">Sound</h2>
+        <SoundSettings />
 
         <h2 data-section="Appearance">Appearance</h2>
         <div class="group">

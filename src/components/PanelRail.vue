@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The narrow strip left of the dock: icons of the pinned panels (click to show one, or
 // to hide the card it's on), "+" for every panel, plugins' "statusbar" buttons, the
-// button that collapses the rail, and the agent status dot. Drag a panel's tab onto it
+// button that collapses the rail, volume, Settings and the agent status dot. Drag a panel's tab onto it
 // to pin the panel.
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
@@ -15,6 +15,8 @@ import ActionSlot from './ActionSlot.vue'
 import AgentButton from './AgentButton.vue'
 import AppIcon from './AppIcon.vue'
 import PanelList from './PanelList.vue'
+import SettingsButton from './SettingsButton.vue'
+import VolumeButton from './VolumeButton.vue'
 
 const layout = useLayout()
 const plugins = usePlugins()
@@ -77,6 +79,8 @@ function toggleList() {
     <button type="button" class="tk-icon-button" :title="keys.hint('Collapse the side bar', 'view.toggleRail')" aria-label="Collapse the side bar" data-testid="rail-collapse" @click="rail.toggleCollapsed()">
       <AppIcon :icon="{ path: UI_ICONS.collapseLeft }" :size="16" />
     </button>
+    <VolumeButton side="right" />
+    <SettingsButton />
     <AgentButton side="right" />
   </nav>
 </template>

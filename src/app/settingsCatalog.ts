@@ -13,6 +13,7 @@ import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
+import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
@@ -224,7 +225,23 @@ function fixedSettings(): CatalogSetting[] {
     number(prefs.terminalFontSize, 'Terminal font size'),
     number(prefs.terminalScrollback, 'Terminal scrollback lines'),
     flag(prefs.cursorBlink, 'Blinking terminal cursor'),
+    flag(prefs.soundEnabled, "Play sounds, Tinkr's and plugins'"),
+    number(prefs.soundVolume, 'How loud sounds are, in percent'),
+    flag(prefs.soundOnlyWhenAway, "No event sound while Tinkr is in front and what it's about is on screen"),
+    ...soundEventSettings(),
   ]
+}
+
+/** Each sound event's switch and chosen sound, plugins' events included. */
+function soundEventSettings(): CatalogSetting[] {
+  const sounds = useSounds()
+  return sounds.events.flatMap((e) => {
+    const { enabled, sound } = sounds.prefsFor(e.id)
+    const name = e.from ? `"${e.title}" (${e.from})` : `"${e.title}"`
+    // A choice whose plugin is off is still listed, since it's what is saved.
+    const options = [...new Set([DEFAULT_SOUND, ...sounds.sounds.map((s) => s.id), sound.get()])]
+    return [flag(enabled, `Play a sound: ${name}`), preference(sound, `The sound for ${name}`, { kind: 'choice', options })]
+  })
 }
 
 /** One panel's own see-through amount. */

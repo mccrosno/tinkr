@@ -4,8 +4,10 @@
 // broken) handed to Claude to fix. New ones can be asked of Claude or installed from git; those can be updated.
 import { computed, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
 import { pluginInstaller, pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
+import { declaredDependencies } from '../plugins/dependencies'
 import { openPluginFolder } from '../plugins/folder'
 import { declaredSettings } from '../plugins/settingsSchema'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
@@ -26,10 +28,28 @@ const STATE: Record<PluginRecord['state'], string> = {
   disabled: 'Off',
   'awaiting-approval': 'Waiting for your OK',
   paused: 'Off (safe mode)',
+  blocked: 'Waiting for a plugin',
 }
 
 /** States with a "Turn on" button. */
 const isOff = (state: PluginRecord['state']) => state === 'disabled' || state === 'awaiting-approval' || state === 'paused'
+
+const tasksOf = (p: PluginRecord) => declaredTasks(p.manifest).tasks
+const runsOf = (name: string) => backgroundRuns.filter((r) => r.plugin === name)
+
+/** "a, b 1.2.0 or newer": the required or the optional plugins this one lists. */
+const dependenciesOf = (p: PluginRecord, optional: boolean) =>
+  declaredDependencies(p.manifest)
+    .dependencies.filter((d) => d.optional === optional)
+    .map((d) => (d.minVersion ? `${d.name} ${d.minVersion} or newer` : d.name))
+    .join(', ')
+
+/** The plugins that can't run without this one, to say so before it's deleted. */
+const neededBy = (name: string) =>
+  onDisk.value
+    .filter((p) => declaredDependencies(p.manifest).dependencies.some((d) => d.name === name && !d.optional))
+    .map((p) => p.manifest.displayName ?? p.name)
+    .join(', ')
 
 const showSettings = (name: string) => void plugins.executeCommand('view.pluginSettings', name).catch(() => {}) // logged to the Console
 
@@ -104,6 +124,7 @@ function openFolder() {
             <p>
               Delete this plugin? Its folder and settings are removed, and this can't be undone.
               {{ useSettings().source(p.name) ? 'Changes made to it on this computer are lost.' : 'This may be the only copy.' }}
+              <template v-if="neededBy(p.name)">These plugins need it and will stop: {{ neededBy(p.name) }}.</template>
             </p>
             <div class="actions">
               <button class="tk-button primary" :disabled="deleting" data-action="confirm-remove" @click="remove(p.name)">{{ deleting ? 'Deleting…' : 'Delete it' }}</button>
@@ -113,6 +134,22 @@ function openFolder() {
           </div>
           <p v-if="p.manifest.description" class="desc">{{ p.manifest.description }}</p>
           <p v-if="p.manifest.permissions?.length" class="perms">Can use: {{ p.manifest.permissions.join(', ') }}</p>
+          <p v-if="dependenciesOf(p, false)" class="perms">Needs: {{ dependenciesOf(p, false) }}</p>
+          <p v-if="dependenciesOf(p, true)" class="perms">Works with: {{ dependenciesOf(p, true) }}</p>
+          <p v-if="p.state === 'blocked'" class="blocked" role="status">Not running: it {{ p.error }}.</p>
+          <ul v-if="tasksOf(p).length || runsOf(p.name).length" class="tasks">
+            <li v-for="t in tasksOf(p)" :key="t.id" class="task">
+              <span class="label" :title="t.description">Background task: {{ t.title }}</span>
+              <span class="state">{{ taskStatus(p.name, t) === 'allowed' ? 'Allowed' : 'Not allowed' }}</span>
+              <button class="tk-button" data-action="background-task" @click="answerTask(p.name, t, taskStatus(p.name, t) !== 'allowed')">
+                {{ taskStatus(p.name, t) === 'allowed' ? "Don't allow" : 'Allow' }}
+              </button>
+            </li>
+            <li v-for="r in runsOf(p.name)" :key="r.key" class="task">
+              <span class="label">{{ r.queued ? 'Waiting' : 'Running' }}: {{ r.title }} ({{ r.about }})</span>
+              <button class="tk-button" data-action="stop-run" @click="r.stop()">Stop</button>
+            </li>
+          </ul>
           <div v-if="p.state === 'error'" class="error">
             <pre>{{ p.error }}</pre>
             <button class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
@@ -150,7 +187,11 @@ li.active .state { color: var(--tk-ok); }
 li.error .state { color: var(--tk-danger); }
 /* The buttons keep together: beside the name, or on their own lines below it. */
 .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.tasks { margin-top: 6px; gap: 4px; }
+.tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; }
+.tasks .label { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); }
 .desc, .perms { margin: 4px 0 0; color: var(--tk-text-muted); }
+.blocked { margin: 4px 0 0; overflow-wrap: anywhere; }
 .error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
 .confirm { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }

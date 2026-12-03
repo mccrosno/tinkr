@@ -87,6 +87,12 @@ pointer" in the guide.
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
 
+## Background tasks
+Declared in `plugin.json` as `backgroundTasks`, run with `api.agent.background`
+(`"minTinkr": "0.8.0"`): a Claude session apart from the chat that reads another plugin and
+answers with data. The user allows each task. See "Running Claude in the background" in the
+guide.
+
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message
@@ -321,7 +327,20 @@ await api.agent.send('Run the tests') // "agent"; false if Claude is busy
 api.agent.onDidReceive((e) => {}) // { type: 'text', text } or { type: 'done', outcome }
 api.plugins.list() // [{ name, displayName, state, ... }], read only
 api.settings.set('key', value) // the plugin's own data, per plugin, survives restarts
-api.notifications.info('Done')
+api.notifications.info('Done') // options (duration, actions, sound) with "minTinkr": "0.10.0"
+api.alerts.fire({ title: 'Sure?', cancelButton: 'No' }) // dialog, or toast: true; "0.11.0"
+api.sounds.play('done') // or 'error', 'attention', 'info', { notes }, { file }; "0.10.0"
+// "0.12.0": Tinkr has its own sounds for 'done', 'error' and 'attention' (Settings > Sound)
+api.sounds.register({ id: 'bell', title: 'Bell', source: { file: 'bell.wav' } })
+api.sounds.setEventSound('done', 'bell') // don't also play your own on api.app events
+api.sounds.registerEvent({ id: 'built', title: 'A build finishes', sound: 'info' }).play()
 api.log.warn('details for the Console panel')
 api.plugin.url('img/logo.png') // a URL for a file in this plugin
 ```
+
+## Using other plugins
+
+`"dependencies"` (required) and `"optionalDependencies"` in `plugin.json`, e.g.
+`{ "clawd-sprites": "*" }`, with `"minTinkr": "0.9.0"`. What the other plugin's `activate`
+returns is `api.dependencies.get(name).exports`, and `.url(path)` reaches its files. See
+"Plugins that use other plugins" in `CLAUDE.md`.

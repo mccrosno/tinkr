@@ -403,6 +403,54 @@ if (typeof api.agent.registerTool === 'function') {
 
 `plugin_status` and `reload_plugin` list a plugin's tools.
 
+## Running Claude in the background
+
+A plugin can have Claude work something out apart from the chat, for example reading
+another plugin and answering with data. Needs `"minTinkr": "0.8.0"`, or check
+`api.agent?.background` first. Declare each task in `plugin.json`; the user is asked about
+each one, and again if its `reads`, `writes`, `tools` or `model` change:
+
+```json
+"backgroundTasks": [
+  {
+    "id": "summary",
+    "title": "Summarise other plugins",
+    "description": "Claude reads a plugin and answers with one line about it.",
+    "reads": ["<plugin>/**"],
+    "writes": ["<plugin>/.tinkr/notes/*.json"],
+    "tools": ["Read", "Glob", "Grep"],
+    "model": "haiku"
+  }
+]
+```
+
+`<plugin>` is the folder of whichever plugin a call names.
+
+```js
+const background = api.agent.background
+if (background.status('summary') === 'allowed') {
+  const job = await background.run('summary', {
+    plugin: 'notes',
+    prompt: 'Read this plugin and say in one line what it does.',
+    schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] },
+  })
+  const outcome = await job.done // { ok, result, error, cancelled, costUsd }
+  if (outcome.ok && typeof outcome.result?.line === 'string') {
+    await background.writeFile('summary', { plugin: 'notes', path: '.tinkr/notes/summary.json' }, JSON.stringify(outcome.result))
+  }
+}
+```
+
+- The session isn't part of a chat or the history. It sees none of the user's Claude Code
+  settings, and has only the read-only tools you list, limited to `reads`. It writes
+  nothing: you do, with `writeFile`, and only under `<plugin>/.tinkr/`.
+- **Check the result.** Claude read files someone else wrote, so treat what comes back as
+  data: never run it or put it in `innerHTML`.
+- It uses the user's plan. Save what you get (`readFile` it next time) rather than asking
+  again, and give a small `model` when it will do.
+- One run per plugin at a time, 5 minutes each, 40 until Tinkr is restarted. The user can
+  stop a run in the Plugins panel (`cancelled`), and unloading your plugin stops its runs.
+
 ## Holding and moving the mouse pointer
 
 Needs `"permissions": ["pointer"]` and `"minTinkr": "0.6.0"` (or keep your `minTinkr`
@@ -565,6 +613,112 @@ Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
 
+`activity()` is about the chat on screen only. With `"minTinkr": "0.10.0"`,
+`onDidNeedAttention(({ kind, onScreen }) => ...)` says when any chat is waiting for the
+user (`kind` is `'question'`, `'plan'` or `'permission'`), and `onDidFinishTurn` also gives
+`onScreen`. Use these to alert someone who is looking elsewhere.
+
+## Alerts: dialogs and toasts
+
+`api.alerts.fire(options)` shows a dialog, or with `toast: true` a small message. No
+permission; `"minTinkr": "0.11.0"`. `await` it for the answer.
+
+```js
+const result = await api.alerts.fire({
+  icon: 'warning', // success, error, warning, info, question
+  title: 'Delete this note?',
+  text: "This can't be undone.",
+  confirmButton: 'Delete',
+  cancelButton: 'Keep it',
+})
+if (result.isConfirmed) remove()
+
+const name = await api.alerts.fire({
+  title: 'New note',
+  input: 'text', // or textarea, select (with inputOptions), checkbox
+  validate: (value) => (value ? undefined : 'Give it a name'),
+})
+if (name.isConfirmed) create(name.value)
+
+api.alerts.fire({ toast: true, icon: 'success', title: 'Saved', timer: 3000 })
+```
+
+- **Place and size:** `position` (`'top-start'`, `'top'`, `'top-end'`, `'center-start'`,
+  `'center'`, `'center-end'`, `'bottom-start'`, `'bottom'`, `'bottom-end'`), `width` and
+  `height` (pixels, or `'60%'`, `'30rem'`).
+- **Your own content:** `mount(el, alert)` draws anything into it, with your own
+  HTML, CSS (a `<style>` in `el`, or `api.styles`) and listeners; return a cleanup.
+  `className: { popup, confirmButton, denyButton, cancelButton }` names pieces to style.
+- **While it's up:** what `fire` returns also has `update(changes)`, `close()` and
+  `active`; `mount` gets the same handle.
+- **Closing:** a click closes it (a dialog: a click outside) unless it has a field,
+  `mount`, or buttons other than a dialog's lone "OK". `dismissOnClick` overrides, and
+  `dismissOnEscape: false` keeps Escape from closing a dialog.
+- **Time:** `timer` in milliseconds, with a bar (`timerBar: false` hides it). A toast's
+  time stops while the pointer is on it.
+- The result is `{ isConfirmed, isDenied, isDismissed, value?, dismiss? }`.
+- Use a dialog only when the user must answer now; otherwise a toast or a panel.
+- While Claude waits on a card in the chat, dialogs and moved or resized toasts wait too.
+- Style them with the parts `toast`, `alert`, `alert.backdrop`, `alert.button`,
+  `alert.close`, `alert.timer` and the `--tk-alert-*` tokens.
+
+## Notifications and sounds
+
+`api.notifications` is the short way to a plain toast; use `api.alerts` for anything
+more. Both need no permission. The options, the handle and `api.sounds` need
+`"minTinkr": "0.10.0"`.
+
+```js
+const note = api.notifications.info('Building...', { duration: 0 }) // stays until dismissed
+// later: changes the same message, and its time starts again
+note.update('The build failed', {
+  level: 'error',
+  sound: 'error',
+  actions: [{ label: 'Show log', run: () => api.layout.show(`${api.plugin.name}.log`) }],
+})
+```
+
+- `duration` is milliseconds (1000 to 600000), or 0 to stay. Left out, errors stay and the
+  rest go after 5 seconds. At most 3 `actions`; a click closes the message unless the
+  action has `keepOpen: true`.
+- Five show at once and the oldest is dropped, so update one rather than adding many.
+- `api.sounds.play(source, { volume? })` takes a built-in (`'info'`, `'done'`, `'error'`,
+  `'attention'`), `{ notes: [{ frequency, duration, at?, wave?, volume? }] }` (hertz and
+  milliseconds), or `{ file: 'ding.wav' }` in the plugin's folder (WAV or MP3, 5 MB).
+  It returns `{ stop(), done }`; `done` resolves to false if nothing was heard.
+- The user's "Play sounds" switch and volume apply. Nothing plays until the window has
+  been clicked or typed in. Keep sounds short and rare, and don't add a volume setting
+  that repeats Tinkr's.
+
+### Event sounds
+
+Tinkr plays a sound itself for three events: `'done'` (a reply finishes), `'error'` (a
+reply ends in an error) and `'attention'` (Claude is waiting for the user). Settings >
+Sound has a switch and a sound for each, and "only when I'm not looking". Only
+`'attention'` is on at first. These need `"minTinkr": "0.12.0"`.
+
+```js
+// A sound the user can pick for any event. Same sources as `play`.
+api.sounds.register({ id: 'bell', title: 'Bell', source: { file: 'bell.wav' } })
+// What one of Tinkr's events plays while the user hasn't picked a sound.
+api.sounds.setEventSound('done', 'bell') // or 'info', { notes }, { file }
+
+// An event of your own, with the same switch and picker.
+const built = api.sounds.registerEvent({ id: 'built', title: 'A build finishes', sound: 'bell' })
+built.play() // nothing if the user turned it off
+```
+
+- To change what Tinkr's events sound like, use `setEventSound`. Don't listen with
+  `api.app` and call `play`: the user would hear two sounds.
+- `setEventSound` never turns an event on, and the user's own choice of sound wins. If two
+  plugins set one event, the one whose name sorts first is used.
+- Pass `built.play({ onScreen: false })` when what happened is out of view, so "only when
+  I'm not looking" doesn't silence it. `defaultOn: false` starts your event off.
+- For anything the user might want to switch off or change, register an event rather
+  than adding a setting of your own. `play` is for sounds that are part of using your
+  plugin, such as a click in a game.
+- Unloading removes what you registered. The user's choices are kept for when you're back.
+
 ## The terminal
 
 `api.terminal` needs `"pty"`. Handles and startup need `"minTinkr": "0.4.0"`.
@@ -603,6 +757,78 @@ api.terminal.registerStartup({
 `api.plugins.list()` names the installed plugins and their state, and
 `api.plugins.onDidChange(...)` says when that changes (`"minTinkr": "0.4.0"`, no
 permission). It's read only.
+
+## Plugins that use other plugins
+
+A plugin can bring in another one: a pack of sprites several plugins draw, or a theme that
+makes a pet change its look. List them in `plugin.json`, with `"minTinkr": "0.9.0"`:
+
+```json
+{
+  "name": "pet",
+  "minTinkr": "0.9.0",
+  "dependencies": { "clawd-sprites": "1.0.0" },
+  "optionalDependencies": { "harbor-theme": "*" }
+}
+```
+
+Each value is `"*"` (any version) or the oldest version that will do. `dependencies` are
+required: while one is missing, off, broken or too old, your plugin isn't run, and Tinkr
+says why. `optionalDependencies` are used when they're there.
+
+What the other plugin's `activate` returns is what you get as `exports`:
+
+```js
+// clawd-sprites/index.js: its pictures are in img/
+export function activate() {
+  return { walk: ['img/walk1.png', 'img/walk2.png'] }
+}
+
+// pet/index.js
+export function activate(api) {
+  const sprites = api.dependencies.get('clawd-sprites') // never null: it's required
+  const frames = sprites.exports.walk.map((path) => sprites.url(path)) // URLs for its files
+
+  const harbor = api.dependencies.get('harbor-theme') // null while it isn't running
+  if (harbor) {
+    const look = () => setHat(api.themes.current() === 'harbor-theme.harbor')
+    api.themes.onDidChange(look)
+    look()
+  }
+}
+```
+
+It also works the other way round: a plugin with a theme can list the pet as optional and
+call a function the pet exports.
+
+```js
+// my-theme/index.js ("optionalDependencies": { "pet": "*" })
+let undo
+
+export function activate(api) {
+  const pet = api.dependencies.get('pet')?.exports
+  const apply = () => pet?.setHat(api.themes.current() === 'my-theme.sea')
+  api.themes.onDidChange(apply)
+  apply()
+  undo = () => pet?.setHat(false)
+}
+
+export const deactivate = () => undo?.()
+```
+
+- You never have to watch for a dependency coming or going. When one starts, stops or
+  reloads, Tinkr restarts the plugins that depend on it, so `get` and `exports` are right
+  for as long as you're loaded.
+- Dependents are stopped before the dependency, so `deactivate` can still call it. Undo
+  there whatever you changed in it: unloading only removes what you added through your own
+  `api`.
+- An exported function that registers something with the other plugin's `api` registers it
+  as that plugin's. Return a function that removes it, and call it from `deactivate`.
+- A theme with no code can be a dependency too: it has `url()` for its pictures and no
+  `exports`.
+- Plugins can't depend on each other in a circle, optional or not.
+- The user still approves each plugin on its own. Installing one doesn't install what it
+  depends on, so say in your description where to get it.
 
 ## If a plugin breaks the window
 

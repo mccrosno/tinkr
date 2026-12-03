@@ -1,0 +1,9 @@
+{
+  "name": "chimes",
+  "displayName": "Chimes",
+  "version": "2.0.0",
+  "description": "Its own sounds for a finished reply, an error, and Claude needing your answer. Turn the events on in Settings > Sound.",
+  "main": "index.js",
+  "minTinkr": "0.12.0",
+  "contributes": { "commands": ["Chimes: play each sound"] }
+}

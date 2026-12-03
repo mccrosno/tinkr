@@ -11,6 +11,7 @@ Tinkr ships with a minimal core. Everything else, including the editor, chat, fi
 - **Watch Claude work live.** Agent edits stream into the editor as inline diffs. Accept, reject, or comment on each hunk, or edit by hand at any time.
 - **Everything is a component.** Panels are dockable, resizable, and replaceable. Save layouts as presets (e.g. "Editor", "Agent") and switch with a hotkey.
 - **Plugins all the way down.** A plugin is a folder with a `plugin.json` and an ES module. No build step required. Hot reloads on save.
+- **Background tasks for plugins.** A plugin you allow can have Claude work something out apart from the chat, reading only what the task declares.
 - **Claude-authored plugins.** Ask Claude for a new panel or command; it writes the plugin, reloads it, and fixes its own errors.
 - **Full theming.** Design tokens as CSS variables, plus image or SVG (including animated) backgrounds.
 - **Uses your existing Claude login.** No separate sign-in. Tinkr uses your Claude Code subscription or an `ANTHROPIC_API_KEY`.
@@ -76,6 +77,12 @@ With the `"ui"` permission, a plugin can lay a transparent overlay over the wind
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
 
 The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in Settings or Appearance, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
+
+A plugin can depend on others, by listing them under `dependencies` or `optionalDependencies` in its `plugin.json`. It gets what the other plugin exports and can use its files, so sprites can live in one plugin and be drawn by another, and a theme can make a pet change its look (not yet tried in Tinkr itself).
+
+Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. Tinkr plays a sound when Claude is waiting for you, and can also play one when a reply finishes or fails; each has a switch and a choice of sound in Settings. Plugins can add sounds and events of their own, or change what Tinkr's events play, as [`examples/plugins/chimes`](examples/plugins/chimes) does (not yet tried in Tinkr itself).
+
+`api.alerts` shows dialogs and toasts, in the style of SweetAlert2: icons, buttons, a text field or list, your own HTML, nine positions, any size and a timer bar, with the answer returned to the plugin (not yet tried in Tinkr itself).
 
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels. See [`examples/plugins/harbor-theme`](examples/plugins/harbor-theme).
 

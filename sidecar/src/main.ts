@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
 import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
+import { backgroundFile, runBackground } from './background'
 import { deleteChat, listChats, loadChat, renameChat } from './history'
 import { findCli } from './cli'
 import { askSideQuestion, readCommands, readUsage } from './sessionInfo'
@@ -29,6 +30,9 @@ function status() {
   statusInFlight ??= refreshStatus().finally(() => (statusInFlight = null))
   return statusInFlight
 }
+
+/** Background runs going now, to stop them by request id. */
+const runs = new Map<string, AbortController>()
 
 async function handle(line: string) {
   const req = parseLine<SidecarRequest>(line)
@@ -94,6 +98,26 @@ async function handle(line: string) {
         const text = await askSideQuestion(usableCli(), req)
         emit({ type: 'sideAnswer', requestId: req.requestId, text })
       })
+    case 'backgroundRun': {
+      // Registered before the first await, so a cancel that follows at once is heard.
+      const abort = new AbortController()
+      runs.set(req.requestId, abort)
+      return answer(req.requestId, async () => {
+        try {
+          if (cli.state !== 'ok') await status()
+          const outcome = await runBackground(usableCli(), req, abort)
+          emit({ type: 'backgroundResult', requestId: req.requestId, outcome })
+        } finally {
+          runs.delete(req.requestId)
+        }
+      })
+    }
+    case 'cancelBackgroundRun':
+      return runs.get(req.requestId)?.abort()
+    case 'backgroundFile':
+      return answer(req.requestId, async () => {
+        emit({ type: 'backgroundFileResult', requestId: req.requestId, content: await backgroundFile(req) })
+      })
     default:
       return emit({ type: 'error', message: `unknown request type: ${(req as { type: string }).type}` })
   }
@@ -132,6 +156,7 @@ process.stdin.on('data', (chunk: string) => {
 })
 // stdin closing means the app is gone: finish what's running, then exit.
 process.stdin.on('end', async () => {
+  for (const abort of runs.values()) abort.abort()
   await Promise.allSettled([...inFlight])
   process.exit(0)
 })

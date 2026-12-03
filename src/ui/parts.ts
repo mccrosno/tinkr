@@ -71,7 +71,12 @@ export const PARTS: Record<PartName, PartInfo> = {
   terminal: { element: 'The terminal panel (its text colors come from the --tk-term-* tokens)' },
   menu: { element: 'A menu or popup', repeats: true },
   palette: { element: 'The command palette' },
-  toast: { element: 'A message in the bottom-right corner', repeats: true, states: ['info', 'warn', 'error'] },
+  toast: { element: 'A small alert, in the bottom-right corner unless placed elsewhere', repeats: true, states: ['info', 'success', 'warn', 'error', 'question', 'none'] },
+  alert: { element: "A dialog's box", states: ['info', 'success', 'warn', 'error', 'question', 'none'] },
+  'alert.backdrop': { element: 'What dims the window behind a dialog' },
+  'alert.button': { element: 'A button on a toast or dialog', repeats: true },
+  'alert.close': { element: 'The × of a toast or dialog', repeats: true },
+  'alert.timer': { element: 'The bar that runs down as a toast or dialog nears closing', repeats: true },
 }
 
 const row = (name: string, p: PartInfo) => {

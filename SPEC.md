@@ -177,13 +177,64 @@ export function activate(api: TinkrApi) {
 - Panels use `mount(el, ctx) => cleanup`: framework-agnostic, no build step needed. `mount` runs once per registration; the dock moves the element, it never rebuilds it. Optional esbuild step for Vue/React plugins.
 - Panels have a default `location` (left, right, bottom, center); the user can drag them anywhere. Action slots: titlebar, statusbar, chat toolbar, and the selection menu (where each one appears: see "Interface").
 - Commands have optional keybindings and are listed in the command palette (Ctrl+Shift+P). A plugin's ids are prefixed with its name (`notes.refresh`); built-ins keep bare ids.
-- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
+- Host API: workspace (files: permission `fs`), editor, agent (`agent`), terminal (`pty`, and `pty:startup` for what new terminals run), programs (`run:<program>`), the window (`api.ui`, permission `ui`), the mouse pointer (`api.pointer`, `overlay.confinePointer`, permission `pointer`), tools offered to Claude (`api.agent.registerTool`, permission `agent:tools`), background Claude sessions (`api.agent.background`, allowed per task), app events, layout (incl. presets), settings (per plugin, in `~/.config/tinkr/settings.json`), notifications, log. Permissions limit what each plugin is handed; they're not a security boundary (plugins are trusted code in the same webview). There's no separate git API: a plugin asks for `run:git`.
 - Built-ins (Chat, Chats, Files, Editor with diff review, Terminal, Console, Plugins, and "core": the app's commands and shortcuts) are plugins using the same API.
 - Hot reload on file change. Plugin load errors surface in the Console panel AND are fed to the agent ("Ask Claude to fix" puts the error and the plugin's folder in the message box).
 - Plugins are trusted code. A plugin Tinkr hasn't seen before doesn't run until the user approves it in a dialog that says so; the answer is kept in settings.json, with the permissions agreed to. A plugin that asks for another one later is asked about again (since 0.2.0; before, only for another program).
 - `minTinkr` in plugin.json names the oldest Tinkr a plugin works with; an older one that knows the field shows the plugin as failed, with the reason, without asking or running it.
 - **Lifecycle** (tightened in Milestone 12): whatever a plugin adds through `api` after it's been unloaded (from a timer, or a slow `activate`) is ignored and logged once. Errors from a plugin's callbacks are logged under its name. An `activate` that hasn't finished after 10 s is logged and no longer holds up the other plugins or the dock; if it fails later, the plugin fails then.
 - **Running programs** (added 2026-11-27, so a plugin can use a login the user already has, such as `gh`, instead of asking for a token): `api.programs.run(program, args, options)` starts a program without a shell and returns its exit code and output. plugin.json lists each program (`"permissions": ["run:gh"]`), by bare name. The approval dialog names them, and a plugin that's already on is asked about again before it may run one that isn't approved. Approval is per program, not per command: an approved program can be given any arguments. Output is capped at 10 MB, runs are stopped after 30 s by default (10 minutes at most), and the default folder is the home folder. Only the program Tinkr started is stopped on a timeout, not processes it started itself. On macOS, apps opened from the Dock get a short PATH, so programs from Homebrew may not be found (untested).
+
+### Dependencies between plugins (added 2026-12-03, 0.9.0)
+The author wanted one plugin to bring in another (a pack of Claw'd sprites), and a theme to make a particular plugin do something.
+
+- plugin.json has `dependencies` (required) and `optionalDependencies`, each `{ "name": "*" or oldest version }`. A name in both is required. A declaration that can't be read fails the plugin, rather than running it without something it needs.
+- What `activate` returns is the plugin's exports. `api.dependencies.get(name)` gives `{ name, version, exports, url(path) }`, or null for an optional one that isn't running; a name that isn't listed throws. No permission: plugins are trusted code in one webview anyway.
+- **A dependent is restarted whenever a dependency starts, stops or reloads**, instead of being told about it. Authors never hold on to old exports or file URLs, at the price of a dependent losing its state then.
+- Dependencies start first. Dependents are stopped before the dependency, so their `deactivate` can still call it. A dependency counts as running once its `activate` has finished, however long it takes.
+- A new state, `blocked`: the user has it on, but it needs a plugin that isn't running (or is too old), or it's in a circle. Its panels keep their place during a restart and are closed if it stays blocked.
+- Circles are refused, through optional dependencies too, since each side would restart the other forever.
+- Each plugin is still approved on its own, and what one asks a dependency to do isn't undone for it when it unloads.
+- Not included: fetching missing dependencies (an install shows what's missing; a git URL in the declaration could come later), version upper limits, and turning dependencies on automatically.
+
+### Sounds and notifications (added 2026-12-03, 0.10.0)
+The author wanted distinct notification sounds, and toasts that plugins can do more with.
+
+- Settings > Sound has the user's switch and volume (`sound.enabled`, `sound.volume`), which apply to every sound. (Until 0.12.0 Tinkr made no sound of its own; see "Event sounds".)
+- `api.sounds.play` takes a built-in name, generated notes, or a file in the plugin's folder. All go through one Web Audio context; files are fetched and decoded, so the `tinkr-plugin` scheme's content types don't matter and Rust is unchanged.
+- No permission: a sound reads and changes nothing, and the user can turn them all off. Limits: 30 s, 64 notes, 5 MB, 4 at once per plugin. Unloading stops them.
+- A sound the webview holds back (no click or key press yet) is dropped, not played later.
+- Notifications take `duration`, up to 3 `actions` and a `sound`, and return a handle with `update` and `dismiss`. On unload, those with buttons or told to stay are removed.
+- `app.onDidNeedAttention` and `onScreen` on `onDidFinishTurn` cover chats running behind the one shown, which `activity()` can't see. Only the kind of request is passed on, never what it says.
+- The built-in sounds are struck notes with overtones that die away; a plugin's own notes are held at one loudness.
+- A volume button (slider and mute) and a Settings button sit beside the agent dot, in the rail or, while it's collapsed, the title bar.
+- Not included: OS (system tray) notifications, per-plugin mute, and moving the toast corner (CSS on the `toast` part can restyle it).
+
+### Event sounds (added 2026-12-03, 0.12.0)
+The author wanted the sounds the Chimes example made to be built in, with room for more sounds and events.
+
+- Three events: `done`, `error` and `attention`. Each has its own switch (`sound.events.<id>.enabled`) and sound (`sound.events.<id>.sound`). Only `attention` is on by default. `sound.onlyWhenAway` (off) keeps events quiet while Tinkr has focus and what they're about is on screen: for a chat, that it's the one shown and the chat panel is open.
+- A reply the user stops makes no sound. A dead agent process counts as an error for the turns that were running, since no `turnFinished` comes for them.
+- Built-ins are tables (`sound/catalog.ts`, `BUILT_IN_SOUNDS`) that Settings, Claude's settings tools and the plugin API read.
+- Plugins can `register` a sound, `registerEvent` an event of their own (on by default unless it says otherwise) and `setEventSound` a built-in event's default. Plugins never write the user's choices: a chosen sound beats a plugin's suggestion, and stays saved while its plugin is off.
+- **Two plugins setting one event:** the plugin whose name sorts first wins, and the Console says so. Arbitrary, but stable; "last one wins" would change the winner on every hot reload.
+- `setEventSound` is for Tinkr's three events only, and never turns one on.
+- **Chimes:** version 2 of the example registers sounds and sets them. While a Chimes 1.x is running, Tinkr's three events stay quiet (matched by name and version), so nothing is heard twice. Moving to version 2 doesn't carry over its "only when you're not looking" setting.
+- Not included: a "none" choice (the switch does that), per-event volume, and hearing the events of plugins' background sessions.
+
+### Alerts (added 2026-12-03, 0.11.0)
+The author wanted a generic alert API in the style of SweetAlert2, with toasts and dialogs that can be placed and sized.
+
+- Tinkr's own, not the SweetAlert2 library: a plugin's alert must not cover Claude's cards or the window buttons, must close when its plugin unloads, and must show whose it is.
+- `api.alerts.fire` covers both. A toast is one way of showing an alert; `api.notifications` and Tinkr's own messages use the same store and component.
+- Custom content is `mount(el, alert) => cleanup`, as panels are. No permission: plugins are trusted code already.
+- A click closes an alert unless it asks for something (a field, `mount`, or buttons other than a dialog's lone one).
+- Dialogs queue, one at a time, below the title bar. They take focus on the field, otherwise on the box itself, so an Enter meant for the message box can't answer one.
+- While the chat on screen has a card waiting, plugins' dialogs, and their moved or resized toasts, are hidden and their timers held. Ordinary corner toasts carry on.
+- A toast's timer holds while the pointer is on it or its field is in use.
+- Moving a toast to another position draws its custom content again.
+- In themes that blur a picture behind the panels, alerts are frosted too; elsewhere they stay solid, as menus do.
+- Not included: dragging or resizing by hand, an alert tool for Claude, and OS notifications.
 
 ### Claude-authored plugins
 The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.ts` (typed API), and a skill describing the contribution types. A `reload_plugin` tool / error feedback loop lets Claude iterate on its own plugins.
@@ -490,6 +541,31 @@ Added 2026-12-02 (version 0.7.0, protocol 14; no Rust change). Plugins offer Cla
 - **Never stalls:** the app times the call out; the sidecar gives up 10 s after that (30 s for the check) if the window doesn't answer; stopping the turn and unloading end the call and abort its `signal`. A synchronous endless loop freezes the window and only safe mode or a restart helps.
 - Tools go on reload, disable, unload and safe mode, before `deactivate` is awaited. Built-ins have none.
 - **Checked** with unit tests, and `bun sidecar/scripts/tools-smoke.ts` (real CLI, app faked): asked in manual and auto, refused in plan mode, a 200,000-character result read from Claude Code's file, a 75-second call. **Not checked:** inside Tinkr (the card, the app side with a real turn), calls near the 10-minute limit.
+
+## Background tasks notes
+Added 2026-12-03 (version 0.8.0, protocol 15; no Rust change). A plugin can start a light
+Claude session of its own; the first user is a pet plugin that has outfits designed for
+other plugins' panels. Rebuilt from that plugin's calls while the original was on another
+machine, so the two may differ and need merging.
+
+- **Declared, then allowed per task** (`backgroundTasks` in plugin.json). Not a permission
+  string: saying no to a task leaves the plugin on. The answer is kept in settings.json
+  against the task's `reads`, `writes`, `tools` and `model`; changing one asks again. The
+  Plugins panel allows or refuses it later, and lists running tasks with Stop.
+- **Sealed session** (`sidecar/src/background.ts`): no settings files, MCP servers or
+  history; only Read, Glob and Grep; a `PreToolUse` hook checks every call against `reads`
+  inside one plugin folder and refuses links. The answer is structured output.
+- **Writing is the app's**, never Claude's, and only under `<plugin>/.tinkr/`, so a task
+  can't change another plugin's code. Changes there don't reload that plugin.
+- File reads and writes go through the sidecar, which can check for links.
+- **Limits:** one run per plugin at a time (10 waiting), 5 minutes, 30 turns, 40 runs a
+  plugin until restart. Unloading, safe mode and refusing the task stop its runs.
+- **What stays risky:** a task with `<plugin>/**` shows Claude, and so the asking plugin,
+  everything in another plugin's folder. The runs spend the user's plan without asking each
+  time; the console shows each run and its estimated cost.
+- **Checked** with unit tests and `bun sidecar/scripts/background-smoke.ts` (real CLI,
+  Haiku). **Not checked:** inside Tinkr (the dialog, the Plugins panel, a real plugin), and
+  on macOS or Linux.
 
 ## Pointer notes
 Added 2026-12-02 (version 0.6.0, protocol 13). A plugin can hold the pointer in an area while the user drags something of the plugin's, and plugins and Claude can move it.

@@ -7,7 +7,8 @@
 //          "plugins": { "approved": { "<name>": true|false },
 //                       "permissions": { "<name>": ["ui", "run:gh"] },  what was agreed to
 //                       "programs": { "<name>": ["gh"] },    older form of the "run:" ones
-//                       "sources": { "<name>": {...} } },    installed from git: url and version
+//                       "sources": { "<name>": {...} },      installed from git: url and version
+//                       "backgroundTasks": { "<name>": { "<id>": {...} } } },  the answer about each
 //          "plugin": { "<name>": { "<key>": <json> } } }        each plugin's own
 
 import { defineStore } from 'pinia'
@@ -22,8 +23,15 @@ interface SettingsFile {
     permissions?: Record<string, string[]>
     programs?: Record<string, string[]>
     sources?: Record<string, InstalledFrom>
+    backgroundTasks?: Record<string, Record<string, BackgroundAnswer>>
   }
   plugin?: Record<string, Record<string, unknown>>
+}
+
+/** The user's answer about one background task; `as` is the declaration they answered about. */
+export interface BackgroundAnswer {
+  allowed: boolean
+  as: string
 }
 
 const WRITE_DELAY_MS = 300
@@ -185,6 +193,18 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
+  function backgroundAnswer(plugin: string, task: string): BackgroundAnswer | undefined {
+    return data.value.plugins?.backgroundTasks?.[plugin]?.[task]
+  }
+
+  function setBackgroundAnswer(plugin: string, task: string, answer: BackgroundAnswer) {
+    data.value.plugins ??= {}
+    data.value.plugins.backgroundTasks ??= {}
+    data.value.plugins.backgroundTasks[plugin] ??= {}
+    data.value.plugins.backgroundTasks[plugin][task] = answer
+    scheduleWrite()
+  }
+
   function pluginValue<T>(plugin: string, key: string, fallback: T): T {
     const v = data.value.plugin?.[plugin]?.[key]
     return v === undefined ? fallback : (v as T)
@@ -225,9 +245,10 @@ export const useSettings = defineStore('settings', () => {
     delete data.value.plugins?.permissions?.[plugin]
     delete data.value.plugins?.programs?.[plugin]
     delete data.value.plugins?.sources?.[plugin]
+    delete data.value.plugins?.backgroundTasks?.[plugin]
     delete data.value.plugin?.[plugin]
     scheduleWrite()
   }
 
-  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, backgroundAnswer, setBackgroundAnswer, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

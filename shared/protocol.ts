@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 14
+export const PROTOCOL_VERSION = 15
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -89,6 +89,53 @@ export type SidecarRequest =
    * to the chat and doesn't wait for a running turn. Answered with `sideAnswer`.
    */
   | { type: 'sideQuestion'; requestId: string; text: string; sessionId: string | null; cwd?: string; model?: string }
+  | BackgroundRunRequest
+  | BackgroundFileRequest
+  /** Stop a background run. It still answers, with `cancelled`. */
+  | { type: 'cancelBackgroundRun'; requestId: string }
+
+/**
+ * Run one background session for a plugin: apart from every chat, not saved, with only
+ * the read-only `tools`, limited to `reads` inside the plugin folder `plugin`. It answers
+ * with data matching `schema`. Answered with `backgroundResult`.
+ */
+export interface BackgroundRunRequest {
+  type: 'backgroundRun'
+  requestId: string
+  pluginsDir: string
+  /** The folder the run is about: its working folder. */
+  plugin: string
+  prompt: string
+  schema: Record<string, unknown>
+  tools: string[]
+  /** Patterns such as "<plugin>/**" (see shared/background.ts). */
+  reads: string[]
+  model?: string
+}
+
+/** Read a file for a background task, or with `content` write it. Answered with `backgroundFileResult`. */
+export interface BackgroundFileRequest {
+  type: 'backgroundFile'
+  requestId: string
+  pluginsDir: string
+  plugin: string
+  /** Relative to the plugin's folder, with forward slashes. */
+  path: string
+  /** The task's `reads` or `writes`: `path` must match one. */
+  patterns: string[]
+  content?: string
+}
+
+/** How a background run ended. */
+export interface BackgroundOutcome {
+  ok: boolean
+  /** The data Claude answered with, when `ok`. */
+  result?: unknown
+  error?: string
+  /** It was stopped, by the user or because the plugin was unloaded. */
+  cancelled?: boolean
+  costUsd?: number
+}
 
 /** One of Claude Code's slash commands (a skill, or a command of its own that works here). */
 export interface SlashCommandInfo {
@@ -462,6 +509,9 @@ export type SidecarEvent =
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
   | { type: 'usageReport'; requestId: string; report: UsageReport }
   | { type: 'sideAnswer'; requestId: string; text: string }
+  | { type: 'backgroundResult'; requestId: string; outcome: BackgroundOutcome }
+  /** `content` is null for a missing file, and after a write. Failures are a `requestDone`. */
+  | { type: 'backgroundFileResult'; requestId: string; content: string | null }
   /** A history request finished; `error` is set if it failed. */
   | { type: 'requestDone'; requestId: string; error?: string }
   /** A problem not tied to a turn, e.g. a malformed request. */

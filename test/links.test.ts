@@ -47,11 +47,15 @@ describe('where a link in a reply goes', () => {
     expect(replyLink('my%20notes.md', root)).toEqual(file('C:\\work\\app\\my notes.md'))
   })
 
-  test('files outside the folder, and any file with no folder open, are not opened', () => {
-    for (const href of ['../secret.txt', 'src/../../x', '/etc/passwd', 'C:/other/a.ts', 'C:/work/app2/a.ts']) {
-      expect(replyLink(href, root)).toEqual({ kind: 'outside' })
-    }
-    expect(replyLink('a.ts', null)).toEqual({ kind: 'outside' })
+  test('a file outside the folder is marked as such, with the path it would really open', () => {
+    const outside = (path: string | null, line: number | null = null) => ({ kind: 'outside' as const, path, line })
+    expect(replyLink('../secret.txt:3', root)).toEqual(outside('C:\\work\\secret.txt', 3))
+    expect(replyLink('src/../../x', root)).toEqual(outside('C:\\work\\x'))
+    expect(replyLink('C:/work/app/../other/a.ts', root)).toEqual(outside('C:\\work\\other\\a.ts'))
+    expect(replyLink('C:/work/app2/a.ts', root)).toEqual(outside('C:\\work\\app2\\a.ts'))
+    expect(replyLink('/etc/passwd', '/home/me/app')).toEqual(outside('/etc/passwd'))
+    expect(replyLink('C:/other/a.ts', null)).toEqual(outside('C:\\other\\a.ts'))
+    expect(replyLink('a.ts', null)).toEqual(outside(null))
   })
 
   test('anchors and other schemes do nothing', () => {

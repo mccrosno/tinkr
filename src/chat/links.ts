@@ -3,7 +3,7 @@
 // are real country domains), and a link to a file belongs in the editor, not the browser.
 
 import type MarkdownIt from 'markdown-it'
-import { joinPath, relativeTo } from '../workspace/fs'
+import { joinPath, relativeTo, samePath } from '../workspace/fs'
 
 /** Only addresses written in full ("https://…", an email address) become links by themselves. */
 export function linkFullAddressesOnly(md: MarkdownIt) {
@@ -13,8 +13,11 @@ export function linkFullAddressesOnly(md: MarkdownIt) {
 export type ReplyLink =
   | { kind: 'web'; url: string }
   | { kind: 'file'; path: string; line: number | null }
-  /** A file that isn't in the open folder, so Tinkr can't read it. */
-  | { kind: 'outside' }
+  /**
+   * A file that isn't in the open folder: opening it needs the user's permission. `path` is
+   * null for a relative path with no folder open, since there's nothing to start from.
+   */
+  | { kind: 'outside'; path: string | null; line: number | null }
   | { kind: 'none' }
 
 /**
@@ -49,19 +52,29 @@ export function replyLink(href: string, root: string | null): ReplyLink {
 
   // A scheme has two characters or more; one is a Windows drive letter.
   if (!rest || /^[a-z][a-z0-9+.-]+:/i.test(rest)) return { kind: 'none' }
-  if (!root) return { kind: 'outside' }
+  const absolute = /^([a-z]:|\/)/i.test(rest)
+  if (!absolute && !root) return { kind: 'outside', path: null, line }
+  const path = resolveDots(absolute ? rest : `${root!.replace(/[\\/]+$/, '')}/${rest}`)
+  if (root && samePath(path, root)) return { kind: 'none' }
+  const inside = relativeTo(root, path)
+  if (inside === path) return { kind: 'outside', path, line }
+  // Joined onto the folder, so the path is spelled the way the folder is.
+  return { kind: 'file', path: inside.split('/').reduce(joinPath, root!), line }
+}
 
-  if (/^([a-z]:|\/)/i.test(rest)) {
-    const inside = relativeTo(root, rest)
-    if (inside === rest) return { kind: 'outside' }
-    rest = inside
-  }
+/**
+ * An absolute path with its "." and ".." parts worked out, so that what is compared with
+ * the folder, and shown to the user, is the file that would really be opened.
+ */
+function resolveDots(path: string) {
+  const slashed = path.replaceAll('\\', '/')
+  const start = /^([a-z]:|\/\/|\/)/i.exec(slashed)?.[0] ?? ''
   const parts: string[] = []
-  for (const part of rest.split('/')) {
-    if (part === '' || part === '.') continue
-    if (part !== '..') parts.push(part)
-    else if (!parts.pop()) return { kind: 'outside' }
+  for (const part of slashed.slice(start.length).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '' && part !== '.') parts.push(part)
   }
-  if (!parts.length) return { kind: 'none' }
-  return { kind: 'file', path: parts.reduce(joinPath, root), line }
+  // A drive letter makes it a Windows path, which is written with backslashes.
+  if (start.endsWith(':')) return `${start}\\${parts.join('\\')}`
+  return start + parts.join('/')
 }

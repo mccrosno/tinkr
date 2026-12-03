@@ -9,8 +9,7 @@ import { UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { linkRemoteImages } from '../chat/images'
 import { linkFullAddressesOnly, replyLink } from '../chat/links'
-import { useEditor } from '../stores/editor'
-import { useLayout } from '../stores/layout'
+import { openInEditor, openOutsideFile } from '../app/openFile'
 import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
 
@@ -67,12 +66,8 @@ async function followLink(href: string) {
   const link = replyLink(href, useWorkspace().root)
   const say = (text: string) => useNotifications().show({ level: 'warn', text })
   if (link.kind === 'web') return openUrl(link.url).catch(() => say(`Couldn't open ${link.url}`))
-  if (link.kind === 'outside') return say("That file isn't in the open folder, so Tinkr can't open it.")
-  if (link.kind === 'file') {
-    const editor = useEditor()
-    if (await editor.open(link.path, link.line)) useLayout().show('editor')
-    else say(editor.lastError ?? "Couldn't open that file.")
-  }
+  if (link.kind === 'outside') return openOutsideFile(link.path, link.line)
+  if (link.kind === 'file') return openInEditor(link.path, link.line)
 }
 
 const buttonAt = (e: Event) => (e.target as Element).closest<HTMLButtonElement>('.code-copy')

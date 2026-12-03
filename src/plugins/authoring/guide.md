@@ -618,9 +618,54 @@ hold still or move gently when it's true.
 user (`kind` is `'question'`, `'plan'` or `'permission'`), and `onDidFinishTurn` also gives
 `onScreen`. Use these to alert someone who is looking elsewhere.
 
+## Alerts: dialogs and toasts
+
+`api.alerts.fire(options)` shows a dialog, or with `toast: true` a small message. No
+permission; `"minTinkr": "0.11.0"`. `await` it for the answer.
+
+```js
+const result = await api.alerts.fire({
+  icon: 'warning', // success, error, warning, info, question
+  title: 'Delete this note?',
+  text: "This can't be undone.",
+  confirmButton: 'Delete',
+  cancelButton: 'Keep it',
+})
+if (result.isConfirmed) remove()
+
+const name = await api.alerts.fire({
+  title: 'New note',
+  input: 'text', // or textarea, select (with inputOptions), checkbox
+  validate: (value) => (value ? undefined : 'Give it a name'),
+})
+if (name.isConfirmed) create(name.value)
+
+api.alerts.fire({ toast: true, icon: 'success', title: 'Saved', timer: 3000 })
+```
+
+- **Place and size:** `position` (`'top-start'`, `'top'`, `'top-end'`, `'center-start'`,
+  `'center'`, `'center-end'`, `'bottom-start'`, `'bottom'`, `'bottom-end'`), `width` and
+  `height` (pixels, or `'60%'`, `'30rem'`).
+- **Your own content:** `mount(el, alert)` draws anything into it, with your own
+  HTML, CSS (a `<style>` in `el`, or `api.styles`) and listeners; return a cleanup.
+  `className: { popup, confirmButton, denyButton, cancelButton }` names pieces to style.
+- **While it's up:** what `fire` returns also has `update(changes)`, `close()` and
+  `active`; `mount` gets the same handle.
+- **Closing:** a click closes it (a dialog: a click outside) unless it has a field,
+  `mount`, or buttons other than a dialog's lone "OK". `dismissOnClick` overrides, and
+  `dismissOnEscape: false` keeps Escape from closing a dialog.
+- **Time:** `timer` in milliseconds, with a bar (`timerBar: false` hides it). A toast's
+  time stops while the pointer is on it.
+- The result is `{ isConfirmed, isDenied, isDismissed, value?, dismiss? }`.
+- Use a dialog only when the user must answer now; otherwise a toast or a panel.
+- While Claude waits on a card in the chat, dialogs and moved or resized toasts wait too.
+- Style them with the parts `toast`, `alert`, `alert.backdrop`, `alert.button`,
+  `alert.close`, `alert.timer` and the `--tk-alert-*` tokens.
+
 ## Notifications and sounds
 
-Both need no permission. The options, the handle and `api.sounds` need
+`api.notifications` is the short way to a plain toast; use `api.alerts` for anything
+more. Both need no permission. The options, the handle and `api.sounds` need
 `"minTinkr": "0.10.0"`.
 
 ```js

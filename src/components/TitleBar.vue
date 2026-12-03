@@ -17,6 +17,8 @@ import ActionSlot from './ActionSlot.vue'
 import AgentButton from './AgentButton.vue'
 import AppIcon from './AppIcon.vue'
 import AppLogo from './AppLogo.vue'
+import SettingsButton from './SettingsButton.vue'
+import VolumeButton from './VolumeButton.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import LayoutMenu from './LayoutMenu.vue'
 import WindowControls from './WindowControls.vue'
@@ -70,6 +72,8 @@ function toggleProject() {
       <!-- The rail's buttons, while it's collapsed. -->
       <template v-if="rail.collapsed">
         <AgentButton side="below" />
+        <VolumeButton side="below" />
+        <SettingsButton />
         <ActionSlot slot-name="statusbar" />
       </template>
       <button ref="projectButton" type="button" class="project" :title="ws.root ?? 'No folder open'" aria-haspopup="menu" :aria-expanded="!!projectAt" data-testid="project-menu" @click="toggleProject">

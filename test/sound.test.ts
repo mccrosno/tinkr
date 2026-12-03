@@ -29,10 +29,11 @@ const plugin = (audio: AudioOut = fakeAudio().out) =>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('what can be played', () => {
-  test('every built-in sound passes its own checks and they differ', () => {
+  test('the built-in sounds are short, and differ', () => {
     const names = Object.keys(BUILT_IN_SOUNDS) as (keyof typeof BUILT_IN_SOUNDS)[]
     const read = names.map((name) => JSON.stringify(readSource(name)))
     expect(new Set(read).size).toBe(names.length)
+    for (const tone of Object.values(BUILT_IN_SOUNDS).flat()) expect(tone.start + tone.length).toBeLessThan(1.5)
   })
 
   test('a mistake is thrown to the caller', () => {

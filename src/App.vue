@@ -12,7 +12,7 @@ import DockLayout from './components/DockLayout.vue'
 import PanelRail from './components/PanelRail.vue'
 import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
-import Toasts from './components/Toasts.vue'
+import Alerts from './components/Alerts.vue'
 import ViewerOverlay from './components/ViewerOverlay.vue'
 import { useKeybindings } from './stores/keybindings'
 import { useLayout } from './stores/layout'
@@ -69,7 +69,7 @@ onBeforeUnmount(() => {
     <!-- Panel content waits here (hidden) while its panel isn't in the layout. -->
     <div id="tk-parking" class="parking" aria-hidden="true" />
     <CommandPalette />
-    <Toasts />
+    <Alerts />
   </div>
 </template>
 

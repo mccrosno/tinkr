@@ -70,7 +70,7 @@ export interface PluginManifest {
    * `slashCommands.run` need "0.5.0"; `api.pointer` and `overlay.confinePointer` need "0.6.0"; `api.agent.registerTool` needs "0.7.0";
    * `backgroundTasks` and `api.agent.background` need "0.8.0"; `dependencies`,
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
-   * notifications and `app.onDidNeedAttention` need "0.10.0"). An older
+   * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -357,6 +357,11 @@ export type PartName =
   | 'menu'
   | 'palette'
   | 'toast'
+  | 'alert'
+  | 'alert.backdrop'
+  | 'alert.button'
+  | 'alert.close'
+  | 'alert.timer'
 
 /** A stylesheet a plugin added. `dispose` removes it (unloading the plugin does too). */
 export interface StyleHandle extends Disposable {
@@ -1109,6 +1114,99 @@ export interface NotificationHandle extends Disposable {
   dismiss(): void
 }
 
+export type AlertPosition =
+  | 'top-start' | 'top' | 'top-end'
+  | 'center-start' | 'center' | 'center-end'
+  | 'bottom-start' | 'bottom' | 'bottom-end'
+
+export interface AlertOptions {
+  /** A small message that doesn't block anything. Otherwise a dialog over a backdrop. */
+  toast?: boolean
+  title?: string
+  text?: string
+  icon?: 'success' | 'error' | 'warning' | 'info' | 'question'
+  /**
+   * Content of your own, with any HTML, CSS and JavaScript. Called when the alert is
+   * drawn; may return a cleanup. Moving a toast to another `position` draws it again.
+   */
+  mount?(el: HTMLElement, alert: AlertHandle): void | (() => void)
+  /** The button's text, or false for none. A dialog with no buttons given has "OK". */
+  confirmButton?: string | false
+  denyButton?: string | false
+  cancelButton?: string | false
+  /** A field; its value is the result's `value` when confirmed. */
+  input?: 'text' | 'textarea' | 'select' | 'checkbox'
+  /** Above the field; beside a checkbox. */
+  inputLabel?: string
+  inputPlaceholder?: string
+  /** A string, or true/false for a checkbox. */
+  inputValue?: string | boolean
+  /** For "select": { value: label }. */
+  inputOptions?: Record<string, string>
+  /** Run on confirm: return a message to show it and keep the alert open. */
+  validate?(value: string | boolean): string | undefined | void | Promise<string | undefined | void>
+  /**
+   * Close after this many milliseconds (1000 to 600000), or 0 to stay. Left out: dialogs
+   * and error toasts stay, other toasts go after 5 seconds. A toast's time is held while
+   * the pointer is on it or its field is in use.
+   */
+  timer?: number
+  /** The bar that runs down with the time. Default true. */
+  timerBar?: boolean
+  /**
+   * Whether a click closes it (for a dialog, a click outside it). Left out: yes, unless
+   * it asks for something (a field, `mount`, or buttons other than a dialog's lone one).
+   */
+  dismissOnClick?: boolean
+  /** Dialogs: whether Escape closes it. Default true. */
+  dismissOnEscape?: boolean
+  /** Dialogs default to "center", toasts to "bottom-end". */
+  position?: AlertPosition
+  /** Pixels, or a length such as "60%" or "30rem". Never bigger than the window allows. */
+  width?: number | string
+  height?: number | string
+  /** Class names to style with `api.styles`. */
+  className?: { popup?: string; confirmButton?: string; denyButton?: string; cancelButton?: string }
+  /** Play this as it appears. */
+  sound?: SoundSource
+}
+
+export interface AlertResult {
+  isConfirmed: boolean
+  isDenied: boolean
+  isDismissed: boolean
+  /** The field's value, when confirmed. */
+  value?: string | boolean
+  /**
+   * How it was dismissed. "program" is your own `close()`; "replaced" means newer alerts
+   * pushed it out or there were too many; "unload" that the plugin was unloaded.
+   */
+  dismiss?: 'cancel' | 'click' | 'backdrop' | 'close' | 'escape' | 'timer' | 'program' | 'replaced' | 'unload'
+}
+
+export interface AlertHandle {
+  /** Still open (or waiting its turn). */
+  readonly active: boolean
+  /** Change any option but `toast`; its time starts again. False if it has gone. */
+  update(changes: Omit<AlertOptions, 'toast'>): boolean
+  close(): void
+}
+
+/** What `fire` returns: `await` it for the answer, or use it as the handle meanwhile. */
+export type AlertPromise = Promise<AlertResult> & AlertHandle
+
+/**
+ * Dialogs and toasts, under the plugin's name. No permission needed. Since 0.11.0.
+ *
+ * One dialog shows at a time and the rest wait (at most 5 from a plugin); five toasts
+ * show at once. While Claude is waiting on a card in the chat on screen, dialogs and
+ * moved or resized toasts are held until it's answered.
+ */
+export interface AlertsApi {
+  /** Throws for an option that can't be used. */
+  fire(options: AlertOptions): AlertPromise
+}
+
 /**
  * Short messages in the corner, under the plugin's name. When the plugin unloads, ones
  * with buttons or a `duration` of 0 are taken down.
@@ -1228,6 +1326,8 @@ export interface TinkrApi {
   dependencies: DependenciesApi
   settings: SettingsApi
   notifications: NotificationsApi
+  /** Since 0.11.0. */
+  alerts: AlertsApi
   /** Since 0.10.0. */
   sounds: SoundsApi
   log: LogApi

@@ -206,7 +206,23 @@ The author wanted distinct notification sounds, and toasts that plugins can do m
 - A sound the webview holds back (no click or key press yet) is dropped, not played later.
 - Notifications take `duration`, up to 3 `actions` and a `sound`, and return a handle with `update` and `dismiss`. On unload, those with buttons or told to stay are removed.
 - `app.onDidNeedAttention` and `onScreen` on `onDidFinishTurn` cover chats running behind the one shown, which `activity()` can't see. Only the kind of request is passed on, never what it says.
+- The built-in sounds are struck notes with overtones that die away; a plugin's own notes are held at one loudness.
+- A volume button (slider and mute) and a Settings button sit beside the agent dot, in the rail or, while it's collapsed, the title bar.
 - Not included: OS (system tray) notifications, per-plugin mute, and moving the toast corner (CSS on the `toast` part can restyle it).
+
+### Alerts (added 2026-12-03, 0.11.0)
+The author wanted a generic alert API in the style of SweetAlert2, with toasts and dialogs that can be placed and sized.
+
+- Tinkr's own, not the SweetAlert2 library: a plugin's alert must not cover Claude's cards or the window buttons, must close when its plugin unloads, and must show whose it is.
+- `api.alerts.fire` covers both. A toast is one way of showing an alert; `api.notifications` and Tinkr's own messages use the same store and component.
+- Custom content is `mount(el, alert) => cleanup`, as panels are. No permission: plugins are trusted code already.
+- A click closes an alert unless it asks for something (a field, `mount`, or buttons other than a dialog's lone one).
+- Dialogs queue, one at a time, below the title bar. They take focus on the field, otherwise on the box itself, so an Enter meant for the message box can't answer one.
+- While the chat on screen has a card waiting, plugins' dialogs, and their moved or resized toasts, are hidden and their timers held. Ordinary corner toasts carry on.
+- A toast's timer holds while the pointer is on it or its field is in use.
+- Moving a toast to another position draws its custom content again.
+- In themes that blur a picture behind the panels, alerts are frosted too; elsewhere they stay solid, as menus do.
+- Not included: dragging or resizing by hand, an alert tool for Claude, and OS notifications.
 
 ### Claude-authored plugins
 The plugins folder ships with: `CLAUDE.md` (how to write plugins), `tinkr-api.d.ts` (typed API), and a skill describing the contribution types. A `reload_plugin` tool / error feedback loop lets Claude iterate on its own plugins.

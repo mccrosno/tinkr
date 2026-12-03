@@ -23,6 +23,7 @@ import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
+import { createAlerts } from './alerts'
 import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
@@ -197,6 +198,17 @@ export function createApi(
     disposed: () => disposed,
     log: (level, message) => registry.addLog(plugin.name, level, message),
     guard,
+  })
+
+  const alerts = createAlerts({
+    source: plugin.manifest.displayName ?? plugin.name,
+    sounds: sounds.api,
+    disposed: () => disposed,
+    call<T>(what: string, fn: () => T) {
+      let result: T | undefined
+      guard(what, () => (result = fn()))()
+      return result
+    },
   })
 
   const declared = new Map(declaredSettings(plugin.manifest).settings.map((s) => [s.key, s]))
@@ -456,6 +468,7 @@ export function createApi(
     },
 
     notifications: notifications.api,
+    alerts: alerts.api,
     sounds: {
       play(source, options) {
         if (!disposed) return sounds.api.play(source, options)
@@ -473,6 +486,7 @@ export function createApi(
     cancelRuns(plugin.name)
     sounds.stopAll()
     notifications.close()
+    alerts.close()
     while (disposables.length) {
       try {
         disposables.pop()!.dispose()

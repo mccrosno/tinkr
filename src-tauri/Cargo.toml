@@ -1,6 +1,6 @@
 [package]
 name = "tinkr"
-version = "0.10.0"
+version = "0.11.0"
 description = "Modular agentic code editor"
 authors = ["Matthew Crosno"]
 license = "MIT"

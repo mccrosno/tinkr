@@ -20,24 +20,30 @@ export interface Tone {
   length: number
   wave: 'sine' | 'square' | 'triangle' | 'sawtooth'
   volume: number
+  /**
+   * Struck and left to ring, with overtones, rather than held at one loudness. For the
+   * built-in sounds; a plugin's notes are held.
+   */
+  struck?: boolean
 }
 
-/** Made to be told apart without looking: rising = done, falling and rough = error. */
-export const BUILT_IN_SOUNDS: Record<SoundName, SoundNote[]> = {
-  info: [{ frequency: 880, duration: 120 }],
-  done: [
-    { frequency: 660, duration: 110 },
-    { frequency: 990, duration: 220, at: 110 },
-  ],
-  error: [
-    { frequency: 220, duration: 160, wave: 'square', volume: 0.5 },
-    { frequency: 165, duration: 260, at: 180, wave: 'square', volume: 0.5 },
-  ],
-  attention: [
-    { frequency: 784, duration: 90 },
-    { frequency: 784, duration: 90, at: 140 },
-    { frequency: 1175, duration: 200, at: 280 },
-  ],
+/** A struck note: `at` and `ms` in milliseconds. */
+const struck = (frequency: number, at: number, ms: number, volume = 1): Tone => ({ frequency, start: at / 1000, length: ms / 1000, wave: 'sine', volume, struck: true })
+
+/**
+ * Soft mallet notes, made to be told apart without looking: "info" is one short drop,
+ * "done" rises and settles on a chord, "attention" knocks twice and lifts, "error" falls
+ * and stays low.
+ */
+export const BUILT_IN_SOUNDS: Record<SoundName, Tone[]> = {
+  // A5
+  info: [struck(880, 0, 320, 0.8)],
+  // E5, B5, with G#5 under the second to make the chord
+  done: [struck(659.25, 0, 420, 0.8), struck(830.61, 95, 600, 0.35), struck(987.77, 95, 750, 0.85)],
+  // D6, D6, then A5 up to F#6
+  attention: [struck(1174.66, 0, 200, 0.7), struck(1174.66, 130, 200, 0.7), struck(880, 330, 600, 0.35), struck(1479.98, 330, 600, 0.65)],
+  // G4 down to D#4
+  error: [struck(392, 0, 300), struck(196, 0, 300, 0.4), struck(311.13, 150, 650), struck(155.56, 150, 650, 0.4)],
 }
 
 export interface AudioOut {
@@ -73,7 +79,7 @@ export function readSource(source: SoundSource): { tones: Tone[] } | { file: str
     if (!Object.hasOwn(BUILT_IN_SOUNDS, source)) {
       throw new Error(`there's no built-in sound "${source}" (there are ${Object.keys(BUILT_IN_SOUNDS).join(', ')}; for a file, use { file: "..." })`)
     }
-    return { tones: tonesOf(BUILT_IN_SOUNDS[source]) }
+    return { tones: BUILT_IN_SOUNDS[source] }
   }
   if (source && 'notes' in source) return { tones: tonesOf(source.notes) }
   const file = source?.file

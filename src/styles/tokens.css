@@ -64,6 +64,12 @@
   --tk-composer-border: var(--tk-border);
   --tk-composer-border-focus: var(--tk-accent);
   --tk-user-bubble-text: var(--tk-text);
+  /* Alerts: toasts and dialogs, and what dims the window behind a dialog. */
+  --tk-alert-bg: var(--tk-popup);
+  --tk-alert-text: var(--tk-text);
+  --tk-alert-border: var(--tk-border);
+  --tk-alert-radius: var(--tk-radius-popup);
+  --tk-alert-backdrop: #00000073;
   /* Scrollbar thumbs (there is no track). Mixed from the muted text color, so they
      suit any theme without it having to set them. */
   --tk-scrollbar-thumb: color-mix(in srgb, var(--tk-text-muted) 35%, transparent);

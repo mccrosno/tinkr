@@ -26,7 +26,7 @@ export interface Callbacks {
 const BASE_LAYER = 800
 /** For an overlay on a notification, the palette or a menu: just above those. */
 const POPUP_LAYER = 1002
-const POPUPS = '[data-tk-part~="toast"], [data-tk-part~="palette"], [data-tk-part~="menu"]'
+const POPUPS = '[data-tk-part~="toast"], [data-tk-part~="alert"], [data-tk-part~="palette"], [data-tk-part~="menu"]'
 /** What no overlay may cover: the window's buttons, and cards waiting for the user's answer. */
 const KEEP_CLEAR = `[data-tk-part~="window.controls"], ${PENDING_CARDS}`
 

@@ -2,7 +2,7 @@
 // that would outlive the plugin badly (buttons that run its code, a toast that was
 // told to stay) goes when it unloads.
 
-import { useNotifications, type Toast, type ToastAction } from '../stores/notifications'
+import { useNotifications, type Alert, type ToastAction } from '../stores/notifications'
 import type { NotificationHandle, NotificationOptions, NotificationsApi, SoundsApi } from './api'
 
 export const MAX_ACTIONS = 3
@@ -10,7 +10,7 @@ const MAX_LABEL = 40
 const MIN_MS = 1000
 const MAX_MS = 10 * 60 * 1000
 
-type Level = Toast['level']
+type Level = 'info' | 'warn' | 'error'
 
 export interface PluginNotificationOptions {
   /** The plugin's display name. */
@@ -45,14 +45,14 @@ export function createNotifications(plugin: PluginNotificationOptions): { api: N
   /** What was asked for, checked. Only what was given is set. */
   function read(options: NotificationOptions) {
     // After unload nothing may call into the plugin or stay up, so only the words are kept.
-    if (plugin.disposed()) return { changes: {} as Partial<Toast>, sound: undefined }
-    const changes: Partial<Toast> = {}
+    if (plugin.disposed()) return { changes: {} as Partial<Alert>, sound: undefined }
+    const changes: Partial<Alert> = {}
     if (options.duration !== undefined) changes.duration = duration(options.duration)
     if (options.actions !== undefined) changes.actions = actions(options.actions)
     return { changes, sound: options.sound }
   }
 
-  const bind = (id: number, { actions, duration }: Partial<Toast>) => {
+  const bind = (id: number, { actions, duration }: Partial<Alert>) => {
     if (actions?.length || duration === 0) bound.add(id)
   }
 

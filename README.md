@@ -82,6 +82,8 @@ A plugin can depend on others, by listing them under `dependencies` or `optional
 
 Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. [`examples/plugins/chimes`](examples/plugins/chimes) gives a finished reply, an error and a question each its own sound (not yet tried in Tinkr itself).
 
+`api.alerts` shows dialogs and toasts, in the style of SweetAlert2: icons, buttons, a text field or list, your own HTML, nine positions, any size and a timer bar, with the answer returned to the plugin (not yet tried in Tinkr itself).
+
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels. See [`examples/plugins/harbor-theme`](examples/plugins/harbor-theme).
 
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.

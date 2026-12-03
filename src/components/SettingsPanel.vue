@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, in sections, ending
-// with the keyboard shortcuts and the files it all lives in (theme previews are in
-// Appearance). "Plugin settings": each plugin's own, like a game's mod menu.
-import { computed, ref } from 'vue'
+// The Settings panel, in two pages. "Tinkr": how Tinkr behaves, in sections, with a
+// side list of sections and a search box above it (a drop-down instead of the list in a
+// narrow panel). "Plugin settings": each plugin's own, like a game's mod menu.
+import { computed, nextTick, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
@@ -39,13 +40,52 @@ const PAGES: { value: SettingsPage; label: string }[] = [
 
 const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 const scroller = ref<HTMLElement>()
+const currentSection = ref<string>(SECTIONS[0])
+const query = ref('')
+const nothingFound = ref(false)
+
+const sectionElement = (name: string) => scroller.value?.querySelector<HTMLElement>(`[data-section="${name}"]`)
 
 function goTo(section: string) {
+  currentSection.value = section
   const box = scroller.value
-  const target = box?.querySelector<HTMLElement>(`[data-section="${section}"]`)
+  const target = sectionElement(section)
   // Not `scrollIntoView`: that can also scroll the dock around the panel.
   if (box && target) box.scrollTo({ top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top })
 }
+
+/** Highlight the section at the top of what's on screen. */
+function onScroll() {
+  const box = scroller.value
+  if (!box) return
+  // The last sections can be too short to ever reach the top: leave a clicked one lit.
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) return
+  const top = box.getBoundingClientRect().top + 40
+  const above = SECTIONS.filter((s) => {
+    const el = sectionElement(s)
+    return el && !el.hidden && el.getBoundingClientRect().top < top
+  })
+  currentSection.value = above.at(-1) ?? SECTIONS[0]
+}
+
+// Search hides what doesn't match. It reads the rows' own text, so it also covers the
+// parts of this page that are other components (sounds, see-through, shortcuts).
+watch(query, async (q) => {
+  await nextTick()
+  let shown = 0
+  for (const section of scroller.value?.querySelectorAll<HTMLElement>('[data-section]') ?? []) {
+    const whole = !q.trim() || matchesQuery(section.querySelector('h2')?.textContent ?? '', q)
+    let rows = 0
+    for (const row of section.querySelectorAll<HTMLElement>('.setting, [data-shortcut]')) {
+      row.hidden = !whole && !matchesQuery(row.textContent ?? '', q)
+      if (!row.hidden) rows++
+    }
+    section.hidden = !whole && !rows
+    if (!section.hidden) shown++
+  }
+  nothingFound.value = !shown
+  scroller.value?.scrollTo({ top: 0 })
+})
 
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
@@ -100,11 +140,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
     <PluginSettings v-if="view.page === 'plugins'" />
     <!-- Hidden rather than removed, so it keeps its place while the other page shows. -->
     <div v-show="view.page === 'tinkr'" class="tinkr">
-      <nav aria-label="Settings sections">
-        <button v-for="s in SECTIONS" :key="s" type="button" @click="goTo(s)">{{ s }}</button>
-      </nav>
-      <div ref="scroller" class="scroll">
-        <h2 data-section="General">General</h2>
+      <div class="side">
+        <input v-model="query" type="search" class="tk-input search" placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" />
+        <nav aria-label="Settings sections">
+          <button v-for="n in SECTIONS" :key="n" type="button" :aria-pressed="currentSection === n" @click="goTo(n)">{{ n }}</button>
+        </nav>
+        <select class="jump" aria-label="Go to section" :value="currentSection" @change="goTo(select($event).value)">
+          <option v-for="n in SECTIONS" :key="n" :value="n">{{ n }}</option>
+        </select>
+      </div>
+      <div ref="scroller" class="scroll" @scroll="onScroll">
+        <div class="column">
+        <p v-if="nothingFound" class="hint">No setting matches “{{ query }}”.</p>
+        <section data-section="General">
+        <h2>General</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -129,7 +178,10 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
-        <h2 data-section="Chat">Chat</h2>
+        </section>
+
+        <section data-section="Chat">
+        <h2>Chat</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -219,7 +271,10 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
-        <h2 data-section="Editor">Editor</h2>
+        </section>
+
+        <section data-section="Editor">
+        <h2>Editor</h2>
         <div class="group">
           <SettingRow
             v-slot="{ bind }"
@@ -245,7 +300,10 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
-        <h2 data-section="Terminal">Terminal</h2>
+        </section>
+
+        <section data-section="Terminal">
+        <h2>Terminal</h2>
         <div class="group">
           <SettingRow v-slot="{ bind }" label="Font size" description="In pixels." :changed="!prefs.terminalFontSize.isDefault()" @reset="prefs.terminalFontSize.reset()">
             <input v-bind="bind" type="number" :min="prefs.terminalFontSize.min" :max="prefs.terminalFontSize.max" :step="prefs.terminalFontSize.step" :value="prefs.terminalFontSize.get()" @change="setNumber(prefs.terminalFontSize, $event)" />
@@ -258,10 +316,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
-        <h2 data-section="Sound">Sound</h2>
+        </section>
+
+        <section data-section="Sound">
+        <h2>Sound</h2>
         <SoundSettings />
 
-        <h2 data-section="Appearance">Appearance</h2>
+        </section>
+
+        <section data-section="Appearance">
+        <h2>Appearance</h2>
         <div class="group">
           <SettingRow v-slot="{ bind }" label="Theme" :changed="appearance.selectedId !== 'system'" @reset="appearance.select('system')">
             <select v-bind="bind" data-testid="setting-theme" :value="appearance.theme.id" @change="appearance.select(select($event).value)">
@@ -276,10 +340,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         <TransparencySettings class="see-through" />
 
-      <h2 data-section="Shortcuts">Keyboard shortcuts</h2>
+        </section>
+
+        <section data-section="Shortcuts">
+        <h2>Keyboard shortcuts</h2>
         <div class="group"><ShortcutSettings /></div>
 
-        <h2 data-section="Files">Files</h2>
+        </section>
+
+        <section data-section="Files">
+        <h2>Files</h2>
         <div v-if="settings.file" class="group">
           <SettingRow
             label="Settings file"
@@ -294,11 +364,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
         <p v-else class="hint">Settings files on disk are off, so changes last until Tinkr closes. See the Console.</p>
 
-        <h2 data-section="About">About</h2>
+        </section>
+
+        <section data-section="About">
+        <h2>About</h2>
         <div class="group">
           <SettingRow label="Version" :description="`Tinkr ${TINKR_VERSION}. It doesn't update itself; newer versions are on GitHub.`">
             <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
           </SettingRow>
+        </div>
+        </section>
         </div>
       </div>
     </div>
@@ -311,13 +386,28 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 .pages button { padding: 4px 14px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-weight: 600; }
 .pages button:hover { color: var(--tk-text); }
 .pages button[aria-pressed='true'] { border-color: var(--tk-accent); background: var(--tk-surface-2); color: var(--tk-text); }
-.tinkr { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-nav { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--tk-border); }
-nav button { padding: 2px 8px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; }
+.tinkr { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+/* Narrow: search and a drop-down above the settings. Wide: a list down the side. */
+.side { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--tk-border); }
+.search, .jump { flex: 1 1 120px; min-width: 0; }
+.jump { height: var(--tk-control-height); padding: 0 6px; background: var(--tk-bg); color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+nav { display: none; }
+nav button { overflow: hidden; padding: var(--tk-row-padding) 10px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 nav button:hover { background: var(--tk-surface-2); color: var(--tk-text); }
+nav button[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-text); }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 24px; }
+.column { max-width: 640px; margin: 0 auto; }
+@container (min-width: 520px) {
+  .tinkr > .side { flex-direction: column; flex-wrap: nowrap; width: 170px; height: 100%; overflow-y: auto; border-right: 1px solid var(--tk-border); border-bottom: 0; }
+  .search { flex: none; width: 100%; }
+  .jump { display: none; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  .tinkr > .scroll { position: absolute; inset: 0 0 0 170px; }
+}
+/* The search hides rows, which set their own `display`. */
+.tinkr :deep([hidden]) { display: none !important; }
 h2 { margin: 0; padding: 16px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
-.group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
+.group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .see-through { margin-top: 10px; }
 .hint { color: var(--tk-text-muted); font-size: 12px; }
 .error { margin: 0; padding: 6px 12px; background: var(--tk-danger-bg); color: var(--tk-danger); }

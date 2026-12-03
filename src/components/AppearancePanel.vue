@@ -27,17 +27,28 @@ const BASE = {
 }
 const systemKind = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
 
+/** A small picture of a theme: its colors, and its shape (gaps, corners and side bar). */
 function preview(t: ResolvedTheme) {
   const base = BASE[t.kind ?? systemKind()]
-  const tok = (k: keyof typeof base) => t.tokens[k] ?? t.tokens[`--tk-${k}`] ?? base[k]
+  const own = (name: string) => t.tokens[name] ?? t.tokens[`--tk-${name}`]
+  const color = (name: keyof typeof base) => own(name) ?? base[name]
+  const px = (name: string, usual: number) => {
+    const set = parseFloat(own(name) ?? '')
+    return Number.isNaN(set) ? usual : set
+  }
+  // A theme that follows the OS shows half of each: light on the left, dark on the right.
+  const halves = !t.kind && !own('bg')
+  const radius = Math.min(px('radius-card', 14) / 2, 8)
   return {
     card: {
-      background: tok('bg'),
-      color: tok('text'),
+      background: halves ? `linear-gradient(90deg, ${BASE.light.bg} 50%, ${BASE.dark.bg} 50%)` : color('bg'),
+      gap: `${Math.max(1, px('gap', 8) / 2)}px`,
       ...(t.background ? { backgroundImage: `url(${JSON.stringify(t.background.url)})`, backgroundSize: t.background.size === 'tile' ? 'auto' : 'cover', backgroundPosition: t.background.position } : {}),
     },
-    panel: { background: tok('surface'), opacity: t.background ? String(1 - t.translucency * 0.6) : '1' },
-    accent: { background: tok('accent') },
+    sidePanel: { background: halves ? BASE.light.surface : color('surface') },
+    panel: { background: halves ? `linear-gradient(90deg, ${BASE.light.surface} 35%, ${BASE.dark.surface} 35%)` : color('surface'), borderRadius: `${radius}px`, opacity: t.background ? String(1 - t.translucency * 0.6) : '1' },
+    side: own('nav')?.trim() === 'rail' ? '8%' : '22%',
+    accent: { background: color('accent'), borderRadius: `${Math.min(px('radius-control', 999) / 3, 4)}px` },
   }
 }
 
@@ -95,7 +106,8 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             @click="appearance.select(t.id)"
           >
             <span class="swatch" :style="preview(t).card">
-              <span class="mini-panel" :style="preview(t).panel"><span class="mini-accent" :style="preview(t).accent" /></span>
+              <span class="mini-panel" :style="[preview(t).panel, preview(t).sidePanel, { width: preview(t).side }]" />
+              <span class="mini-panel main" :style="preview(t).panel"><span class="mini-accent" :style="preview(t).accent" /></span>
             </span>
             <span class="name">{{ t.name }}</span>
             <span class="kind">{{ t.kind ? (t.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ t.background ? ' · picture' : '' }}{{ t.backdrop ? ' · see-through' : '' }}{{ t.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}</span>
@@ -145,9 +157,10 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .themes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .card { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); text-align: left; }
 .card[aria-checked='true'] { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); }
-.swatch { position: relative; height: 70px; border-radius: var(--tk-radius-sm); overflow: hidden; border: 1px solid var(--tk-border); }
-.mini-panel { position: absolute; left: 10px; right: 30px; top: 12px; bottom: 12px; border-radius: 4px; }
-.mini-accent { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 8px; border-radius: 3px; }
+.swatch { display: flex; height: 70px; padding: 6px; border-radius: var(--tk-radius-sm); overflow: hidden; border: 1px solid var(--tk-border); }
+.mini-panel { flex: none; }
+.mini-panel.main { position: relative; flex: 1; }
+.mini-accent { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 8px; }
 .name { font-weight: 600; }
 .kind { color: var(--tk-text-muted); font-size: 12px; }
 .option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }

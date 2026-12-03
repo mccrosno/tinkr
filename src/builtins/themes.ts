@@ -40,6 +40,43 @@ async function activate(api: TinkrApi) {
     },
   })
 
+  // Two themes that change shape as well as color, using nothing but tokens.
+  // Refined: flatter, with squarer controls and underlined tabs instead of outlined cards.
+  const flat = { 'card-border': 'transparent', 'tab-radius': '0', 'tab-line': 'var(--tk-accent)' }
+  api.themes.register({
+    id: 'refined',
+    name: 'Refined',
+    kind: 'dark',
+    tokens: { ...flat, gap: '6px', 'radius-card': '10px', radius: '8px', 'radius-control': '8px', 'tab-bg-active': 'transparent' },
+  })
+
+  // Console: dense, nearly square, with a mint accent.
+  api.themes.register({
+    id: 'console',
+    name: 'Console',
+    kind: 'dark',
+    tokens: {
+      ...flat,
+      gap: '1px',
+      'radius-card': '0px',
+      radius: '3px',
+      'radius-sm': '3px',
+      'radius-control': '3px',
+      'control-height': '26px',
+      'row-padding': '4px',
+      window: '#24272c',
+      bg: '#101215',
+      surface: '#16191d',
+      'surface-2': '#1f2328',
+      accent: '#6fe0ad',
+      'accent-hover': '#8ee8c0',
+      'on-accent': '#06150e',
+      'user-bubble': '#173328',
+      focus: '#6fe0ad80',
+      selection: '#6fe0ad33',
+    },
+  })
+
   // An animated SVG behind see-through, blurred panels.
   api.themes.register({
     id: 'dusk',

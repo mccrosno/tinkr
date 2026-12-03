@@ -3,6 +3,7 @@
 // so any plugin, button or shortcut uses the same path.
 
 import { ask } from '@tauri-apps/plugin-dialog'
+import { watch } from 'vue'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -10,6 +11,17 @@ import { useReview } from '../stores/review'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { samePath } from '../workspace/fs'
+
+/**
+ * The chat works in the open folder, and switching folders starts a new conversation.
+ * `immediate` because the folder may be open already: a watch alone hears only changes,
+ * and Claude would then work in the home folder while the window showed the project.
+ */
+export function keepChatInFolder() {
+  const chat = useChat()
+  const ws = useWorkspace()
+  return watch(() => ws.root, (root) => void chat.setProject(root), { immediate: true })
+}
 
 /**
  * Ask before leaving the folder if that would discard unsaved edits or kill running

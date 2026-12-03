@@ -81,11 +81,6 @@ function activate(api: TinkrApi) {
     () => chat.focusRequests,
     () => layout.show('chat'),
   )
-  // The chat works in the open folder; switching folders starts a new conversation.
-  watch(
-    () => ws.root,
-    (root) => chat.setProject(root),
-  )
 
   // --- Slash commands ---------------------------------------------------------------
   registerSlashCommands(api)

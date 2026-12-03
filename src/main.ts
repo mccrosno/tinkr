@@ -5,7 +5,7 @@ import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
-import { openFolder } from './app/workspace'
+import { keepChatInFolder, openFolder } from './app/workspace'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { answerPluginTool } from './plugins/report'
@@ -72,6 +72,8 @@ chat.setPluginRequestHandler(async (ask) => {
 // Sounds for a finished reply, an error and a question (the user chooses which).
 startEventSounds()
 chat.connect(new ClaudeSidecarProvider())
+// Wired before the last folder is reopened, and not by a plugin: plugins load later.
+keepChatInFolder()
 void ws.init(async () => {
   await settingsReady()
   return prefs.reopenFolder.get()

@@ -131,6 +131,15 @@ function activate(api: TinkrApi) {
   })
   command({ id: 'view.toggleRail', title: 'Show or hide the side bar', keybinding: 'Ctrl+Shift+B', run: () => rail.toggleCollapsed() })
   command({
+    id: 'file.new',
+    title: 'New file',
+    keybinding: 'Ctrl+Alt+N',
+    run() {
+      editor.newFile()
+      layout.show('editor') // also brings it to the front if it's a background tab
+    },
+  })
+  command({
     id: 'editor.toggle',
     title: 'Show or hide the editor',
     keybinding: 'Ctrl+Shift+E',

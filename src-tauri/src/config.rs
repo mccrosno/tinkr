@@ -118,6 +118,23 @@ pub fn open_project(app: AppHandle, path: String) -> Result<String, String> {
     Ok(path)
 }
 
+/// JS: `invoke('allow_file', { path })`. Lets the webview read and write this one file,
+/// for a link to a file outside the open folder. The UI asks the user before calling it.
+/// Nothing is saved, so the access ends when Tinkr is closed.
+///
+/// `Result<(), String>`: `()` means there is nothing to return on success.
+#[tauri::command]
+pub fn allow_file(app: AppHandle, path: String) -> Result<(), String> {
+    // A folder is refused: this is only ever for the one file the user was shown.
+    if !Path::new(&path).is_file() {
+        return Err(format!("not a file: {path}"));
+    }
+    // `map_err` turns Tauri's error into text. With no `;` at the end, this is what's returned.
+    app.fs_scope()
+        .allow_file(&path)
+        .map_err(|e| format!("couldn't allow access to {path}: {e}"))
+}
+
 /// JS: `invoke('close_project')`. Forgets the last project (it stays in the recent list).
 #[tauri::command]
 pub fn close_project(app: AppHandle) -> Result<(), String> {

@@ -7,6 +7,7 @@
 // `applyTheme` puts them on <html> and removes the previous theme's.
 
 import { DEFAULT_GAP, readGap } from '../layout/gap'
+import { readNav } from '../layout/nav'
 import { PLUGIN_STYLE } from '../ui/styleSheets'
 import { MAX_TRANSLUCENCY, resolveTransparency, type Backdrop, type Transparency } from './transparency'
 
@@ -136,7 +137,7 @@ export function applyTheme(theme: ResolvedTheme, reduceEffects: boolean, see: Tr
     style.textContent = theme.css
   } else style?.remove()
   // Read last: the theme's CSS may set it too.
-  return { panels, gap: readGap(computed.getPropertyValue('--tk-gap')) ?? DEFAULT_GAP }
+  return { panels, gap: readGap(computed.getPropertyValue('--tk-gap')) ?? DEFAULT_GAP, nav: readNav(computed.getPropertyValue('--tk-nav')) }
 }
 
 /** The "System" theme: Tinkr's own colors, light or dark as the OS says. */

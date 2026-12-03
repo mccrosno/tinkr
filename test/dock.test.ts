@@ -438,3 +438,31 @@ describe('saving and restoring', () => {
     expect(calls).toBe(3)
   })
 })
+
+describe('room for the labelled side bar', () => {
+  const headed = (wanted: number, width = 1200, height = 800) => {
+    const dock = new Dock(registered, () => 8, () => wanted)
+    dock.setArea(width, height)
+    dock.restore({ tinkrLayout: 1, root: row(card('chats files', { px: 240 }), card('chat')) })
+    return dock
+  }
+
+  test('shortens the top-left Chats card from the top', () => {
+    const dock = headed(300)
+    expect(dock.view().head).toEqual({ x: 0, y: 0, width: 240, height: 300 })
+    expect(box(dock, 'chats')).toEqual({ x: 0, y: 308, width: 240, height: 492 })
+    expect(box(dock, 'chat').y).toBe(0)
+  })
+
+  test('leaves the card some height', () => {
+    expect(headed(900).view().head!.height).toBe(800 - 8 - 180)
+  })
+
+  test('is not made when nothing wants it, in a narrow window, or above another panel', () => {
+    expect(headed(0).view().head).toBeUndefined()
+    expect(headed(300, 600).view().head).toBeUndefined()
+    const dock = headed(300)
+    dock.restore({ tinkrLayout: 1, root: row(card('chat', { px: 240 }), card('editor')) })
+    expect(dock.view().head).toBeUndefined()
+  })
+})

@@ -84,3 +84,6 @@ html:is(.tk-has-background, .tk-desktop) .titlebar:not(.mac) .window-controls .c
   -webkit-backdrop-filter: blur(var(--tk-blur));
   backdrop-filter: blur(var(--tk-blur));
 }
+
+/* Where the dock starts a gap down (above), the labelled side bar over it does too. */
+html:is(.tk-has-background, .tk-desktop) .app > .main > .rail.stacked { margin-top: var(--tk-gap); }

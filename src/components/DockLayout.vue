@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Dock, type CardView, type DockView } from '../layout/dock'
 import { overPinTarget } from '../layout/drag'
+import { navBox, navHeight } from '../layout/nav'
 import { dropAt, type Box, type Sash } from '../layout/geometry'
 import { paintPanels } from '../layout/panelColors'
 import type { DragSource, DropTarget } from '../layout/tree'
@@ -34,10 +35,14 @@ const dock = new Dock(
     return p && { location: p.location }
   },
   () => appearance.gap,
+  () => (appearance.nav === 'stacked' && !rail.collapsed ? navHeight.value : 0),
 )
-const draw = () => (view.value = dock.view())
+function draw() {
+  view.value = dock.view()
+  navBox.value = view.value.head ?? null
+}
 dock.onChange(draw)
-watch(() => appearance.gap, draw)
+watch([() => appearance.gap, () => appearance.nav, () => rail.collapsed, navHeight], draw)
 
 // Cards are drawn in the order they were made, however they're arranged: moving an
 // element in the page would reset the scrolling inside it.

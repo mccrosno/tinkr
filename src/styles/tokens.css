@@ -91,6 +91,8 @@
   --tk-tab-bg-active: var(--tk-surface-2);
   --tk-tab-radius: 999px;
   --tk-tab-line: transparent; /* a line under the front tab */
+  /* The side bar: stacked (labelled, above Chats) or rail (a strip of icons). */
+  --tk-nav: stacked;
   /* Menus and other popups. */
   --tk-radius-popup: 10px;
   /* Popups and menus. */

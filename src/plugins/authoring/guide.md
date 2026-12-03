@@ -866,7 +866,8 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **`mount` runs once per load.** The element is moved when the layout changes, not rebuilt.
 - **Colors come from tokens:** `var(--tk-text)`, `var(--tk-surface)`, `var(--tk-accent)`...
   so the panel follows every theme. Ready-made classes: `tk-button` (add `primary`),
-  `tk-icon-button`, `tk-switch` (on a checkbox) and `tk-fill` (take the rest of the panel;
+  `tk-icon-button`, `tk-switch` (on a checkbox), `tk-input`, `tk-chip`, `tk-group`, `tk-empty`
+  and `tk-fill` (take the rest of the panel;
   a panel is a flex column). Themes also set shape, so use `--tk-radius`,
   `--tk-radius-control`, `--tk-control-height` and `--tk-row-padding` rather than fixed sizes.
 - **Styles are global.** Prefix your class names, animations and CSS variables with the

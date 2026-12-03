@@ -14,6 +14,7 @@ import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Alerts from './components/Alerts.vue'
 import ViewerOverlay from './components/ViewerOverlay.vue'
+import { navBox } from './layout/nav'
 import { useKeybindings } from './stores/keybindings'
 import { useLayout } from './stores/layout'
 import { usePlugins } from './stores/plugins'
@@ -59,7 +60,7 @@ onBeforeUnmount(() => {
     <TitleBar />
     <SafeModeBar />
 
-    <main class="main" :class="{ collapsed: rail.collapsed }">
+    <main class="main" :class="{ collapsed: rail.collapsed || navBox }">
       <PanelRail v-if="!rail.collapsed" />
       <DockLayout class="dock-area" />
       <!-- Over the panels only, so the title bar and its window buttons stay usable. -->

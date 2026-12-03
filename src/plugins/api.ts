@@ -3,6 +3,10 @@
 // as-is: Tinkr writes it into the plugins folder as tinkr-api.d.ts. Tinkr's built-in
 // panels use the same API.
 //
+// From Tinkr 1.0, what's declared here is meant to keep working through 1.x. Additions
+// don't break plugins. If something has to change incompatibly, `api.version` goes up.
+// A part that doesn't work as described may be fixed in a way that changes it.
+//
 // A plugin is a folder in ~/.config/tinkr/plugins/<name>/ with a plugin.json and an
 // ES module:
 //

@@ -3,11 +3,12 @@
 // with the keyboard shortcuts and the files it all lives in (theme previews are in
 // Appearance). "Plugin settings": each plugin's own, like a game's mod menu.
 import { computed, ref } from 'vue'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
+import { TINKR_VERSION } from '../plugins/version'
 import { useAppearance } from '../stores/appearance'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -36,7 +37,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files'] as const
+const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 const scroller = ref<HTMLElement>()
 
 function goTo(section: string) {
@@ -85,6 +86,8 @@ async function editSettingsFile() {
   await settings.flush() // so the file exists and is up to date
   if (await editor.open(path)) layout.show('editor')
 }
+const RELEASES = 'https://github.com/mccrosno/tinkr/releases/latest'
+const openReleases = () => openUrl(RELEASES).catch(report(`open ${RELEASES}`))
 const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path}`))
 </script>
 
@@ -290,6 +293,13 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
         <p v-else class="hint">Settings files on disk are off, so changes last until Tinkr closes. See the Console.</p>
+
+        <h2 data-section="About">About</h2>
+        <div class="group">
+          <SettingRow label="Version" :description="`Tinkr ${TINKR_VERSION}. It doesn't update itself; newer versions are on GitHub.`">
+            <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
+          </SettingRow>
+        </div>
       </div>
     </div>
   </section>

@@ -509,10 +509,14 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
-  /** Chats running (or finished unseen) in a folder other than the open one, for the Chats list. */
-  const liveElsewhere = computed<ChatSummary[]>(() =>
-    parked.value
-      .filter((c) => c.sessionId && !isHere(c.folder))
+  /**
+   * The chats open here, as list entries, for the ones the history list doesn't have:
+   * those running in another folder, and a new chat Claude Code hasn't saved far enough
+   * to list yet (its transcript has no message in it when the turn starts).
+   */
+  const liveChats = computed<ChatSummary[]>(() =>
+    everyConversation()
+      .filter((c) => c.sessionId)
       .map((c) => ({ sessionId: c.sessionId!, title: titleOf(c), folder: c.folder, lastModified: Date.now() })),
   )
 
@@ -1238,7 +1242,7 @@ export const useChat = defineStore('chat', () => {
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
-    liveStatus, liveElsewhere, stopChat,
+    liveStatus, liveChats, stopChat,
     agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

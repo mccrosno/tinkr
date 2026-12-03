@@ -343,13 +343,12 @@ describe('chat store', () => {
     expect(chat.sessionId).toBeNull()
     expect(chat.busy).toBe(false)
     expect(chat.liveStatus).toEqual({ s1: 'running' })
-    expect(chat.liveElsewhere.map((c) => [c.sessionId, c.folder])).toEqual([['s1', '/a']])
+    expect(chat.liveChats.map((c) => [c.sessionId, c.folder])).toEqual([['s1', '/a']])
     // The old folder's turn keeps its own events, which don't leak into the new chat...
     fake.emit({ type: 'text', turnId: 'turn1', text: 'still going' })
     expect(chat.messages).toHaveLength(0)
     // ...and the chat is there when its folder is opened again.
     await chat.setProject('/a')
-    expect(chat.liveElsewhere).toEqual([])
     expect(await chat.openChat('s1')).toBe(true)
     expect(chat.busy).toBe(true)
     expect(chat.messages.map((m) => m.text)).toEqual(['long', 'still going'])
@@ -701,6 +700,16 @@ describe('history', () => {
     expect(fake.historyCalls).toEqual(['list /proj'])
   })
 
+  test("a new chat is in the list as soon as it starts, before the history has it", async () => {
+    await fake.connect()
+    await settle()
+    await chat.send('hello there')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    await settle()
+    expect(chat.chats).toEqual([]) // not saved far enough to be listed
+    expect(chat.liveChats.map((c) => [c.sessionId, c.title])).toEqual([['s1', 'hello there']])
+  })
+
   test('opening a chat shows its messages and continues it', async () => {
     await chat.setProject('/proj')
     fake.transcripts.set('s9', [
@@ -873,7 +882,7 @@ describe('history', () => {
     await chat.send('long')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
     await Promise.all([chat.setProject('/x'), chat.setProject('/x')])
-    expect(chat.liveElsewhere.map((c) => c.sessionId)).toEqual(['s1']) // parked once, not twice
+    expect(chat.liveChats.map((c) => c.sessionId)).toEqual(['s1']) // parked once, not twice
     expect(fake.historyCalls.filter((c) => c === 'list /x')).toHaveLength(1)
   })
 

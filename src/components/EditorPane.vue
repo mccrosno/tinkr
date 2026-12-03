@@ -25,6 +25,7 @@ import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
 import { relativeTo } from '../workspace/fs'
+import { PANEL_ICONS } from '../builtins/icons'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const editor = useEditor()
@@ -273,6 +274,15 @@ function closeMenu() {
 
 <template>
   <div class="pane">
+    <!-- Over the editor, not instead of it: CodeMirror needs its element from the start. -->
+    <div v-if="!editor.active" class="tk-empty">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path :d="PANEL_ICONS.editor" />
+      </svg>
+      <strong>Nothing open</strong>
+      <p>Pick a file in Files, or search for one.</p>
+      <button class="tk-button primary" @click="plugins.executeCommand('commands.palette')">Search files</button>
+    </div>
     <div v-if="editor.active?.conflict" class="banner" role="alert">
       <span><strong>{{ editor.active.name }}</strong> changed on disk, and you have unsaved edits here.</span>
       <button class="tk-button" @click="editor.reloadFromDisk(editor.active.path)">Use disk version</button>
@@ -300,4 +310,5 @@ function closeMenu() {
 .banner span, .review-bar span { flex: 1; }
 .review-bar .tk-button { padding: 1px 10px; font-size: 12.5px; }
 .notice { margin: 40px auto; color: var(--tk-text-muted); }
+.tk-empty svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--tk-text-muted); }
 </style>

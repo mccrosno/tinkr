@@ -7,8 +7,11 @@ import MarkdownIt from 'markdown-it'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
+import { linkRemoteImages } from '../chat/images'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
+// Nothing in a reply is fetched just by showing it.
+linkRemoteImages(md)
 
 // The button is part of the rendered HTML (a component can't go inside `v-html`); it
 // holds both icons, and CSS shows one.

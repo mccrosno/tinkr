@@ -1,0 +1,64 @@
+# Plugins
+
+## Writing a plugin
+
+The quickest way is to ask: "New plugin with Claude" in the Plugins panel (or just ask in any chat). Claude asks before it edits the plugins folder, in every mode, since plugin code runs inside Tinkr, and you review its changes as diffs like any other. If you'd rather auto mode didn't ask, turn on "Let auto mode edit plugins without asking" in Settings (off by default; a new plugin still needs your OK to run). Tinkr also puts a guide (`CLAUDE.md`), the typed API (`tinkr-api.d.ts`) and a Claude Code skill in that folder, for writing plugins by hand or from the CLI.
+
+To check its work, Claude can ask to take a picture of Tinkr's window, and it has an `inspect_ui` tool. The tool says which named parts are on screen and where, what's inside one (elements, classes and computed styles), and what a plugin has put there (its overlays, whether its canvas has drawn anything, how long each frame takes). It never includes text from the screen, such as your messages, file names or terminal output.
+
+By hand: a plugin is a folder in `~/.config/tinkr/plugins/<name>/` with a `plugin.json` and an ES module. No build step:
+
+```json
+{ "name": "notes", "displayName": "Notes", "version": "0.1.0", "main": "index.js", "permissions": ["agent"] }
+```
+
+```js
+export function activate(api) {
+  api.panels.register({
+    id: 'notes',
+    title: 'Notes',
+    location: 'right',
+    icon: 'M4 6h16M4 12h16M4 18h9', // SVG path data, or an .svg file in the plugin's folder
+    mount(el, ctx) {
+      el.textContent = 'Hello from a plugin' // any framework, or none
+      return () => {} // cleanup
+    },
+  })
+  api.commands.register({ id: 'hello', title: 'Notes: say hello', keybinding: 'Ctrl+Alt+H', run: () => api.notifications.info('Hello') })
+  api.actions.register({ id: 'open', slot: 'titlebar', title: 'Notes', run: () => api.layout.show('notes.notes') })
+}
+```
+
+Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets. The host API covers the open folder's files, the editor, Claude, the terminal, the list of plugins, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](../src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](../examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
+
+With the `"pty"` permission a plugin can open terminals, type into one in particular and hear when shells start. With `"pty:startup"` it can have every new PowerShell terminal run a script from its folder before the first prompt, and set variables in new shells.
+
+You can also ask Claude to change how Tinkr is set up: "switch to the Dusk theme", "make the editor text bigger", "turn off the notes plugin". It follows the chat's mode (Manual asks first, Auto doesn't, Plan changes nothing), except that it always asks before turning a plugin on, changing safe mode or the settings that control what Claude may do, or changing a setting of a plugin that can run commands.
+
+A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin.
+
+Plugins can also restyle Tinkr: `api.styles.add(css)` adds a stylesheet and `api.themes.override({ accent: '#0ff' })` changes colors on top of any theme. The pieces of the window have stable names (`[data-tk-part~="chat.send"]`), listed in `tinkr-parts.md` in the plugins folder; see [`examples/plugins/rgb-chat`](../examples/plugins/rgb-chat). If a plugin ever breaks the window, safe mode (Ctrl+Alt+Shift+S) turns the plugins off, and Tinkr starts that way by itself after two starts that didn't finish.
+
+With the `"ui"` permission, a plugin can lay a transparent overlay over the window or one part of it, draw and animate there, ask where parts and lines of text are in the overlay's own coordinates, and add content above the message box. Try [`examples/plugins/pet`](../examples/plugins/pet) (a pixel cat that walks along the message box) and [`examples/plugins/bouncing-ball`](../examples/plugins/bouncing-ball) (a ball that knocks the conversation's words loose, which then drift back).
+
+Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
+
+The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in Settings or Appearance, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
+
+A plugin can depend on others, by listing them under `dependencies` or `optionalDependencies` in its `plugin.json`. It gets what the other plugin exports and can use its files, so sprites can live in one plugin and be drawn by another, and a theme can make a pet change its look.
+
+Plugins can make sounds and richer notifications. `api.sounds` plays built-in sounds, generated notes or a file from the plugin's folder, and a notification can have buttons, a lifetime and a sound, and be updated while it's up. Settings has a switch and a volume for sounds. Tinkr plays a sound when Claude is waiting for you, and can also play one when a reply finishes or fails; each has a switch and a choice of sound in Settings. Plugins can add sounds and events of their own, or change what Tinkr's events play, as [`examples/plugins/chimes`](../examples/plugins/chimes) does.
+
+`api.alerts` shows dialogs and toasts, in the style of SweetAlert2: icons, buttons, a text field or list, your own HTML, nine positions, any size and a timer bar, with the answer returned to the plugin.
+
+Themes are picked in the Appearance panel, and a theme's settings, reload, folder and delete are there too (its `···` menu); they aren't listed in the Plugins panel. A theme plugin lives in `~/.config/tinkr/themes/<name>/`, which is where installing one from git puts it; one left in `plugins` still works. A plugin that also has panels or background tasks stays a plugin.
+
+A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels, the corner radius of controls, their height, and how tabs look; `"nav": "rail"` keeps the side bar to icons. The built-in "Refined" and "Console" themes change shape using only tokens. See [`examples/plugins/harbor-theme`](../examples/plugins/harbor-theme).
+
+You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
+
+Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.
+
+## Installing a plugin
+
+In the Plugins panel, choose "Install from Git" and enter a repository's URL and, if you want a particular one, a tag, branch or commit. The repository's top folder is the plugin (`plugin.json` and its code). Tinkr uses your own `git`, so repositories you can clone yourself work. Later, "Check for update" or "Change version" shows the new commits and changed files before anything is updated. A repository that only adds themes is installed into the themes folder and appears in Appearance. Any plugin, installed this way or not, has a switch to turn it on or off and a `···` menu with "Open folder", which shows its files in your file manager, and "Delete", which removes its folder and settings after asking.

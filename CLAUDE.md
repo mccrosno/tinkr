@@ -46,6 +46,8 @@ Version 0.13.0 (2026-12-03): the interface redesign, themes picked in Appearance
 
 On 2026-12-03 links to files outside the folder became something the user can allow, and new files with Save As were added (see "Links, drops and reload keys" and "New files" in `SPEC.md`). Unit tests, the typecheck and the Rust build pass; not tried in the running app.
 
+Version 1.0.0 is the first public release.
+
 Milestone 12 (a UI API for plugins) is done, which again completes the roadmap: step 1 (named parts, the CSS layer, style APIs, safe mode), step 2 (`api.ui` overlays, `api.app` events, the `ui` permission, `minTinkr`, version 0.2.0) step 3 (the `inspect_ui` tool, and plugin reports listing what a plugin has on screen; protocol 8) and step 4 (`ui.modify` and `overlay.grab`, version 0.3.0); the design is in `SPEC.md` "UI API for plugins". All four were checked in headless Edge with Tauri faked; the author tried step 1 in the app, and has run the pet and ball from step 2 there without noticing lag. The author has also tried step 3 in the app with a real Claude turn, and it worked. The milestone's acceptance test, a real turn writing a restyle, a pet and a ball from the plugins folder alone, passed on 2026-12-01 and the author is happy with how they look; `ui.modify` hasn't been tried in the app.
 
 Still open from Milestone 9 (details in "Milestone 9 notes"): the title bar's window behaviour and dragging a tab onto the rail need a check by hand, macOS and Linux are untested, and the paid chat, history and review checks haven't been run against the new interface.
@@ -58,7 +60,9 @@ Windows dev notes:
 - Smart App Control is now off on the author's machine; Rust builds needed that. Never change security settings yourself.
 - Test the running app over the DevTools port (see `spikes/shell/e2e/cdp-check.ts`), not with mouse/keyboard automation. The author may be using the machine. Avoid relaunching the app window unnecessarily, because it can steal focus (the spike window is configured with `"focus": false`).
 
-Keep the README's status section current as milestones land.
+The README is the public front page: no progress notes there. Keep its features, install steps and shortcuts true; plugin documentation is in `docs/plugins.md`.
+
+Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, run `bun run release` on `main`, tag it `v<version>`, and publish a GitHub release (not a draft or pre-release, or the update check ignores it) with both installers.
 
 ## About the author (affects how to write code)
 

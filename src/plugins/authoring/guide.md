@@ -170,6 +170,7 @@ changes as they happen: `api.settings.onDidChange((key) => ...)`. An entry that'
 left out, and `reload_plugin` says why. Values are saved as plain text, so don't ask for
 passwords or tokens. A button in your panel can open your settings page with
 `api.commands.execute('view.pluginSettings', api.plugin.name)`.
+`api.commands.execute('view.search', 'TODO')` opens the Search panel on those words (`view.replace` also shows Replace).
 
 ## Changing how Tinkr looks
 

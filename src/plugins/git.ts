@@ -5,7 +5,7 @@ import type { ProgramResult } from './api'
 import type { ProgramRunner } from './programs'
 
 /** Settings for every git command Tinkr runs, over whatever git's own config says. */
-const SAFE = [
+export const SAFE = [
   // "ext::" URLs make git run a command written in the URL.
   '-c', 'protocol.ext.allow=never',
   // No hooks, and no file-system monitor (a setting that names a program to run).

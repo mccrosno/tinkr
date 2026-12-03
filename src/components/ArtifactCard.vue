@@ -33,12 +33,12 @@ const src = computed(() => (props.artifact.kind === 'image' ? `data:${props.arti
 const srcdoc = computed(() => (props.artifact.kind === 'html' ? `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${props.artifact.html}` : ''))
 
 /**
- * A sound plays from a blob URL rather than a data URL: a long base64 string in `src` is
+ * A sound or video plays from a blob URL rather than a data URL: a long base64 string in `src` is
  * slow to seek in. Made once (an artifact never changes) and released with the card.
  */
-const audioSrc = props.artifact.kind === 'audio' ? audioUrl(props.artifact.data, props.artifact.mediaType) : ''
-onBeforeUnmount(() => audioSrc && URL.revokeObjectURL(audioSrc))
-function audioUrl(base64: string, type: string) {
+const mediaSrc = props.artifact.kind === 'audio' || props.artifact.kind === 'video' ? blobUrl(props.artifact.data, props.artifact.mediaType) : ''
+onBeforeUnmount(() => mediaSrc && URL.revokeObjectURL(mediaSrc))
+function blobUrl(base64: string, type: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   return URL.createObjectURL(new Blob([bytes], { type }))
 }
@@ -69,7 +69,8 @@ async function copyImage() {
     <button v-if="artifact.kind === 'image'" class="picture" title="View larger" aria-label="View the picture larger" @click="enlarge">
       <img :src="src" :alt="artifact.title" @load="loaded" />
     </button>
-    <audio v-else-if="artifact.kind === 'audio'" class="sound" controls preload="metadata" :src="audioSrc" :aria-label="artifact.title" />
+    <audio v-else-if="artifact.kind === 'audio'" class="sound" controls preload="metadata" :src="mediaSrc" :aria-label="artifact.title" />
+    <video v-else-if="artifact.kind === 'video'" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
     <iframe
       v-else
       class="page"
@@ -81,7 +82,7 @@ async function copyImage() {
     />
     <figcaption>
       <span class="title">{{ artifact.title }}</span>
-      <span v-if="artifact.kind === 'image' && artifact.savedTo" class="saved" :title="artifact.savedTo">saved as {{ artifact.savedTo }}</span>
+      <span v-if="(artifact.kind === 'image' || artifact.kind === 'video') && artifact.savedTo" class="saved" :title="artifact.savedTo">saved as {{ artifact.savedTo }}</span>
       <span v-if="artifact.kind === 'audio' && artifact.savedTo && artifact.savedTo !== artifact.title" class="saved" :title="artifact.savedTo">{{ artifact.savedTo }}</span>
       <span class="spacer" />
       <button v-if="artifact.kind === 'html'" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
@@ -97,6 +98,7 @@ async function copyImage() {
 .picture { display: block; width: 100%; padding: 0; border: 0; background: var(--tk-code-bg); cursor: zoom-in; }
 /* The card is already the picture's shape (see `cardStyle`), so the picture just fills it: no bands around it. */
 .picture img { display: block; width: 100%; height: auto; }
+.video { display: block; width: 100%; max-height: 70vh; background: var(--tk-code-bg); }
 /* The player is the card: as wide as the chat, its height the webview's own. */
 .sound { display: block; width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; background: var(--tk-code-bg); }
 .page { display: block; width: 100%; height: 360px; border: 0; background: var(--tk-surface); }

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 17
+export const PROTOCOL_VERSION = 18
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -66,10 +66,10 @@ export type SidecarRequest =
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
-   * (the `screenshot` tool). For `record`, `recording` is the animation and `image` a
-   * still of it.
+   * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
+   * frames of it for Claude to see.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; check?: PluginToolCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -230,6 +230,7 @@ export interface ReportImage {
 export type Artifact =
   | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'video'; title: string; mediaType: string; data: string; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
 
 export type BranchKind = 'fork' | 'rewind'
@@ -351,8 +352,11 @@ export type PluginAsk =
   | { action: 'listPlugins' }
   /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
   | { action: 'screenshot'; panel?: string }
-  /** Record the window, or one panel, for `seconds` after waiting `delay` seconds. The user has said yes already. */
-  | { action: 'record'; panel?: string; seconds: number; delay: number }
+  /**
+   * Record the window, or one panel, for `seconds` after waiting `delay` seconds, aiming
+   * for `fps` frames a second, and hand back `stills` of the frames. The user has said yes already.
+   */
+  | { action: 'record'; panel?: string; seconds: number; delay: number; format: RecordFormat; fps: number; stills: number }
   | { action: 'listSettings'; name?: string }
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
@@ -389,6 +393,17 @@ export type SettingValue = string | number | boolean | string[] | null
  * Claude changes one, in every mode.
  */
 export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode']
+
+/** What `record` can make (also the file ending it's saved with), and each one's media type. */
+export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const
+export type RecordFormat = keyof typeof RECORD_FORMATS
+
+/** A frame of a recording, for Claude to look at. `at` is in seconds from its start. */
+export interface ReportStill {
+  mediaType: string
+  data: string
+  at: number
+}
 
 /** Set on a permission request to change a setting or turn a plugin on or off. */
 export interface PluginToolCheck {

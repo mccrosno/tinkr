@@ -518,8 +518,8 @@ nothing are only a note: fix the ones that should have matched.
 ## Seeing and showing the result
 
 Don't guess how a plugin looks from positions: call `screenshot` (the user is asked first).
-For something that moves, `record` saves a few seconds as an animated `.webp` that plays in a
-README.
+For something that moves, `record` captures a few seconds and shows you frames from it. Saved as
+`.webp` or `.gif` it plays in a README; `.mp4` and `.webm` are videos.
 With `panel: "<plugin>.<panel>"` it captures just that panel, which must be on screen, so
 open it first and call `reload_plugin` before. The picture comes back to you and is shown
 in the chat. With `save_to: "docs/notes.png"` it is also saved as a PNG in the project: use

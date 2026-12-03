@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import type { Artifact, ChatMode, PluginAsk, SidecarEvent } from '../../shared/protocol'
+import { RECORD_FORMATS } from '../../shared/protocol'
 import { Agent } from '../src/agent'
 import { MAX_AUDIO_BYTES, audioArtifact, checkSavePath, htmlArtifact, imageArtifact, resolveInside, savePicture } from '../src/artifacts'
 import { CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, pluginPrompt, pluginTools } from '../src/pluginTools'
@@ -179,14 +180,18 @@ describe('the tools', () => {
 })
 
 describe('recording', () => {
-  const made = () => ({ text: 'Recorded.', isError: false, image: { mediaType: 'image/png', data: PNG64 }, recording: { mediaType: 'image/webp', data: PNG64 } })
+  const still = (at: number) => ({ mediaType: 'image/png', data: PNG64, at })
+  const made = (ask: PluginAsk) => {
+    const format = ask.action === 'record' ? ask.format : 'webp'
+    return { text: 'Recorded.', isError: false, recording: { mediaType: RECORD_FORMATS[format], data: PNG64 }, stills: [still(0), still(2.9)] }
+  }
   function tool() {
     const asked: [PluginAsk, number | undefined][] = []
     const shown: Artifact[] = []
     const list = pluginTools(
       async (ask, timeout) => {
         asked.push([ask, timeout])
-        return made()
+        return made(ask)
       },
       { roots: roots(), show: (a) => shown.push(a) },
     )
@@ -194,19 +199,27 @@ describe('recording', () => {
     return { asked, shown, call }
   }
 
-  test('saves and shows the animation, and gives Claude a still', async () => {
+  test('saves and shows the animation, and gives Claude frames with their times', async () => {
     const t = tool()
     const result = await t.call({ seconds: 3, save_to: 'docs/demo.webp' })
-    expect(t.asked[0][0]).toEqual({ action: 'record', panel: undefined, seconds: 3, delay: 1 })
+    expect(t.asked[0][0]).toEqual({ action: 'record', panel: undefined, seconds: 3, delay: 1, format: 'webp', fps: 20, stills: 6 })
     expect(t.asked[0][1]).toBeGreaterThan(4000)
     expect(readFileSync(join(project, 'docs', 'demo.webp')).equals(PNG)).toBe(true)
     expect(t.shown[0]).toMatchObject({ kind: 'image', mediaType: 'image/webp', savedTo: 'docs/demo.webp' })
-    expect(result.content[1]).toMatchObject({ type: 'image', data: PNG64 })
+    expect(result.content.slice(1).map((c) => c.text ?? c.type)).toEqual(['At 0 s:', 'image', 'At 2.9 s:', 'image'])
   })
 
-  test('only a .webp inside the project can be saved to, checked before recording', async () => {
+  test('the format comes from save_to, and a video gets a video card', async () => {
+    const t = tool()
+    await t.call({ save_to: 'docs/demo.mp4' })
+    expect(t.asked[0][0]).toMatchObject({ format: 'mp4' })
+    expect(t.shown[0]).toMatchObject({ kind: 'video', mediaType: 'video/mp4', savedTo: 'docs/demo.mp4' })
+  })
+
+  test('the file must end in the format and be inside the project, checked before recording', async () => {
     const t = tool()
     expect((await t.call({ save_to: 'docs/demo.png' })).isError).toBe(true)
+    expect((await t.call({ format: 'gif', save_to: 'docs/demo.mp4' })).isError).toBe(true)
     expect((await t.call({ save_to: '../outside/demo.webp' })).isError).toBe(true)
     expect(t.asked).toEqual([])
   })

@@ -12,7 +12,7 @@
 
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import type { Artifact, PluginAsk, PluginToolCheck, ReportImage } from '../../shared/protocol'
+import { RECORD_FORMATS, type Artifact, type PluginAsk, type PluginToolCheck, type RecordFormat, type ReportImage, type ReportStill } from '../../shared/protocol'
 import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
 
 /** The MCP server's name; Claude Code calls its tools "mcp__tinkr__<tool>". */
@@ -46,15 +46,22 @@ export const SCREENSHOT_TOOL = fullName('screenshot')
 /** Like a picture, but of several seconds, so it has a permission of its own. */
 export const RECORD_TOOL = fullName('record')
 /** How long `record` may run, and wait before starting, in seconds. */
-export const RECORD_LIMITS = { seconds: { min: 1, max: 15, usual: 5 }, delay: { min: 0, max: 10, usual: 1 } }
+export const RECORD_LIMITS = {
+  seconds: { min: 1, max: 15, usual: 5 },
+  delay: { min: 0, max: 10, usual: 1 },
+  fps: { min: 1, max: 30, usual: 20 },
+  stills: { min: 1, max: 12, usual: 6 },
+}
+const FORMATS = Object.keys(RECORD_FORMATS) as [RecordFormat, ...RecordFormat[]]
 
 export interface PluginReport {
   text: string
   isError: boolean
   /** A picture Claude is to see as well (the screenshot). */
   image?: ReportImage
-  /** The animation `record` made. */
+  /** The file `record` made, and frames of it for Claude to see. */
   recording?: ReportImage
+  stills?: ReportStill[]
   /** The answer to "checkPluginTool": what the user is to be asked about. */
   check?: PluginToolCheck
 }
@@ -125,13 +132,15 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
     'a plugin to load with reload_plugin before taking the picture.',
   record:
-    "Record Tinkr's window for a few seconds as an animation (animated WebP), to show something that moves: an animated " +
-    'theme, a plugin that draws, or what the user does while it records. With `panel`, only that panel, which must be on ' +
-    'screen. `seconds` is how long (1 to 15, normally 5) and `delay` how long to wait first (0 to 10, normally 1). The ' +
-    'user is asked first, and the recording is shown to them in the chat. With `save_to` (a .webp path inside the ' +
-    'project, e.g. "docs/demo.webp") it is saved there too; it plays in a README on GitHub. You get only the last frame ' +
-    'back, as a still picture. You can do nothing else while it records, so set the window up first, and tell the user ' +
-    'beforehand if they are meant to do something during it.',
+    "Record Tinkr's window for a few seconds, to see or show something that moves: an animated theme, a plugin that " +
+    'draws, or what the user does while it records. With `panel`, only that panel, which must be on screen. `seconds` is ' +
+    'how long (1 to 15, normally 5), `delay` how long to wait first (0 to 10, normally 1) and `fps` the frames a second ' +
+    'to aim for (up to 30, normally 20). The user is asked first, and the recording is shown to them in the chat. ' +
+    '`format`: "webp" (the default) and "gif" are animations that play in a README on GitHub; "mp4" and "webm" are ' +
+    'videos, much smaller when a lot moves. With `save_to` (a path inside the project ending in the format, e.g. ' +
+    '"docs/demo.mp4") it is saved there too. You see it as `stills` frames (1 to 12, normally 6) spread over the ' +
+    'recording, each with its time: ask for more to follow a quick movement. You can do nothing else while it records, ' +
+    'so set the window up first, and tell the user beforehand if they are meant to do something during it.',
   show:
     'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), a sound ' +
     'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
@@ -263,30 +272,45 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
         panel: z.string().optional().describe('A panel id, to record just that panel'),
         seconds: z.number().min(RECORD_LIMITS.seconds.min).max(RECORD_LIMITS.seconds.max).optional().describe('How long to record'),
         delay: z.number().min(RECORD_LIMITS.delay.min).max(RECORD_LIMITS.delay.max).optional().describe('Seconds to wait before starting'),
-        save_to: z.string().optional().describe('A .webp path inside the project to save the recording to, e.g. "docs/demo.webp"'),
+        fps: z.number().int().min(RECORD_LIMITS.fps.min).max(RECORD_LIMITS.fps.max).optional().describe('Frames a second to aim for'),
+        stills: z.number().int().min(RECORD_LIMITS.stills.min).max(RECORD_LIMITS.stills.max).optional().describe('How many frames you are shown'),
+        format: z.enum(FORMATS).optional().describe('The kind of file; taken from save_to if left out'),
+        save_to: z.string().optional().describe('A path inside the project to save the recording to, e.g. "docs/demo.mp4"'),
         title: z.string().optional().describe('What the recording shows, as a caption in the chat'),
       },
-      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, save_to, title }) => {
+      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title }) => {
         const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
         const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+        const kind = format ?? FORMATS.find((f) => save_to?.toLowerCase().endsWith(`.${f}`)) ?? 'webp'
         let savedTo: string | undefined
         try {
-          if (save_to) await checkSavePath(save_to, env.roots, '.webp')
+          if (save_to) await checkSavePath(save_to, env.roots, `.${kind}`)
         } catch (e) {
           return failed(message(e))
         }
-        const report = await ask({ action: 'record', panel, seconds, delay }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
-        if (report.isError || !report.recording || !report.image) return failed(report.text)
+        const report = await ask({ action: 'record', panel, seconds, delay, format: kind, fps, stills }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
+        if (report.isError || !report.recording) return failed(report.text)
         try {
-          if (save_to) savedTo = await savePicture(save_to, report.recording.data, env.roots, '.webp')
+          if (save_to) savedTo = await savePicture(save_to, report.recording.data, env.roots, `.${kind}`)
         } catch (e) {
           return failed(`The recording was made but not saved: ${message(e)}`)
         }
-        env.show({ id: `r${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `Recording of the ${panel} panel` : "Recording of Tinkr's window"), mediaType: report.recording.mediaType, data: report.recording.data, ...(savedTo ? { savedTo } : {}) })
+        const card = {
+          id: `r${++shown}-${Date.now().toString(36)}`,
+          title: title ?? (panel ? `Recording of the ${panel} panel` : "Recording of Tinkr's window"),
+          mediaType: report.recording.mediaType,
+          data: report.recording.data,
+          ...(savedTo ? { savedTo } : {}),
+        }
+        env.show({ ...card, kind: card.mediaType.startsWith('video/') ? 'video' : 'image' })
+        const frames = report.stills ?? []
         return {
           content: [
-            { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat. The picture below is its last frame.` },
-            { type: 'image' as const, data: report.image.data, mimeType: report.image.mediaType },
+            { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat.${frames.length ? ' Frames from it follow, in order.' : ''}` },
+            ...frames.flatMap((f) => [
+              { type: 'text' as const, text: `At ${f.at} s:` },
+              { type: 'image' as const, data: f.data, mimeType: f.mediaType },
+            ]),
           ],
         }
       },

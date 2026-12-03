@@ -119,11 +119,11 @@ export async function htmlArtifact(id: string, source: { html?: string; path?: s
 }
 
 /**
- * Where a picture may be saved: only with the right ending (`.png`, or `.webp` for a
- * recording), only inside the project or plugins folder, and
+ * Where a picture may be saved: only with the right ending (`.png`, or a
+ * recording's format), only inside the project or plugins folder, and
  * never in a ".git" folder. Returns the real path. Nothing is written.
  */
-export async function checkSavePath(path: string, roots: Roots, ending: '.png' | '.webp' = '.png'): Promise<string> {
+export async function checkSavePath(path: string, roots: Roots, ending = '.png'): Promise<string> {
   if (extname(path).toLowerCase() !== ending) throw new Error(`save_to must end in ${ending} (got "${path}").`)
   const real = await resolveInside(path, roots)
   if (real.split(sep).some((part) => part.toLowerCase() === '.git')) throw new Error("Pictures can't be saved inside a .git folder.")
@@ -131,7 +131,7 @@ export async function checkSavePath(path: string, roots: Roots, ending: '.png' |
 }
 
 /** Save a picture Claude took (see `checkSavePath`). Returns the path to show: relative to the project when inside it. */
-export async function savePicture(path: string, base64: string, roots: Roots, ending: '.png' | '.webp' = '.png'): Promise<string> {
+export async function savePicture(path: string, base64: string, roots: Roots, ending = '.png'): Promise<string> {
   const real = await checkSavePath(path, roots, ending)
   await mkdir(dirname(real), { recursive: true })
   await writeFile(real, Buffer.from(base64, 'base64'))

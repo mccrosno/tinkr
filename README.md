@@ -30,7 +30,7 @@ Tinkr runs on your own Claude Code installation and login. It is an independent 
 - Built-in themes, see-through windows, animated backgrounds, and your own themes as JSON files.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.
-- Ask Claude for a screenshot or a short recording of the window, shown in the chat or saved into your project. (Recording has only been tested on Windows.)
+- Ask Claude for a screenshot or a short recording of the window, shown in the chat or saved into your project. Recordings can be WebP, GIF, MP4 or WebM. (Recording has only been tested on Windows.)
 
 ![The terminal docked below the chat and editor, in the Dusk theme](docs/screenshots/terminal-dusk.png)
 

@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { animatedWebp, changedRect } from '../src/app/animatedWebp'
+import { stillTimes } from '../src/app/stillTimes'
+
+describe('which frames Claude is shown', () => {
+  test('spread from the start, leaving the end for the final frame', () => {
+    expect(stillTimes(6000, 4)).toEqual([0, 2000, 4000])
+    expect(stillTimes(6000, 1)).toEqual([])
+  })
+})
 
 describe('what changed between two frames', () => {
   const blank = () => new Uint32Array(8 * 6)

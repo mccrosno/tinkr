@@ -3,7 +3,7 @@
 // Claude can act on - its state, what it registered, what it has on screen and what it
 // logged - or describe the window. The ones that manage the app are in app/manage.ts.
 
-import { takeRecording } from '../app/recording'
+import { takeRecording, type RecordOptions } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
@@ -141,12 +141,12 @@ async function screenshotReport(panel?: string): Promise<Report> {
 }
 
 /** Make the recording the record tool asked for, and say what it holds. */
-async function recordReport(ask: { panel?: string; seconds: number; delay: number }): Promise<Report> {
+async function recordReport(ask: RecordOptions): Promise<Report> {
   try {
     const made = await takeRecording(ask)
     const of = ask.panel ? `the "${ask.panel}" panel` : "Tinkr's window"
-    const still = made.frames === 1 ? ' Nothing moved while it recorded.' : ''
-    return { text: `Recorded ${made.seconds} seconds of ${of} (${made.width} x ${made.height} pixels, ${made.frames} frames).${still}`, isError: false, image: made.still, recording: made.animation }
+    const rate = Math.round(made.frames / made.seconds)
+    return { text: `Recorded ${made.seconds} seconds of ${of} as ${ask.format} (${made.width} x ${made.height} pixels, ${made.frames} frames, about ${rate} a second).`, isError: false, recording: made.file, stills: made.stills }
   } catch (e) {
     return failure(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`)
   }

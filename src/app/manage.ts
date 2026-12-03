@@ -3,7 +3,7 @@
 // gets here, the sidecar has asked the user wherever Tinkr's rules say to (see
 // `decide` and `describeChange` in sidecar/src/tools.ts).
 
-import { GUARDED_SETTINGS, type ReportImage, type SettingValue } from '@shared/protocol'
+import { GUARDED_SETTINGS, type ReportImage, ReportStill, type SettingValue } from '@shared/protocol'
 import type { PluginSetting } from '../plugins/api'
 import { permissionsOf } from '../plugins/approval'
 import type { PluginLoader } from '../plugins/loader'
@@ -17,8 +17,9 @@ export interface Report {
   isError: boolean
   /** A picture Claude is to see too (the screenshot). */
   image?: ReportImage
-  /** The animation the record tool made. */
+  /** The file the record tool made, and frames of it for Claude to see. */
   recording?: ReportImage
+  stills?: ReportStill[]
 }
 
 const done = (text: string): Report => ({ text, isError: false })

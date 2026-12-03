@@ -33,10 +33,10 @@ use tauri_plugin_fs::FsExt;
 fn tinkr_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     // `cfg!` is true or false at compile time, so release builds never look. `var_os`
     // gives an `Option`: `Some` only if the variable is set.
-    if cfg!(debug_assertions) {
-        if let Some(dir) = std::env::var_os("TINKR_CONFIG_DIR") {
-            return Ok(PathBuf::from(dir));
-        }
+    if cfg!(debug_assertions)
+        && let Some(dir) = std::env::var_os("TINKR_CONFIG_DIR")
+    {
+        return Ok(PathBuf::from(dir));
     }
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     Ok(home.join(".config").join("tinkr"))

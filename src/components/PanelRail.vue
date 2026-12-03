@@ -3,7 +3,7 @@
 // to hide the card it's on), "+" for every panel, plugins' "statusbar" buttons, the
 // button that collapses the rail, volume, Settings and the agent status dot. Drag a panel's tab onto it
 // to pin the panel.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
 import { overPinTarget } from '../layout/drag'
@@ -53,10 +53,20 @@ const position = computed(() => {
 // How tall the labelled form wants to be, measured from its rows so it's right before
 // the first time it's shown too: each row, plus the buttons at the foot.
 const ROW = 34
-const FOOT = 58
-const measure = () => (navHeight.value = appearance.nav === 'stacked' ? (pinned.value.length + 1) * ROW + FOOT : 0)
-const stop = watch([() => pinned.value.length, () => appearance.nav], measure, { immediate: true })
+/** What's around the rows besides the foot itself: padding and borders. */
+const AROUND = 13
+// The foot is one line of buttons (45px) until a narrow column wraps it, so it's measured.
+const foot = ref<HTMLElement>()
+const footHeight = ref(45)
+const footWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  // In the icon form the foot has no box of its own (0): keep the last real height.
+  if (stacked.value && foot.value?.offsetHeight) footHeight.value = foot.value.offsetHeight
+}) : null
+onMounted(() => foot.value && footWatch?.observe(foot.value))
+const measure = () => (navHeight.value = appearance.nav === 'stacked' ? (pinned.value.length + 1) * ROW + footHeight.value + AROUND : 0)
+const stop = watch([() => pinned.value.length, () => appearance.nav, footHeight], measure, { immediate: true })
 onBeforeUnmount(() => {
+  footWatch?.disconnect()
   stop()
   navHeight.value = 0
   navBox.value = null
@@ -103,7 +113,7 @@ function toggleList() {
     </div>
     <PanelList v-if="list" v-bind="list" :anchor="addButton" @close="list = null" />
     <span class="spacer" />
-    <div class="foot">
+    <div ref="foot" class="foot">
       <ActionSlot slot-name="statusbar" />
       <button type="button" class="tk-icon-button" :title="keys.hint('Collapse the side bar', 'view.toggleRail')" aria-label="Collapse the side bar" data-testid="rail-collapse" @click="rail.toggleCollapsed()">
         <AppIcon :icon="{ path: UI_ICONS.collapseLeft }" :size="16" />

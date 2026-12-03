@@ -154,6 +154,7 @@ function fixedSettings(): CatalogSetting[] {
       reset: () => appearance.setFrame(undefined),
     },
     flag(prefs.reopenFolder, 'Reopen the last folder at startup'),
+    flag(prefs.checkForUpdates, 'Check GitHub at startup for a newer Tinkr, and say so (it installs nothing)'),
     {
       key: 'rail.collapsed',
       label: 'Hide the side bar',

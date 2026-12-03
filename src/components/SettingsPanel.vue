@@ -8,6 +8,7 @@ import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { newVersion, RELEASES_PAGE } from '../app/updates'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { TINKR_VERSION } from '../plugins/version'
@@ -113,8 +114,15 @@ async function editSettingsFile() {
   await settings.flush() // so the file exists and is up to date
   if (await editor.open(path)) layout.show('editor')
 }
-const RELEASES = 'https://github.com/mccrosno/tinkr/releases/latest'
-const openReleases = () => openUrl(RELEASES).catch(report(`open ${RELEASES}`))
+const openReleases = () => {
+  const page = newVersion.value?.url ?? RELEASES_PAGE
+  return openUrl(page).catch(report(`open ${page}`))
+}
+const versionDescription = computed(() =>
+  newVersion.value
+    ? `Tinkr ${TINKR_VERSION}. Version ${newVersion.value.version} is available on GitHub.`
+    : `Tinkr ${TINKR_VERSION}. It doesn't update itself; newer versions are on GitHub.`,
+)
 const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path}`))
 </script>
 
@@ -150,6 +158,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="prefs.reopenFolder.reset()"
           >
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="reopen-folder" :checked="prefs.reopenFolder.get()" @change="prefs.reopenFolder.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Check for new versions"
+            description="At startup, ask GitHub whether a newer Tinkr has been released, and say so if one has. Nothing is downloaded or installed."
+            :changed="!prefs.checkForUpdates.isDefault()"
+            @reset="prefs.checkForUpdates.reset()"
+          >
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="check-for-updates" :checked="prefs.checkForUpdates.get()" @change="prefs.checkForUpdates.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -357,7 +374,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="About">
         <h2>About</h2>
         <div class="group">
-          <SettingRow label="Version" :description="`Tinkr ${TINKR_VERSION}. It doesn't update itself; newer versions are on GitHub.`">
+          <SettingRow label="Version" :description="versionDescription">
             <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
           </SettingRow>
         </div>

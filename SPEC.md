@@ -61,7 +61,7 @@ A set list: **Claude, Codex, Gemini, Grok and OpenCode** (Gemini added 2026-12-0
 | Grok | `irm https://x.ai/cli/install.ps1 \| iex` | `grok login` | `grok agent stdio` |
 | Gemini | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy acp --login` | `agy acp` |
 
-Gemini means Google's Antigravity CLI (`agy`, 1.5.24 here), since Gemini CLI stopped serving personal accounts on 2026-06-18. Installed but not yet signed in, probed or tried. Google documents that `agy acp` sends a permission request before running a command or changing a file.
+Gemini means Google's Antigravity CLI (`agy`, 1.5.24 here), since Gemini CLI stopped serving personal accounts on 2026-06-18. Signed in and tried with the file write: in its "default" mode with no settings it **wrote without asking**; with `toolPermission: "strict"` it asked and the refusal held. Tinkr passes `--gemini-dir ~/.config/tinkr/agents/gemini` with that setting in it, leaving the user's `~/.gemini` alone (so chats aren't shared with `agy` in a terminal). Modes: default, accept-edits, auto, plan. Capabilities: load, list, resume, fork, and a system prompt to append (`_meta.antigravity.systemPrompt`). Only the file write was tried, for every agent: **shell commands are untested**.
 
 Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100): all installed and report a version. No ACP session has been tried.
 

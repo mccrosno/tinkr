@@ -19,6 +19,7 @@ for (const agent of Object.values(ACP_AGENTS)) {
     console.log(`${agent.label}: not installed`)
     continue
   }
+  agent.prepare?.(realEnv())
   const cwd = mkdtempSync(join(tmpdir(), 'tinkr-acp-'))
   const seen: Record<string, number> = {}
   let text = ''

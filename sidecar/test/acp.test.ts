@@ -109,7 +109,7 @@ describe('modes and installation', () => {
   })
 
   test('only agents that were seen to ask are marked as asking', () => {
-    expect(Object.values(ACP_AGENTS).map((a) => [a.id, a.asksBeforeChanging])).toEqual([['codex', true], ['opencode', true], ['grok', false], ['gemini', false]])
+    expect(Object.values(ACP_AGENTS).map((a) => [a.id, a.asksBeforeChanging])).toEqual([['codex', true], ['opencode', true], ['grok', false], ['gemini', true]])
   })
 
   test('an agent that is not installed has no command', () => {

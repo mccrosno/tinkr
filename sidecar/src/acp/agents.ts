@@ -1,7 +1,7 @@
 // The agents reached over ACP: how each is installed, signed in to and started. All of
 // them are the user's own installations; Tinkr bundles none.
 
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Transport } from './connection'
@@ -34,6 +34,8 @@ export interface AcpAgent {
    * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
    */
   asksBeforeChanging: boolean
+  /** Write whatever has to be on disk before it's started. */
+  prepare?(env: Env): void
   /** The command that starts its ACP server, or null if it isn't installed. */
   command(env: Env): string[] | null
 }
@@ -49,6 +51,13 @@ function npmFile(env: Env, command: string, file: string): string | null {
   const path = env.platform === 'win32' ? join(dir, 'node_modules', file) : join(dir, '..', 'lib', 'node_modules', file)
   return env.exists(path) ? path : null
 }
+
+/**
+ * Antigravity only asks before writing in the project when its permission setting is
+ * "strict", and takes that from a settings file. So Tinkr gives it a folder of its own,
+ * leaving the user's `~/.gemini` alone. (The sign-in carries over; chats don't.)
+ */
+const geminiDir = (env: Env) => join(env.home, '.config', 'tinkr', 'agents', 'gemini')
 
 export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
   codex: {
@@ -97,12 +106,17 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     label: 'Gemini',
     install: 'irm https://antigravity.google/cli/install.ps1 | iex',
     signIn: 'agy acp --login',
-    // Google documents that it asks; not yet tried here.
-    asksBeforeChanging: false,
+    asksBeforeChanging: true,
+    prepare(env) {
+      const dir = join(geminiDir(env), 'antigravity-cli')
+      mkdirSync(dir, { recursive: true })
+      // Written every time, so a changed or looser file doesn't stay.
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ toolPermission: 'strict' }, null, 2) + '\n')
+    },
     command(env) {
       // Its installer doesn't always add the folder to PATH.
       const binary = env.which('agy') ?? (env.platform === 'win32' ? join(env.home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe') : join(env.home, '.local', 'bin', 'agy'))
-      return env.exists(binary) ? [binary, 'acp'] : null
+      return env.exists(binary) ? [binary, 'acp', '--gemini-dir', geminiDir(env)] : null
     },
   },
 }

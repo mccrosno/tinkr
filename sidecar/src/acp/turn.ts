@@ -28,12 +28,12 @@ export interface ConfigOption {
 
 /**
  * The agent's own mode closest to what the user picked, never a looser one. The names
- * are what Codex and OpenCode reported (SPEC.md "ACP probe"); null = leave it alone.
+ * are what Codex, OpenCode and Gemini reported (SPEC.md "ACP probe"); null = leave it alone.
  */
 export function modeValue(options: ConfigOption[], mode: ChatMode): { id: string; value: string } | null {
   const option = options.find((o) => o.category === 'mode')
   if (!option) return null
-  const wanted = { default: ['read-only', 'build'], plan: ['plan', 'read-only'], auto: ['agent', 'build'] }[mode]
+  const wanted = { default: ['read-only', 'build', 'default'], plan: ['plan', 'read-only'], auto: ['agent', 'auto', 'build'] }[mode]
   const value = wanted.find((w) => option.options?.some((o) => o.value === w))
   return value ? { id: option.id, value } : null
 }

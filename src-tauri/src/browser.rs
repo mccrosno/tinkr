@@ -19,7 +19,8 @@
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
-/// Where the view goes, in physical pixels from the top left of Tinkr's page.
+/// A rectangle in physical pixels: where the view goes (from the top left of Tinkr's
+/// page), or a hole in it (from the top left of the view).
 #[derive(Deserialize, Clone, Copy)]
 pub struct Bounds {
     x: i32,
@@ -178,6 +179,7 @@ mod supported {
 
     fn open(app: &AppHandle, url: &str, bounds: Bounds) -> Result<(), String> {
         if let Some(browser) = current() {
+            browser.view.set_bounds(rect(bounds)).map_err(text)?;
             return browser.view.load_url(url).map_err(text);
         }
         // Claim the slot, unless a creation is already under way.
@@ -288,13 +290,20 @@ mod supported {
         Ok(Browser { view, _context: context })
     }
 
-    /// Move the view and show or hide it. Nothing happens when it isn't open.
+    /// Move the view, cut `holes` out of it and show or hide it. Nothing happens when it
+    /// isn't open.
+    ///
+    /// The view is always drawn above Tinkr's own page. The holes are how a menu or a
+    /// dialog gets to be seen: where there's a hole, the view is neither drawn nor
+    /// clickable, so what Tinkr drew there shows through.
     #[tauri::command]
-    pub fn browser_place(bounds: Option<Bounds>, visible: bool) -> Result<(), String> {
+    pub fn browser_place(bounds: Bounds, holes: Vec<Bounds>, visible: bool) -> Result<(), String> {
         let Some(browser) = current() else { return Ok(()) };
-        if let Some(bounds) = bounds {
-            browser.view.set_bounds(rect(bounds)).map_err(text)?;
-        }
+        browser.view.set_bounds(rect(bounds)).map_err(text)?;
+        #[cfg(windows)]
+        super::windows_extras::clip(&browser.view, bounds, &holes).map_err(text)?;
+        // Elsewhere there's no clipping, so anything in the way hides the whole view.
+        let visible = visible && (cfg!(windows) || holes.is_empty());
         browser.view.set_visible(visible).map_err(text)
     }
 
@@ -384,7 +393,8 @@ mod supported {
         wait(receive, Duration::from_secs(10)).await
     }
 
-    /// A PNG of what the page shows, even while the view is covered.
+    /// A PNG of what the page shows, for Claude. It takes a second or two, and the view
+    /// has to be showing: a hidden one never answers.
     #[tauri::command]
     pub async fn browser_snapshot(app: AppHandle) -> Result<tauri::ipc::Response, String> {
         #[cfg(windows)]
@@ -428,6 +438,7 @@ mod windows_extras {
         HistoryChangedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, take_pwstr,
     };
     use windows::Win32::Foundation::E_OUTOFMEMORY;
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, RGN_DIFF, SetWindowRgn};
     use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use windows::Win32::UI::Shell::SHCreateMemStream;
@@ -435,7 +446,7 @@ mod windows_extras {
     use wry::WebViewExtWindows;
 
     use super::supported::{claims, emit};
-    use super::{BrowserEvent, Chord};
+    use super::{Bounds, BrowserEvent, Chord};
 
     /// DevTools events that carry console messages, uncaught errors and failed requests.
     const DEVTOOLS_EVENTS: [&str; 3] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"];
@@ -593,6 +604,32 @@ mod windows_extras {
         }
     }
 
+    /// Shape the view's window to its rectangle minus `holes`.
+    pub fn clip(view: &wry::WebView, bounds: Bounds, holes: &[Bounds]) -> Result<()> {
+        let window = view.hwnd();
+        // A "region" is Windows' name for a shape made of rectangles.
+        unsafe {
+            if holes.is_empty() {
+                SetWindowRgn(window, None, true);
+                return Ok(());
+            }
+            let shape = CreateRectRgn(0, 0, bounds.width as i32, bounds.height as i32);
+            for hole in holes {
+                let cut = CreateRectRgn(
+                    hole.x,
+                    hole.y,
+                    hole.x.saturating_add(hole.width as i32),
+                    hole.y.saturating_add(hole.height as i32),
+                );
+                CombineRgn(Some(shape), Some(shape), Some(cut), RGN_DIFF);
+                let _ = DeleteObject(cut.into());
+            }
+            // The window owns `shape` from here on, so it isn't deleted here.
+            SetWindowRgn(window, Some(shape), true);
+        }
+        Ok(())
+    }
+
     pub fn moved(view: &wry::WebView) {
         // A failure only means a menu may open in the wrong place.
         let _ = unsafe { view.controller().NotifyParentWindowPositionChanged() };
@@ -654,7 +691,7 @@ mod unsupported {
     }
 
     #[tauri::command]
-    pub fn browser_place(_bounds: Option<Bounds>, _visible: bool) -> Result<(), String> {
+    pub fn browser_place(_bounds: Bounds, _holes: Vec<Bounds>, _visible: bool) -> Result<(), String> {
         Ok(())
     }
 

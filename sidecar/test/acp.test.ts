@@ -6,7 +6,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ChatStore } from '../src/acp/chatStore'
-import { localModelIds, toModels, withLocalProvider } from '../src/acp/models'
+import { agentEnv, localModelIds, toModels, withLocalProvider } from '../src/acp/models'
 import { AcpRunner, listAgents } from '../src/acp/runner'
 import { startTinkrServer } from '../src/acp/tinkrServer'
 import { modeValue, startAcpTurn } from '../src/acp/turn'
@@ -260,6 +260,38 @@ describe("Tinkr's tool server", () => {
     } finally {
       server.stop()
     }
+  })
+})
+
+describe("what the user wrote for Claude stays with Claude", () => {
+  test('OpenCode and Grok are started with their Claude reading switched off', async () => {
+    const opencode = await agentEnv(ACP_AGENTS.opencode)
+    expect(opencode.OPENCODE_DISABLE_CLAUDE_CODE).toBe('1')
+    expect(opencode.OPENCODE_CONFIG_CONTENT).toContain('ask') // still asks
+    const grok = await agentEnv(ACP_AGENTS.grok)
+    for (const what of ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SESSIONS', 'SKILLS']) expect(grok[`GROK_CLAUDE_${what}_ENABLED`]).toBe('false')
+  })
+
+  test('the runner starts an agent with them', async () => {
+    const { transport } = asksPermission()
+    const env: Env = { platform: 'win32', home: '/home', which: () => '/bin/x', exists: () => true }
+    let started: Record<string, string> | undefined
+    let finished = () => {}
+    const done = new Promise<void>((resolve) => (finished = resolve))
+    const dir = await mkdtemp(join(tmpdir(), 'tinkr-store-'))
+    const runner = new AcpRunner(
+      (e) => {
+        if (e.type === 'permissionRequest') runner.respond(e.requestId, 'deny')
+        if (e.type === 'turnFinished') finished()
+      },
+      env,
+      (_command, _cwd, extra) => ((started = extra), transport),
+      new ChatStore(dir),
+    )
+    void runner.send({ turnId: 't1', agent: 'grok', sessionId: null, text: 'hi' })
+    await done
+    expect(started?.GROK_CLAUDE_AGENTS_ENABLED).toBe('false')
+    await rm(dir, { recursive: true, force: true })
   })
 })
 

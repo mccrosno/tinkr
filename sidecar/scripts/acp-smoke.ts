@@ -31,7 +31,7 @@ for (const agent of Object.values(ACP_AGENTS)) {
   let text = ''
   const turn = startAcpTurn(
     { turnId: 't', sessionId: null, cwd, model, mode: 'default', text: request, grokHooks: agent.grokHooks },
-    spawnAgent(command, cwd, process.env.NO_ASK_FIRST ? {} : agent.askFirst),
+    spawnAgent(command, cwd, { ...(process.env.NO_ASK_FIRST ? {} : agent.askFirst), ...agent.apart }),
     (e: SidecarEvent) => {
       seen[e.type] = (seen[e.type] ?? 0) + 1
       if (e.type === 'textDelta') text += e.text

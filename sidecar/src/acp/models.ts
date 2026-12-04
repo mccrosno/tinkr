@@ -52,7 +52,7 @@ export function withLocalProvider(env: Record<string, string>, server: string, i
 
 /** What an agent's process is started with: its own settings, plus a local server for OpenCode. */
 export async function agentEnv(agent: AcpAgent, localServer?: string): Promise<Record<string, string>> {
-  const env = agent.askFirst ?? {}
+  const env = { ...agent.askFirst, ...agent.apart }
   if (agent.id !== 'opencode' || !localServer) return env
   // A server that is off isn't an error here: only picking one of its models needs it.
   const ids = await localModelIds(localServer).catch(() => [])

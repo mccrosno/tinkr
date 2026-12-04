@@ -68,6 +68,7 @@ Their chats do less than Claude's:
 - **Manual mode only.** The agent asks before it changes files or runs commands, and may read without asking.
 - Their changes aren't shown as review diffs, and Tinkr's extra protections for sensitive files and plugin code don't apply.
 - No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they only have the help.
+- They don't get what you wrote for Claude (`~/.claude/CLAUDE.md`, skills): Tinkr switches that reading off in OpenCode and Grok. A project's `AGENTS.md` is the way to give them instructions.
 - Tinkr keeps its own copy of these chats in its config folder. Deleting one there may leave the agent's copy.
 
 OpenCode's free models may keep what you send and train on it ([OpenCode Zen](https://opencode.ai/docs/zen)).

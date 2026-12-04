@@ -30,6 +30,12 @@ export interface AcpAgent {
    */
   askFirst?: Record<string, string>
   /**
+   * Settings that stop it reading what the user wrote for Claude Code. OpenCode and Grok
+   * otherwise send `~/.claude/CLAUDE.md` and Claude's skills to their model, and Grok also
+   * looks through Claude's hooks, MCP servers and past chats (Cursor's too).
+   */
+  apart?: Record<string, string>
+  /**
    * Whether a refusal from Tinkr is known to hold: the agent asks over ACP before it
    * changes anything, and doesn't go on when told no. Tried with a file write (SPEC.md
    * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
@@ -81,6 +87,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     install: 'npm install -g @opencode/cli',
     signIn: 'opencode auth login',
     askFirst: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { '*': 'ask' } }) },
+    apart: { OPENCODE_DISABLE_CLAUDE_CODE: '1' },
     asksBeforeChanging: true,
     command(env) {
       const binary = npmFile(env, 'opencode', '@opencode/cli/bin/opencode.exe')
@@ -95,6 +102,9 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     // Grok resolves its own permission prompts without sending ACP's request. Tinkr
     // holds its tool calls with hooks instead (`grokHooks` in turn.ts).
     grokHooks: true,
+    apart: Object.fromEntries(
+      ['CLAUDE', 'CURSOR'].flatMap((tool) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SESSIONS', 'SKILLS'].map((what) => [`GROK_${tool}_${what}_ENABLED`, 'false'])),
+    ),
     asksBeforeChanging: true,
     command(env) {
       const exe = env.platform === 'win32' ? 'grok.exe' : 'grok'

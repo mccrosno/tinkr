@@ -104,7 +104,8 @@ export class AcpRunner {
       const record = this.recorder(id, folder ?? null, text)
       const turn = startAcpTurn(
         // Manual, whatever the app says: the other modes haven't been checked for these agents.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].map((c) => c.name) },
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+          prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
           const saved = record(e)

@@ -23,6 +23,8 @@ export interface AcpTurnInput {
   mcpServers?: object[]
   /** The agent's own slash commands that may reach it as commands. */
   commands?: readonly string[]
+  /** Listed commands that are sent as an ordinary request instead, by name. */
+  prompts?: Readonly<Record<string, string>>
   /** Hold each tool call with Grok's app-registered hooks, since it sends no permission request. */
   grokHooks?: boolean
 }
@@ -66,7 +68,11 @@ const CANCEL_GRACE_MS = 5_000
  * A message as it's sent. A listed command goes as typed; any other text starting with
  * "/" gets a line ahead of it, so the agent can't take it for one of its commands.
  */
-export function promptText(text: string, commands: readonly string[], instructions?: string): string {
+export function promptText(typed: string, commands: readonly string[], instructions?: string, prompts: Readonly<Record<string, string>> = {}): string {
+  // A command that stands for a request becomes that request, with anything typed after it.
+  const asked = /^\s*\/([\w-]+)(?=\s|$)([^]*)$/.exec(typed)
+  const standIn = asked && Object.hasOwn(prompts, asked[1]!) ? prompts[asked[1]!] : undefined
+  const text = standIn ? `${standIn} ${asked![2]!.trim()}`.trim() : typed
   const command = /^\s*\/([A-Za-z][\w.:$-]*)(?=\s|$)/.exec(text)?.[1]
   if (command && commands.includes(command)) return text.trimStart()
   if (instructions) return `${instructions}\n\n${text}`
@@ -197,7 +203,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const using = input.model && input.model !== 'default' ? input.model : (model?.currentValue ?? 'default')
     emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.mode ?? 'default' })
     live = true
-    const text = promptText(input.text, input.commands ?? [], input.sessionId === null ? input.instructions : undefined)
+    const text = promptText(input.text, input.commands ?? [], input.sessionId === null ? input.instructions : undefined, input.prompts)
     if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
     return connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
   }

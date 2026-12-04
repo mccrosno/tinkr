@@ -139,6 +139,14 @@ describe('slash commands reaching an agent', () => {
     }
   })
 
+  test("a command that stands for a request is sent as the request", () => {
+    const prompts = { review: 'Review the changes.' }
+    expect(promptText('/review', [], undefined, prompts)).toBe('Review the changes.')
+    expect(promptText('/review only sum.js', [], 'Instructions.', prompts)).toBe(['Instructions.', '', 'Review the changes. only sum.js'].join(String.fromCharCode(10)))
+    expect(promptText('/reviews', [], undefined, prompts)).toContain('not a command')
+    expect(promptText('/constructor', [], undefined, prompts)).toContain('not a command')
+  })
+
   test('a command with no answer says so', async () => {
     let reply = ''
     const transport = server({ 'session/new': { sessionId: 's' } }, [])

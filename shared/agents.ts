@@ -38,8 +38,25 @@ export const agentFeatures = (id: AgentId): AgentFeatures => (id === 'claude' ? 
  * sent as ordinary text (`sidecar/src/acp/turn.ts`): some of their commands switch off
  * asking, change accounts or add tools, so only ones that do none of that are listed.
  */
-export const AGENT_COMMANDS: Record<Exclude<AgentId, 'claude'>, { name: string; description: string }[]> = {
-  codex: [{ name: 'compact', description: 'Summarize the chat so far to free up room' }],
+export interface AgentCommand {
+  name: string
+  description: string
+  /**
+   * Sent instead of the command, as an ordinary request. Codex's own /review runs under a
+   * "never ask" policy, so in Tinkr's read-only mode it can't run Git at all.
+   */
+  asPrompt?: string
+}
+
+export const AGENT_COMMANDS: Record<Exclude<AgentId, 'claude'>, AgentCommand[]> = {
+  codex: [
+    { name: 'compact', description: 'Summarize the chat so far to free up room' },
+    {
+      name: 'review',
+      description: 'Review the uncommitted changes',
+      asPrompt: 'Review the uncommitted changes in this project, including untracked files. Report bugs and risks, most serious first, with file and line. Change nothing.',
+    },
+  ],
   gemini: [{ name: 'compact', description: 'Summarize the chat so far to free up room' }],
   grok: [
     { name: 'compact', description: 'Summarize the chat so far to free up room' },

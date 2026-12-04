@@ -609,6 +609,22 @@ false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`,
 15000), and it rejects until Claude Code is ready, so catch errors and try again later.
 Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 
+## The Browser panel
+
+`api.browser` (`"permissions": ["browser"]`, `"minTinkr": "1.2.0"`) sends Tinkr's built-in
+browser places. It can't read what a page holds.
+
+```js
+// `browser` is missing on an older Tinkr; `supported()` is false on Linux.
+if (api.browser?.supported()) {
+  await api.browser.open('http://localhost:3000') // http and https only
+  api.browser.onDidChange(({ url, title, loading }) => { /* update your button */ })
+}
+```
+
+Also `back()`, `forward()`, `reload()` and `state()`. A web page is drawn above Tinkr, so
+overlays don't show over it.
+
 ## Reacting to what's happening
 
 `api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |

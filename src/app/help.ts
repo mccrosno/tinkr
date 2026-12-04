@@ -82,6 +82,7 @@ const ARTICLES: Record<string, Article> = {
       '- Web links in chats and the terminal open there; Ctrl or middle click on a chat link uses the system browser. Settings, Browser changes this and the search engine, and clears cookies and sign-ins.',
       '- "Console" shows the page\'s errors and failed requests. It is on for pages on this computer; for other sites there is a switch.',
       '- The "…" menu has Developer tools, Open in system browser and Clear browsing data.',
+      '- Agents can open a page there, read its text and console, and take a picture of it (never click or type). Tinkr asks you before each, in every mode; "Allow for this chat" covers one site. Another agent may ask its own question first.',
       '- Downloads are not saved, and pages are refused the camera, microphone, location and notifications.',
       '- Windows is supported. macOS is untested; Linux has no Browser panel.',
     ],

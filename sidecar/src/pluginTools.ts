@@ -18,7 +18,7 @@ import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture,
 /** The MCP server's name; Claude Code calls its tools "mcp__tinkr__<tool>". */
 const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
-const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show', 'list_plugin_tools'] as const
+const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'show', 'list_plugin_tools', 'tinkr_help'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
 const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer'] as const
 /** Runs a plugin's own code, so it has a permission check of its own (see agent.ts). */
@@ -83,6 +83,10 @@ export interface Approvals {
 }
 
 const DESCRIPTIONS: Record<ToolName, string> = {
+  tinkr_help:
+    'How to use Tinkr, the app you are running in: the agent status dot and restarting, signing in, chats, review, ' +
+    'panels, files, settings and plugins. Call it whenever the user asks how to do something in Tinkr or what ' +
+    'something on screen is, instead of guessing. Without `topic` it lists the topics.',
   list_plugin_tools:
     "List the tools that the user's Tinkr plugins offer you right now, with their inputs. They are not in your own tool " +
     'list, and they come and go as plugins load, so look here when the user names a plugin or asks for something you ' +
@@ -177,6 +181,13 @@ export function pluginTools(ask: AskApp, env: ShowEnv = { roots: {}, show: () =>
   // Always listed, rather than found through tool search: they're part of Tinkr.
   const listed = { alwaysLoad: true }
   return [
+    tool(
+      'tinkr_help',
+      DESCRIPTIONS.tinkr_help,
+      { topic: z.string().optional().describe('A topic name; leave out to list them') },
+      ({ topic }) => answer({ action: 'help', topic }),
+      { ...listed, annotations: { readOnlyHint: true } },
+    ),
     tool('reload_plugin', DESCRIPTIONS.reload_plugin, { name: nameArg }, ({ name }) => answer({ action: 'reload', name }), listed),
     tool('plugin_status', DESCRIPTIONS.plugin_status, { name: nameArg }, ({ name }) => answer({ action: 'status', name }), listed),
     tool(
@@ -393,7 +404,8 @@ export function pluginToolServer(ask: AskApp, env?: ShowEnv, approvals?: Approva
 
 /** Added to the system prompt when there's a plugins folder. */
 export function pluginPrompt(pluginsDir: string) {
-  return `- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
+  return `- When the user asks how to do something in Tinkr, or what something in its window is, call tinkr_help rather than guessing.
+- Tinkr is extended with plugins (panels, commands, buttons, layouts, themes, restyling any part of the window, and drawing or animating over it), each a folder in ${pluginsDir}. When the user asks to add to or change Tinkr itself, write a plugin there: first read CLAUDE.md in that folder (the tinkr-plugin skill and tinkr-api.d.ts have the details), and after writing or changing one, call reload_plugin and fix what it reports. The inspect_ui tool shows what's on screen (without its text): use it to find what to style and to check the result.
 - To see what Tinkr or a plugin looks like, call screenshot instead of guessing from positions (the user is asked first; with save_to it saves the picture in the project, for a plugin's README), or record to capture a few seconds of something that moves. To show the user a picture file, play them a sound file or show a small HTML page in the chat, call show.
 - To change the theme, one of Tinkr's or a plugin's settings, or whether a plugin is on, use list_settings and list_plugins to look, then change_setting and set_plugin_enabled. Don't edit Tinkr's settings.json.
 - To open, close, hide, resize or move Tinkr's panels, or switch layouts, use list_panels and then change_layout.

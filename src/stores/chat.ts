@@ -166,6 +166,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__inspect_ui: 'Looking at the window',
   mcp__tinkr__list_plugins: 'Looking at the plugins',
   mcp__tinkr__list_settings: 'Looking at the settings',
+  mcp__tinkr__tinkr_help: 'Looking up Tinkr help',
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',

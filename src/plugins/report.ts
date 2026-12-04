@@ -5,6 +5,7 @@
 
 import { takeRecording, type RecordOptions } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
+import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
 import { movePointer } from '../app/pointerTool'
@@ -164,6 +165,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return screenshotReport(ask.panel)
     case 'record':
       return recordReport(ask)
+    case 'help':
+      return tinkrHelp(ask.topic)
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':

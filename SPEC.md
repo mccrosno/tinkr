@@ -40,7 +40,20 @@ Rust core modules (keep to these):
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). Claude is the only implementation in v1.
 - Auth: Tinkr has NO login UI. The sidecar uses whatever Claude Code is already signed in with (subscription) or `ANTHROPIC_API_KEY` if set. Tinkr only shows which is active. Anthropic disallows third-party claude.ai login flows unless approved, so verify this approach first.
-- Later: Agent Client Protocol (ACP) adapter for other agents.
+- Several agents: see "Several agents" below, which replaces the rules above where they differ once each part is built.
+
+## Several agents (decided 2026-12-04, being built)
+A set list: **Claude, Codex, Grok and OpenCode**. Plugins can't add agents.
+
+- **Shared interface.** Each agent implements `AgentProvider` and declares what it supports (modes, steering, forking, usage limits and so on); the UI hides what an agent doesn't have.
+- **Connection.** Claude stays on the Agent SDK with its hooks. The others speak the Agent Client Protocol: one shared ACP client in the sidecar, with a small file per agent. Tinkr uses the user's installed CLIs and bundles none.
+- **Choosing.** Settings has a default agent, and a new chat has a picker. The agent is fixed once a chat has its first message, since another wouldn't have the conversation.
+- **Every agent knows Tinkr.** The same system prompt text and Tinkr's own tools (`tinkr_help` among them), offered to ACP agents as an MCP server. How the prompt is delivered may differ by agent.
+- **Safety.** What Tinkr can enforce (refusals, asking, review of edits) is checked for each agent and the UI says what isn't. Nothing is promised for an agent until it has been tried with it.
+- **Accounts** (replaces "no login UI"). Settings has an Account page: who is signed in, sign in again, switch account and log out. Tinkr only runs the agent's own CLI commands (`claude auth login`, `logout`, `status`) and never sees a password or token. It builds no OAuth flow of its own. Logging out signs out every use of that CLI on the computer, so it's confirmed first.
+
+### `tinkr_help` (built, protocol 19)
+A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.
 
 ## Review model (Antigravity-inspired)
 - Each agent turn gets a baseline snapshot (SDK file checkpointing if available, otherwise git-based).

@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 18
+export const PROTOCOL_VERSION = 19
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -350,6 +350,8 @@ export type PluginAsk =
   | { action: 'status'; name: string }
   | { action: 'inspect'; name?: string; part?: string; panel?: string }
   | { action: 'listPlugins' }
+  /** How to use Tinkr: one help topic, or without one the list of them. */
+  | { action: 'help'; topic?: string }
   /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
   | { action: 'screenshot'; panel?: string }
   /**

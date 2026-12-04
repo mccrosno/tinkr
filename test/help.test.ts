@@ -1,0 +1,29 @@
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { createPinia, setActivePinia } from 'pinia'
+import { HELP_TOPICS, tinkrHelp } from '../src/app/help'
+
+beforeEach(() => setActivePinia(createPinia()))
+
+describe('tinkr_help', () => {
+  test('lists the topics when none is given', () => {
+    const { text, isError } = tinkrHelp()
+    expect(isError).toBe(false)
+    for (const topic of HELP_TOPICS) expect(text).toContain(`- ${topic}: `)
+  })
+
+  test('says how to restart the agent', () => {
+    expect(tinkrHelp('agent').text).toContain('Restart agent')
+  })
+
+  test('every topic has an article', () => {
+    for (const topic of HELP_TOPICS) expect(tinkrHelp(topic).isError).toBe(false)
+  })
+
+  test('an unknown topic is an error that lists the real ones', () => {
+    for (const topic of ['nope', 'constructor']) {
+      const { text, isError } = tinkrHelp(topic)
+      expect(isError).toBe(true)
+      expect(text).toContain('- agent: ')
+    }
+  })
+})

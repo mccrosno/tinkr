@@ -8,7 +8,9 @@ import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../c
 import { groupModels, modelLabel, turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
+import { useAccount } from '../stores/account'
 import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
+import { usePlugins } from '../stores/plugins'
 import { useKeybindings } from '../stores/keybindings'
 import { useSlash } from '../stores/slash'
 import { useWorkspace } from '../stores/workspace'
@@ -33,6 +35,11 @@ import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 
 const chat = useChat()
+/** Opens the Account page and starts the sign-in there. */
+function signInAgain() {
+  void usePlugins().executeCommand('view.account')
+  void useAccount().signInAgain()
+}
 const slash = useSlash()
 const ws = useWorkspace()
 const keys = useKeybindings()
@@ -397,7 +404,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <MessageBody v-if="m.text" :text="m.text" :streaming="false" />
             <div v-else-if="m.pending" class="meta">Thinking…</div>
           </div>
-          <div v-else class="error-box">{{ m.text }}</div>
+          <div v-else class="error-box">
+            {{ m.text }}
+            <div v-if="m.signIn"><button type="button" class="tk-button" data-testid="sign-in-again" @click="signInAgain">Sign in again…</button></div>
+          </div>
           </article>
           </template>
         </template>

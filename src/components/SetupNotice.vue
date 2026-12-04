@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // Explains what's needed before chatting: install/update Claude Code, sign in, or restart
-// the agent. Tinkr never logs in itself; it reuses the Claude Code login.
+// the agent. Tinkr has no sign-in of its own; it uses Claude Code's.
 import { computed } from 'vue'
 import { useChat } from '../stores/chat'
+import { usePlugins } from '../stores/plugins'
 
 const chat = useChat()
+const plugins = usePlugins()
 const isWindows = navigator.userAgent.includes('Windows')
 const installCmd = isWindows ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'
 
@@ -59,8 +61,11 @@ function copy(text: string) {
 
     <template v-else-if="view === 'signedOut'">
       <h2>Sign in to Claude Code</h2>
-      <p>In a terminal, run <code>claude</code> and type <code>/login</code>. Tinkr will use the same login.</p>
-      <div class="actions"><button class="tk-button primary" @click="chat.recheck()">I've signed in</button></div>
+      <p>Tinkr uses Claude Code's login. Sign in from the Account page, or run <code>claude</code> in a terminal and type <code>/login</code>.</p>
+      <div class="actions">
+        <button class="tk-button" @click="chat.recheck()">I've signed in</button>
+        <button class="tk-button primary" @click="plugins.executeCommand('view.account')">Sign in…</button>
+      </div>
     </template>
   </section>
 </template>
@@ -73,5 +78,5 @@ p { margin: 8px 0; color: var(--tk-text-muted); }
 .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
 pre { white-space: pre-wrap; background: var(--tk-code-bg); padding: 8px; border-radius: var(--tk-radius-sm); }
 details { color: var(--tk-text-muted); font-size: 13px; }
-.actions { margin-top: 12px; display: flex; justify-content: flex-end; }
+.actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 </style>

@@ -62,6 +62,12 @@ A set list: **Claude, Codex, Grok and OpenCode**. Plugins can't add agents.
 
 Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100): all installed and report a version. No ACP session has been tried.
 
+### Account page (built, protocol 20)
+Settings, Account, also reached from the agent status dot, the signed-out notice and a "Sign in again" button under a turn the API refused (`authentication_failed`, sent as `turnFinished.signInNeeded`). The sidecar runs `claude auth status`, `login` and `logout`; the page shows the sign-in link and takes a pasted code. Changes wait until no turn is running, and the agent is restarted after one. Unit tests with a pretend CLI pass; **no real sign-in or logout has been run through it**, and how `claude auth login` behaves without a terminal is untested.
+
+### Local models (planned)
+A "Local model" setup run through OpenCode, which can talk to an OpenAI-compatible server such as Ollama or LM Studio: where the server is, and its models in the picker. After OpenCode.
+
 ### `tinkr_help` (built, protocol 19)
 A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.
 

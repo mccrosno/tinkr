@@ -3,6 +3,7 @@
 
 import { homedir } from 'node:os'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
+import { Login, logOut, readDetails } from './account'
 import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
@@ -33,6 +34,8 @@ function status() {
 
 /** Background runs going now, to stop them by request id. */
 const runs = new Map<string, AbortController>()
+
+const login = new Login()
 
 async function handle(line: string) {
   const req = parseLine<SidecarRequest>(line)
@@ -104,6 +107,26 @@ async function handle(line: string) {
         const text = await askSideQuestion(usableCli(), req)
         emit({ type: 'sideAnswer', requestId: req.requestId, text })
       })
+    case 'account':
+      return answer(req.requestId, async () => {
+        if (cli.state !== 'ok') await status()
+        emit({ type: 'account', requestId: req.requestId, details: await readDetails(usableCli()) })
+      })
+    case 'login':
+      return answer(req.requestId, async () => {
+        if (cli.state !== 'ok') await status()
+        await login.start(req.requestId, usableCli(), req.email, (url) => emit({ type: 'loginUrl', requestId: req.requestId, url }))
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
+    case 'loginCode':
+      return login.code(req.loginId, req.code)
+    case 'cancelLogin':
+      return login.cancel(req.loginId)
+    case 'logout':
+      return answer(req.requestId, async () => {
+        await logOut(usableCli())
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
     case 'backgroundRun': {
       // Registered before the first await, so a cancel that follows at once is heard.
       const abort = new AbortController()
@@ -163,6 +186,7 @@ process.stdin.on('data', (chunk: string) => {
 // stdin closing means the app is gone: finish what's running, then exit.
 process.stdin.on('end', async () => {
   for (const abort of runs.values()) abort.abort()
+  login.cancel()
   await Promise.allSettled([...inFlight])
   process.exit(0)
 })

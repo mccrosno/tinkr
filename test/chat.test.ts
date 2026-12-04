@@ -96,6 +96,13 @@ class FakeProvider implements AgentProvider {
   async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: { mediaType: string; data: string } }) {
     this.pluginAnswers.push([requestId, report])
   }
+  async getAccount() {
+    return { loggedIn: true, apiKeyInEnv: false }
+  }
+  signIn() {
+    return { done: Promise.resolve(), sendCode: () => {}, cancel: () => {} }
+  }
+  async logOut() {}
   async restart() {}
   stopped: [string, string][] = []
   async stopTask(turnId: string, taskId: string) {

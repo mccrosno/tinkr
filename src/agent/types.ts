@@ -2,7 +2,7 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  AccountDetails, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
@@ -10,7 +10,7 @@ import type {
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
 export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
 
-export type { BackgroundOutcome,
+export type { BackgroundOutcome, AccountDetails,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch,
@@ -67,8 +67,16 @@ export type AgentEvent =
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
-  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; contextPercent?: number | null }
+  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null }
   | { type: 'log'; message: string }
+
+/** A sign-in in progress. `done` rejects if it fails or is cancelled. */
+export interface SignIn {
+  done: Promise<void>
+  /** Hand over the code the browser showed. */
+  sendCode(code: string): void
+  cancel(): void
+}
 
 export interface AgentProvider {
   readonly id: string
@@ -112,6 +120,11 @@ export interface AgentProvider {
   runBackground(run: BackgroundRun): { done: Promise<BackgroundOutcome>; cancel(): void }
   /** Read (null = no such file) or, with `content`, write a file for a background task. */
   backgroundFile(access: BackgroundFileAccess): Promise<string | null>
+  /** Who is signed in. */
+  getAccount(): Promise<AccountDetails>
+  /** The agent's own browser sign-in. `onUrl` gets the link in case no browser opened. */
+  signIn(email: string | undefined, onUrl: (url: string) => void): SignIn
+  logOut(): Promise<void>
   /** Restart the agent process (e.g. after installing or signing in to the CLI). */
   restart(): Promise<void>
 }

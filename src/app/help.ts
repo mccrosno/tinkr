@@ -26,8 +26,9 @@ const ARTICLES: Record<string, Article> = {
     title: 'Signing in, and which account is used',
     body: () => [
       '- Tinkr uses the Claude Code installation and login on this computer, or ANTHROPIC_API_KEY if that is set. The agent status dot shows which.',
-      '- To sign in: open a terminal, run `claude`, then type `/login`. Then press "I\'ve signed in" in the chat, or restart the agent from the status dot.',
-      '- Signing out or switching account is done in Claude Code (`/logout`, then `/login`).',
+      '- Settings, Account (also "Account…" in the agent status dot\'s menu) shows who is signed in, and has "Sign in again", "Switch account" and "Log out".',
+      '- Signing in opens the browser. If it shows a code, paste it into the Account page.',
+      '- Logging out or switching affects every use of Claude Code on this computer, not only Tinkr.',
     ],
   },
   chats: {

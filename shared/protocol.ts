@@ -5,7 +5,7 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 19
+export const PROTOCOL_VERSION = 20
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -100,6 +100,19 @@ export type SidecarRequest =
    * to the chat and doesn't wait for a running turn. Answered with `sideAnswer`.
    */
   | { type: 'sideQuestion'; requestId: string; text: string; sessionId: string | null; cwd?: string; model?: string }
+  // The Account page, all done with Claude Code's own `claude auth` commands.
+  /** Who is signed in. Answered with `account`. */
+  | { type: 'account'; requestId: string }
+  /**
+   * Run `claude auth login`, which opens the browser. A `loginUrl` event gives the link
+   * meanwhile; `requestDone` follows once signed in (or with `error`).
+   */
+  | { type: 'login'; requestId: string; email?: string }
+  /** The code the browser showed, for the sign-in `loginId` (a `login`'s requestId). */
+  | { type: 'loginCode'; loginId: string; code: string }
+  | { type: 'cancelLogin'; loginId: string }
+  /** Run `claude auth logout`. Answered with `requestDone`. */
+  | { type: 'logout'; requestId: string }
   | BackgroundRunRequest
   | BackgroundFileRequest
   /** Stop a background run. It still answers, with `cancelled`. */
@@ -282,6 +295,18 @@ export type AuthStatus =
   | { state: 'apiKey'; source: string }
   | { state: 'signedOut' }
   | { state: 'unknown'; detail: string }
+
+/** What `claude auth status` says. */
+export interface AccountDetails {
+  loggedIn: boolean
+  email?: string
+  organization?: string
+  plan?: string
+  /** ISO time the stored login stops working. */
+  expiresAt?: string
+  /** ANTHROPIC_API_KEY is set, which Claude Code uses instead of the stored login. */
+  apiKeyInEnv: boolean
+}
 
 export type TurnOutcome = 'success' | 'aborted' | 'error'
 
@@ -544,6 +569,8 @@ export type SidecarEvent =
       /** Estimated API cost. Subscriptions report it too, but aren't charged it. */
       costUsd?: number
       message?: string
+      /** It failed because the login no longer works: offer to sign in again. */
+      signInNeeded?: boolean
       /**
        * How full the chat's context window is now, 0 to 100. Null: not known any more (the
        * chat was compacted). Left out: this turn said nothing about it.
@@ -560,6 +587,9 @@ export type SidecarEvent =
   | { type: 'backgroundResult'; requestId: string; outcome: BackgroundOutcome }
   /** `content` is null for a missing file, and after a write. Failures are a `requestDone`. */
   | { type: 'backgroundFileResult'; requestId: string; content: string | null }
+  | { type: 'account'; requestId: string; details: AccountDetails }
+  /** Where to sign in, if no browser opened. Not the end of the `login`. */
+  | { type: 'loginUrl'; requestId: string; url: string }
   /** A history request finished; `error` is set if it failed. */
   | { type: 'requestDone'; requestId: string; error?: string }
   /** A problem not tied to a turn, e.g. a malformed request. */

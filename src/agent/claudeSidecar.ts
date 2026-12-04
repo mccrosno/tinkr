@@ -7,8 +7,8 @@ import { parseLine, type Attachment, type BranchKind, type ChatBranch, type Chat
 import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -53,6 +53,8 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'sideAnswer':
     case 'backgroundResult':
     case 'backgroundFileResult':
+    case 'account':
+    case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
 }
@@ -65,6 +67,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
   private nextRequest = 0
   /** History requests waiting for their answer, by request id. */
   private waiting = new Map<string, { resolve: (r: Reply) => void; reject: (e: Error) => void }>()
+  /** Who to give a sign-in's link to, by request id. */
+  private loginUrls = new Map<string, (url: string) => void>()
   /** Current sidecar pid, so exits of processes we already replaced are ignored. */
   private pid: number | null = null
 
@@ -84,6 +88,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async connect() {
     await listen<string>('sidecar://line', ({ payload }) => {
       const e = parseLine<SidecarEvent>(payload)
+      if (e?.type === 'loginUrl') return this.loginUrls.get(e.requestId)?.(e.url)
       if (e && REPLY_TYPES.has(e.type)) return this.settle(e as Reply)
       const mapped = e ? toAgentEvent(e) : { type: 'log' as const, message: `unreadable sidecar line: ${payload}` }
       if (mapped) this.dispatch(mapped)
@@ -228,6 +233,31 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }) {
     return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}) })
+  }
+
+  async getAccount() {
+    const r = await this.ask({ type: 'account' })
+    if (r.type !== 'account') throw new Error('the agent sent no account')
+    return r.details
+  }
+
+  signIn(email: string | undefined, onUrl: (url: string) => void) {
+    const requestId = this.newRequestId()
+    this.loginUrls.set(requestId, onUrl)
+    const done = this.ask({ type: 'login', email }, requestId)
+      .then(() => {})
+      .finally(() => this.loginUrls.delete(requestId))
+    // If these can't be sent, the sign-in's own answer says why.
+    const tell = (req: SidecarRequest) => void this.request(req).catch(() => {})
+    return {
+      done,
+      sendCode: (code: string) => tell({ type: 'loginCode', loginId: requestId, code }),
+      cancel: () => tell({ type: 'cancelLogin', loginId: requestId }),
+    }
+  }
+
+  async logOut() {
+    await this.ask({ type: 'logout' })
   }
 
   async restart() {

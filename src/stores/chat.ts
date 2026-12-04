@@ -76,6 +76,8 @@ export interface ChatMessage {
   text: string
   /** artifact: a picture or page Claude showed (a screenshot, an image file, an HTML preview). */
   artifact?: Artifact
+  /** error: the login stopped working, so offer to sign in again. */
+  signIn?: boolean
   /** local: the slash command this is the output of (shown above it). `pending`: still being worked out. */
   command?: string
   pending?: boolean
@@ -734,7 +736,7 @@ export const useChat = defineStore('chat', () => {
         const target = lastText && conv.messages[conv.messages.length - 1] === lastText ? lastText : push(conv, { role: 'assistant', text: '', turnId: e.turnId })
         target.done = { outcome: e.outcome, durationMs: e.durationMs, costUsd: e.costUsd, model: turnModels.get(e.turnId) }
         turnModels.delete(e.turnId)
-        if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId })
+        if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId, ...(e.signInNeeded ? { signIn: true } : {}) })
         addLog(`turn ${e.turnId} ${e.outcome} in ${e.durationMs} ms`)
         if (conv !== current.value && e.outcome !== 'aborted') {
           conv.unseen = true
@@ -1365,7 +1367,13 @@ export const useChat = defineStore('chat', () => {
     await provider.value?.refreshStatus()
   }
 
+  /** The agent, for the account page. */
+  const agentProvider = () => provider.value
+  /** Some chat, on screen or not, has a turn running. */
+  const anyRunning = computed(() => [current.value, ...parked.value].some((c) => c.activeTurnId !== null))
+
   return {
+    agentProvider, anyRunning,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,

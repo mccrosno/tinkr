@@ -302,6 +302,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
+            label="Show Claude's questions one at a time"
+            description="When Claude asks several questions, shows them a page each, with Back and Next. Off lists them all on one card."
+            :changed="!prefs.pagedQuestions.isDefault()"
+            @reset="prefs.pagedQuestions.reset()"
+          >
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="paged-questions" :checked="prefs.pagedQuestions.get()" @change="prefs.pagedQuestions.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
             label="Show what Claude is doing, step by step"
             description="Names the file or command in progress, shows the end of Claude's thinking and what sub-agents are up to, and folds runs of tool calls into one line. Off keeps the short 'Thinking…' line and a plain list of tool calls."
             :changed="!prefs.progressDetail.isDefault()"

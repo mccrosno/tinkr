@@ -28,6 +28,9 @@ export function typeOther(q: Question, c: Choice, other: string): Choice {
   return { picked: useOther && !q.multiSelect ? [] : c.picked, other, useOther }
 }
 
+/** Does this one question have an answer yet? */
+export const isAnswered = (q: Question, c: Choice) => toAnswers([q], [c]) !== null
+
 /** The answers to send, or null while a question is still unanswered. */
 export function toAnswers(questions: Question[], choices: Choice[]): Answers | null {
   const answers: Answers = {}

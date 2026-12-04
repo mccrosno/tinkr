@@ -368,6 +368,12 @@ export const useChat = defineStore('chat', () => {
       addLog(`couldn't list ${AGENT_LABELS[id]}'s models: ${errorText(e)}`)
     }
   }
+  /** After a change of account, which may be offered other models. */
+  function forgetModels(id: AgentId) {
+    askedModels.delete(id)
+    const { [id]: _old, ...rest } = agentModels.value
+    agentModels.value = rest
+  }
   /** The picked model (see `pickedModel` for a pick that isn't in the list). */
   const modelOption = computed(() => pickedModel(chatModels.value, model.value))
   const effortLevels = computed(() => modelOption.value?.efforts ?? [])
@@ -1485,7 +1491,7 @@ export const useChat = defineStore('chat', () => {
 
   return {
     agentProvider, anyRunning,
-    agentId, agentLabel, features, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
+    agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,

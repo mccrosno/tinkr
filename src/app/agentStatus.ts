@@ -3,6 +3,7 @@
 // another agent, whether it's installed. Shown by the agent status dot.
 
 import { computed, watch } from 'vue'
+import { useAgentAccounts } from '../stores/agentAccounts'
 import { useChat } from '../stores/chat'
 
 export type AgentTone = 'ok' | 'pending' | 'warn' | 'bad'
@@ -15,6 +16,14 @@ export function useAgentStatus() {
   watch(
     () => other.value && chat.connection === 'connected' && !chat.agents,
     (needed) => needed && void chat.loadAgents(),
+    { immediate: true },
+  )
+
+  const accounts = useAgentAccounts()
+  const account = computed(() => accounts.states[chat.agentId]?.account)
+  watch(
+    () => (other.value && info.value?.installed ? chat.agentId : null),
+    (id) => id && void accounts.load(id),
     { immediate: true },
   )
 
@@ -31,8 +40,12 @@ export function useAgentStatus() {
   })
 
   const auth = computed(() => {
-    // Tinkr can't tell who another agent is signed in as, so it says nothing about it.
-    if (other.value) return ''
+    // Never Claude's login in another agent's chat. Nothing is said until it's known.
+    if (other.value) {
+      const a = account.value
+      if (!a || a.loggedIn === null) return ''
+      return a.loggedIn ? (a.plan ?? 'Signed in') : 'Not signed in'
+    }
     const a = chat.auth
     // Login only means something once a working CLI was found.
     if (!a || chat.cli?.state !== 'ok') return ''
@@ -49,7 +62,7 @@ export function useAgentStatus() {
   })
 
   const tone = computed<AgentTone>(() => {
-    if (other.value && chat.connection === 'connected') return !info.value ? 'pending' : info.value.installed ? 'ok' : 'bad'
+    if (other.value && chat.connection === 'connected') return !info.value ? 'pending' : !info.value.installed ? 'bad' : account.value?.loggedIn === false ? 'warn' : 'ok'
     if (chat.connection === 'disconnected' || chat.cli?.state === 'error' || chat.cli?.state === 'missing') return 'bad'
     if (chat.connection === 'connecting' || !chat.cli || !chat.auth) return 'pending'
     if (chat.cli.state !== 'ok' || chat.auth.state === 'signedOut' || chat.auth.state === 'unknown') return 'warn'

@@ -6,6 +6,7 @@
 //      as typed (Claude Code expands a skill itself).
 // Nothing here talks to Claude except by sending the text of a Claude Code command.
 
+import { AGENT_COMMANDS } from '@shared/agents'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 import type { SlashCommandInfo } from '../agent/types'
@@ -69,8 +70,11 @@ export const useSlash = defineStore('slash', () => {
     claude.value = visibleClaudeCommands(list)
   }
 
-  /** Claude Code's commands mean nothing in another agent's chat. */
-  const offered = () => (useChat().agentId === 'claude' ? claude.value : [])
+  /** The chat's agent's own commands: Claude Code's, or the listed ones of another agent. */
+  const offered = (): SlashCommandInfo[] => {
+    const id = useChat().agentId
+    return id === 'claude' ? claude.value : AGENT_COMMANDS[id].map((c) => ({ ...c, argumentHint: '', aliases: [] }))
+  }
 
   /** Every command, for the list. Earlier sources hide later ones with the same name. */
   const entries = computed<SlashEntry[]>(() => {
@@ -86,7 +90,8 @@ export const useSlash = defineStore('slash', () => {
     for (const p of usePlugins().panels.values()) {
       if (isCommandName(p.id)) add({ name: p.id, description: `Open the ${p.title} panel`, argumentHint: '', aliases: [], source: 'panel' })
     }
-    for (const c of offered()) add({ name: c.name, description: c.description, argumentHint: c.argumentHint, aliases: c.aliases, source: 'claude' })
+    const source = useChat().agentId === 'claude' ? 'claude' : 'agent'
+    for (const c of offered()) add({ name: c.name, description: c.description, argumentHint: c.argumentHint, aliases: c.aliases, source })
     return out
   })
 

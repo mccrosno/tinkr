@@ -21,6 +21,8 @@ export interface AcpTurnInput {
   mode?: ChatMode
   /** Tool servers for the session (tinkrServer.ts). */
   mcpServers?: object[]
+  /** The agent's own slash commands that may reach it as commands. */
+  commands?: readonly string[]
   /** Hold each tool call with Grok's app-registered hooks, since it sends no permission request. */
   grokHooks?: boolean
 }
@@ -60,12 +62,26 @@ export function modeValue(options: ConfigOption[], mode: ChatMode): { id: string
 /** How long an agent gets to wind up after a cancel before it's stopped. */
 const CANCEL_GRACE_MS = 5_000
 
+/**
+ * A message as it's sent. A listed command goes as typed; any other text starting with
+ * "/" gets a line ahead of it, so the agent can't take it for one of its commands.
+ */
+export function promptText(text: string, commands: readonly string[], instructions?: string): string {
+  const command = /^\s*\/([A-Za-z][\w.:$-]*)(?=\s|$)/.exec(text)?.[1]
+  if (command && commands.includes(command)) return text.trimStart()
+  if (instructions) return `${instructions}\n\n${text}`
+  return command ? `(A message, not a command.)\n${text}` : text
+}
+
 export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e: SidecarEvent) => void) {
   const { turnId } = input
   const started = Date.now()
   let sessionId = input.sessionId
   let aborted = false
   let nextRequest = 0
+  let said = false
+  /** Set when the message sent is one of the agent's commands. */
+  let command: string | undefined
   /** Updates before the prompt is sent are a loaded session's history, already on screen. */
   let live = false
   const asking = new Map<string, (decision: PermissionDecision | null) => void>()
@@ -74,6 +90,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   function update(u: any) {
     const text = u?.content?.type === 'text' ? String(u.content.text) : ''
+    if (u?.sessionUpdate === 'agent_message_chunk' && text) said = true
     if (u?.sessionUpdate === 'agent_message_chunk' && text) emit({ type: 'textDelta', turnId, text })
     else if (u?.sessionUpdate === 'agent_thought_chunk' && text) emit({ type: 'thinkingDelta', turnId, text })
     else if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') {
@@ -180,7 +197,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const using = input.model && input.model !== 'default' ? input.model : (model?.currentValue ?? 'default')
     emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.mode ?? 'default' })
     live = true
-    const text = input.instructions && input.sessionId === null ? `${input.instructions}\n\n${input.text}` : input.text
+    const text = promptText(input.text, input.commands ?? [], input.sessionId === null ? input.instructions : undefined)
+    if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
     return connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
   }
 
@@ -194,6 +212,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       ;[outcome, message] = ['error', e instanceof Error ? e.message : String(e)]
     }
     if (aborted) [outcome, message] = ['aborted', undefined]
+    // Some commands answer with nothing at all, which looks like a failure.
+    if (command && !said && outcome === 'success') emit({ type: 'textDelta', turnId, text: `The agent accepted ${command} and replied with nothing.` })
     for (const resolve of asking.values()) resolve(null)
     asking.clear()
     emit({ type: 'turnFinished', turnId, sessionId, outcome, durationMs: Date.now() - started, message })

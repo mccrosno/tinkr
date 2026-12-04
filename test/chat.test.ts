@@ -15,6 +15,7 @@ import { useSlash } from '../src/stores/slash'
 import { submitComposer } from '../src/app/composer'
 import { registerSlashCommands } from '../src/builtins/slash'
 import { useAgentStatus } from '../src/app/agentStatus'
+import { useAgentAccounts } from '../src/stores/agentAccounts'
 
 /** A provider the test drives by hand. */
 class FakeProvider implements AgentProvider {
@@ -43,6 +44,16 @@ class FakeProvider implements AgentProvider {
   }
   async listAgents() {
     return [{ id: 'codex' as const, installed: true, install: 'npm i', signIn: 'codex login' }, { id: 'grok' as const, installed: false, install: 'irm', signIn: 'grok login' }]
+  }
+  loggedOut: string[] = []
+  async getAgentAccount(agent: string) {
+    return this.loggedOut.includes(agent) ? { loggedIn: false } : { loggedIn: true, plan: 'ChatGPT Plus' }
+  }
+  async getAgentUsage() {
+    return { limits: [{ label: 'Week', used: 40, resetsAt: null }], notes: [] }
+  }
+  async logOutAgent(agent: string) {
+    this.loggedOut.push(agent)
   }
   async refreshStatus() {}
   modeCalls: [string, ChatMode][] = []
@@ -1230,10 +1241,13 @@ describe('slash commands', () => {
 
   test("in another agent's chat, Claude-only commands say so and send nothing", async () => {
     chat.setAgent('codex')
-    for (const command of ['/usage', '/plan delete the tests', '/mode auto']) {
+    for (const command of ['/plan delete the tests', '/mode auto']) {
       await run(command)
       expect(outputs().at(-1)?.text).toContain('This chat uses Codex.')
     }
+    await run('/usage')
+    expect(outputs().at(-1)?.text).toContain('Week:** 40% used')
+    expect(outputs().at(-1)?.text).not.toContain('Claude')
     await run('/status')
     expect(outputs().at(-1)?.text).toContain('**Agent:** Codex')
     expect(outputs().at(-1)?.text).not.toContain('Claude')
@@ -1245,7 +1259,7 @@ describe('slash commands', () => {
     expect(auth.value).toBe('Claude Pro')
     chat.setAgent('codex')
     await new Promise((r) => setTimeout(r))
-    expect([agent.value, auth.value, tone.value]).toEqual(['Codex', '', 'ok'])
+    expect([agent.value, auth.value, tone.value]).toEqual(['Codex', 'ChatGPT Plus', 'ok'])
     chat.setAgent('grok')
     expect([agent.value, tone.value]).toEqual(['Grok not found', 'bad'])
   })
@@ -1431,6 +1445,21 @@ describe('choosing an agent', () => {
     finish('turn1', 'x1')
     expect(chat.model).toBe('gpt-x')
     expect(chat.models.map((m) => m.value)).toContain('opus') // still Claude's
+  })
+
+  test("another agent's listed commands are offered and sent as typed", async () => {
+    chat.setAgent('codex')
+    expect(useSlash().entries.find((e) => e.name === 'compact')?.source).toBe('agent')
+    expect(useSlash().resolve('logout')).toBeNull()
+  })
+
+  test('logging an agent out reads its account again', async () => {
+    const accounts = useAgentAccounts()
+    await accounts.load('codex')
+    expect(accounts.states.codex?.account?.loggedIn).toBe(true)
+    await accounts.logOut('codex')
+    expect(fake.loggedOut).toEqual(['codex'])
+    expect(accounts.states.codex?.account?.loggedIn).toBe(false)
   })
 
   test("Claude Code's slash commands aren't offered to another agent", () => {

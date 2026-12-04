@@ -1,8 +1,9 @@
 // The running turns of the ACP agents: what main.ts calls for any chat that isn't Claude's.
 
 import { homedir } from 'node:os'
-import { AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
+import { AGENT_COMMANDS, AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
 import type { HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
+import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
 import { ACP_AGENTS, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom } from './chatStore'
 import { agentEnv, readModels } from './models'
@@ -68,6 +69,21 @@ export class AcpRunner {
     return list
   }
 
+  private accounts = () => accountDeps(this.env, this.spawn)
+
+  account(id: AcpAgentId) {
+    return readAgentAccount(id, this.accounts())
+  }
+
+  usage(id: AcpAgentId) {
+    return readAgentUsage(id, this.accounts())
+  }
+
+  async logOut(id: AcpAgentId) {
+    await logOutAgent(id, this.accounts())
+    this.models.clear() // the next account may be offered others
+  }
+
   async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer }: SendToAgent) {
     const cwd = folder ?? homedir()
     const agent = ACP_AGENTS[id]
@@ -88,7 +104,7 @@ export class AcpRunner {
       const record = this.recorder(id, folder ?? null, text)
       const turn = startAcpTurn(
         // Manual, whatever the app says: the other modes haven't been checked for these agents.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks },
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].map((c) => c.name) },
         this.spawn(command, cwd, env),
         (e) => {
           const saved = record(e)

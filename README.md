@@ -18,7 +18,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Other agents: start a chat with Codex, Gemini, Grok or OpenCode instead of Claude, or a local model through OpenCode. See [Other agents](#other-agents).
 - Chats with or without a project folder. Paste, drop or attach images, PDFs and text files.
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
-- See who is signed in to Claude, sign in again or switch account from Settings.
+- See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
 
@@ -66,6 +66,7 @@ Claude is the agent Tinkr is built around. A new chat can use another one instea
 Their chats do less than Claude's:
 
 - **Manual mode only.** The agent asks before it changes files or runs commands, and may read without asking.
+- Settings, Account shows each one's sign-in and usage, as far as it reports them, and `/usage` does the same in its chats. A few of its own commands, such as `/compact`, are in the slash menu.
 - Their changes aren't shown as review diffs, and Tinkr's extra protections for sensitive files and plugin code don't apply.
 - No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they only have the help.
 - They don't get what you wrote for Claude (`~/.claude/CLAUDE.md`, skills): Tinkr switches that reading off in OpenCode and Grok. A project's `AGENTS.md` is the way to give them instructions.

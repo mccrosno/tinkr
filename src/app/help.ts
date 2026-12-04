@@ -20,7 +20,8 @@ const ARTICLES: Record<string, Article> = {
       '- Settings, Agents sets the agent new chats start with, shows which are installed, and gives each one\'s install and sign-in commands. Each uses its own account.',
       '- Chats with these agents are in Manual mode only: the agent asks before it changes files or runs commands, and may read without asking.',
       '- Model and effort are picked under the message box, from the list the agent gives. Their chats are saved by Tinkr and listed with the others, where they can be reopened, renamed and deleted.',
-      "- The status dot shows which agent the chat on screen uses. /usage, /plan and /mode, and Settings, Account, are Claude's only.",
+      '- The status dot shows which agent the chat on screen uses. /plan and /mode are only for Claude. /usage shows that agent\'s limits, and the slash menu lists its own commands (such as /compact).',
+      '- Settings, Account has a card for each installed agent: who is signed in, usage, sign in (types the command into a terminal) and log out.',
       '- Not there for them: attachments, review diffs, Plan and Auto modes, handing messages to a running turn, forking and rewinding, and /btw.',
       '- A local model: set the server\'s address in Settings, Agents ("Local model server"), then pick a model marked (local) in an OpenCode chat.',
       '- "Claude" in the other help topics means the Claude chats.',
@@ -39,7 +40,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Signing in, and which account is used',
     body: () => [
       '- Tinkr uses the Claude Code installation and login on this computer, or ANTHROPIC_API_KEY if that is set. The agent status dot shows which.',
-      '- Settings, Account (also "Account…" in the agent status dot\'s menu) shows who is signed in, and has "Sign in again", "Switch account" and "Log out".',
+      '- Settings, Account (also "Account…" in the agent status dot\'s menu) shows every sign-in. For Claude it has "Sign in again", "Switch account" and "Log out".',
       '- Signing in opens the browser. If it shows a code, paste it into the Account page.',
       '- Logging out or switching affects every use of Claude Code on this computer, not only Tinkr.',
     ],

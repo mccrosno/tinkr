@@ -7,7 +7,7 @@
 import type { AgentId, AgentInfo } from './agents'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 22
+export const PROTOCOL_VERSION = 23
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -124,6 +124,13 @@ export type SidecarRequest =
   | { type: 'cancelLogin'; loginId: string }
   /** Run `claude auth logout`. Answered with `requestDone`. */
   | { type: 'logout'; requestId: string }
+  // The same for the other agents, asked of each one's own program.
+  /** Who is signed in to it. Answered with `agentAccount`. */
+  | { type: 'agentAccount'; requestId: string; agent: AgentId }
+  /** Its plan limits or recorded usage. Answered with `agentUsage`. */
+  | { type: 'agentUsage'; requestId: string; agent: AgentId }
+  /** Sign it out. Answered with `requestDone`. */
+  | { type: 'agentLogout'; requestId: string; agent: AgentId }
   | BackgroundRunRequest
   | BackgroundFileRequest
   /** Stop a background run. It still answers, with `cancelled`. */
@@ -308,6 +315,24 @@ export type AuthStatus =
   | { state: 'unknown'; detail: string }
 
 /** What `claude auth status` says. */
+export interface AgentAccount {
+  /** Null = the agent has no way to say. */
+  loggedIn: boolean | null
+  email?: string
+  plan?: string
+  /** For an agent with several providers (OpenCode), the ones connected. */
+  providers?: string[]
+  /** Why it couldn't be told. */
+  note?: string
+}
+
+export interface AgentUsage {
+  plan?: string
+  /** `used` is a percentage; `resetsAt` an ISO time. */
+  limits: { label: string; used: number | null; resetsAt: string | null }[]
+  notes: string[]
+}
+
 export interface AccountDetails {
   loggedIn: boolean
   email?: string
@@ -604,6 +629,8 @@ export type SidecarEvent =
   /** `content` is null for a missing file, and after a write. Failures are a `requestDone`. */
   | { type: 'backgroundFileResult'; requestId: string; content: string | null }
   | { type: 'account'; requestId: string; details: AccountDetails }
+  | { type: 'agentAccount'; requestId: string; account: AgentAccount }
+  | { type: 'agentUsage'; requestId: string; usage: AgentUsage }
   /** Where to sign in, if no browser opened. Not the end of the `login`. */
   | { type: 'loginUrl'; requestId: string; url: string }
   /** A history request finished; `error` is set if it failed. */

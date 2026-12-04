@@ -33,6 +33,22 @@ const NONE: AgentFeatures = { allModes: false, attachments: false, steering: fal
 
 export const agentFeatures = (id: AgentId): AgentFeatures => (id === 'claude' ? ALL : NONE)
 
+/**
+ * The agents' own slash commands Tinkr lets through. Anything else starting with "/" is
+ * sent as ordinary text (`sidecar/src/acp/turn.ts`): some of their commands switch off
+ * asking, change accounts or add tools, so only ones that do none of that are listed.
+ */
+export const AGENT_COMMANDS: Record<Exclude<AgentId, 'claude'>, { name: string; description: string }[]> = {
+  codex: [{ name: 'compact', description: 'Summarize the chat so far to free up room' }],
+  gemini: [{ name: 'compact', description: 'Summarize the chat so far to free up room' }],
+  grok: [
+    { name: 'compact', description: 'Summarize the chat so far to free up room' },
+    { name: 'review', description: 'Review code changes' },
+    { name: 'session-info', description: 'Show details of this session' },
+  ],
+  opencode: [{ name: 'compact', description: 'Summarize the chat so far to free up room' }],
+}
+
 /** One of the other agents, as found on this machine. */
 export interface AgentInfo {
   id: Exclude<AgentId, 'claude'>

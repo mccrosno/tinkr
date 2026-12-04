@@ -7,8 +7,8 @@ import { parseLine, type Attachment, type BranchKind, type ChatBranch, type Chat
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -56,6 +56,8 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'account':
     case 'agents':
     case 'agentModels':
+    case 'agentAccount':
+    case 'agentUsage':
     case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
@@ -245,6 +247,22 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }) {
     return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}) })
+  }
+
+  async getAgentAccount(agent: AgentId) {
+    const r = await this.ask({ type: 'agentAccount', agent })
+    if (r.type !== 'agentAccount') throw new Error('the agent sent no account')
+    return r.account
+  }
+
+  async getAgentUsage(agent: AgentId) {
+    const r = await this.ask({ type: 'agentUsage', agent })
+    if (r.type !== 'agentUsage') throw new Error('the agent sent no usage')
+    return r.usage
+  }
+
+  async logOutAgent(agent: AgentId) {
+    await this.ask({ type: 'agentLogout', agent })
   }
 
   async getAccount() {

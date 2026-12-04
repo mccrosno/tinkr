@@ -53,7 +53,7 @@ export interface AcpAgent {
  * The script an npm-installed command runs. On Windows `which` finds a `.cmd` shim,
  * which can't be started without a shell, so the file inside the package is used.
  */
-function npmFile(env: Env, command: string, file: string): string | null {
+export function npmFile(env: Env, command: string, file: string): string | null {
   const shim = env.which(command)
   if (!shim) return null
   const dir = dirname(shim)

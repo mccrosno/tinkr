@@ -6,7 +6,8 @@
 
 import { copyText, replyTexts } from '../chat/copy'
 import { matchModel, modelLabel } from '../chat/models'
-import { formatHelp, formatModels, formatUsage } from '../chat/slashOutput'
+import { useAgentAccounts } from '../stores/agentAccounts'
+import { formatAgentUsage, formatHelp, formatModels, formatUsage } from '../chat/slashOutput'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import type { TinkrApi } from '../plugins/api'
 import { CHAT_MODES, useChat } from '../stores/chat'
@@ -130,7 +131,13 @@ export function registerSlashCommands(api: TinkrApi) {
     pluginAccess: 'usage',
     description: "Show your plan's usage limits and this chat's estimated cost",
     async run(_args, { reply }) {
-      if (claudeOnly("Tinkr can only read Claude's usage limits. Check the other agent's own app or website.", reply)) return
+      const id = chat.agentId
+      if (id !== 'claude') {
+        const accounts = useAgentAccounts()
+        await accounts.loadUsage(id)
+        const state = accounts.states[id]
+        return reply(state?.usage ? formatAgentUsage(chat.agentLabel, state.usage) : `Couldn't read ${chat.agentLabel}'s usage: ${state?.usageError ?? 'no answer'}`)
+      }
       const cost = chat.messages.reduce((sum, m) => sum + (m.done?.costUsd ?? 0), 0)
       try {
         reply(formatUsage(await chat.usage(), cost > 0 ? cost : null))

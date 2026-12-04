@@ -59,7 +59,7 @@ function restart() {
     <button type="button" class="tk-menu-item" role="menuitem" :aria-expanded="showLog" data-testid="show-log" @click="showLog = !showLog">
       {{ showLog ? 'Hide agent log' : 'Show agent log' }}
     </button>
-    <button type="button" class="tk-menu-item" role="menuitem" data-testid="open-account" @click="account">Claude account…</button>
+    <button type="button" class="tk-menu-item" role="menuitem" data-testid="open-account" @click="account">Account…</button>
     <button type="button" class="tk-menu-item" role="menuitem" data-testid="restart-agent" @click="restart">Restart agent</button>
     <pre v-if="showLog" class="log" data-testid="log">{{ chat.log.join('\n') || 'Nothing yet.' }}</pre>
   </PopupBox>

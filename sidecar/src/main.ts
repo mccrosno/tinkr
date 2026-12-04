@@ -2,6 +2,7 @@
 // one JSON object per line (see shared/protocol.ts). Human-readable logs go to stderr.
 
 import { homedir } from 'node:os'
+import { isAgentId, type AgentId } from '../../shared/agents'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
 import { Login, logOut, readDetails } from './account'
 import { AcpRunner, listAgents } from './acp/runner'
@@ -133,6 +134,19 @@ async function handle(line: string) {
         const text = await askSideQuestion(usableCli(), req)
         emit({ type: 'sideAnswer', requestId: req.requestId, text })
       })
+    case 'agentAccount':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentAccount', requestId: req.requestId, account: await others.account(otherAgent(req.agent)) })
+      })
+    case 'agentUsage':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentUsage', requestId: req.requestId, usage: await others.usage(otherAgent(req.agent)) })
+      })
+    case 'agentLogout':
+      return answer(req.requestId, async () => {
+        await others.logOut(otherAgent(req.agent))
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
     case 'account':
       return answer(req.requestId, async () => {
         if (cli.state !== 'ok') await status()
@@ -176,6 +190,12 @@ async function handle(line: string) {
     default:
       return emit({ type: 'error', message: `unknown request type: ${(req as { type: string }).type}` })
   }
+}
+
+/** One of the agents reached over ACP; Claude's account has its own requests. */
+function otherAgent(id: AgentId) {
+  if (id === 'claude' || !isAgentId(id)) throw new Error(`not one of the other agents: ${String(id)}`)
+  return id
 }
 
 /** The CLI's path, or an error that says why there is none. */

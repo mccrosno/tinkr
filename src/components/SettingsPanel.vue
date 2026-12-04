@@ -20,6 +20,7 @@ import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
 import { useSettingsView, type SettingsPage } from '../stores/settingsView'
+import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
@@ -199,6 +200,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Account">
         <h2>Account</h2>
         <AccountSettings />
+        <AgentAccounts />
 
         </section>
 

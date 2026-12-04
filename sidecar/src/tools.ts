@@ -223,6 +223,20 @@ export async function outsideEdit(path: string, pluginsDir?: string, home = home
 }
 
 /**
+ * Whether "files in any folder" may cover these: each can be followed, and none is a
+ * sensitive file, in Tinkr's folders included. The same for every agent.
+ */
+export async function coveredAnywhere(files: string[], pluginsDir?: string): Promise<boolean> {
+  if (!files.length) return false
+  for (const file of files) {
+    const edit = await outsideEdit(file, pluginsDir)
+    // The name asked for and where it leads both count: either could be the sensitive one.
+    if (!edit || isSensitivePath(file, pluginsDir) || isSensitivePath(edit.path, pluginsDir)) return false
+  }
+  return true
+}
+
+/**
  * Tinkr's rules, on top of Claude Code's permission mode. They're applied twice: before
  * every edit (the `PreToolUse` hook, so no mode or allow rule can get around a "deny"),
  * and when Claude Code asks for permission (`canUseTool`). What gets asked about is

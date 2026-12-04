@@ -10,7 +10,7 @@ import { groupModels, modelLabel, turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
-import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
+import { CHAT_MODES, useChat, type ChatMessage, offersMode } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
 import { useKeybindings } from '../stores/keybindings'
 import { useSettingsView } from '../stores/settingsView'
@@ -89,11 +89,18 @@ function onPicked() {
 /** Finished replies, by the row that gets their Copy button. */
 const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
 
-const modeDescription = computed(() =>
-  chat.features.allModes || chat.mode === 'bypass'
-    ? CHAT_MODES.find((m) => m.value === chat.mode)?.description
-    : `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`,
-)
+/** What a mode means in this chat: each agent's Manual and Auto work its own way. */
+function describeMode(mode: ChatMode): string {
+  const claude = CHAT_MODES.find((m) => m.value === mode)!.description
+  if (chat.features.allModes || mode === 'bypass') return claude
+  if (mode === 'default') return `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`
+  if (chat.agentId === 'grok') return "Grok's own reviewer approves or blocks actions. Plugin files and sensitive files are still asked about."
+  if (chat.agentId === 'codex') {
+    return "Codex works in this chat's folder on its own and asks about what it judges risky; what it changes unasked isn't shown for review. In a chat without a folder it asks as in Manual."
+  }
+  return `Changes to files in this chat's folder, and ordinary Tinkr settings, happen without asking. ${chat.agentLabel} still asks before running commands.`
+}
+const modeDescription = computed(() => describeMode(chat.mode))
 
 /** Not a value an agent has: opens Settings, Agents. */
 const SET_UP = 'setup'
@@ -113,11 +120,10 @@ const pickAgent = (value: string) => (value === SET_UP ? setUpAgents() : chat.se
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 const modeOptions = computed(() =>
-  // Bypass is offered once the user turns it on in Settings, for every agent.
-  CHAT_MODES.filter((m) => (m.value === 'bypass' ? prefs.allowBypass.get() : chat.features.allModes || m.value === 'default')).map((m) => {
-    const unavailable = m.value === 'auto' && !chat.autoAvailable
-    const description = chat.features.allModes || m.value === 'bypass' ? m.description : `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`
-    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable }
+  CHAT_MODES.filter((m) => offersMode(m.value, chat.features.allModes)).map((m) => {
+    const unavailable = m.value === 'auto' && chat.features.allModes && !chat.autoAvailable
+    const description = describeMode(m.value)
+    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable, warning: m.value === 'bypass' }
   }),
 )
 // Two steps: a family, then one of its versions. "Default", and a family with a single

@@ -71,7 +71,7 @@ export type AgentEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string } }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean }
   /** What is allowed for a chat now (see `revokeGrant`). */
   | { type: 'grants'; sessionId: string; grants: ChatGrant[] }
   | { type: 'permissionCancelled'; requestId: string }

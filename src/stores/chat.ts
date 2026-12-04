@@ -61,8 +61,10 @@ export const CHAT_MODES: { value: ChatMode; label: string; description: string }
   { value: 'default', label: 'Manual', description: 'Claude asks before editing files, running commands or using the network.' },
   { value: 'plan', label: 'Plan', description: 'Claude looks around and proposes a plan. Nothing changes until you approve it.' },
   { value: 'auto', label: 'Auto', description: "Claude Code approves or blocks actions itself. Changes made by commands aren't shown for review." },
-  { value: 'bypass', label: 'Bypass permissions', description: "Nothing is asked: the agent edits any file, runs any command and uses Tinkr's tools on its own. Only for work you'd trust it to do unwatched." },
+  { value: 'bypass', label: 'Bypass permissions', description: "Warning: nothing is asked. The agent can edit any file, run any command and use Tinkr's tools on its own, so a mistake, or a malicious instruction in something it reads, can do anything you can. Only for work you'd trust it to do unwatched." },
 ]
+/** Whether a chat is offered a mode: only Claude's chats have Plan. */
+export const offersMode = (mode: ChatMode, allModes: boolean) => allModes || mode !== 'plan'
 const modeLabel = (mode: ChatMode) => CHAT_MODES.find((m) => m.value === mode)!.label
 const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.value === value)
 /** The settings.json key for the agent new chats start with. */
@@ -114,6 +116,8 @@ export interface ChatMessage {
     outsideEdit?: OutsideEdit
     /** What "Allow for this chat" would cover, for another agent's request that can be granted. */
     grant?: { label: string; note: string }
+    /** The card may offer "files in any folder" for the chat. */
+    anyFolder?: boolean
     plan?: string
     questions?: Question[]
     /** What the user answered `questions` with. */
@@ -416,9 +420,10 @@ export const useChat = defineStore('chat', () => {
   const savedModes = () => settings.appValue<Record<string, unknown>>(KEY_MODES, {})
   /** A chat's mode as picked, whether or not the model can use it. */
   const modeOf = (conv: Conversation): ChatMode => {
-    // Turning the setting off ends bypass everywhere at once.
-    if (conv.bypass && prefs.allowBypass.get()) return 'bypass'
+    if (conv.bypass) return 'bypass'
     const saved = conv.sessionId ? savedModes()[conv.sessionId] : conv.draftMode
+    // The other agents start in manual whatever the default is: their Auto is picked per chat.
+    if (!featuresOf(conv).allModes) return saved === 'auto' ? 'auto' : 'default'
     return isMode(saved) && saved !== 'bypass' ? saved : defaultMode.value
   }
   const chosenMode = computed<ChatMode>(() => modeOf(current.value))
@@ -426,8 +431,8 @@ export const useChat = defineStore('chat', () => {
   /** The mode a message is sent with: manual stands in for auto on a model without it, and for other agents. */
   const mode = computed<ChatMode>(() => {
     const chosen = chosenMode.value
-    if (chosen === 'bypass') return chosen
-    return !features.value.allModes || (chosen === 'auto' && !autoAvailable.value) ? 'default' : chosen
+    if (chosen === 'bypass' || !features.value.allModes) return chosen
+    return chosen === 'auto' && !autoAvailable.value ? 'default' : chosen
   })
 
   const saveMode = (id: string, value: ChatMode | undefined) => saveChoice(KEY_MODES, id, value)
@@ -436,16 +441,13 @@ export const useChat = defineStore('chat', () => {
   async function setMode(value: ChatMode) {
     const conv = current.value
     if (value === 'bypass') {
-      if (!prefs.allowBypass.get()) return
+      // Only the mode picker gets here: no command, plugin call or agent tool picks it.
       conv.bypass = true
     } else {
-      // Agents without Claude's modes have manual and bypass.
-      if (!featuresOf(conv).allModes && value !== 'default') return
+      if (!offersMode(value, featuresOf(conv).allModes)) return
       conv.bypass = false
-      if (featuresOf(conv).allModes) {
-        if (conv.sessionId) saveMode(conv.sessionId, value)
-        else conv.draftMode = value
-      }
+      if (conv.sessionId) saveMode(conv.sessionId, value)
+      else conv.draftMode = value
     }
     const turn = conv.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.setMode(turn, value)
@@ -638,7 +640,7 @@ export const useChat = defineStore('chat', () => {
       effort: effortFor(conv),
       mode: modeFor(conv),
       capabilities: {
-        modes: CHAT_MODES.map((m) => m.value).filter((m) => (m === 'bypass' ? prefs.allowBypass.get() : can.allModes || m === 'default')),
+        modes: CHAT_MODES.map((m) => m.value).filter((m) => offersMode(m, can.allModes)),
         attachments: can.attachments,
         steering: can.steering,
         branching: can.branching,
@@ -793,9 +795,9 @@ export const useChat = defineStore('chat', () => {
         conv.sessionId = e.sessionId
         conv.resumeAt = null // the rewind has happened
         // A new chat keeps the mode, model and effort it started with, even if the defaults change later.
-        // (Another agent's chat has no mode to keep.)
+        // (Another agent's chat only needs one kept if it's Auto: it starts in manual.)
         const claude = agentOf(conv) === 'claude'
-        if (claude && chosen !== 'bypass' && !isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
+        if (chosen !== 'bypass' && (claude || chosen === 'auto') && !isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
         if (isNew) {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
@@ -877,6 +879,7 @@ export const useChat = defineStore('chat', () => {
             appChange: e.appChange,
             outsideEdit: e.outsideEdit,
             grant: e.grant,
+            anyFolder: e.anyFolder,
             plan: e.plan,
             questions: e.questions,
             state: 'pending',
@@ -1012,8 +1015,7 @@ export const useChat = defineStore('chat', () => {
   /** The mode a message to `conv` is sent with: manual stands in for auto on a model without it. */
   const modeFor = (conv: Conversation): ChatMode => {
     const chosen = modeOf(conv)
-    if (chosen === 'bypass') return chosen
-    if (!featuresOf(conv).allModes) return 'default'
+    if (chosen === 'bypass' || !featuresOf(conv).allModes) return chosen
     return chosen === 'auto' && pickedModel(models.value, modelOf(conv))?.supportsAutoMode === false ? 'default' : chosen
   }
 
@@ -1328,7 +1330,7 @@ export const useChat = defineStore('chat', () => {
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
-    m.permission.state = decision === 'deny' ? 'denied' : decision === 'allowForChat' ? 'allowedForChat' : 'allowed'
+    m.permission.state = decision === 'deny' ? 'denied' : decision === 'allowForChat' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
     m.permission.answers = answers
     await provider.value?.respondToPermission(requestId, decision, answers)
   }

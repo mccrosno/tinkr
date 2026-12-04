@@ -383,7 +383,7 @@ export interface OutsideEdit {
  * mode, "allowForChat" does the same but lets edits through without asking, "allowAuto"
  * approves it and switches to auto mode, and "deny" keeps planning.
  */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'deny'
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -626,7 +626,7 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string } }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean }
   /** A request answered without asking, because of an earlier "Allow for this chat". */
   | { type: 'allowedByGrant'; turnId: string; label: string }
   /** What is allowed for a chat now, sent whenever it changes. */

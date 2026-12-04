@@ -202,6 +202,48 @@ describe('bypass permissions for the other agents', () => {
   })
 })
 
+describe('Auto and "files in any folder" for the other agents', () => {
+  const options = [{ optionId: 'allow_once', kind: 'allow_once' }, { optionId: 'cancel', kind: 'reject_once' }]
+  const edit = (agent: any, id: string, path: string) =>
+    agent.request('session/request_permission', {
+      sessionId: 's1',
+      toolCall: { toolCallId: id, kind: 'edit', locations: [{ path }], content: [{ type: 'diff', path, oldText: 'a', newText: 'b' }] },
+      options,
+    })
+  const command = (agent: any, id: string) =>
+    agent.request('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: id, kind: 'execute', rawInput: { command: 'echo hi', cwd: 'C:/' } }, options })
+
+  test('in Auto, ordinary Tinkr changes run unasked; commands still ask where Tinkr decides', async () => {
+    const answers: string[] = []
+    const fake = fakeAgent(async (agent) => {
+      answers.push((await command(agent, 'c1')).outcome.optionId)
+      await agent.mcp('tools/call', { name: 'change_layout', arguments: { op: 'show', panel: 'files' } })
+    })
+    const t = await runnerWith(fake.make, ['deny'])
+    await t.send('go', null, { mode: 'auto' })
+    expect(answers).toEqual(['cancel'])
+    expect(t.cards()).toHaveLength(1) // the command
+    expect(t.asked.map((a) => a.action)).toEqual(['changeLayout'])
+    await t.cleanup()
+  })
+
+  test('one answer covers files in other folders, but not sensitive ones or commands', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'tinkr-anywhere-'))
+    const answers: string[] = []
+    const fake = fakeAgent(async (agent) => {
+      for (const [id, path] of [['e1', join(base, 'one', 'a.txt')], ['e2', join(base, 'two', 'b.txt')], ['e3', join(base, '.ssh', 'config')]] as const)
+        answers.push((await edit(agent, id, path)).outcome.optionId)
+      answers.push((await command(agent, 'c1')).outcome.optionId)
+    })
+    const t = await runnerWith(fake.make, ['allowAnyFolder', 'deny', 'deny'])
+    await t.send('go', null)
+    expect(answers).toEqual(['allow_once', 'allow_once', 'cancel', 'cancel'])
+    expect(t.cards().map((c: any) => !!c.anyFolder)).toEqual([true, false, false])
+    await t.cleanup()
+    await rm(base, { recursive: true, force: true })
+  })
+})
+
 describe('edits by the other agents', () => {
   const options = [{ optionId: 'allow_once', kind: 'allow_once' }, { optionId: 'allow_for_session', kind: 'allow_always' }, { optionId: 'cancel', kind: 'reject_once' }]
 

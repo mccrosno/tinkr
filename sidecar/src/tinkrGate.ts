@@ -8,6 +8,7 @@ import { GUARDED_SETTINGS, type AppChange, type PermissionDecision, type PluginA
 import { browserToolName, gateBrowser, type BrowserAsk, type BrowserToolName } from './browserTools'
 import type { Grants } from './grants'
 import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, SCREENSHOT_TOOL, type PluginReport } from './pluginTools'
+import { CHANGE_TOOLS } from './pluginTools'
 import { decide, describeChange, describePluginCall } from './tools'
 
 /** How long the app has to check a plugin tool call before it's given up. */
@@ -119,6 +120,8 @@ export interface ToolGate {
   planning: boolean
   /** The chat is in "Bypass permissions": nothing is asked, except `keepsAsking`. */
   bypass?: boolean
+  /** The chat is in Auto: ordinary changes aren't asked about, as for Claude. */
+  auto?: boolean
 }
 
 /**
@@ -142,6 +145,7 @@ const SET_SETTING = 'mcp__tinkr__change_setting'
 async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
   const { appChange, line } = await describeChange(toolName, input, gate.pluginsDir)
   const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : 'settings'
+  if (gate.auto && CHANGE_TOOLS.has(toolName) && !appChange.once && !appChange.askInAuto) return { input }
   const key = `app:${kind}`
   const session = gate.session() ?? ''
   if (!appChange.once && gate.grants.has(session, key)) return { input }

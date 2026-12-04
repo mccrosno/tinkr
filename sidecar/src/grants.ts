@@ -114,6 +114,9 @@ export function editsCandidate(folder: string | null, files: string[], env: Path
   return editsAreInside(root, files, env) ? { kind: 'edits', folder: root } : null
 }
 
+/** "Files in any folder": every file but the sensitive ones (`coveredAnywhere`). Never commands. */
+export const anywhereGrant = { kind: 'tinkr', key: 'edits:anywhere', label: 'Use files in any folder (not settings or sensitive ones)' } as const
+
 /** "For this chat" for one plugin's files, the same for every agent. */
 export const pluginGrant = (plugin: string | null | undefined) =>
   ({ kind: 'tinkr', key: `edits:plugin:${plugin ?? ''}`, label: plugin ? `Change the plugin ${plugin}` : "Change files in Tinkr's plugins folder" }) as const
@@ -124,10 +127,23 @@ export function editedFiles(asked: any, call: any): string[] | null {
   const changed: string[] = (call.content ?? []).filter((c: any) => c?.type === 'diff').map((c: any) => String(c.path ?? ''))
   // A moved file's destination is only in its diff, and a diff too large to send is
   // missing, so its destination wouldn't be known.
-  const a = new Set(named)
-  const b = new Set(changed)
+  // One agent writes a Windows path with either slash, even in one request.
+  const same = (p: string) => (/^[a-z]:/i.test(p) ? p.split(win32.sep).join('/').toLowerCase() : p)
+  const a = new Set(named.map(same))
+  const b = new Set(changed.map(same))
   if (!a.size || a.size !== b.size || [...a].some((p) => !b.has(p))) return null
   return named
+}
+
+/**
+ * The one file of an OpenCode write or edit that shows no diff yet: it asks that way about
+ * a file outside the folder, before asking again with the change. Those tools move nothing.
+ */
+export function openCodeTarget(asked: any): string[] | null {
+  const path = asked?.rawInput?.filePath ?? asked?.rawInput?.path
+  const named: unknown[] = (asked?.locations ?? []).map((l: any) => l?.path)
+  if ((asked?.name !== 'write' && asked?.name !== 'edit') || typeof path !== 'string') return null
+  return named.length === 1 && named[0] === path ? [path] : null
 }
 
 /**

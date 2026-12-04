@@ -63,15 +63,13 @@ const change = (key: string, value?: string | number | boolean | string[] | null
 describe("Tinkr's settings", () => {
   test('every setting in preferences.ts is in the catalog, and so is every guarded one', () => {
     const keys = catalogSettings().map((s) => s.key)
-    // All but the one that lifts every permission, which only the user can reach.
-    for (const pref of Object.values(prefs)) if (pref !== prefs.allowBypass) expect(keys).toContain(pref.key)
-    expect(keys).not.toContain(prefs.allowBypass.key)
+    for (const pref of Object.values(prefs)) expect(keys).toContain(pref.key)
     for (const key of GUARDED_SETTINGS) expect(keys).toContain(key)
     expect(new Set(keys).size).toBe(keys.length)
   })
 
   test('approvals and permissions are not settings', async () => {
-    for (const key of ['plugins.approved', 'plugins.approved.notes', 'plugins.permissions', 'chat.modes', 'chat.allowBypass']) {
+    for (const key of ['plugins.approved', 'plugins.approved.notes', 'plugins.permissions', 'chat.modes']) {
       expect(await change(key, true)).toMatchObject({ isError: true, text: expect.stringContaining('no setting') })
     }
     expect(useSettings().data).toEqual({})

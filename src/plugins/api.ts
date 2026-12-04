@@ -658,15 +658,15 @@ export interface UiApi {
 export interface Activity {
   kind: 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
   tool?: string
-  /** The chat on screen, which this is about. Since 1.2.0. */
+  /** The chat on screen, which this is about. Since 1.1.0. */
   chatId?: string
   agent?: AgentName
 }
 
-/** The agent a chat talks to. Since 1.2.0. */
+/** The agent a chat talks to. Since 1.1.0. */
 export type AgentName = 'claude' | 'codex' | 'gemini' | 'grok' | 'opencode'
 
-/** A chat: who it is, and what it can do. Nothing said in it is included. Since 1.2.0. */
+/** A chat: who it is, and what it can do. Nothing said in it is included. Since 1.1.0. */
 export interface ChatContext {
   /** Tinkr's id for the chat. Stable while Tinkr runs; remember `sessionId` across restarts. */
   id: string
@@ -695,7 +695,7 @@ export interface ChatContext {
   }
 }
 
-/** Which chat and turn an event is about. Since 1.2.0; absent if the chat is already gone. */
+/** Which chat and turn an event is about. Since 1.1.0; absent if the chat is already gone. */
 export interface TurnSource {
   turnId: string
   chatId?: string
@@ -711,9 +711,9 @@ export interface AppApi {
   /** What Claude is doing now. "waiting" means it needs the user's answer. */
   activity(): Activity
   onDidChangeActivity(listener: (activity: Activity) => void): Disposable
-  /** The chat on screen. Since 1.2.0. */
+  /** The chat on screen. Since 1.1.0. */
   chat(): ChatContext
-  /** Another chat is on screen, or this one's agent, session, model, effort or mode changed. Since 1.2.0. */
+  /** Another chat is on screen, or this one's agent, session, model, effort or mode changed. Since 1.1.0. */
   onDidChangeChat(listener: (chat: ChatContext) => void): Disposable
   /**
    * A reply ended, in any chat. `onScreen` (since 0.10.0) is false for a chat running
@@ -946,11 +946,11 @@ export interface PointerApi {
 
 /** An agent's plan limits, as "/usage" shows them. Since 0.5.0. */
 export interface UsageReport {
-  /** Whose limits these are. Since 1.2.0. */
+  /** Whose limits these are. Since 1.1.0. */
   agent?: AgentName
-  /** Why `limitsAvailable` is false. Since 1.2.0. */
+  /** Why `limitsAvailable` is false. Since 1.1.0. */
   unavailable?: string
-  /** What the agent says besides its limits. Since 1.2.0. */
+  /** What the agent says besides its limits. Since 1.1.0. */
   notes?: string[]
   /** "pro", "max", ...; null when signed in with an API key. */
   plan: string | null
@@ -971,7 +971,7 @@ export interface UsageReport {
 
 export interface UsageApi {
   /**
-   * The plan limits of the agent of the chat on screen (before 1.2.0: always Claude's),
+   * The plan limits of the agent of the chat on screen (before 1.1.0: always Claude's),
    * or of `agent`. Reading them starts the agent's program, so a report up to `maxAgeMs`
    * old is given back instead (default 60000, at least 15000). Rejects while that agent
    * can't be asked.

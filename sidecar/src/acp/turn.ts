@@ -10,8 +10,8 @@
 import { resolve } from 'node:path'
 import type { AgentId } from '../../../shared/agents'
 import type { AppChange, Artifact, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
-import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants } from '../grants'
-import { decide, isInside, isOrdinaryPluginFile, readBaseline } from '../tools'
+import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants, anywhereGrant, editsCandidate, openCodeTarget } from '../grants'
+import { decide, isInside, isOrdinaryPluginFile, readBaseline, coveredAnywhere, isSensitivePath } from '../tools'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
 
@@ -44,6 +44,10 @@ export interface AcpTurnInput {
   pluginsDir?: string
   /** Whether the chat is in "Bypass permissions" now (the user can switch while it runs). */
   bypass?: () => boolean
+  /** The chat is in Auto. */
+  auto?: () => boolean
+  /** The agent has an auto mode of its own that Tinkr uses for this chat. */
+  nativeAuto?: boolean
   /** The names of Tinkr's tools this turn's server offers. Tinkr asks about those itself. */
   tinkrTools?: readonly string[]
 }
@@ -158,6 +162,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   /** Send each file's text as it is now, before the agent is told it may change it. */
   async function baselines(toolUseId: string, files: string[]) {
+    if (editing.has(toolUseId)) return // sent already, before the first check let it through
     for (const file of files) {
       const path = resolve(input.cwd, file)
       const reviewed = (input.folder && isInside(path, input.folder)) || (input.pluginsDir && isInside(path, input.pluginsDir))
@@ -174,6 +179,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     appChange?: AppChange
     grant?: { label: string; note: string }
     pluginEdit?: PluginEdit
+    anyFolder?: boolean
   }
 
   /** Put a permission card up; null = no answer is coming (stopped). */
@@ -249,7 +255,9 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     /** The files, if this is a plain edit and they're all known. */
     plain: string[] | null
     withdrawn?: AbortSignal
-  }): Promise<'allow' | 'deny' | null> {
+    /** Grok's hook: in Auto, "allow" leaves the call to Grok's own reviewer. */
+    hook?: boolean
+  }): Promise<'allow' | 'defer' | 'deny' | null> {
     const policy = editPolicy(call.files)
     if ('refused' in policy) {
       emit({ type: 'textDelta', turnId, text: `\n\n_Tinkr refused a change. ${policy.refused}_\n\n` })
@@ -268,11 +276,33 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       await baselines(call.id, call.files)
       return 'allow'
     }
+    const paths = call.files.map((file) => resolve(input.cwd, file))
+    // "Files in any folder": only for a plain change whose every file is known.
+    const anywhere = !!grants && !!call.plain?.length && !pluginEdit && (await coveredAnywhere(paths, input.pluginsDir))
+    if (!aborted && anywhere && grants!.has(sessionId!, anywhereGrant)) {
+      emit({ type: 'allowedByGrant', turnId, label: (call.title || call.toolName).slice(0, 200) })
+      await baselines(call.id, call.files)
+      return 'allow'
+    }
+    if (!aborted && input.auto?.() && !pluginEdit) {
+      // Grok has a reviewer of its own, which judges what its hook lets by.
+      if (call.hook && !paths.some((path) => isSensitivePath(path, input.pluginsDir))) {
+        await baselines(call.id, call.files)
+        return 'defer'
+      }
+      // For an agent without one, Tinkr's rule: plain changes inside the chat's folder.
+      if (!input.nativeAuto && call.plain?.length && editsCandidate(input.folder ?? null, paths)) {
+        await baselines(call.id, call.files)
+        return 'allow'
+      }
+    }
+    const offerAnywhere = anywhere && paths.some((path) => !(input.folder && isInside(path, input.folder)))
     const offer = !candidate || !grants ? undefined : candidate.kind === 'tinkr' ? { label: 'Allow for this chat', note: 'Allow edits to this plugin for the rest of the chat' } : offerFor(candidate)
-    const decision = await askUser(call.toolName, call.title || 'Use a tool', call.detail, { ...(offer ? { grant: offer } : {}), ...(pluginEdit ? { pluginEdit } : {}) }, call.withdrawn)
+    const decision = await askUser(call.toolName, call.title || 'Use a tool', call.detail, { ...(offer ? { grant: offer } : {}), ...(pluginEdit ? { pluginEdit } : {}), ...(offerAnywhere ? { anyFolder: true } : {}) }, call.withdrawn)
     if (decision === null || aborted) return null
     if (decision === 'deny') return 'deny'
     if (decision === 'allowForChat' && candidate && grants) grants.add(sessionId!, candidate)
+    if (decision === 'allowAnyFolder' && offerAnywhere) grants!.add(sessionId!, anywhereGrant)
     await baselines(call.id, call.files)
     return 'allow'
   }
@@ -306,7 +336,10 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
         files: file ? [file] : [],
         plain: file && !params?.toolInputTruncated ? [file] : null,
         withdrawn: tooLate.signal,
+        hook: true,
       })
+      // Left to Grok's reviewer: if it asks anyway, that is a card, so the call isn't marked.
+      if (decision === 'defer') return { decision: 'continue' }
       if (decision !== 'allow') return refused
       if (id) hooked.add(id)
       return { decision: 'continue' }
@@ -348,7 +381,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       detail: shown(call),
       candidate: input.grants && input.agent ? candidateFor(input.agent, asked, call, options, input.folder ?? null) : null,
       files,
-      plain: call.kind === 'edit' ? editedFiles(asked, call) : null,
+      plain: call.kind === 'edit' ? (editedFiles(asked, call) ?? (input.agent === 'opencode' ? openCodeTarget(asked) : null)) : null,
     })
     if (decision === null || aborted) return { outcome: { outcome: 'cancelled' } }
     return answer(decision === 'deny' ? 'reject_once' : 'allow_once')
@@ -366,6 +399,23 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     },
   })
 
+  /** The session's mode options, once there is a session. */
+  let modeOptions: ConfigOption[] | null = null
+
+  /**
+   * Put the agent in the mode the chat is in now. Only an agent with an auto mode of its
+   * own leaves manual: otherwise Auto, like Bypass, is Tinkr answering its requests.
+   */
+  async function applyMode() {
+    if (!modeOptions) return
+    const auto = !!input.auto?.() && !!input.nativeAuto
+    // A Grok session takes its permission mode from the user's settings, Claude Code's
+    // `defaultMode` included, so it's always said. Only this message was found to work.
+    if (input.grokHooks) connection.notify('_x.ai/yolo_mode_changed', { sessionId, yolo_mode: false, auto_mode: auto })
+    const mode = modeValue(modeOptions, auto ? 'auto' : (input.mode ?? 'default'))
+    if (mode) await connection.request('session/set_config_option', { sessionId, configId: mode.id, value: mode.value })
+  }
+
   async function run() {
     const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } })
     const hooks = { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: HOOK_TIMEOUT_S }] } }
@@ -378,13 +428,9 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       const method = init?.agentCapabilities?.sessionCapabilities?.resume ? 'session/resume' : 'session/load'
       session = await connection.request(method, { ...where, sessionId })
     }
-    // A Grok session takes its permission mode from the user's settings, Claude Code's
-    // `defaultMode` included, and in "auto" a model blocks calls unasked, Tinkr's tools
-    // too. Only this message was found to turn that off.
-    if (input.grokHooks) connection.notify('_x.ai/yolo_mode_changed', { sessionId, yolo_mode: false, auto_mode: false })
     const options: ConfigOption[] = session?.configOptions ?? []
-    const mode = modeValue(options, input.mode ?? 'default')
-    if (mode) await connection.request('session/set_config_option', { sessionId, configId: mode.id, value: mode.value })
+    modeOptions = options
+    await applyMode()
     const model = options.find((o) => o.category === 'model')
     // Picking a model can change what else is offered, so the answer is read.
     let after = options
@@ -399,7 +445,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       await connection.request('session/set_config_option', { sessionId, configId: thought.id, value: input.effort })
     if (aborted) return null
     const using = input.model && input.model !== 'default' ? input.model : (model?.currentValue ?? 'default')
-    emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.bypass?.() ? 'bypass' : (input.mode ?? 'default') })
+    emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.bypass?.() ? 'bypass' : input.auto?.() ? 'auto' : (input.mode ?? 'default') })
     live = true
     const text = promptText(input.text, input.commands ?? [], input.instructions, input.prompts)
     if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
@@ -436,6 +482,10 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       // screenshot does): remember it, so it isn't shown a second time.
       if (artifact.kind === 'image') pictures.add(artifact.data)
       emit({ type: 'artifact', turnId, artifact })
+    },
+    /** The chat's mode changed while the turn runs. */
+    modeChanged() {
+      if (live) void applyMode().catch((e) => emit({ type: 'error', message: `couldn't change the agent's mode: ${e instanceof Error ? e.message : String(e)}` }))
     },
     respond(requestId: string, decision: PermissionDecision) {
       asking.get(requestId)?.(decision)

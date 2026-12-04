@@ -17,9 +17,9 @@ import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
-import { claudeCandidate, Grants, offerFor, pluginGrant } from './grants'
+import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant } from './grants'
 import { AppRequests, gateTinkrTool } from './tinkrGate'
 
 export type Emit = (event: SidecarEvent) => void
@@ -153,6 +153,9 @@ interface PendingPermission {
   turnId: string
   resolve: (reply: Reply) => void
 }
+
+/** Claude's tools that only read, and the input each names its file or folder with. */
+const READ_PATHS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', Glob: 'path', Grep: 'path', LS: 'path' }
 
 /** A grant's key for a folder outside the project. */
 const OUTSIDE = 'outside:'
@@ -470,7 +473,7 @@ ${ev.delta.text}` : ev.delta.text
   private async askUser(
     turnId: string,
     signal: AbortSignal,
-    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'appChange' | 'outsideEdit' | 'plan' | 'questions' | 'grant'>,
+    request: Pick<PermissionRequest, 'toolName' | 'summary' | 'detail' | 'pluginEdit' | 'appChange' | 'outsideEdit' | 'plan' | 'questions' | 'grant' | 'anyFolder'>,
   ) {
     const requestId = `${turnId}-p${++this.nextPermission}`
     const reply = await new Promise<Reply>((resolveReply) => {
@@ -584,15 +587,19 @@ ${ev.delta.text}` : ev.delta.text
       if (!isSensitivePath(edit.path, pluginsDir) && granted.some((folder) => isInside(edit.path, folder))) {
         return { behavior: 'allow', updatedInput: input }
       }
+      const anywhere = await coveredAnywhere([resolve(cwd, editTarget(toolName, input) ?? '')], pluginsDir)
+      if (anywhere && this.grants.has(sessionId() ?? '', anywhereGrant)) return { behavior: 'allow', updatedInput: input }
       const { decision: answer } = await this.askUser(turnId, signal, {
         toolName,
         summary: edit.path,
         detail: permissionDetail(toolName, input),
         outsideEdit: edit,
+        ...(anywhere ? { anyFolder: true } : {}),
       })
       if (answer === 'cancelled') return stopped
       if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
       const id = sessionId()
+      if (answer === 'allowAnyFolder' && anywhere) this.grants.add(id ?? '', anywhereGrant)
       if (answer === 'allowForChat' && edit.folder && id) {
         this.grants.add(id, { kind: 'tinkr', key: `${OUTSIDE}${edit.folder}`, label: `Change files in ${edit.folder}` })
       }
@@ -620,6 +627,15 @@ ${ev.delta.text}` : ev.delta.text
           : null
       const session = sessionId() ?? ''
       if (grant && this.grants.has(session, grant)) return { behavior: 'allow', updatedInput: input }
+      // "Files in any folder" covers reading them, and changing the project's own.
+      const read = Object.hasOwn(READ_PATHS, toolName) ? input[READ_PATHS[toolName]!] : undefined
+      const touched = typeof read === 'string' ? read : projectEdit ? editTarget(toolName, input) : null
+      // Looked at only when it could matter, so other cards go up at once.
+      const readOutside = typeof read === 'string' && !(project && isInside(resolve(cwd, read), project))
+      const granted = this.grants.has(session, anywhereGrant)
+      const anywhere = !!touched && (granted || readOutside) && (await coveredAnywhere([resolve(cwd, touched)], pluginsDir))
+      if (anywhere && granted) return { behavior: 'allow', updatedInput: input }
+      const offerAnywhere = anywhere && readOutside
       // An exact command, remembered by Tinkr so it lasts beyond this turn and can be taken back.
       const command = claudeCandidate(toolName, input, cwd)
       if (command && !planning() && this.grants.has(session, command)) {
@@ -634,9 +650,14 @@ ${ev.delta.text}` : ev.delta.text
         detail: permissionDetail(toolName, input),
         ...(pluginEdit ? { pluginEdit } : {}),
         ...(command ? { grant: offerFor(command) } : {}),
+        ...(offerAnywhere ? { anyFolder: true } : {}),
       })
       if (answer === 'cancelled') return stopped
       if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+      if (answer === 'allowAnyFolder') {
+        if (offerAnywhere) this.grants.add(sessionId() ?? '', anywhereGrant)
+        return { behavior: 'allow', updatedInput: input }
+      }
       if (grant) {
         if (answer === 'allowForChat') this.grants.add(sessionId() ?? '', grant)
         return { behavior: 'allow', updatedInput: input }

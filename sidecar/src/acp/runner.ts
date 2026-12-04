@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { AGENT_COMMANDS, AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
 import type { BlockNote, ChatMode, HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
 import { BROWSER_TOOL_NAMES } from '../browserTools'
-import { Grants } from '../grants'
+import { Grants, grantableFolder } from '../grants'
 import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from '../pluginTools'
 import { AppRequests, gateTinkrTool } from '../tinkrGate'
 import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
@@ -55,6 +55,7 @@ export class AcpRunner {
   private asking = new Map<string, string>()
   /** The turns in "Bypass permissions". */
   private bypassing = new Set<string>()
+  private autos = new Set<string>()
   /** Calls to Tinkr's tools: what the app is asked, and the approvals they run on. */
   private app: AppRequests
 
@@ -115,7 +116,10 @@ export class AcpRunner {
     // An agent whose refusals aren't known to hold must not run as if they did.
     if (!agent.asksBeforeChanging) return fail(`${label} can't be used: it hasn't been seen to ask before changing things.`)
     let server: ReturnType<typeof startTinkrServer> | undefined
-    if (mode === 'bypass') this.bypassing.add(turnId)
+    this.mark(turnId, mode)
+    // Codex and Grok have a reviewer of their own. Codex's runs inside the chat's folder
+    // without asking, so it's only used where that folder couldn't hold Tinkr's settings.
+    const nativeAuto = id === 'grok' || (id === 'codex' && !!grantableFolder(folder ?? null))
     try {
       const command = agent.command(this.env)
       if (!command) return fail(`${label} isn't installed. Install it with: ${agent.install}`)
@@ -147,6 +151,7 @@ export class AcpRunner {
           pluginsDir,
           planning: false,
           bypass: this.bypassing.has(turnId),
+          auto: this.autos.has(turnId),
         })
         // Stopped while the user was deciding: nothing runs.
         return this.turns.get(turnId) === running ? gated : { stopped: true as const }
@@ -159,9 +164,9 @@ export class AcpRunner {
       const telling = known === told || /^\s*\//.test(text) ? undefined : instructions
       const record = this.recorder(id, folder ?? null, text, telling ? told : undefined)
       turn = startAcpTurn(
-        // The agent's manual mode, whatever the app says: its other modes haven't been
-        // checked. Bypass is Tinkr answering, not a mode of the agent's.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), instructions: telling, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+        // Never a mode of the agent's but manual, or its own auto (`nativeAuto`). Bypass,
+        // and Auto for the others, are Tinkr answering.
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), instructions: telling, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
           prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
@@ -188,7 +193,7 @@ export class AcpRunner {
         mcp.stop()
         this.app.cancel(turnId)
         this.turns.delete(turnId)
-        this.bypassing.delete(turnId)
+        this.mark(turnId)
         for (const [requestId, owner] of this.asking) if (owner === turnId) this.asking.delete(requestId)
       })
     } catch (e) {
@@ -239,11 +244,18 @@ export class AcpRunner {
     this.app.cancel(turnId)
   }
 
-  /** The user switched modes while a turn was running: only bypass on or off matters here. */
+  private mark(turnId: string, mode?: ChatMode) {
+    this.bypassing.delete(turnId)
+    this.autos.delete(turnId)
+    if (mode === 'bypass') this.bypassing.add(turnId)
+    if (mode === 'auto') this.autos.add(turnId)
+  }
+
+  /** The user switched modes while a turn was running. */
   setMode(turnId: string, mode: ChatMode) {
     if (!this.turns.has(turnId) && !this.starting.has(turnId)) return
-    if (mode === 'bypass') this.bypassing.add(turnId)
-    else this.bypassing.delete(turnId)
+    this.mark(turnId, mode)
+    this.turns.get(turnId)?.modeChanged()
   }
 
   respond(requestId: string, decision: PermissionDecision) {

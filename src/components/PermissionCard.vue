@@ -130,6 +130,14 @@ const subject = computed(() => {
       >
         {{ request.outsideEdit ? 'Allow this folder for this chat' : (request.grant?.label ?? 'Allow for this chat') }}
       </button>
+      <button
+        v-if="request.anyFolder"
+        class="tk-button"
+        title="Stop asking about files in other folders for the rest of the chat. Commands are still asked about, and so are settings folders such as .git, other sensitive files and plugins."
+        @click="chat.respondToPermission(request.requestId, 'allowAnyFolder')"
+      >
+        Allow files in any folder for this chat
+      </button>
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
     </div>
   </div>

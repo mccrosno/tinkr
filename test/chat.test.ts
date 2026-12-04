@@ -1413,7 +1413,7 @@ describe('which chat is which, for plugins', () => {
     chat.setAgent('codex')
     const before = api.app.chat()
     expect(before).toMatchObject({ agent: 'codex', sessionId: null, mode: 'default' })
-    expect(before.capabilities).toMatchObject({ steering: false, pluginTools: true, reusableApprovals: true, modes: ['default'] })
+    expect(before.capabilities).toMatchObject({ steering: false, pluginTools: true, reusableApprovals: true, modes: ['default', 'auto', 'bypass'] })
     await chat.send('go')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
     expect(api.app.chat()).toMatchObject({ id: before.id, sessionId: 'x1' })
@@ -1458,31 +1458,38 @@ describe('which chat is which, for plugins', () => {
 })
 
 describe('bypass permissions', () => {
-  test('is only there once the user turns it on, for any agent, and is never saved', async () => {
-    await chat.setMode('bypass')
-    expect(chat.mode).not.toBe('bypass')
-
-    prefs.allowBypass.set(true)
+  test('is offered for any agent, and is never saved', async () => {
     chat.setAgent('codex')
+    expect(chat.currentChat().capabilities.modes).toEqual(['default', 'auto', 'bypass'])
     await chat.setMode('bypass')
     expect(chat.mode).toBe('bypass')
-    expect(chat.currentChat().capabilities.modes).toEqual(['default', 'bypass'])
     await chat.send('go')
     expect(fake.sent[0]).toMatchObject({ agent: 'codex', mode: 'bypass' })
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt', mode: 'bypass' })
     expect(chat.mode).toBe('bypass')
     expect(JSON.stringify(useSettings().data)).not.toContain('"x1":"bypass"')
-
-    // Turning the setting off ends it at once.
-    prefs.allowBypass.set(false)
-    expect(chat.mode).toBe('default')
   })
 
   test('a new chat doesn’t start in it, and it can be left', async () => {
-    prefs.allowBypass.set(true)
     useSettings().setAppValue(KEY_DEFAULT_MODE, 'bypass')
     expect(chat.defaultMode).toBe('auto')
+    expect(chat.mode).not.toBe('bypass')
     await chat.setMode('bypass')
+    await chat.setMode('default')
+    expect(chat.mode).toBe('default')
+  })
+})
+
+describe('auto for the other agents', () => {
+  test('they start in manual, and keep Auto once it is picked', async () => {
+    chat.setAgent('codex')
+    expect(chat.defaultMode).toBe('auto') // Claude's default
+    expect(chat.mode).toBe('default')
+    await chat.setMode('auto')
+    await chat.send('go')
+    expect(fake.sent[0]).toMatchObject({ agent: 'codex', mode: 'auto' })
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt', mode: 'auto' })
+    expect(chat.mode).toBe('auto')
     await chat.setMode('default')
     expect(chat.mode).toBe('default')
   })
@@ -1496,7 +1503,7 @@ describe('choosing an agent', () => {
 
   test('another agent is sent only the folder, and the chat keeps it', async () => {
     chat.setAgent('codex')
-    await chat.setMode('auto')
+    await chat.setMode('plan') // only Claude's chats have it
     expect(chat.mode).toBe('default')
     await chat.send('go')
     expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined, blocks: [], pluginsDir: undefined, mode: 'default' })

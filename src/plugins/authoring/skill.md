@@ -74,7 +74,7 @@ to Claude. `prompt` returns the message to send to Claude (needs "agent" in perm
 Give exactly one. Panels are commands automatically, and Claude Code's skills are listed by
 themselves.
 
-`api.usage.get()` gives the plan limits of the agent on screen ("usage" permission, `"minTinkr": "0.5.0"`; Claude's only before 1.2.0),
+`api.usage.get()` gives the plan limits of the agent on screen ("usage" permission, `"minTinkr": "0.5.0"`; Claude's only before 1.1.0),
 and `api.slashCommands.run('usage')` the same as Markdown. See "Plan usage limits" in the
 guide.
 

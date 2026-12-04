@@ -235,15 +235,6 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
-            label="Offer “Bypass permissions”"
-            description="Adds a mode, for any agent, in which nothing is asked: files anywhere are edited, any command runs, and Tinkr’s tools act on their own. Pick it per chat under the message box. A mistake or a malicious instruction in something the agent reads can then do anything you can."
-            :changed="!prefs.allowBypass.isDefault()"
-            @reset="prefs.allowBypass.reset()"
-          >
-            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="allow-bypass" :checked="prefs.allowBypass.get()" @change="prefs.allowBypass.set(input($event).checked)" />
-          </SettingRow>
-          <SettingRow
-            v-slot="{ bind }"
             label="Let auto mode edit plugins without asking"
             description="In auto mode, Claude changes plugin files without asking first. A plugin that’s on runs the new code as soon as it’s saved, before you can review it. Turning on a new plugin, or letting one run a new program, still asks. Applies from your next message."
             :changed="!prefs.autoPluginEdits.isDefault()"

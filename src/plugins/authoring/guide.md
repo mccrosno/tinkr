@@ -389,7 +389,7 @@ if (grab) {
 
 ## Offering Claude tools
 
-`api.agent.registerTool` gives the chat's agent (Claude, or since 1.2.0 any of the others)
+`api.agent.registerTool` gives the chat's agent (Claude, or since 1.1.0 any of the others)
 something it can run in your plugin: search your notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
 `"agent"`) and `"minTinkr": "0.7.0"`, or check first and keep working without it.
 
@@ -622,7 +622,7 @@ its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`
 ## Plan usage limits
 
 For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
-`"minTinkr": "0.5.0"`). From 1.2.0 it answers for the agent of the chat on screen (before,
+`"minTinkr": "0.5.0"`). From 1.1.0 it answers for the agent of the chat on screen (before,
 always Claude), and `get({ agent: 'claude' })` asks about one in particular. The report says
 whose it is (`agent`), and when there are no limits, why (`unavailable`). Codex windows also
 have `windowMinutes`.
@@ -666,7 +666,7 @@ overlays don't show over it.
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
 
-**Which chat** (`"minTinkr": "1.2.0"`, or check `api.app.chat` first). Chats can use
+**Which chat** (`"minTinkr": "1.1.0"`, or check `api.app.chat` first). Chats can use
 different agents, and several can run at once, so don't assume Claude:
 
 ```js

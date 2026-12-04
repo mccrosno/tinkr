@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChatGrant, SidecarEvent } from '../../shared/protocol'
 import type { Transport } from '../src/acp/connection'
-import { candidateFor, claudeCandidate, Grants, grantableFolder, hookCandidate, type PathEnv } from '../src/grants'
+import { candidateFor, claudeCandidate, Grants, grantableFolder, hookCandidate, type PathEnv, editedFiles, openCodeTarget } from '../src/grants'
 import { startAcpTurn } from '../src/acp/turn'
 
 /** A Windows machine where nothing is a link, except what `links` says. */
@@ -212,5 +212,27 @@ describe('allowing for the chat', () => {
     const { asked } = await turnWith(grants, ['bun test', 'bun test'], 'allow')
     expect(asked).toHaveLength(2)
     expect(grants.list('s1')).toEqual([])
+  })
+})
+
+describe('paths as OpenCode writes them', () => {
+  const request = (location: string, diff?: string) => ({
+    name: 'write',
+    rawInput: { path: location, filePath: location, content: 'x' },
+    locations: [{ path: location }],
+    ...(diff ? { content: [{ type: 'diff', path: diff }] } : {}),
+  })
+
+  test('either slash is the same file', () => {
+    const asked = request('C:/work/a.txt', 'C:/work/a.txt'.split('/').join(String.fromCharCode(92)))
+    expect(editedFiles(asked, asked)).toEqual(['C:/work/a.txt'])
+    const other = request('C:/work/a.txt', 'C:/work/b.txt'.split('/').join(String.fromCharCode(92)))
+    expect(editedFiles(other, other)).toBeNull()
+  })
+
+  test('the first question about a file outside names it', () => {
+    expect(openCodeTarget(request('C:/else/a.txt'))).toEqual(['C:/else/a.txt'])
+    expect(openCodeTarget({ ...request('C:/else/a.txt'), name: 'shell' })).toBeNull()
+    expect(openCodeTarget({ ...request('C:/else/a.txt'), locations: [{ path: 'C:/else/b.txt' }] })).toBeNull()
   })
 })

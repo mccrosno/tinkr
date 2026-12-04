@@ -14,6 +14,7 @@ import { usePlugins } from '../src/stores/plugins'
 import { useSlash } from '../src/stores/slash'
 import { submitComposer } from '../src/app/composer'
 import { registerSlashCommands } from '../src/builtins/slash'
+import { useAgentStatus } from '../src/app/agentStatus'
 
 /** A provider the test drives by hand. */
 class FakeProvider implements AgentProvider {
@@ -1225,6 +1226,28 @@ describe('slash commands', () => {
   test('/usage shows the plan limits', async () => {
     await run('/usage')
     expect(outputs().at(-1)?.text).toContain('Current session (5 hours):** 12% used')
+  })
+
+  test("in another agent's chat, Claude-only commands say so and send nothing", async () => {
+    chat.setAgent('codex')
+    for (const command of ['/usage', '/plan delete the tests', '/mode auto']) {
+      await run(command)
+      expect(outputs().at(-1)?.text).toContain('This chat uses Codex.')
+    }
+    await run('/status')
+    expect(outputs().at(-1)?.text).toContain('**Agent:** Codex')
+    expect(outputs().at(-1)?.text).not.toContain('Claude')
+    expect(fake.sent).toEqual([])
+  })
+
+  test("the status dot names the chat's agent, not Claude's login", async () => {
+    const { agent, auth, tone } = useAgentStatus()
+    expect(auth.value).toBe('Claude Pro')
+    chat.setAgent('codex')
+    await new Promise((r) => setTimeout(r))
+    expect([agent.value, auth.value, tone.value]).toEqual(['Codex', '', 'ok'])
+    chat.setAgent('grok')
+    expect([agent.value, tone.value]).toEqual(['Grok not found', 'bad'])
   })
 
   test("Claude Code's skills go to Claude as typed", async () => {

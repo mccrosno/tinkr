@@ -20,6 +20,7 @@ const ARTICLES: Record<string, Article> = {
       '- Settings, Agents sets the agent new chats start with, shows which are installed, and gives each one\'s install and sign-in commands. Each uses its own account.',
       '- Chats with these agents are in Manual mode only: the agent asks before it changes files or runs commands, and may read without asking.',
       '- Model and effort are picked under the message box, from the list the agent gives. Their chats are saved by Tinkr and listed with the others, where they can be reopened, renamed and deleted.',
+      "- The status dot shows which agent the chat on screen uses. /usage, /plan and /mode, and Settings, Account, are Claude's only.",
       '- Not there for them: attachments, review diffs, Plan and Auto modes, handing messages to a running turn, forking and rewinding, and /btw.',
       '- A local model: set the server\'s address in Settings, Agents ("Local model server"), then pick a model marked (local) in an OpenCode chat.',
       '- "Claude" in the other help topics means the Claude chats.',

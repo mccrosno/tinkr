@@ -46,6 +46,7 @@ function submitCode() {
   <div class="group account" data-testid="account">
     <!-- "setting" lets the Settings search find this. -->
     <div class="setting body">
+      <p>This is your Claude account. Other agents are signed in with their own commands, listed under Agents.</p>
       <template v-if="account.busy === 'signingIn'">
         <strong>Waiting for your browser…</strong>
         <p>Approve the sign-in there. To use a different account, switch accounts on that page first.</p>

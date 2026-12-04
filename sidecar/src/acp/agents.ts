@@ -1,0 +1,109 @@
+// The agents reached over ACP: how each is installed, signed in to and started. All of
+// them are the user's own installations; Tinkr bundles none.
+
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import type { Transport } from './connection'
+
+export type AcpAgentId = 'codex' | 'opencode' | 'grok'
+
+export interface Env {
+  platform: NodeJS.Platform
+  home: string
+  which: (cmd: string) => string | null
+  exists: (path: string) => boolean
+}
+
+export const realEnv = (): Env => ({ platform: process.platform, home: homedir(), which: (c) => Bun.which(c), exists: existsSync })
+
+export interface AcpAgent {
+  id: AcpAgentId
+  label: string
+  /** The vendor's own install command (Windows). */
+  install: string
+  signIn: string
+  /**
+   * Settings for the agent's process that make it ask before changing anything. Neither
+   * OpenCode nor Grok does by default, and ACP has no way to say so (SPEC.md "ACP probe").
+   */
+  askFirst?: Record<string, string>
+  /**
+   * Whether a refusal from Tinkr is known to hold: the agent asks over ACP before it
+   * changes anything, and doesn't go on when told no. Tried with a file write (SPEC.md
+   * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
+   */
+  asksBeforeChanging: boolean
+  /** The command that starts its ACP server, or null if it isn't installed. */
+  command(env: Env): string[] | null
+}
+
+/**
+ * The script an npm-installed command runs. On Windows `which` finds a `.cmd` shim,
+ * which can't be started without a shell, so the file inside the package is used.
+ */
+function npmFile(env: Env, command: string, file: string): string | null {
+  const shim = env.which(command)
+  if (!shim) return null
+  const dir = dirname(shim)
+  const path = env.platform === 'win32' ? join(dir, 'node_modules', file) : join(dir, '..', 'lib', 'node_modules', file)
+  return env.exists(path) ? path : null
+}
+
+export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
+  codex: {
+    id: 'codex',
+    label: 'Codex',
+    install: 'npm install -g @openai/codex @agentclientprotocol/codex-acp',
+    signIn: 'codex login',
+    asksBeforeChanging: true,
+    command(env) {
+      const script = npmFile(env, 'codex-acp', '@agentclientprotocol/codex-acp/dist/index.js')
+      const node = env.which('node')
+      return script && node ? [node, script] : null
+    },
+  },
+  opencode: {
+    id: 'opencode',
+    label: 'OpenCode',
+    install: 'npm install -g @opencode/cli',
+    signIn: 'opencode auth login',
+    askFirst: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { '*': 'ask' } }) },
+    asksBeforeChanging: true,
+    command(env) {
+      const binary = npmFile(env, 'opencode', '@opencode/cli/bin/opencode.exe')
+      return binary ? [binary, 'acp'] : null
+    },
+  },
+  grok: {
+    id: 'grok',
+    label: 'Grok',
+    install: 'irm https://x.ai/cli/install.ps1 | iex',
+    signIn: 'grok login',
+    // Grok resolves its own permission prompts without sending ACP's request, so nothing
+    // could be refused. Settings tried: ui.permission_mode and features.support_permission
+    // (the overlay may not set the first), and `_meta.yoloMode: false`.
+    asksBeforeChanging: false,
+    command(env) {
+      const exe = env.platform === 'win32' ? 'grok.exe' : 'grok'
+      // The installer adds its folder to PATH, which an app already running hasn't seen.
+      const binary = env.which('grok') ?? join(env.home, '.grok', 'bin', exe)
+      return env.exists(binary) ? [binary, 'agent', 'stdio'] : null
+    },
+  },
+}
+
+export function spawnAgent(command: string[], cwd: string, env: Record<string, string> = {}): Transport {
+  const proc = Bun.spawn(command, { cwd, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
+  const decoder = new TextDecoder()
+  return {
+    write(line) {
+      proc.stdin.write(line)
+      proc.stdin.flush()
+    },
+    output: (async function* () {
+      for await (const chunk of proc.stdout) yield decoder.decode(chunk, { stream: true })
+    })(),
+    kill: () => proc.kill(),
+  }
+}

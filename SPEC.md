@@ -78,6 +78,7 @@ Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0
 What follows from it:
 - Pickers are built from `configOptions`, and capabilities from `initialize`, not from a table per agent.
 - **Tinkr sets the mode itself.** Codex starts a session in "auto review", not in a mode that asks about every edit.
+- **Asking before changes (tried with a file write, a refusal for every request).** Codex asked, and the refusal held. OpenCode wrote the file **without asking** until Tinkr started it with `OPENCODE_CONFIG_CONTENT={"permission":{"*":"ask"}}`; then it asked and the refusal held. **Grok wrote the file without asking in every setup tried**: it announces a pending permission and resolves it at once, and never sends ACP's `session/request_permission`. `ui.permission_mode` isn't one of the settings its `GROK_CONFIG` overlay may set, `features.support_permission` and `_meta.yoloMode: false` changed nothing, and `grok agent stdio` has no permission flag. Until a way to make it hold is found (its `pre_tool_use` hooks are the lead), **Grok can't offer Manual or Plan**: Tinkr says so, and nothing is shown as refused.
 - OpenCode's default model was `opencode/big-pickle`, a free model that may keep and train on what it's sent. Tinkr must show which model is in use and say so for such models, not take the default silently.
 - Grok reports hooks that can deny a tool before it runs (`x.ai/hooks`), which may let Tinkr's refusals hold there. Not tried.
 - No prompt was sent, so streaming, tool calls, permission requests and edits are all untested.

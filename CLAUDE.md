@@ -92,7 +92,7 @@ Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-
 Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 
-- **Rust core is limited to five modules:** window/config, sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer). Don't add new Rust modules without updating `SPEC.md` first.
+- **Rust core is limited to six modules:** window/config, sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer), browser view (`browser.rs`). Don't add new Rust modules without updating `SPEC.md` first.
 - **Agent access goes through the `AgentProvider` interface** (start session, send message, stream events, abort, permission requests). Claude is the only v1 implementation; never call the SDK directly from UI code.
 - **No sign-in of Tinkr's own.** The sidecar uses the existing Claude Code login or `ANTHROPIC_API_KEY`. The Account page only runs the CLI's own `claude auth` commands. Do not build a claude.ai OAuth flow.
 - **Built-ins use the public plugin API.** If a built-in needs something the API doesn't offer, extend `TinkrApi` rather than reaching into core internals.
@@ -144,6 +144,7 @@ Run from the repo root:
 ## Layout
 
 - `shared/protocol.ts`: the only definition of sidecar messages. Change both sides together and bump `PROTOCOL_VERSION` on breaking changes.
+- Browser panel: `src-tauri/src/browser.rs` (the native view), `src/stores/browser.ts`, `src/browser/` (addresses, placement, console), `components/BrowserPanel.vue`. Agents' tools: `sidecar/src/browserTools.ts` (the question, for every agent) and `src/app/browserTool.ts`. See "Browser panel" in `SPEC.md`.
 - `sidecar/src/`: `main.ts` (stdio loop), `agent.ts` (SDK turns, auth, model list), `cli.ts` (find `claude`, version check), `history.ts` (list/load/rename/delete stored chats, transcript -> chat rows), `attachments.ts` (files -> content blocks), `pluginTools.ts` (Tinkr's own tools: `reload_plugin` / `plugin_status` / `inspect_ui`, `list_plugins` / `list_settings` / `change_setting` / `set_plugin_enabled`, `list_panels` / `change_layout`, and their system prompt).
 - Other agents (Codex, Gemini, Grok, OpenCode): `shared/agents.ts`, `sidecar/src/acp/`, `components/settings/AgentSettings.vue`; see "Several agents notes" in `SPEC.md`. An agent runs only if `asksBeforeChanging` has been seen to hold; recheck with `bun sidecar/scripts/acp-smoke.ts [agent]` (`CHECK=command` for a shell command) after updating one. Tests: `sidecar/test/acp.test.ts`.
 - Chats: `src/stores/chat.ts` holds several conversations (`current` on screen, `parked` running behind it; see "Parallel chats notes" in `SPEC.md`). Its public members mean the chat on screen. Events are routed by `turnId` (`conversationOf`), so a handler must use the chat it finds, never `current`. `sidecar/src/turnEnd.ts` decides when a turn is over (background work keeps it open).

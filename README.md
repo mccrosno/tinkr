@@ -26,6 +26,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.
 - Select code and press Ctrl+L to ask about it or request a change.
+- A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, and take pictures, asking you first each time. Windows (macOS untested).
 - A file tree, a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 
 **Make it yours**
@@ -69,7 +70,7 @@ Their chats do less than Claude's:
 - **Manual mode only.** The agent asks before it changes files or runs commands, and may read without asking.
 - Settings, Account shows each one's sign-in and usage, as far as it reports them, and `/usage` does the same in its chats. A few of its own commands, such as `/compact`, are in the slash menu.
 - Their changes aren't shown as review diffs, and Tinkr's extra protections for sensitive files and plugin code don't apply.
-- No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they only have the help.
+- No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they have the help and the browser tools.
 - They don't get what you wrote for Claude (`~/.claude/CLAUDE.md`, skills): Tinkr switches that reading off in OpenCode and Grok. A project's `AGENTS.md` is the way to give them instructions.
 - Tinkr keeps its own copy of these chats in its config folder. Deleting one there may leave the agent's copy.
 
@@ -88,6 +89,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 | Ctrl+B | Show or hide Chats and Files |
 | Ctrl+Shift+E | Show or hide the editor |
 | Ctrl+` | Show or hide the terminal |
+| Ctrl+Alt+B | Show or hide the browser |
 | Ctrl+L | Ask Claude about the selected code |
 | Ctrl+Shift+F | Search in files |
 | Ctrl+, | Settings, where shortcuts can be changed |
@@ -140,7 +142,7 @@ Layout:
 | Path | What |
 |---|---|
 | `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
-| `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, and the mouse pointer |
+| `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view |
 | `sidecar/` | Bun process that drives the Claude Agent SDK |
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |
 | `examples/plugins/` | Example plugins and themes |

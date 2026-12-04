@@ -9,6 +9,7 @@ export const PANEL_ICONS = {
   editor: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
   console: 'M12 4l9 16H3zM12 10v4M12 17v.01',
+  browser: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   plugins: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   appearance: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 3.5v17',
   tasks: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',

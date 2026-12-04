@@ -7,7 +7,7 @@
 import type { AgentId, AgentInfo } from './agents'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 24
+export const PROTOCOL_VERSION = 25
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -92,7 +92,7 @@ export type SidecarRequest =
    * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
    * frames of it for Claude to see.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -404,6 +404,16 @@ export interface QuestionOption {
 export type Answers = Record<string, string>
 
 /**
+ * One of Claude's browser tools, as the user approved it. `origin` is the site they were
+ * shown: the app refuses if the page is on another by the time it runs.
+ */
+export type BrowserAsk =
+  | { action: 'browserOpen'; url: string }
+  | { action: 'browserRead'; origin: string }
+  | { action: 'browserConsole'; origin: string }
+  | { action: 'browserScreenshot'; origin: string }
+
+/**
  * What Tinkr's own tools ask the app to do. "reload": load a plugin afresh and
  * report. "status": just report. "inspect": describe what's on screen, without any of
  * its text: inside one `part` (narrowed to a `panel`), and/or what the plugin `name`
@@ -416,6 +426,8 @@ export type Answers = Record<string, string>
  * "listPluginTools": the tools plugins offer Claude. "checkPluginTool": is there such a
  * tool and are the inputs right (answered with a `check`), before the user is asked.
  * "callPluginTool": run it, as approved. "cancelPluginTool": the turn was stopped.
+ * "browserPage": where the Browser panel is (answered with `page`, "" = nowhere), before
+ * the user is asked about one of the browser tools; the rest are those tools (`BrowserAsk`).
  * The sidecar has asked the user, where needed, before a change is sent.
  */
 export type PluginAsk =
@@ -442,6 +454,8 @@ export type PluginAsk =
   | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
   | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }
   | { action: 'cancelPluginTool'; callId: string }
+  | { action: 'browserPage' }
+  | BrowserAsk
 
 /**
  * One change to the dock. "show": open a panel or bring it to the front. "hide": hide
@@ -506,6 +520,8 @@ export interface AppChange {
    */
   askInAuto?: boolean
   allowHint?: string
+  /** Tinkr itself remembers "for this chat", so it's offered for every agent. */
+  kept?: boolean
 }
 
 /** A model the user can pick: from Claude Code's list (so it follows the user's plan), or a version Tinkr adds. */

@@ -97,7 +97,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="ui.paletteOpen" class="backdrop" @mousedown.self="close">
+  <div v-if="ui.paletteOpen" class="backdrop" data-tk-floating @mousedown.self="close">
     <div class="palette" role="dialog" aria-label="Commands, files and chats" data-testid="palette" data-tk-part="palette">
       <input
         ref="input"

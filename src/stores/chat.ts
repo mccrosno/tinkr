@@ -193,7 +193,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck; page?: string }>
 
 /**
  * One conversation: what the chat shows, and the turn it may have running. Several can

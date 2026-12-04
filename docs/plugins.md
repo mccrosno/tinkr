@@ -61,6 +61,8 @@ You don't need a plugin for a theme of your own: put the same kind of JSON file 
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.
 
+`api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
+
 ## Installing a plugin
 
 In the Plugins panel, choose "Install from Git" and enter a repository's URL and, if you want a particular one, a tag, branch or commit. The repository's top folder is the plugin (`plugin.json` and its code). Tinkr uses your own `git`, so repositories you can clone yourself work. Later, "Check for update" or "Change version" shows the new commits and changed files before anything is updated. A repository that only adds themes is installed into the themes folder and appears in Appearance. Any plugin, installed this way or not, has a switch to turn it on or off and a `···` menu with "Open folder", which shows its files in your file manager, and "Delete", which removes its folder and settings after asking.

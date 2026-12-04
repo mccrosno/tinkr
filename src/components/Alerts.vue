@@ -123,6 +123,7 @@ const shown = computed(() => notes.dialog)
       :key="shown.id"
       :class="['backdrop', shown.position ?? 'center']"
       data-tk-part="alert.backdrop"
+      data-tk-floating
       @pointerdown="pressedBackdrop = $event.target === $event.currentTarget"
       @click.self="backdrop(shown)"
     >
@@ -164,6 +165,7 @@ const shown = computed(() => notes.dialog)
       role="status"
       data-testid="toast"
       data-tk-part="toast"
+      data-tk-floating
       :data-tk-state="a.level"
       @click="click(a, $event)"
       @pointerenter="enter(a)"

@@ -86,7 +86,7 @@ async function copyImage() {
       <span v-if="artifact.kind === 'audio' && artifact.savedTo && artifact.savedTo !== artifact.title" class="saved" :title="artifact.savedTo">{{ artifact.savedTo }}</span>
       <span class="spacer" />
       <button v-if="artifact.kind === 'html'" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
-      <button v-if="canCopy" class="tk-button small" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
+      <button v-if="canCopy" class="tk-button small icon-only" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
       </button>
     </figcaption>
@@ -108,4 +108,6 @@ figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; padding
 .saved { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }
 .spacer { flex: 1; }
 .small { padding: 1px 6px; font-size: 12px; }
+/* An icon alone would sit on the text baseline, above the middle. Square, so a fully rounded theme draws a circle. */
+.icon-only { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--tk-control-height); padding: 0; }
 </style>

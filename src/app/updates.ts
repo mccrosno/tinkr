@@ -18,6 +18,11 @@ export interface NewVersion {
 /** The newer release found this run, if one was: Settings shows it too. */
 export const newVersion = ref<NewVersion | null>(null)
 
+/** What hovering the title bar's logo says: this version, and the newer one if there is one. */
+export function logoHint(found: NewVersion | null, current = TINKR_VERSION): string {
+  return found ? `Tinkr ${current}. Version ${found.version} is available: click to get it.` : `Tinkr ${current}. Click to see releases.`
+}
+
 /**
  * The latest release if it's newer than `current`, else null. GitHub leaves drafts and
  * pre-releases out of "latest". A release's tag is its version: "v1.0.1" or "1.0.1".

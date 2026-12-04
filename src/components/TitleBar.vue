@@ -1,12 +1,15 @@
 <script setup lang="ts">
-// The window's top bar, which replaces the system's: the logo, the side bar button, the
+// The window's top bar, which replaces the system's: the logo (the version on hover, a dot
+// when a newer one is out, the releases page on click), the side bar button, the
 // open folder (a menu), the command search, plugins' buttons, the layout menu and the
 // window buttons. Any part of it that isn't a button drags the window, and a
 // double-click there maximizes: Tauri's `data-tauri-drag-region="deep"` on macOS and
 // Linux, our own handler on Windows (`app/titleBarDrag.ts` says why).
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { titleBarDrag } from '../app/titleBarDrag'
+import { logoHint, newVersion, RELEASES_PAGE } from '../app/updates'
 import { isHeadFile, readGitBranch } from '../app/gitBranch'
 import { UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
@@ -36,6 +39,11 @@ const windows = navigator.userAgent.includes('Windows')
 const drag = titleBarDrag(getCurrentWindow)
 
 const run = (command: string, ...args: unknown[]) => void plugins.executeCommand(command, ...args).catch(() => {}) // failures are logged to the Console
+
+function openReleases() {
+  const page = newVersion.value?.url ?? RELEASES_PAGE
+  void openUrl(page).catch((e: unknown) => plugins.addLog('tinkr', 'error', `couldn't open ${page}: ${String(e)}`))
+}
 
 const projectButton = ref<HTMLButtonElement>()
 const projectAt = ref<{ x: number; y: number } | null>(null)
@@ -75,7 +83,10 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 <template>
   <header class="titlebar" :class="{ mac }" data-tk-part="titlebar" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
     <div class="start">
-      <AppLogo />
+      <button type="button" class="about" :title="logoHint(newVersion)" :aria-label="logoHint(newVersion)" data-testid="logo-releases" @click="openReleases">
+        <AppLogo />
+        <span v-if="newVersion" class="dot" />
+      </button>
       <button
         type="button"
         class="tk-icon-button"
@@ -123,7 +134,10 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 :global(.tk-has-background .titlebar) { background: var(--tk-surface); }
 .start, .end { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .start { padding-left: 14px; overflow: hidden; }
-.start > .logo { margin-right: 4px; }
+.about { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -4px; padding: 0; border: 0; border-radius: 7px; background: none; }
+.about:hover { background: var(--tk-surface-2); }
+/* Over the logo's corner, ringed so it shows against any accent color. */
+.dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border: 1.5px solid var(--tk-window); border-radius: 50%; background: var(--tk-warn); }
 .mac .start { padding-left: 80px; }
 .end { justify-content: flex-end; align-self: stretch; }
 .mac .end { padding-right: 8px; }

@@ -34,6 +34,8 @@ export interface AcpAgent {
    * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
    */
   asksBeforeChanging: boolean
+  /** Tinkr asks through the agent's app-registered hooks instead of ACP (see turn.ts). */
+  grokHooks?: boolean
   /** Write whatever has to be on disk before it's started. */
   prepare?(env: Env): void
   /** The command that starts its ACP server, or null if it isn't installed. */
@@ -89,10 +91,10 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     label: 'Grok',
     install: 'irm https://x.ai/cli/install.ps1 | iex',
     signIn: 'grok login',
-    // Grok resolves its own permission prompts without sending ACP's request, so nothing
-    // could be refused. Settings tried: ui.permission_mode and features.support_permission
-    // (the overlay may not set the first), and `_meta.yoloMode: false`.
-    asksBeforeChanging: false,
+    // Grok resolves its own permission prompts without sending ACP's request. Tinkr
+    // holds its tool calls with hooks instead (`grokHooks` in turn.ts).
+    grokHooks: true,
+    asksBeforeChanging: true,
     command(env) {
       const exe = env.platform === 'win32' ? 'grok.exe' : 'grok'
       // The installer adds its folder to PATH, which an app already running hasn't seen.

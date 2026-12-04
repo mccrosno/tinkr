@@ -17,7 +17,21 @@ export interface AcpTurnInput {
   instructions?: string
   model?: string
   mode?: ChatMode
+  /** Hold each tool call with Grok's app-registered hooks, since it sends no permission request. */
+  grokHooks?: boolean
 }
+
+/**
+ * Grok's tools that only look, so they aren't asked about. Anything not named here is:
+ * a tool Tinkr doesn't know must not pass unasked.
+ */
+const GROK_READ_TOOLS = new Set(['read_file', 'list_dir', 'grep'])
+/**
+ * Grok goes ahead when a hook isn't answered in time (it "fails open"), so it is given
+ * the longest wait it allows and Tinkr says no well before that.
+ */
+const HOOK_TIMEOUT_S = 600
+const HOOK_DENY_AFTER_MS = (HOOK_TIMEOUT_S - 30) * 1000
 
 export interface ConfigOption {
   id: string
@@ -66,15 +80,35 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     }
   }
 
-  /** Ask the user. Only ever "once": an agent's "always" can outlast the chat. */
-  async function permission(params: any) {
+  /** Put a permission card up; null = no answer is coming (stopped). */
+  function askUser(toolName: string, summary: string, input: unknown) {
     const requestId = `${turnId}-p${++nextRequest}`
-    const call = params?.toolCall ?? {}
-    const decision = await new Promise<PermissionDecision | null>((resolve) => {
+    return new Promise<PermissionDecision | null>((resolve) => {
       if (aborted) return resolve(null)
       asking.set(requestId, resolve)
-      emit({ type: 'permissionRequest', turnId, requestId, toolName: String(call.kind ?? 'tool'), summary: String(call.title ?? 'Use a tool').slice(0, 200), ...(call.rawInput ? { detail: JSON.stringify(call.rawInput, null, 2).slice(0, 4000) } : {}) })
+      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(input ? { detail: JSON.stringify(input, null, 2).slice(0, 4000) } : {}) })
     })
+  }
+
+  /**
+   * Grok's hook before a tool runs. The answer must be exactly "continue" or "deny":
+   * Grok treats an error, and any other answer, as permission to go on.
+   */
+  async function grokHook(params: any) {
+    const name = String(params?.toolName ?? 'tool')
+    if (GROK_READ_TOOLS.has(name)) return { decision: 'continue' }
+    const input = params?.toolInput
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HOOK_DENY_AFTER_MS)))
+    const decision = await Promise.race([askUser(name, String(input?.command ?? input?.file_path ?? name), input), late])
+    clearTimeout(timer)
+    return decision === 'allow' || decision === 'allowForChat' ? { decision: 'continue' } : { decision: 'deny', reason: 'The user did not allow this.' }
+  }
+
+  /** Ask the user. Only ever "once": an agent's "always" can outlast the chat. */
+  async function permission(params: any) {
+    const call = params?.toolCall ?? {}
+    const decision = await askUser(String(call.kind ?? 'tool'), String(call.title ?? 'Use a tool'), call.rawInput)
     if (decision === null) return { outcome: { outcome: 'cancelled' } }
     const kind = decision === 'deny' ? 'reject_once' : 'allow_once'
     const option = (params?.options ?? []).find((o: any) => o.kind === kind)
@@ -88,13 +122,16 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     },
     request: async (method, params) => {
       if (method === 'session/request_permission') return permission(params)
+      // Extension methods carry a leading underscore on the wire.
+      if (input.grokHooks && (method === '_x.ai/hooks/run' || method === 'x.ai/hooks/run')) return grokHook(params)
       throw new Error(`Tinkr doesn't offer ${method}`)
     },
   })
 
   async function run() {
     const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } })
-    const where = { cwd: input.cwd, mcpServers: [] }
+    const hooks = { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: HOOK_TIMEOUT_S }] } }
+    const where = { cwd: input.cwd, mcpServers: [], ...(input.grokHooks ? { _meta: hooks } : {}) }
     let session: any
     if (sessionId === null) {
       session = await connection.request('session/new', where)

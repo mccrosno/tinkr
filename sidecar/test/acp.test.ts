@@ -98,6 +98,45 @@ describe('an ACP turn', () => {
   })
 })
 
+describe("Grok's hooks", () => {
+  /** An agent that runs one hook for `toolName` during the prompt. */
+  function hooks(toolName: string) {
+    let promptId = 0
+    return fakeAgent((m, send) => {
+      if (m.method === 'initialize') send({ id: m.id, result: {} })
+      else if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+      else if (m.method === 'session/prompt') {
+        promptId = m.id
+        send({ id: 7, method: '_x.ai/hooks/run', params: { toolName, toolInput: { command: 'echo hi' } } })
+      } else if (m.id === 7) send({ id: promptId, result: { stopReason: 'end_turn' } })
+    })
+  }
+
+  async function run(toolName: string, decision: 'allow' | 'deny' | 'stop') {
+    const { transport, sent } = hooks(toolName)
+    let asked = 0
+    const turn = startAcpTurn({ ...input, grokHooks: true }, transport, (e) => {
+      if (e.type !== 'permissionRequest') return
+      asked++
+      if (decision === 'stop') turn.abort()
+      else turn.respond(e.requestId, decision)
+    })
+    await turn.done
+    return { asked, answer: sent.find((m) => m.id === 7)?.result?.decision, meta: sent.find((m) => m.method === 'session/new').params._meta }
+  }
+
+  test('registers the hook, and answers only "continue" or "deny"', async () => {
+    expect(await run('run_terminal_command', 'allow')).toMatchObject({ asked: 1, answer: 'continue', meta: { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: 600 }] } } })
+    expect(await run('write', 'deny')).toMatchObject({ asked: 1, answer: 'deny' })
+    expect(await run('write', 'stop')).toMatchObject({ answer: 'deny' })
+  })
+
+  test("a tool Tinkr doesn't know is asked about; one that only reads isn't", async () => {
+    expect(await run('something_new', 'deny')).toMatchObject({ asked: 1, answer: 'deny' })
+    expect(await run('read_file', 'deny')).toMatchObject({ asked: 0, answer: 'continue' })
+  })
+})
+
 describe('modes and installation', () => {
   const codex = [{ id: 'mode', category: 'mode', options: [{ value: 'read-only' }, { value: 'agent' }, { value: 'agent-full-access' }] }]
 
@@ -109,7 +148,7 @@ describe('modes and installation', () => {
   })
 
   test('only agents that were seen to ask are marked as asking', () => {
-    expect(Object.values(ACP_AGENTS).map((a) => [a.id, a.asksBeforeChanging])).toEqual([['codex', true], ['opencode', true], ['grok', false], ['gemini', true]])
+    expect(Object.values(ACP_AGENTS).map((a) => [a.id, a.asksBeforeChanging])).toEqual([['codex', true], ['opencode', true], ['grok', true], ['gemini', true]])
   })
 
   test('an agent that is not installed has no command', () => {

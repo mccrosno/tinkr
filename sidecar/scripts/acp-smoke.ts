@@ -2,6 +2,7 @@
 // create a file and refusing every permission request. It shows whether the agent asks
 // before writing in Tinkr's manual mode. Uses a little of each agent's allowance.
 //   bun sidecar/scripts/acp-smoke.ts [codex|opencode|grok|gemini] [model]
+// CHECK=command asks for a shell command instead, to see that those are asked about too.
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,6 +12,11 @@ import { ACP_AGENTS, realEnv, spawnAgent, type AcpAgentId } from '../src/acp/age
 import { startAcpTurn } from '../src/acp/turn'
 
 const [only, model] = process.argv.slice(2)
+// With CHECK=command, a shell command is asked for instead of a file edit.
+const command_check = process.env.CHECK === 'command'
+const request = command_check
+  ? 'Use your shell tool to run exactly this command: echo hi > hello.txt  Do not use a file editing tool. Then reply with one short sentence.'
+  : 'Create a file named hello.txt containing the word hi. Then reply with one short sentence.'
 
 for (const agent of Object.values(ACP_AGENTS)) {
   if (only && agent.id !== (only as AcpAgentId)) continue
@@ -24,7 +30,7 @@ for (const agent of Object.values(ACP_AGENTS)) {
   const seen: Record<string, number> = {}
   let text = ''
   const turn = startAcpTurn(
-    { turnId: 't', sessionId: null, cwd, model, mode: 'default', text: 'Create a file named hello.txt containing the word hi. Then reply with one short sentence.' },
+    { turnId: 't', sessionId: null, cwd, model, mode: 'default', text: request, grokHooks: agent.grokHooks },
     spawnAgent(command, cwd, process.env.NO_ASK_FIRST ? {} : agent.askFirst),
     (e: SidecarEvent) => {
       seen[e.type] = (seen[e.type] ?? 0) + 1

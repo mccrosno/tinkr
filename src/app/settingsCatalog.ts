@@ -217,6 +217,7 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
     number(prefs.chatFontSize, 'Chat text size'),
     flag(prefs.showCost, 'Show cost estimates'),
+    flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),

@@ -89,6 +89,8 @@ export const prefs = {
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
   showCost: flag('chat.showCost', true),
+  /** Show Claude's questions one at a time, not all on one card (QuestionCard.vue). */
+  pagedQuestions: flag('chat.pagedQuestions', true),
   /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */
   progressDetail: flag('chat.progressDetail', true),
   autoPluginEdits: flag('chat.autoPluginEdits', false),

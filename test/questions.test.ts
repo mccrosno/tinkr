@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Question } from '../src/agent/types'
-import { noChoice, pick, toAnswers, typeOther } from '../src/chat/questions'
+import { isAnswered, noChoice, pick, toAnswers, typeOther } from '../src/chat/questions'
 
 const question = (text: string, multiSelect = false): Question => ({
   question: text,
@@ -30,6 +30,13 @@ describe('answering questions', () => {
     const c = typeOther(many, pick(many, pick(many, noChoice(), 'B'), 'A'), '  and C ')
     expect(toAnswers([many], [c])).toEqual({ 'Many?': 'A, B, and C' })
     expect(toAnswers([many], [pick(many, pick(many, noChoice(), 'A'), 'A')])).toBeNull() // ticked and unticked
+  })
+
+  test('a question counts as answered once it has a pick or typed text', () => {
+    expect(isAnswered(one, noChoice())).toBe(false)
+    expect(isAnswered(one, pick(one, noChoice(), 'A'))).toBe(true)
+    expect(isAnswered(many, typeOther(many, noChoice(), '  '))).toBe(false)
+    expect(isAnswered(many, typeOther(many, noChoice(), 'C'))).toBe(true)
   })
 
   test('nothing can be sent until every question has an answer', () => {

@@ -4814,8 +4814,11 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "webview2-com",
  "win32job",
+ "windows",
  "windows-sys 0.61.2",
+ "wry",
  "xcap",
 ]
 

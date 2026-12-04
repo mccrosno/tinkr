@@ -36,6 +36,7 @@ Rust core modules (keep to these):
 3. File watcher and plugin files (watching drives plugin hot reload; `plugins.rs` serves plugin modules to the webview over a `tinkr-plugin` URI scheme and opens the plugins folder to the fs scope)
 4. PTY
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
+6. Browser view: the native webview of the Browser panel (`browser.rs`; see "Browser panel")
 
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
@@ -327,6 +328,23 @@ The author wanted Claude to resize, open and close panels. Like the settings too
 - Asked about like an ordinary setting change (manual asks, auto doesn't, plan mode refuses). "Allow for this chat" covers layout changes only, not settings.
 - The chat can't be hidden or closed, since that's where Claude's questions and permission cards appear. Tabbing a panel over it is allowed, and the answer says so. Switching to a preset without the chat adds it.
 - Not included: resetting a layout, and saving or deleting presets, because there's no undo for what they throw away.
+
+## Browser panel (decided 2026-12-04, for 1.2.0)
+A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
+
+**A native view, not an iframe** (many sites refuse to be framed). `browser.rs` creates it with `wry`, the library under Tauri, as a child of Tinkr's window. Tauri's own `add_child` was rejected: it gives every webview Tauri's IPC bridge, so only configuration would keep a web page from commands such as `pty_spawn`, and a second Tauri webview stops `main` being a `WebviewWindow`, which `capture_window`, the pointer commands and single-instance focus rely on.
+
+**What a page can't do.** No IPC handler or custom protocol; web messages and host objects are off. Only `http`, `https` and `about:blank` load. Downloads are cancelled (the panel offers the system browser). Camera, microphone, location, notifications, clipboard reading and the other permissions are denied. SmartScreen stays on. Its cookies and cache are in their own folder (`browser`, or `browser-dev` in debug builds, in the app's local data folder). A page that opens a window with a size (a sign-in popup) gets WebView2's own popup, which none of Tinkr's handlers watch; other new windows load in the panel.
+
+**Drawn above Tinkr.** A native view covers all of Tinkr's HTML. While a menu, the palette, a dialog, a toast, the viewer or a drag overlaps it, the panel shows a still picture of the page and hides the view; without a picture it hides anyway. Plugin overlays are not counted and don't draw over web pages.
+
+**Keys.** While the page has focus Tinkr hears no keys, so `browser.rs` takes only the shortcuts Tinkr claims and forwards them.
+
+**Claude** can open an address, read the page's text and console errors, and take a picture (`browser_open`, `browser_read`, `browser_console`, `browser_screenshot`). No clicking or typing. Each asks in every mode; "for this chat" is per origin, and opening a non-local address is asked every time. A call is refused if the page moved to another origin after it was approved. Page text is untrusted input to Claude: labelling it lowers the risk of prompt injection but doesn't remove it. Claude only; other agents don't get these tools.
+
+**Plugins** get `api.browser` (permission `browser`) to open and navigate; they can't read page content.
+
+**Platforms.** Windows. macOS compiles and browses, without pictures or console capture, untested. Linux says it isn't supported and links open in the system browser.
 
 ## Closing the window and pictures in replies (added 2026-12-03)
 - **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.

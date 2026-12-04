@@ -107,6 +107,14 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 - Panels are any size: a card can be a narrow column, a wide short strip, or as small as 100px. Lay them out fluidly (wrap rows, `min-width: 0`, ellipsis for long text, one part that scrolls; `@container` rather than `@media`), and never float controls over text. Plugin authors get the same advice in `plugins/authoring/guide.md` ("Panels at any size").
 - Cross-platform: the app targets Windows (WebView2), macOS (WKWebView), and Linux (WebKitGTK). The author develops on Windows; avoid POSIX-only assumptions in scripts and paths.
 
+## Versions and releases
+
+- A version number means a **published GitHub release**. The version being worked on is the one right after the latest release (`gh release list`): the next minor number if it adds features (1.0.0 → 1.1.0), the next patch number if it only fixes things (1.1.0 → 1.1.1).
+- However many branches or sessions go into a release, they share that one number. Never raise it for a branch, a feature or a test build.
+- The number changes once per release, in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` together. If a fixes-only release gains a feature before it is published, raise it then.
+- "Since x.y.z" notes and `minTinkr` use the number being worked on. `test/version.test.ts` fails if the four files disagree or a note names a later version.
+- A release is tagged `vx.y.z`, with both installers from `bun run release` attached. Publish only when the author says so.
+
 ## Commands
 
 Run from the repo root:

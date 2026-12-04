@@ -19,6 +19,7 @@ Tinkr runs on your own Claude Code installation and login. It is an independent 
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
+- Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.

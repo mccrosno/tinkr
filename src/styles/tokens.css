@@ -100,6 +100,16 @@
   /* Menus, popups, the command palette and toasts: always opaque, even when a theme
      makes panels see-through over a background. */
   --tk-popup: #1c1d22;
+  /* Charts in replies with more than one series (or a donut's slices), in this order. One
+     series takes the accent. Told apart by color-blind readers too, so change them together. */
+  --tk-chart-1: #338ced;
+  --tk-chart-2: #e76624;
+  --tk-chart-3: #00a888;
+  --tk-chart-4: #d28e05;
+  --tk-chart-5: #e24d8b;
+  --tk-chart-6: #0aac23;
+  --tk-chart-7: #9887ef;
+  --tk-chart-8: #eb6263;
 }
 
 /* The light set: when the OS is light and no theme fixes dark, or a theme fixes light. */
@@ -157,6 +167,14 @@
     --tk-term-bright-cyan: #2a8597;
     --tk-term-bright-white: #3a3935;
     --tk-popup: #ffffff;
+    --tk-chart-1: #257de0;
+    --tk-chart-2: #f47230;
+    --tk-chart-3: #00b894;
+    --tk-chart-4: #f2a600;
+    --tk-chart-5: #ee7fac;
+    --tk-chart-6: #008a17;
+    --tk-chart-7: #6a4ce2;
+    --tk-chart-8: #ec4647;
   }
 }
 :root[data-tk-scheme='light'] {
@@ -212,4 +230,12 @@
   --tk-term-bright-cyan: #2a8597;
   --tk-term-bright-white: #3a3935;
   --tk-popup: #ffffff;
+  --tk-chart-1: #257de0;
+  --tk-chart-2: #f47230;
+  --tk-chart-3: #00b894;
+  --tk-chart-4: #f2a600;
+  --tk-chart-5: #ee7fac;
+  --tk-chart-6: #008a17;
+  --tk-chart-7: #6a4ce2;
+  --tk-chart-8: #ec4647;
 }

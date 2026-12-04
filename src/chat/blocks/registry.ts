@@ -1,0 +1,58 @@
+// Which fenced code blocks in a reply are drawn instead of shown as code. Built-in blocks
+// and plugins register the same way (`api.chat.registerBlock`); the last one registered
+// for a name is the one used, so a plugin can replace a built-in block, and removing it
+// brings the built-in one back.
+
+import { shallowRef } from 'vue'
+import type { ReplyBlockDefinition } from '../../plugins/api'
+import type { BlockNote } from '../../../shared/protocol'
+import { MAX_BLOCK_NOTES, MAX_BLOCK_NOTE_CHARS } from '../../../shared/protocol'
+
+export interface RegisteredBlock {
+  plugin: string
+  builtIn: boolean
+  def: ReplyBlockDefinition
+}
+
+const byName = new Map<string, RegisteredBlock[]>()
+/** Replies read this, so they're redrawn when a block comes or goes. */
+const revision = shallowRef(0)
+
+/** A fence's first word: lowercase letters, digits and "-". */
+export const BLOCK_NAME = /^[a-z][a-z0-9-]{0,39}$/
+
+export function registerBlock(plugin: string, builtIn: boolean, def: ReplyBlockDefinition) {
+  if (!BLOCK_NAME.test(def.name)) throw new Error(`"${def.name}" can't name a block: use lowercase letters, digits and "-", starting with a letter`)
+  if (typeof def.render !== 'function') throw new Error(`the "${def.name}" block needs a render function`)
+  const entry: RegisteredBlock = { plugin, builtIn, def }
+  byName.set(def.name, [...(byName.get(def.name) ?? []), entry])
+  revision.value++
+  return {
+    dispose() {
+      const left = (byName.get(def.name) ?? []).filter((x) => x !== entry)
+      if (left.length) byName.set(def.name, left)
+      else byName.delete(def.name)
+      revision.value++
+    },
+  }
+}
+
+export function blockFor(name: string): RegisteredBlock | undefined {
+  void revision.value
+  return byName.get(name)?.at(-1)
+}
+
+/**
+ * What plugins want Claude told about their blocks (Tinkr's own are already in its
+ * prompt). Sent with each message, in a fixed order so an unchanged set reads the same.
+ */
+export function blockNotes(): BlockNote[] {
+  return [...byName.keys()]
+    .sort()
+    .flatMap((name) => {
+      const { plugin, builtIn, def } = byName.get(name)!.at(-1)!
+      const use = def.claude?.replace(/\s+/g, ' ').trim()
+      return builtIn || !use ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
+    })
+    .slice(0, MAX_BLOCK_NOTES)
+}

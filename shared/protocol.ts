@@ -5,7 +5,17 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 18
+export const PROTOCOL_VERSION = 19
+
+export const MAX_BLOCK_NOTES = 20
+export const MAX_BLOCK_NOTE_CHARS = 600
+
+/** A reply block a plugin added: its fence name and what the plugin says it's for. */
+export interface BlockNote {
+  name: string
+  plugin: string
+  use: string
+}
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -37,6 +47,8 @@ export type SidecarRequest =
       effort?: EffortLevel
       attachments?: Attachment[]
       pluginsDir?: string
+      /** Reply blocks plugins added, for Claude's instructions. */
+      blocks?: BlockNote[]
       mode?: ChatMode
       autoPluginEdits?: boolean
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */

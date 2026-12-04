@@ -16,6 +16,7 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
+import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useChat } from '../stores/chat'
@@ -37,6 +38,7 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,
   themes,
   builtIn('chat', 'Chat', (api) => {
+    for (const block of BUILT_IN_BLOCKS) api.chat.registerBlock(block)
     api.panels.register({
       id: 'chat',
       title: 'Chat',

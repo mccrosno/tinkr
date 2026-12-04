@@ -6,6 +6,7 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
+import { registerBlock } from '../chat/blocks/registry'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
 import { useChat } from '../stores/chat'
@@ -27,7 +28,7 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
-import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -370,6 +371,16 @@ export function createApi(
     },
 
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),
+
+    chat: needs('ui', 'chat', {
+      registerBlock(def: ReplyBlockDefinition) {
+        // Telling Claude something is a power over it, like offering it a tool.
+        if (def.claude && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerBlock with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
+      },
+    }),
 
     app: createAppApi(scope),
 

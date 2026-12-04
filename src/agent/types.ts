@@ -1,7 +1,7 @@
 // The AgentProvider interface (SPEC.md "Agent layer"). UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
-import type {
+import type { BlockNote,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
@@ -25,6 +25,8 @@ export interface SendOptions {
   attachments?: Attachment[]
   /** Tinkr's plugins folder, so the agent can write plugins. */
   pluginsDir?: string
+  /** Reply blocks plugins added, for Claude's instructions. */
+  blocks?: BlockNote[]
   /** How much the agent may do without asking; omitted = manual. */
   mode?: ChatMode
   /** In auto mode, change plugin files without asking (the user's setting). */

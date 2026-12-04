@@ -49,6 +49,7 @@ async function handle(line: string) {
         effort: req.effort,
         attachments: req.attachments,
         pluginsDir: req.pluginsDir,
+        blocks: req.blocks,
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
         messageId: req.messageId,

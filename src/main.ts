@@ -28,6 +28,8 @@ import { useWorkspace } from './stores/workspace'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
+import './styles/blocks.css'
+import 'katex/dist/katex.min.css'
 
 const app = createApp(App)
 app.use(pinia)

@@ -55,6 +55,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.stop': { element: 'The Stop button (there while a reply is running)' },
   'chat.working': { element: 'The "Thinking..." line under the newest message', states: ['waiting'] },
   'chat.toolGroup': { element: 'A run of tool calls folded into one line ("Read 3 files, ran 1 command"), which opens to the list', repeats: true, states: ['running', 'error'] },
+  'chat.block': { element: 'A block of a reply drawn by name (a chart, a checklist…), with its card if it has one', repeats: true, states: ['drawing', 'error'], attributes: { 'data-tk-kind': "the block's name: chart, stats, flow, steps, checklist, calc, media, math or a plugin's" } },
   'chat.artifact': { element: 'A picture or a small page Claude showed in the conversation (a screenshot, an image file, an HTML preview)', repeats: true, attributes: { 'data-tk-kind': 'image or html' } },
   viewer: { element: 'The viewer: something shown large over the panels, a picture from the chat or what a plugin draws there (ui.showViewer, ui.showImage)' },
   'viewer.content': { element: 'The area inside the viewer that its content is drawn in' },

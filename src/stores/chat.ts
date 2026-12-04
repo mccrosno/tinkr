@@ -37,6 +37,7 @@ import type {
 } from '../agent/types'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
+import { blockNotes } from '../chat/blocks/registry'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
@@ -860,6 +861,7 @@ export const useChat = defineStore('chat', () => {
         effort: effortFor(conv) ?? undefined,
         attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
+        blocks: blockNotes(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
         messageId,

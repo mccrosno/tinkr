@@ -75,7 +75,8 @@ export interface PluginManifest {
    * `backgroundTasks` and `api.agent.background` need "0.8.0"; `dependencies`,
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
-   * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"). An older
+   * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
+   * needs "1.1.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -349,6 +350,7 @@ export type PartName =
   | 'viewer'
   | 'viewer.content'
   | 'chat.artifact'
+  | 'chat.block'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
   | 'chat.local'
@@ -1332,6 +1334,60 @@ export interface LogApi {
   error(...parts: unknown[]): void
 }
 
+// ---------------------------------------------------------------------------
+// Reply blocks: fenced code blocks that are drawn instead of shown as code
+// ---------------------------------------------------------------------------
+
+/** What a block's renderer gets besides its element. */
+export interface ReplyBlockContext {
+  /** The text inside the fence. It's Claude's writing: never put it in the page as HTML. */
+  readonly source: string
+  /** The words after the block's name on the opening fence, or the definition's `title`. */
+  readonly title: string
+  /** Draw Markdown into `el`, as safely as a reply (HTML in it is shown as text). */
+  markdown(el: HTMLElement, text: string): void
+  /**
+   * Draw a picture into `el`: an image file inside the open folder or a data: URL. A web
+   * address becomes a button to load it, since showing a reply fetches nothing.
+   */
+  picture(el: HTMLElement, address: string, alt?: string): void
+  /**
+   * Keep something the user changed (any JSON value) for this block, found again when
+   * the chat is reopened. `get` is null until something is `set`.
+   */
+  state: { get(): unknown; set(value: unknown): void }
+}
+
+export interface ReplyBlockDefinition {
+  /**
+   * The fence's language: a reply's ```` ```name Title ```` block is drawn by this.
+   * Lowercase letters, digits and "-". Registering a name Tinkr has ("chart") replaces
+   * its drawing until the plugin is unloaded.
+   */
+  name: string
+  /** The card's heading when the reply gives none. */
+  title?: string
+  /** "card" (the default) has a heading and a Source button; "none" is part of the text. */
+  frame?: 'card' | 'none'
+  /**
+   * One or two sentences telling Claude when to use the block and what goes in it, added
+   * to its instructions with each message (at most 600 characters). Needs "agent:tools"
+   * too. Leave it out to restyle a built-in block, or if the user tells Claude themselves.
+   */
+  claude?: string
+  /**
+   * Draw `block.source` into `el`, which is empty. Throwing shows the message and the
+   * source instead. Return a function to tidy up (timers, observers). It runs again if the
+   * text changes. Use the tokens (`var(--tk-…)`) for colors, so themes apply.
+   */
+  render(el: HTMLElement, block: ReplyBlockContext): void | (() => void)
+}
+
+/** Needs the "ui" permission. Since 1.1.0. */
+export interface ChatApi {
+  registerBlock(block: ReplyBlockDefinition): Disposable
+}
+
 export interface TinkrApi {
   /** The API's version; bumped when something changes incompatibly. */
   readonly version: 1
@@ -1375,6 +1431,8 @@ export interface TinkrApi {
   styles: StylesApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi
+  /** Throws unless plugin.json lists "ui" in `permissions`. Since 1.1.0. */
+  chat: ChatApi
   app: AppApi
   workspace: WorkspaceApi
   editor: EditorApi

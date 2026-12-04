@@ -263,6 +263,18 @@ The author wanted Claude to resize, open and close panels. Like the settings too
 - The chat can't be hidden or closed, since that's where Claude's questions and permission cards appear. Tabbing a panel over it is allowed, and the answer says so. Switching to a preset without the chat adds it.
 - Not included: resetting a layout, and saving or deleting presets, because there's no undo for what they throw away.
 
+## Reply blocks (added 2026-12-04)
+Claude can show information as more than prose without making an HTML page. Decided with the author:
+- **Fenced blocks, not a tool.** A top-level fence whose language is a registered name is drawn (`src/chat/blocks/`). It costs only its data in output tokens, needs no extra model request, streams, and is already in Claude Code's transcript, so nothing new is stored. The price: Claude gets no error back when a block is malformed; the user sees the message and the source.
+- **Look:** a card with a title, Source and Copy (the author's choice of three mockups). `media` (pictures beside text) and `math` have no card.
+- **Built in:** `stats`, `chart` (line, bar, donut), `flow`, `checklist`, `steps`, `calc`, `media`, `math`; tables sort by heading; `$$…$$` and `\(…\)` are typeset with KaTeX (`trust: false`); code is colored with the editor's tokens. Single `$` is not math.
+- **Formats** are line-based and parsed in `parse.ts`. Claude's description of them is `sidecar/src/replyBlocks.ts`, appended to the system prompt (about 250 tokens); a test checks each built-in is named there.
+- **Plugins:** `api.chat.registerBlock` (`ui` permission). The last registration of a name wins, so a plugin can replace a built-in. A `claude` description needs `agent:tools`, is sent with each message (`blocks`, protocol 19), capped, and labelled in the prompt as written by plugins.
+- **Safety:** block text only ever goes into the page as text; `calc` formulas are parsed, never evaluated as code; pictures must be image files inside the open folder or `data:`, and a web picture loads only when pressed.
+- **State** (ticks, sliders) is kept in the webview's `localStorage`, keyed by the block's text, 200 at most. So two identical blocks share it.
+- **Not done:** blocks that read data from a project file (to avoid Claude retyping large sets), forms that send an answer back to Claude, and Mermaid (`flow` is Tinkr's own simple layout).
+- **Checked** with unit tests, the typecheck, a production build, and the real components in headless Edge with Tauri faked (dark, light, narrow; streaming, state, sorting, plugin override). Not tried in the running app or with a real Claude turn.
+
 ## Closing the window and pictures in replies (added 2026-12-03)
 - **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.
 - **Pictures in replies and plan cards** are drawn only when embedded as `data:`. Any other becomes a link showing its address (`src/chat/images.ts`), because drawing it would fetch it, and a reply steered by something Claude read could put data in the address. The window still has no content security policy.

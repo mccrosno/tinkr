@@ -242,6 +242,37 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
 Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
+## Drawing things inside Claude's replies
+
+A fenced code block in a reply whose language is a **block name** is drawn instead of
+shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`
+and `math`. A plugin adds its own, or replaces one of these by registering the same name,
+with `api.chat.registerBlock` (needs the `ui` permission and `"minTinkr": "1.1.0"`):
+
+```js
+api.chat.registerBlock({
+  name: 'rating',          // ```rating Title
+  claude: 'Scores out of five, one "name | score" per line.', // needs "agent:tools"
+  frame: 'card',           // or 'none'
+  render(el, block) {      // block.source is the text inside the fence
+    el.textContent = block.source
+    // return a cleanup function if you start timers or observers
+  },
+})
+```
+
+- `claude` is how Claude learns the block exists. Keep it to the format in a sentence or
+  two. Leave it out when only changing how a built-in block looks.
+- `block.source` is Claude's writing, which may repeat things it read. Put it in the page
+  with `textContent`, never `innerHTML`, and don't fetch addresses found in it.
+- `block.markdown(el, text)` draws Markdown safely, `block.picture(el, path, alt)` draws a
+  picture from the open folder, and `block.state.get()` / `set(value)` keeps what the user
+  changed.
+- Use tokens for colors (`var(--tk-accent)`, `var(--tk-chart-1)` to `8`), so every theme
+  applies. To only restyle the built-in blocks, style `[data-tk-part~="chat.block"]` (each
+  has `data-tk-kind`) with `api.styles.add`; no `registerBlock` needed.
+- Throwing from `render` shows your message and the source.
+
 ## Drawing over Tinkr and finding things on screen
 
 For anything that moves around the window (a pet, a ball, particles) or needs to know

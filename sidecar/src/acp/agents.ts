@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Transport } from './connection'
 
-export type AcpAgentId = 'codex' | 'opencode' | 'grok'
+export type AcpAgentId = 'codex' | 'opencode' | 'grok' | 'gemini'
 
 export interface Env {
   platform: NodeJS.Platform
@@ -89,6 +89,20 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
       // The installer adds its folder to PATH, which an app already running hasn't seen.
       const binary = env.which('grok') ?? join(env.home, '.grok', 'bin', exe)
       return env.exists(binary) ? [binary, 'agent', 'stdio'] : null
+    },
+  },
+  // Google's Antigravity CLI: Gemini CLI stopped serving personal accounts on 2026-06-18.
+  gemini: {
+    id: 'gemini',
+    label: 'Gemini',
+    install: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    signIn: 'agy acp --login',
+    // Google documents that it asks; not yet tried here.
+    asksBeforeChanging: false,
+    command(env) {
+      // Its installer doesn't always add the folder to PATH.
+      const binary = env.which('agy') ?? (env.platform === 'win32' ? join(env.home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe') : join(env.home, '.local', 'bin', 'agy'))
+      return env.exists(binary) ? [binary, 'acp'] : null
     },
   },
 }

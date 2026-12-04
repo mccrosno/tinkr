@@ -1,7 +1,7 @@
 // Live check without the app: one short turn with each installed ACP agent, asking it to
 // create a file and refusing every permission request. It shows whether the agent asks
 // before writing in Tinkr's manual mode. Uses a little of each agent's allowance.
-//   bun sidecar/scripts/acp-smoke.ts [codex|opencode|grok] [model]
+//   bun sidecar/scripts/acp-smoke.ts [codex|opencode|grok|gemini] [model]
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

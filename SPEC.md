@@ -885,6 +885,14 @@ Themes and backgrounds.
 - **Not done yet:** WKWebView (macOS) and native Linux with a GPU are still untested for blur; no theme editor in the app; video and shader backgrounds are later plugins.
 - **Tests:** unit tests for `themeVars` (names, unsafe values, window/popup following, see-through only with a picture, reduce effects, System), the frame percentile, the appearance store (default, remembered choice, fallback and return), and themes from plugins (JSON + CSS without code, broken theme files, validation, `api.plugin.url`). `e2e/appearance.e2e.ts` (free) drives the panel, Dusk's glass and "Reduce effects", the blur check, a theme-only plugin written to disk (its picture loads over `tinkr-plugin`), the terminal's resolved colors, and the fallback when the plugin is deleted; it puts the user's appearance settings back.
 
+## App icon notes (added 2026-12-04)
+
+- The mark is a T made of split panels: the top and middle panels joined into one letter, three dimmer panels behind it. One drawing, `src/theme/mark.ts`.
+- It follows the theme: tile = `bg`, letter = `accent`, panels = 28% accent over `bg`. The title bar and empty-dock logo draw it with CSS variables. `--tk-solid-bg` keeps the tile opaque in see-through themes.
+- On Windows the window's icon (taskbar, Alt+Tab) follows too (`src/theme/windowIcon.ts`, `src-tauri/src/window_icon.rs`). It has its own command because Tauri's `set_icon` only sets the small icon. macOS and Linux keep the fixed icon.
+- Icons read from files (`.exe`, shortcuts, installer) are fixed, in the Tinkr Dark colors: `src-tauri/icons/icon.svg`, from which `bun run tauri icon src-tauri/icons/icon.svg` makes the rest (delete the `android`, `ios` and `64x64.png` it adds). `test/mark.test.ts` checks the SVG matches `mark.ts`.
+- Checked on Windows: both window icons change color with the theme. Not checked: how the taskbar shows a copy that is pinned to it.
+
 ## Milestone 7 notes
 The plugin system; the built-in panels moved onto it.
 

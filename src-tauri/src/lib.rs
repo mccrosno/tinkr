@@ -5,6 +5,7 @@ mod pointer;
 mod programs;
 mod pty;
 mod sidecar;
+mod window_icon;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_window_state::StateFlags;
@@ -123,7 +124,8 @@ pub fn run() {
             browser::browser_close,
             browser::browser_text,
             browser::browser_snapshot,
-            browser::browser_console_capture
+            browser::browser_console_capture,
+            window_icon::set_window_icon
         ])
         // The browser panel's view is told when the window moves.
         .on_window_event(|_window, event| {

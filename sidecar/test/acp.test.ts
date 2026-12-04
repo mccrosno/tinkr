@@ -118,6 +118,33 @@ describe('an ACP turn', () => {
     expect(sent.some((m) => m.method === 'session/cancel')).toBe(true)
   })
 
+  test("a picture Tinkr showed isn't shown again when the agent sends it back", async () => {
+    const data = 'iVBORw0KGgo='
+    let promptId = 0
+    let finish = () => {}
+    const { transport } = fakeAgent((m, send) => {
+      if (m.method === 'initialize') send({ id: m.id, result: {} })
+      else if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+      else if (m.method === 'session/prompt') {
+        promptId = m.id
+        send(update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Looking' } }))
+        finish = () => {
+          send(update({ sessionUpdate: 'tool_call', toolCallId: 'c1', kind: 'other', title: 'browser_screenshot', status: 'completed', content: [{ type: 'content', content: { type: 'image', data, mimeType: 'image/png' } }] }))
+          send({ id: promptId, result: { stopReason: 'end_turn' } })
+        }
+      }
+    })
+    const events: SidecarEvent[] = []
+    const turn = startAcpTurn(input, transport, (e) => {
+      events.push(e)
+      if (e.type !== 'textDelta') return
+      turn.show({ id: 'b1', kind: 'image', title: 'The page in the Browser panel', mediaType: 'image/png', data })
+      finish()
+    })
+    await turn.done
+    expect(events.filter((e) => e.type === 'artifact')).toHaveLength(1)
+  })
+
   test('an agent error ends the turn with its message', async () => {
     const { transport } = fakeAgent((m, send) => send({ id: m.id, error: { code: -32000, message: 'Authentication required' } }))
     const events: SidecarEvent[] = []

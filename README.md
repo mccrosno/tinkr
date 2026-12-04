@@ -18,6 +18,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Other agents: start a chat with Codex, Gemini, Grok or OpenCode instead of Claude, or a local model through OpenCode. See [Other agents](#other-agents).
 - Chats with or without a project folder. Paste, drop or attach images, PDFs and text files.
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
+- Claude's questions are answered on a card in the chat, one at a time or all at once.
 - See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
@@ -106,7 +107,7 @@ See [docs/plugins.md](docs/plugins.md) to write or install one, and the [example
 ## How it works
 
 ```
-Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + Claude Agent SDK)
+Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
 ```
 
 | Layer | Choice |
@@ -116,7 +117,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 | Docking | Tinkr's own ([`src/layout/`](src/layout)) |
 | Editor | CodeMirror 6 |
 | Terminal | xterm.js + `portable-pty` |
-| Agent | Claude Agent SDK in a compiled Bun sidecar |
+| Agent | A compiled Bun sidecar: the Claude Agent SDK, and the Agent Client Protocol for other agents |
 
 The Rust core stays thin and most of the logic is TypeScript. [SPEC.md](SPEC.md) records the design decisions.
 
@@ -143,7 +144,7 @@ Layout:
 |---|---|
 | `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
 | `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view |
-| `sidecar/` | Bun process that drives the Claude Agent SDK |
+| `sidecar/` | Bun process that drives the Claude Agent SDK and the other agents |
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |
 | `examples/plugins/` | Example plugins and themes |
 | `e2e/` | End-to-end checks that drive the real window over the DevTools protocol |

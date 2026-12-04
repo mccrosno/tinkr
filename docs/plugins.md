@@ -41,6 +41,8 @@ Plugins can also restyle Tinkr: `api.styles.add(css)` adds a stylesheet and `api
 
 Claude's replies can contain **blocks** that Tinkr draws in place: stats, charts, flow diagrams, checklists, numbered steps, calculators, pictures beside text and equations. Claude writes each as a fenced code block (` ```chart `), so they cost little more than the data itself and are saved with the chat. A plugin adds its own kinds with `api.chat.registerBlock`, or replaces a built-in one by registering the same name; see [`examples/plugins/rating-block`](../examples/plugins/rating-block). Themes restyle the blocks through the usual tokens, plus `--tk-chart-1` to `--tk-chart-8` for charts with several series, and the `chat.block` part.
 
+`api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
+
 With the `"ui"` permission, a plugin can lay a transparent overlay over the window or one part of it, draw and animate there, ask where parts and lines of text are in the overlay's own coordinates, and add content above the message box. Try [`examples/plugins/pet`](../examples/plugins/pet) (a pixel cat that walks along the message box) and [`examples/plugins/bouncing-ball`](../examples/plugins/bouncing-ball) (a ball that knocks the conversation's words loose, which then drift back).
 
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
@@ -60,8 +62,6 @@ A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.
-
-`api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
 
 ## Installing a plugin
 

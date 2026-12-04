@@ -253,7 +253,12 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     ask: (card: { toolName: string; summary: string; detail: string; appChange: AppChange }, withdrawn: AbortSignal) =>
       askUser(card.toolName, card.summary, card.detail, card.appChange, withdrawn),
     /** A card for the chat. */
-    show: (artifact: Artifact) => emit({ type: 'artifact', turnId, artifact }),
+    show(artifact: Artifact) {
+      // The agent may send the same picture back in the tool's result (a browser
+      // screenshot does): remember it, so it isn't shown a second time.
+      if (artifact.kind === 'image') pictures.add(artifact.data)
+      emit({ type: 'artifact', turnId, artifact })
+    },
     respond(requestId: string, decision: PermissionDecision) {
       asking.get(requestId)?.(decision)
       asking.delete(requestId)

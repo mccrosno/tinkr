@@ -12,7 +12,7 @@ Personal open-source project (MIT) for a portfolio. The author is experienced in
 - Select code anywhere and ask Claude about it or request changes to it (selection menu).
 - Everything is a component: dockable, resizable, replaceable. Claude can create new ones.
 - Full theming: tokens, image/SVG backgrounds.
-- Claude only for v1, behind an interface so other agents can be added.
+- Claude first, behind an interface for other agents. Since 1.1.0 there are four more (see "Several agents").
 
 ## Stack
 | Layer | Choice |
@@ -31,7 +31,7 @@ Personal open-source project (MIT) for a portfolio. The author is experienced in
 Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 Rust core modules (keep to these):
-1. Window and config
+1. Window and config (`config.rs`, and `window_icon.rs`: the window's icon following the theme, Windows only)
 2. Sidecar manager (spawn, restart, relay messages)
 3. File watcher and plugin files (watching drives plugin hot reload; `plugins.rs` serves plugin modules to the webview over a `tinkr-plugin` URI scheme and opens the plugins folder to the fs scope)
 4. PTY

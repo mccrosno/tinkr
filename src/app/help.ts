@@ -54,6 +54,9 @@ const ARTICLES: Record<string, Article> = {
       '- Modes: Auto (Claude Code approves or blocks actions itself), Manual (asks before edits, commands and network access), Plan (nothing changes until the plan is approved).',
       '- Pictures, PDFs and text files can be pasted, dropped or attached. "@" suggests files; "/" lists slash commands.',
       '- Messages sent while Claude works are handed to the running turn; "Send now" interrupts it.',
+      '- When Claude asks several questions, the card shows one at a time. Settings, Chat can list them all at once instead.',
+      '- Clicking a picture you sent, or a picture card in a reply, opens it large.',
+      '- Replies can contain charts, stats, diagrams, checklists, steps, calculators, pictures beside text and equations. Each card has Source and Copy buttons, and table headings sort. Asking for one ("show that as a chart") works.',
       '- Hovering over one of your messages shows Copy, Fork (a new chat from that point) and Rewind (go back to that point).',
     ],
   },
@@ -98,8 +101,9 @@ const ARTICLES: Record<string, Article> = {
   settings: {
     title: 'Settings, themes and shortcuts',
     body: (key) => [
-      `- Settings: ${key('view.settings')}. Sections: General, Chat, Editor, Terminal, Appearance, Keyboard shortcuts, Files. Plugins have their own page there.`,
-      '- Themes and see-through are in the Appearance panel.',
+      `- Settings: ${key('view.settings')}. Sections: General, Account, Agents, Chat, Editor, Terminal, Browser, Sound, Appearance, Shortcuts, Files, About. Plugins have their own page there.`,
+      '- Themes and see-through are in the Appearance panel. The logo and, on Windows, the taskbar icon follow the theme.',
+      '- Hovering over the logo in the title bar shows the version of Tinkr. A dot on it means a newer release is out; clicking it opens the releases page.',
       `- Every command, with its shortcut, is in the command palette: ${key('commands.palette')}. Shortcuts are changed in Settings.`,
       '- You can also change settings for the user with list_settings and change_setting.',
     ],

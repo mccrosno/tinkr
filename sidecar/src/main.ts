@@ -59,7 +59,7 @@ async function handle(line: string) {
       })
     case 'send':
       if (req.agent && req.agent !== 'claude')
-        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer })
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {

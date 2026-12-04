@@ -14,7 +14,7 @@ import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
-import { REPLY_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
+import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
@@ -751,7 +751,7 @@ ${ev.delta.text}` : ev.delta.text
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: [TINKR_PROMPT, REPLY_BLOCKS_PROMPT, pluginBlocksPrompt(blocks), pluginsDir ? pluginPrompt(pluginsDir) : ''].filter(Boolean).join('\n'),
+        append: [TINKR_PROMPT, CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt(blocks), pluginsDir ? pluginPrompt(pluginsDir) : ''].filter(Boolean).join('\n'),
       },
       ...(pluginsDir
         ? {

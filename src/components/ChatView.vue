@@ -20,6 +20,7 @@ import type { AgentId, ChatMode, EffortLevel } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
 import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
+import { placedPictures } from '../chat/blocks/shown'
 import ArtifactCard from './ArtifactCard.vue'
 import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
@@ -296,10 +297,15 @@ const placeholder = computed(() => {
 
 // With step-by-step progress on, two or more tool calls in a row fold into one line.
 // `opened` holds the groups the user unfolded (by the id of their first call).
+// A picture a reply shows in its own layout has no card as well.
+const shownMessages = computed(() => {
+  const placed = placedPictures(chat.messages)
+  return placed.size ? chat.messages.filter((m) => !placed.has(m.id)) : chat.messages
+})
 const rows = computed(() =>
   prefs.progressDetail.get()
-    ? groupRuns<ChatMessage>(chat.messages, (m) => m.role === 'tool' && !!m.tool, (m) => m.id)
-    : chat.messages.map((message) => ({ kind: 'message' as const, message })),
+    ? groupRuns<ChatMessage>(shownMessages.value, (m) => m.role === 'tool' && !!m.tool, (m) => m.id)
+    : shownMessages.value.map((message) => ({ kind: 'message' as const, message })),
 )
 const opened = ref(new Set<number>())
 function toggleGroup(id: number) {

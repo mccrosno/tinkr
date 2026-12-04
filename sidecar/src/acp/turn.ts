@@ -6,6 +6,7 @@
 
 import type { ChatMode, PermissionDecision, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
 import { Connection, type Transport } from './connection'
+import { pictureArtifact } from './pictures'
 
 export interface AcpTurnInput {
   turnId: string
@@ -94,7 +95,17 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   /** What each tool call said about itself, by id (a permission request may not repeat it). */
   const tools = new Map<string, any>()
 
+  /** Pictures already shown: a later update about the same call can send one again. */
+  const pictures = new Set<string>()
+  function picture(content: unknown) {
+    const card = pictureArtifact(`${turnId}-i${pictures.size + 1}`, content)
+    if (card?.kind !== 'image' || pictures.has(card.data)) return
+    pictures.add(card.data)
+    emit({ type: 'artifact', turnId, artifact: card })
+  }
+
   function update(u: any) {
+    if (u?.sessionUpdate === 'agent_message_chunk') picture(u.content)
     const text = u?.content?.type === 'text' ? String(u.content.text) : ''
     if (u?.sessionUpdate === 'agent_message_chunk' && text) said = true
     if (u?.sessionUpdate === 'agent_message_chunk' && text) emit({ type: 'textDelta', turnId, text })
@@ -106,6 +117,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       if (first) {
         emit({ type: 'toolUse', turnId, toolUseId: id, name: String(u.kind ?? 'tool'), summary: String(u.title ?? '').slice(0, 200) })
       }
+      // A picture the agent only looked at isn't something it made.
+      if (tools.get(id).kind !== 'read' && Array.isArray(u.content)) for (const c of u.content) if (c?.type === 'content') picture(c.content)
       if (u.status === 'completed' || u.status === 'failed') emit({ type: 'toolResult', turnId, toolUseId: id, isError: u.status === 'failed' })
     }
   }

@@ -55,8 +55,10 @@
 .tkb-media-row + .tkb-media-row { border-top: 1px solid var(--tk-border); }
 .tkb-media-picture { flex: none; width: 160px; }
 .tkb-media-picture img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--tk-radius); }
-.tkb-media-picture button { width: 100%; min-height: 90px; padding: 8px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text-muted); font: inherit; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
-.tkb-media-picture button:hover { color: var(--tk-text); }
+.tkb-media-picture button.tkb-enlarge { display: block; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.tkb-media-picture button:not(.tkb-enlarge) { width: 100%; min-height: 90px; padding: 8px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text-muted); font: inherit; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
+.tkb-media-picture button:not(.tkb-enlarge):hover { color: var(--tk-text); }
+.tkb-media-picture button.tkb-enlarge { width: 100%; }
 .tkb-media-picture .tkb-missing { padding: 8px; font-size: 12px; color: var(--tk-text-muted); overflow-wrap: anywhere; }
 .tkb-media-text { flex: 1; min-width: 0; overflow-wrap: break-word; }
 .tkb-media-text > :first-child { margin-top: 0; }

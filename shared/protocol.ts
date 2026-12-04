@@ -271,7 +271,7 @@ export interface ReportImage {
  * a sandbox with no access to Tinkr.
  */
 export type Artifact =
-  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved: relative to the project, or the whole path for one an agent generated. */ savedTo?: string; /** An agent sent it; a reply can place it in a `media` block. */ generated?: true }
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'video'; title: string; mediaType: string; data: string; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }

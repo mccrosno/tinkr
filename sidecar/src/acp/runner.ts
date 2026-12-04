@@ -2,8 +2,9 @@
 
 import { homedir } from 'node:os'
 import { AGENT_COMMANDS, AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
-import type { HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
+import type { BlockNote, HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
 import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
+import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
 import { ACP_AGENTS, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom } from './chatStore'
 import { agentEnv, readModels } from './models'
@@ -31,6 +32,8 @@ export interface SendToAgent {
   effort?: string
   /** For OpenCode: a model server to offer as "local". */
   localServer?: string
+  /** Reply blocks plugins added. */
+  blocks?: BlockNote[]
 }
 
 export class AcpRunner {
@@ -84,7 +87,7 @@ export class AcpRunner {
     this.models.clear() // the next account may be offered others
   }
 
-  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer }: SendToAgent) {
+  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks }: SendToAgent) {
     const cwd = folder ?? homedir()
     const agent = ACP_AGENTS[id]
     const fail = (message: string) => this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'error', durationMs: 0, message })
@@ -104,7 +107,7 @@ export class AcpRunner {
       const record = this.recorder(id, folder ?? null, text)
       const turn = startAcpTurn(
         // Manual, whatever the app says: the other modes haven't been checked for these agents.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: [INSTRUCTIONS, AGENT_BLOCKS_PROMPT, pluginBlocksPrompt(blocks)].filter(Boolean).join('\n'), mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
           prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
@@ -163,6 +166,7 @@ export class AcpRunner {
         if (last?.kind === 'assistant') last.text += e.text
         else items.push({ kind: 'assistant', text: e.text })
       } else if (e.type === 'toolUse') items.push({ kind: 'tool', toolUseId: e.toolUseId, name: e.name, summary: e.summary, isError: false })
+      else if (e.type === 'artifact') items.push({ kind: 'artifact', artifact: e.artifact })
       else if (e.type === 'toolResult') {
         const tool = items.find((i) => i.kind === 'tool' && i.toolUseId === e.toolUseId)
         if (tool?.kind === 'tool') tool.isError = e.isError

@@ -11,8 +11,15 @@ export const REPLY_BLOCKS_PROMPT = `Tinkr draws some fenced code blocks in your 
 - steps: name | when (optional) | what happens
 - checklist: "[ ] item" or "[x] item"
 - calc: slider id "label" min max start ; out "label" = formula using ids "unit"
-- media: rows separated by "---"; a row is an optional first line ![alt](image file in the project, or web URL) then Markdown
+- media: rows separated by "---"; a row is an optional first line ![alt](image file in the project, or web URL) then Markdown`
+
+/** Only Claude has the show tool. */
+export const CLAUDE_BLOCKS_PROMPT = `${REPLY_BLOCKS_PROMPT}
 For these, don't make an HTML page with the show tool.`
+
+/** For agents that make pictures themselves. */
+export const AGENT_BLOCKS_PROMPT = `${REPLY_BLOCKS_PROMPT}
+A picture you generate is shown to the user by itself. To illustrate text with it instead, name its saved file path in a media row.`
 
 /** The same for plugins' blocks, from what the app sent. Checked again: it ends up in the prompt. */
 export function pluginBlocksPrompt(blocks: unknown): string {

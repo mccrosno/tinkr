@@ -47,15 +47,23 @@ export function pictureSource(address: string, root: string | null): PictureSour
 interface Files {
   root: string | null
   read: (path: string) => Promise<Uint8Array>
+  /** A picture already in the chat that the address names, as a data: URL. */
+  shown?: (address: string) => string | null
+  /** Show one large. */
+  enlarge?: (src: string, alt: string) => void
 }
 
 export function loadPicture(host: HTMLElement, address: string, alt: string, files: Files, onCleanup: (cleanup: () => void) => void) {
-  const source = pictureSource(address, files.root)
+  const known = files.shown?.(address)
+  const source: PictureSource = known ? { kind: 'data', src: known } : pictureSource(address, files.root)
   const missing = (why: string) => host.replaceChildren(el('div', { class: 'tkb-missing' }, `${alt || 'Picture'}: ${address} ${why}.`))
   const show = (src: string) => {
     const img = el('img', { src, alt })
     img.addEventListener('error', () => missing("couldn't be shown"))
-    host.replaceChildren(img)
+    if (!files.enlarge) return void host.replaceChildren(img)
+    const button = el('button', { type: 'button', class: 'tkb-enlarge', title: 'View larger', 'aria-label': `View larger: ${alt || 'picture'}` }, img)
+    button.addEventListener('click', () => files.enlarge!(img.src, alt))
+    host.replaceChildren(button)
   }
   if (source.kind === 'refused') return void missing(source.why)
   if (source.kind === 'data') return show(source.src)

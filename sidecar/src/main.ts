@@ -4,6 +4,7 @@
 import { homedir } from 'node:os'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
 import { Login, logOut, readDetails } from './account'
+import { AcpRunner, listAgents } from './acp/runner'
 import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
@@ -37,13 +38,22 @@ const runs = new Map<string, AbortController>()
 
 const login = new Login()
 
+/** Turns of the agents other than Claude. */
+const others = new AcpRunner(emit)
+
 async function handle(line: string) {
   const req = parseLine<SidecarRequest>(line)
   if (!req) return emit({ type: 'error', message: `not a protocol message: ${line.slice(0, 200)}` })
   switch (req.type) {
     case 'status':
       return status()
+    case 'listAgents':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agents', requestId: req.requestId, agents: listAgents() })
+      })
     case 'send':
+      if (req.agent && req.agent !== 'claude')
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -65,11 +75,15 @@ async function handle(line: string) {
       return agent.stopTask(req.turnId, req.taskId)
     case 'setMode':
       return agent.setMode(req.turnId, req.mode)
+    // These name a turn or a request, which only one of the two knows.
     case 'abort':
+      others.abort(req.turnId)
       return agent.abort(req.turnId)
     case 'permissionResponse':
+      others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
+      others.answerApp(req.requestId, { text: req.text, isError: req.isError })
       return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check })
     case 'listChats':
       return answer(req.requestId, async () => {
@@ -187,6 +201,7 @@ process.stdin.on('data', (chunk: string) => {
 process.stdin.on('end', async () => {
   for (const abort of runs.values()) abort.abort()
   login.cancel()
+  await others.closeAll()
   await Promise.allSettled([...inFlight])
   process.exit(0)
 })

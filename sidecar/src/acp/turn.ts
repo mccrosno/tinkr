@@ -1,7 +1,7 @@
 // One turn with an ACP agent, reported as the same protocol events a Claude turn sends,
 // so the app can draw it the same way.
 //
-// Not covered yet: Tinkr's tools, edit review, attachments, steering and Tinkr's own
+// Not covered yet: edit review, attachments, steering and Tinkr's own
 // refusals. What an agent does without asking is up to the agent and its mode.
 
 import type { ChatMode, PermissionDecision, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
@@ -17,15 +17,18 @@ export interface AcpTurnInput {
   instructions?: string
   model?: string
   mode?: ChatMode
+  /** Tool servers for the session (tinkrServer.ts). */
+  mcpServers?: object[]
   /** Hold each tool call with Grok's app-registered hooks, since it sends no permission request. */
   grokHooks?: boolean
 }
 
 /**
- * Grok's tools that only look, so they aren't asked about. Anything not named here is:
- * a tool Tinkr doesn't know must not pass unasked.
+ * Grok's tools that only look, so they aren't asked about: reading files, finding which
+ * tools there are, and Tinkr's own help. Anything not named here is asked about: a tool
+ * Tinkr doesn't know must not pass unasked.
  */
-const GROK_READ_TOOLS = new Set(['read_file', 'list_dir', 'grep'])
+const GROK_READ_TOOLS = new Set(['read_file', 'list_dir', 'grep', 'search_tool', 'tinkr__tinkr_help'])
 /**
  * Grok goes ahead when a hook isn't answered in time (it "fails open"), so it is given
  * the longest wait it allows and Tinkr says no well before that.
@@ -64,7 +67,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   /** Updates before the prompt is sent are a loaded session's history, already on screen. */
   let live = false
   const asking = new Map<string, (decision: PermissionDecision | null) => void>()
-  const tools = new Set<string>()
+  /** What each tool call said about itself, by id (a permission request may not repeat it). */
+  const tools = new Map<string, any>()
 
   function update(u: any) {
     const text = u?.content?.type === 'text' ? String(u.content.text) : ''
@@ -72,8 +76,9 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     else if (u?.sessionUpdate === 'agent_thought_chunk' && text) emit({ type: 'thinkingDelta', turnId, text })
     else if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') {
       const id = String(u.toolCallId)
-      if (!tools.has(id)) {
-        tools.add(id)
+      const first = !tools.has(id)
+      tools.set(id, { ...tools.get(id), ...u })
+      if (first) {
         emit({ type: 'toolUse', turnId, toolUseId: id, name: String(u.kind ?? 'tool'), summary: String(u.title ?? '').slice(0, 200) })
       }
       if (u.status === 'completed' || u.status === 'failed') emit({ type: 'toolResult', turnId, toolUseId: id, isError: u.status === 'failed' })
@@ -81,13 +86,26 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   }
 
   /** Put a permission card up; null = no answer is coming (stopped). */
-  function askUser(toolName: string, summary: string, input: unknown) {
+  function askUser(toolName: string, summary: string, detail: string) {
     const requestId = `${turnId}-p${++nextRequest}`
     return new Promise<PermissionDecision | null>((resolve) => {
       if (aborted) return resolve(null)
       asking.set(requestId, resolve)
-      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(input ? { detail: JSON.stringify(input, null, 2).slice(0, 4000) } : {}) })
+      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}) })
     })
+  }
+
+  /**
+   * What to show of a call being asked about, so it isn't approved unseen: its input, else
+   * the change it would make, else at least the files it names.
+   */
+  function shown(call: any): string {
+    if (call.rawInput) return JSON.stringify(call.rawInput, null, 2)
+    const changes = (call.content ?? [])
+      .filter((c: any) => c?.type === 'diff')
+      .map((c: any) => [c.path, '--- before', c.oldText ?? '', '+++ after', c.newText ?? ''].join('\n'))
+    if (changes.length) return changes.join('\n\n')
+    return (call.locations ?? []).map((l: any) => String(l?.path ?? '')).join('\n')
   }
 
   /**
@@ -100,15 +118,16 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const input = params?.toolInput
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HOOK_DENY_AFTER_MS)))
-    const decision = await Promise.race([askUser(name, String(input?.command ?? input?.file_path ?? name), input), late])
+    const decision = await Promise.race([askUser(name, String(input?.command ?? input?.file_path ?? name), shown({ rawInput: input })), late])
     clearTimeout(timer)
     return decision === 'allow' || decision === 'allowForChat' ? { decision: 'continue' } : { decision: 'deny', reason: 'The user did not allow this.' }
   }
 
   /** Ask the user. Only ever "once": an agent's "always" can outlast the chat. */
   async function permission(params: any) {
-    const call = params?.toolCall ?? {}
-    const decision = await askUser(String(call.kind ?? 'tool'), String(call.title ?? 'Use a tool'), call.rawInput)
+    const asked = params?.toolCall ?? {}
+    const call = { ...tools.get(String(asked.toolCallId)), ...asked }
+    const decision = await askUser(String(call.kind ?? 'tool'), String(call.title || 'Use a tool'), shown(call))
     if (decision === null) return { outcome: { outcome: 'cancelled' } }
     const kind = decision === 'deny' ? 'reject_once' : 'allow_once'
     const option = (params?.options ?? []).find((o: any) => o.kind === kind)
@@ -131,7 +150,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   async function run() {
     const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } })
     const hooks = { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: HOOK_TIMEOUT_S }] } }
-    const where = { cwd: input.cwd, mcpServers: [], ...(input.grokHooks ? { _meta: hooks } : {}) }
+    const where = { cwd: input.cwd, mcpServers: input.mcpServers ?? [], ...(input.grokHooks ? { _meta: hooks } : {}) }
     let session: any
     if (sessionId === null) {
       session = await connection.request('session/new', where)

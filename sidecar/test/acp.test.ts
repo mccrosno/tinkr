@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import type { SidecarEvent } from '../../shared/protocol'
 import { ACP_AGENTS, type Env } from '../src/acp/agents'
 import type { Transport } from '../src/acp/connection'
+import { AcpRunner, listAgents } from '../src/acp/runner'
+import { startTinkrServer } from '../src/acp/tinkrServer'
 import { modeValue, startAcpTurn } from '../src/acp/turn'
 
 /** A pretend agent: `answer` gets each message Tinkr sends and can send some back. */
@@ -78,6 +80,27 @@ describe('an ACP turn', () => {
     })
   }
 
+  test('a request that says little is filled in from its tool call', async () => {
+    let promptId = 0
+    const { transport } = fakeAgent((m, send) => {
+      if (m.method === 'initialize') send({ id: m.id, result: {} })
+      else if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+      else if (m.method === 'session/prompt') {
+        promptId = m.id
+        send(update({ sessionUpdate: 'tool_call', toolCallId: 'c1', kind: 'edit', title: 'Editing files', content: [{ type: 'diff', path: '/p/a.txt', oldText: 'beta', newText: 'delta' }] }))
+        send({ id: 99, method: 'session/request_permission', params: { toolCall: { toolCallId: 'c1', title: 'Edit files' }, options } })
+      } else if (m.id === 99) send({ id: promptId, result: { stopReason: 'end_turn' } })
+    })
+    const asked: SidecarEvent[] = []
+    const turn = startAcpTurn(input, transport, (e) => {
+      if (e.type !== 'permissionRequest') return
+      asked.push(e)
+      turn.respond(e.requestId, 'deny')
+    })
+    await turn.done
+    expect(asked).toMatchObject([{ toolName: 'edit', summary: 'Edit files', detail: ['/p/a.txt', '--- before', 'beta', '+++ after', 'delta'].join('\n') }])
+  })
+
   test('stopping cancels the waiting question and the prompt', async () => {
     const { transport, sent } = asksPermission()
     const events: SidecarEvent[] = []
@@ -134,6 +157,56 @@ describe("Grok's hooks", () => {
   test("a tool Tinkr doesn't know is asked about; one that only reads isn't", async () => {
     expect(await run('something_new', 'deny')).toMatchObject({ asked: 1, answer: 'deny' })
     expect(await run('read_file', 'deny')).toMatchObject({ asked: 0, answer: 'continue' })
+  })
+})
+
+describe('the runner', () => {
+  const env: Env = { platform: 'win32', home: '/home', which: () => '/bin/x', exists: () => true }
+
+  test('runs in manual mode with Tinkr\'s tools, and routes the answer', async () => {
+    const { transport, sent } = asksPermission()
+    const events: SidecarEvent[] = []
+    let finished = () => {}
+    const done = new Promise<void>((resolve) => (finished = resolve))
+    const runner = new AcpRunner(
+      (e) => {
+        events.push(e)
+        if (e.type === 'permissionRequest') runner.respond(e.requestId, 'deny')
+        if (e.type === 'turnFinished') finished()
+      },
+      env,
+      () => transport,
+    )
+    runner.send({ turnId: 't1', agent: 'grok', sessionId: null, text: 'hi', cwd: '/p' })
+    await done
+    expect(sent.find((m) => m.id === 99).result.outcome).toEqual({ outcome: 'selected', optionId: 'no' })
+    expect(sent.find((m) => m.method === 'session/new').params.mcpServers[0]).toMatchObject({ type: 'http', name: 'tinkr' })
+    expect(events.at(-1)).toMatchObject({ outcome: 'success' })
+  })
+
+  test('says how to install an agent that is missing', () => {
+    const events: SidecarEvent[] = []
+    new AcpRunner((e) => events.push(e), { ...env, which: () => null, exists: () => false }).send({ turnId: 't1', agent: 'codex', sessionId: null, text: 'hi' })
+    expect(events).toMatchObject([{ type: 'turnFinished', outcome: 'error' }])
+    expect((events[0] as { message: string }).message).toContain('npm install -g')
+    expect(listAgents({ ...env, which: () => null, exists: () => false }).map((a) => a.installed)).toEqual([false, false, false, false])
+  })
+})
+
+describe("Tinkr's tool server", () => {
+  test('answers tinkr_help, and only to whoever has the token', async () => {
+    const server = startTinkrServer(async (topic) => ({ text: `about ${topic}`, isError: false }))
+    const { url, headers } = server.entry
+    const call = (body: object, auth = headers[0]!.value) => fetch(url, { method: 'POST', headers: { Authorization: auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    try {
+      expect((await call({ id: 1, method: 'tools/list' }, 'Bearer guess')).status).toBe(401)
+      expect(((await (await call({ id: 1, method: 'tools/list' })).json()) as any).result.tools.map((t: any) => t.name)).toEqual(['tinkr_help'])
+      const answer = (await (await call({ id: 2, method: 'tools/call', params: { name: 'tinkr_help', arguments: { topic: 'agent' } } })).json()) as any
+      expect(answer.result.content[0].text).toBe('about agent')
+      expect((await call({ method: 'notifications/initialized' })).status).toBe(202)
+    } finally {
+      server.stop()
+    }
   })
 })
 

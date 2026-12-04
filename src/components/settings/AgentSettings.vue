@@ -1,0 +1,72 @@
+<script setup lang="ts">
+// The agents besides Claude: which are installed, how to get the rest, and which one new
+// chats start with. Tinkr installs nothing and signs in to nothing itself: it shows each
+// vendor's own command, and can type it into a terminal for the user to run.
+import { onMounted } from 'vue'
+import { homeDir } from '@tauri-apps/api/path'
+import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
+import type { AgentId } from '../../agent/types'
+import { useChat } from '../../stores/chat'
+import { useLayout } from '../../stores/layout'
+import { useTerminal } from '../../stores/terminal'
+import { useWorkspace } from '../../stores/workspace'
+import CopyButton from '../CopyButton.vue'
+import SettingRow from './SettingRow.vue'
+
+const chat = useChat()
+const terminal = useTerminal()
+const layout = useLayout()
+const ws = useWorkspace()
+
+onMounted(() => void chat.loadAgents())
+
+/** Open a terminal with `command` typed in, not run: pressing Enter is the user's. */
+async function toTerminal(command: string) {
+  const key = terminal.create(ws.root ?? (await homeDir()))
+  terminal.write(key, command)
+  layout.show('terminal')
+}
+</script>
+
+<template>
+  <div class="group">
+    <SettingRow
+      v-slot="{ bind }"
+      label="Default agent"
+      description="What new chats start with. The picker under the message box changes just that chat."
+      :changed="chat.defaultAgent !== 'claude'"
+      @reset="chat.setDefaultAgent('claude')"
+    >
+      <select v-bind="bind" data-testid="default-agent" :value="chat.defaultAgent" @change="chat.setDefaultAgent(($event.target as HTMLSelectElement).value as AgentId)">
+        <option v-for="id in AGENT_IDS" :key="id" :value="id">{{ AGENT_LABELS[id] }}</option>
+      </select>
+    </SettingRow>
+  </div>
+  <p class="hint">
+    Each agent is a separate program with its own account, and your messages and files go to its maker. In their chats they ask before
+    changing files or running commands.
+  </p>
+  <p v-if="!chat.agents" class="hint">Looking for installed agents…</p>
+  <div v-for="a in chat.agents ?? []" :key="a.id" class="agent" :data-agent="a.id">
+    <div class="name">
+      <strong>{{ AGENT_LABELS[a.id] }}</strong>
+      <span class="tk-chip">{{ a.installed ? 'Installed' : 'Not installed' }}</span>
+    </div>
+    <div v-for="step in a.installed ? [{ what: 'Sign in', command: a.signIn }] : [{ what: 'Install', command: a.install }, { what: 'Then sign in', command: a.signIn }]" :key="step.what" class="step">
+      <span class="what">{{ step.what }}</span>
+      <code>{{ step.command }}</code>
+      <CopyButton :text="step.command" :label="`Copy the ${AGENT_LABELS[a.id]} command`" />
+      <button type="button" class="tk-button" title="Open a terminal with the command typed in. Press Enter there to run it." @click="toTerminal(step.command)">To terminal</button>
+    </div>
+  </div>
+  <div><button type="button" class="tk-button" @click="chat.loadAgents()">Check again</button></div>
+</template>
+
+<style scoped>
+.hint { margin: 8px 0; color: var(--tk-text-muted); }
+.agent { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.step { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.what { flex: none; width: 84px; color: var(--tk-text-muted); }
+code { flex: 1 1 160px; min-width: 0; padding: 4px 6px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+</style>

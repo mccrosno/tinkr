@@ -65,7 +65,8 @@ async function finishRename(save: boolean) {
 }
 
 async function remove(id: string, title: string) {
-  const ok = await ask(`Delete “${title}”? This removes the conversation from Claude Code too, and can't be undone.`, {
+  const from = chat.isUnsaved(id) ? '' : ' This removes the conversation from Claude Code too.'
+  const ok = await ask(`Delete “${title}”?${from} It can't be undone.`, {
     title: 'Delete chat',
     kind: 'warning',
     okLabel: 'Delete',

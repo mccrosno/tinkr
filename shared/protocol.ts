@@ -4,8 +4,10 @@
 // Transport: one JSON object per line over the sidecar's stdio. Rust relays lines
 // without parsing them (see src-tauri/src/sidecar.rs).
 
+import type { AgentId, AgentInfo } from './agents'
+
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 20
+export const PROTOCOL_VERSION = 21
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -14,6 +16,8 @@ export const PROTOCOL_VERSION = 20
 export type SidecarRequest =
   /** Re-check the CLI and the login, then reply with a `status` event. */
   | { type: 'status' }
+  /** Which of the other agents are installed. Answered with `agents`. */
+  | { type: 'listAgents'; requestId: string }
   /**
    * Run one agent turn. `resumeSessionId` continues an earlier conversation
    * (Claude Code stores sessions itself, per working directory); null starts a new one.
@@ -26,10 +30,13 @@ export type SidecarRequest =
    * plugins and settings (see `pluginRequest`). `mode` omitted = manual ("default").
    * `autoPluginEdits` is the user's setting that lets auto mode change plugin files
    * without asking; omitted = every plugin edit is asked about.
+   * `agent` omitted = Claude. Any other agent (shared/agents.ts) takes only the text,
+   * `cwd` and `resumeSessionId`, and always runs in manual mode.
    */
   | {
       type: 'send'
       turnId: string
+      agent?: AgentId
       resumeSessionId: string | null
       text: string
       cwd?: string
@@ -419,7 +426,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode']
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const
@@ -578,6 +585,7 @@ export type SidecarEvent =
       contextPercent?: number | null
     }
   /** Answers to the history requests (see `listChats` and friends). */
+  | { type: 'agents'; requestId: string; agents: AgentInfo[] }
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }
   | { type: 'chatHistory'; requestId: string; items: HistoryItem[] }
   | { type: 'chatBranch'; requestId: string; branch: ChatBranch }

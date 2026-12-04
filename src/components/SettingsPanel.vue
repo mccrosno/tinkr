@@ -21,6 +21,7 @@ import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
 import { useSettingsView, type SettingsPage } from '../stores/settingsView'
 import AccountSettings from './settings/AccountSettings.vue'
+import AgentSettings from './settings/AgentSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
@@ -41,7 +42,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Account', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 const scroller = ref<HTMLElement>()
 const currentSection = ref<string>(SECTIONS[0])
 const query = ref('')
@@ -198,6 +199,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Account">
         <h2>Account</h2>
         <AccountSettings />
+
+        </section>
+
+        <section data-section="Agents">
+        <h2>Agents</h2>
+        <AgentSettings />
 
         </section>
 

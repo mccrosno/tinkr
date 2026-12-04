@@ -13,6 +13,16 @@ interface Article {
 }
 
 const ARTICLES: Record<string, Article> = {
+  agents: {
+    title: 'Using Codex, Gemini, Grok or OpenCode instead of Claude',
+    body: () => [
+      '- A new chat has an agent picker under the message box. Once the first message is sent, the chat keeps that agent.',
+      '- Settings, Agents sets the agent new chats start with, shows which are installed, and gives each one\'s install and sign-in commands. Each uses its own account.',
+      '- Chats with these agents are in Manual mode only: the agent asks before it changes files or runs commands, and may read without asking.',
+      "- Not there yet for them: attachments, model and effort pickers, review diffs, handing messages to a running turn, and saved history (such a chat is gone when Tinkr closes).",
+      '- "Claude" in the other help topics means the Claude chats.',
+    ],
+  },
   agent: {
     title: 'The agent status dot, restarting the agent and the agent log',
     body: () => [

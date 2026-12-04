@@ -6,6 +6,9 @@ import type {
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
+import type { AgentId, AgentInfo } from '@shared/agents'
+
+export type { AgentId, AgentInfo }
 
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
 export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
@@ -18,6 +21,8 @@ export type { BackgroundOutcome, AccountDetails,
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
 export interface SendOptions {
+  /** Omitted = Claude. Others take only `cwd` besides the text (see `agentFeatures`). */
+  agent?: AgentId
   cwd?: string
   /** A `ModelOption.value`; omitted = Claude Code's default. */
   model?: string
@@ -84,6 +89,8 @@ export interface AgentProvider {
   /** Start listening for events. Resolves once the provider can take requests. */
   connect(): Promise<void>
   onEvent(listener: (event: AgentEvent) => void): () => void
+  /** The agents other than Claude, and whether each is installed. */
+  listAgents(): Promise<AgentInfo[]>
   /** Re-check installation and login; answered with a `status` event. */
   refreshStatus(): Promise<void>
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */

@@ -91,6 +91,15 @@ What follows from it:
 ### Account page (built, protocol 20)
 Settings, Account, also reached from the agent status dot, the signed-out notice and a "Sign in again" button under a turn the API refused (`authentication_failed`, sent as `turnFinished.signInNeeded`). The sidecar runs `claude auth status`, `login` and `logout`; the page shows the sign-in link and takes a pasted code. Changes wait until no turn is running, and the agent is restarted after one. Unit tests with a pretend CLI pass; **no real sign-in or logout has been run through it**, and how `claude auth login` behaves without a terminal is untested.
 
+### Several agents notes (shared parts built 2026-12-04)
+
+- **Where things are:** `shared/agents.ts` (ids, names, what each chat can do), `sidecar/src/acp/` (`agents.ts` how each is installed and started, `connection.ts` the wire format, `turn.ts` one turn, `runner.ts` what `main.ts` calls, `tinkrServer.ts` Tinkr's tools), `components/settings/AgentSettings.vue`. Protocol 21: `send.agent` and `listAgents`.
+- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat".
+- **Not covered for them:** Tinkr's own refusals (`decide`: sensitive paths, plugin edits' warning), review diffs, plugin authoring and the other Tinkr tools, attachments, model and effort, steering, saved history (a chat stays open until Tinkr closes), fork and rewind, `/btw`.
+- **`tinkr_help`** reaches them through a small MCP server on 127.0.0.1, one per turn, with a random token. Each of the four called it in a live run; each asks the user first.
+- **Default agent** (`chat.defaultAgent`) is a guarded setting: changing it changes which company gets the user's files.
+- **Tried:** unit tests, typecheck, and the real sidecar over stdio with all four. **Not tried:** any of it in the running app.
+
 ### Local models (planned)
 A "Local model" setup run through OpenCode, which can talk to an OpenAI-compatible server such as Ollama or LM Studio: where the server is, and its models in the picker. After OpenCode.
 

@@ -12,6 +12,7 @@ const installCmd = isWindows ? 'irm https://claude.ai/install.ps1 | iex' : 'curl
 
 const view = computed(() => {
   if (chat.connection === 'disconnected') return 'disconnected'
+  if (chat.agentId !== 'claude') return null // the rest is about Claude Code
   const cli = chat.cli
   if (!cli) return null
   if (cli.state !== 'ok') return cli.state

@@ -40,6 +40,9 @@ class FakeProvider implements AgentProvider {
     this.emit({ type: 'connected' })
     this.emit({ type: 'status', cli: { state: 'ok', path: '/claude', version: '2.1.331' }, auth: { state: 'subscription', plan: 'Claude Pro' }, models: MODELS })
   }
+  async listAgents() {
+    return [{ id: 'codex' as const, installed: true, install: 'npm i', signIn: 'codex login' }, { id: 'grok' as const, installed: false, install: 'irm', signIn: 'grok login' }]
+  }
   async refreshStatus() {}
   modeCalls: [string, ChatMode][] = []
   async setMode(turnId: string, mode: ChatMode) {
@@ -1350,5 +1353,60 @@ describe('fork and rewind', () => {
     expect(chat.sessionId).toBeNull()
     expect(chat.messages).toEqual([])
     expect(chat.draft).toBe('one')
+  })
+})
+
+describe('choosing an agent', () => {
+  const finish = (turnId: string, sessionId: string) => {
+    fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'gpt' })
+    fake.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'success', durationMs: 1 })
+  }
+
+  test('another agent is sent only the folder, and the chat keeps it', async () => {
+    chat.setAgent('codex')
+    chat.setModel('opus')
+    await chat.setMode('auto')
+    expect(chat.mode).toBe('default')
+    await chat.send('go')
+    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined })
+    finish('turn1', 'x1')
+    chat.setAgent('claude') // too late
+    chat.setDefaultAgent('grok')
+    expect(chat.agentId).toBe('codex')
+    expect(chat.messages[0]!.messageId).toBeUndefined() // nothing to fork or rewind at
+    await chat.send('more')
+    expect(fake.sent[1]).toMatchObject({ sessionId: 'x1', agent: 'codex' })
+  })
+
+  test('a message written while it works waits for the reply to finish', async () => {
+    chat.setAgent('codex')
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
+    await chat.send('and this')
+    expect(fake.steered).toEqual([])
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 'x1', outcome: 'success', durationMs: 1 })
+    await Bun.sleep(0)
+    expect(fake.sent[1]).toMatchObject({ text: 'and this', agent: 'codex' })
+  })
+
+  test("its chat survives looking at another, and is deleted without asking Claude Code", async () => {
+    chat.setAgent('codex')
+    await chat.send('go')
+    finish('turn1', 'x1')
+    chat.newChat()
+    expect(chat.agentId).toBe('claude')
+    expect(await chat.openChat('x1')).toBe(true)
+    expect(chat.agentId).toBe('codex')
+    await chat.deleteChat('x1')
+    expect(chat.messages).toEqual([])
+    expect(fake.historyCalls.some((c) => c.startsWith('delete'))).toBe(false)
+  })
+
+  test('new chats start with the default, and a missing agent blocks sending', async () => {
+    chat.setDefaultAgent('grok')
+    chat.newChat()
+    expect(chat.agentId).toBe('grok')
+    expect(chat.blocker).toContain("Grok isn't installed")
+    expect(await chat.send('go')).toBe(false)
   })
 })

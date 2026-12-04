@@ -7,8 +7,8 @@ import { parseLine, type Attachment, type BranchKind, type ChatBranch, type Chat
 import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -54,6 +54,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'backgroundResult':
     case 'backgroundFileResult':
     case 'account':
+    case 'agents':
     case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
@@ -108,6 +109,11 @@ export class ClaudeSidecarProvider implements AgentProvider {
     this.dispatch({ type: 'connected' })
     // Rust started the sidecar before we were listening, so ask for status explicitly.
     await this.refreshStatus()
+  }
+
+  async listAgents() {
+    const r = await this.ask({ type: 'listAgents' })
+    return r.type === 'agents' ? r.agents : []
   }
 
   refreshStatus() {

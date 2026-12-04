@@ -11,6 +11,7 @@ import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, type ResolvedTheme } from '../theme/apply'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
 import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
+import { updateWindowIcon } from '../theme/windowIcon'
 import { SLOW_FRAME_MS, measureFrames } from '../theme/probe'
 import type { ThemeFolder, UserThemes } from '../theme/userThemes'
 import { useNotifications } from './notifications'
@@ -108,6 +109,7 @@ export const useAppearance = defineStore('appearance', () => {
     nav.value = applied.nav
     void setBackdrop(see.backdrop, on.kind)
     revision.value++
+    void updateWindowIcon()
   }
 
   /** Plugins may change styles many times in a row: apply once per frame. */

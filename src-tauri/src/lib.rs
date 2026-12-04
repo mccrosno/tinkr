@@ -4,6 +4,7 @@ mod pointer;
 mod programs;
 mod pty;
 mod sidecar;
+mod window_icon;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_window_state::StateFlags;
@@ -112,7 +113,8 @@ pub fn run() {
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
-            pty::pty_kill
+            pty::pty_kill,
+            window_icon::set_window_icon
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

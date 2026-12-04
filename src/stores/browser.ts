@@ -1,0 +1,298 @@
+// The Browser panel's state and the only code that talks to the native view
+// (src-tauri/src/browser.rs). There is one view, so one of these. It keeps the view over
+// the panel's page area, cuts holes in it where Tinkr draws over it, and turns what the
+// view reports into the panel's address, title and console.
+
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { defineStore } from 'pinia'
+import { computed, ref, watch } from 'vue'
+import { prefs } from '../app/preferences'
+import { addressToUrl, isLocalUrl, rememberedUrl, webUrl } from '../browser/address'
+import { chordOf, keyEventOf, type Chord } from '../browser/chords'
+import { consoleEntry, withEntry, type ConsoleEntry } from '../browser/console'
+import { setBrowserFocus } from '../browser/focus'
+import { nativeBrowser, type BrowserAction, type BrowserEvent, type BrowserHost } from '../browser/native'
+import { floatingElements, placementOf, type Box, type Placement } from '../browser/placement'
+import { visibleRect } from '../ui/visible'
+import { useKeybindings } from './keybindings'
+import { useLayout } from './layout'
+import { usePlugins } from './plugins'
+import { useSettings } from './settings'
+
+/** The panel's id, and the key its last address is saved under. */
+export const BROWSER_PANEL = 'browser'
+const LAST_URL = 'browser.lastUrl'
+
+/** Where a view goes before the panel has been drawn (it stays hidden until then). */
+const NOT_DRAWN: Box = { x: 0, y: 0, width: 800, height: 600 }
+
+let host: BrowserHost = nativeBrowser
+/** Tests put a fake here. */
+export const setBrowserHost = (fake: BrowserHost) => {
+  host = fake
+}
+
+export const useBrowser = defineStore('browser', () => {
+  /** Null until asked. */
+  const supported = ref<boolean | null>(null)
+  /** The native view exists. */
+  const open = ref(false)
+  const url = ref('')
+  const title = ref('')
+  const loading = ref(false)
+  const canBack = ref(false)
+  const canForward = ref(false)
+  const crashed = ref(false)
+  /** Something to tell the user above the page, with the address it's about. */
+  const notice = ref<{ text: string; url: string } | null>(null)
+  const entries = ref<ConsoleEntry[]>([])
+  /** The user turned console capture on for a page that isn't local. */
+  const captureAnyway = ref(false)
+  /** Bumped to put the cursor in the address bar. */
+  const addressFocus = ref(0)
+
+  const errorCount = computed(() => entries.value.filter((e) => e.level === 'error').length)
+  const capturing = computed(() => captureAnyway.value || isLocalUrl(url.value))
+
+  // --- The view, one operation at a time ------------------------------------
+  // `open` takes a while and `close` doesn't, so sent together they could arrive the
+  // wrong way round and leave a view behind.
+  let queue: Promise<unknown> = Promise.resolve()
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = queue.then(work)
+    queue = done.catch(() => {})
+    return done
+  }
+
+  // --- Following the panel ---------------------------------------------------
+  /** The element the page should cover. */
+  let area: Element | null = null
+  let frame = 0
+  let sent = ''
+  let lastBounds = NOT_DRAWN
+
+  function wanted(): Placement {
+    const rect = area ? visibleRect(area) : null
+    const placed = rect ? placementOf(rect, floatingElements(), window.devicePixelRatio) : null
+    if (placed) lastBounds = placed.bounds
+    return placed ?? { bounds: lastBounds, holes: [], visible: false }
+  }
+
+  /** Move the view to match the page now, if anything changed. */
+  function sync() {
+    if (!open.value) return
+    const placement = wanted()
+    const text = JSON.stringify(placement)
+    if (text === sent) return
+    sent = text
+    void host.place(placement).catch(() => (sent = ''))
+  }
+
+  // Every frame, because a panel can move without changing size, and menus come and go.
+  function follow() {
+    sync()
+    frame = open.value ? requestAnimationFrame(follow) : 0
+  }
+  function startFollowing() {
+    sent = ''
+    if (!frame && typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(follow)
+  }
+
+  /** The panel's page area, or null when the panel goes away. */
+  function attach(element: Element | null) {
+    area = element
+    sync()
+  }
+
+  // --- Doing things ----------------------------------------------------------
+  /** A page has been asked for. Known at once, while `open` waits for the view. */
+  let asked = false
+
+  /** Load a web address, creating the view if need be. Rejects with why it couldn't. */
+  function load(target: string): Promise<void> {
+    const address = target === 'about:blank' ? target : webUrl(target)
+    if (!address) return Promise.reject(new Error('Only web addresses can be opened.'))
+    notice.value = null
+    crashed.value = false
+    asked = true
+    return inTurn(async () => {
+      if (open.value) return host.navigate(address)
+      url.value = address
+      await host.open(address, wanted().bounds).catch((e) => {
+        asked = false
+        throw e
+      })
+      open.value = true
+      sent = ''
+      sync()
+      startFollowing()
+    })
+  }
+
+  /** Show the panel and load an address: a link, or a plugin's call. */
+  async function show(target: string) {
+    useLayout().show(BROWSER_PANEL)
+    await load(target)
+  }
+
+  /** What was typed in the address bar. */
+  async function go(text: string) {
+    const address = addressToUrl(text, prefs.browserSearch.get())
+    if (!address) {
+      if (text.trim()) notice.value = { text: "That kind of address can't be opened here.", url: '' }
+      return
+    }
+    await load(address).catch((e) => (notice.value = { text: String(e), url: '' }))
+    void action('focus')
+  }
+
+  async function action(what: BrowserAction) {
+    if (!open.value && what !== 'unfocus') return
+    await host.action(what).catch((e) => usePlugins().addLog('browser', 'warn', `${what}: ${e}`))
+  }
+
+  /** Bring back the last page, unless one has been asked for already. */
+  function restore() {
+    const last = lastUrl()
+    if (supported.value && !asked && last) void load(last).catch(() => {})
+  }
+
+  async function close() {
+    asked = false
+    await inTurn(async () => {
+      await host.close()
+      reset()
+    })
+  }
+
+  function reset() {
+    open.value = false
+    loading.value = canBack.value = canForward.value = crashed.value = false
+    url.value = title.value = ''
+    entries.value = []
+    captureSent = false
+    setBrowserFocus(false)
+  }
+
+  /** Cookies, cache and storage. Makes a hidden view to do it with, if there is none. */
+  async function clearData() {
+    if (!open.value) await load('about:blank')
+    await host.action('clear')
+  }
+
+  /** The page's address, title and text as JSON, for Claude's `browser_read`. */
+  const readText = () => host.text()
+  /** A PNG of the page, for `browser_screenshot`. */
+  async function picture() {
+    sync()
+    return host.snapshot()
+  }
+
+  /** Open this page in the system's own browser. */
+  const openOutside = (target = url.value) => (webUrl(target) ? openUrl(target).catch(() => {}) : undefined)
+
+  /** The address to come back to ("" for none). */
+  const lastUrl = () => {
+    const saved = useSettings().appValue<unknown>(LAST_URL, '')
+    return typeof saved === 'string' ? saved : ''
+  }
+
+  // --- Console ----------------------------------------------------------------
+  let captureSent = false
+  watch([open, capturing], ([isOpen, on]) => {
+    if (!isOpen || on === captureSent) return
+    captureSent = on
+    // Not supported everywhere: the console then just stays empty.
+    void host.consoleCapture(on).catch(() => {})
+  })
+
+  // --- What the view says ----------------------------------------------------
+  function onEvent(e: BrowserEvent) {
+    switch (e.type) {
+      case 'url':
+        url.value = e.url
+        if (rememberedUrl(e.url)) useSettings().setAppValue(LAST_URL, rememberedUrl(e.url))
+        break
+      case 'title':
+        title.value = e.title
+        break
+      case 'loading':
+        loading.value = e.loading
+        // A new page starts with an empty console.
+        if (e.loading) {
+          entries.value = []
+          notice.value = null
+          crashed.value = false
+        }
+        break
+      case 'history':
+        canBack.value = e.canBack
+        canForward.value = e.canForward
+        break
+      case 'focus':
+        setBrowserFocus(e.focused)
+        // So that Ctrl+W and the like act on this card.
+        if (e.focused) useLayout().show(BROWSER_PANEL)
+        break
+      case 'key':
+        runShortcut(e)
+        break
+      case 'download':
+        loading.value = false
+        notice.value = { text: "Downloads aren't saved here.", url: e.url }
+        break
+      case 'external':
+        if (e.url.startsWith('mailto:')) void openUrl(e.url).catch(() => {})
+        else notice.value = { text: "The page tried to open an address that isn't a web page.", url: '' }
+        break
+      case 'devtools': {
+        const entry = consoleEntry(e.method, e.params)
+        if (entry) entries.value = withEntry(entries.value, entry)
+        break
+      }
+      case 'crashed':
+        crashed.value = true
+        loading.value = false
+        break
+    }
+  }
+
+  // --- Shortcuts --------------------------------------------------------------
+  /** Puts the cursor in the address bar, as in any browser. */
+  const ADDRESS_KEY = 'ctrl+l'
+
+  function runShortcut(chord: Chord) {
+    const event = keyEventOf(chord)
+    if (!event) return
+    const command = useKeybindings().commandForKey(event)
+    if (command) void usePlugins().executeCommand(command.id).catch(() => {})
+    else if (chord.ctrl && !chord.alt && !chord.shift && event.key === 'l') addressFocus.value++
+  }
+
+  let started = false
+  /** Called once at startup. */
+  async function init() {
+    if (started) return
+    started = true
+    supported.value = await host.supported().catch(() => false)
+    if (!supported.value) return
+    // A reload of Tinkr's page (development) would leave the old view behind.
+    await host.close().catch(() => {})
+    await host.listen(onEvent)
+    const keys = useKeybindings()
+    watch(
+      () => [...new Set([ADDRESS_KEY, ...keys.shortcuts.filter((s) => s.where === 'app' && s.binding).map((s) => s.binding!)])],
+      (bindings, before) => {
+        if (before && bindings.join(' ') === before.join(' ')) return
+        void host.keys(bindings.map(chordOf).filter((c): c is Chord => !!c)).catch(() => {})
+      },
+      { immediate: true },
+    )
+  }
+
+  return {
+    supported, open, url, title, loading, canBack, canForward, crashed, notice, entries,
+    errorCount, capturing, captureAnyway, addressFocus,
+    attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture,
+  }
+})

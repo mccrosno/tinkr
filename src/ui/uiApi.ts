@@ -131,10 +131,20 @@ export function createAppApi(scope: PluginScope): AppApi {
   const activity = () => {
     const chat = useChat()
     const tool = chat.activityTool
-    return { kind: chat.activityKind, ...(tool === undefined ? {} : { tool }) }
+    const { id: chatId, agent } = chat.currentChat()
+    return { kind: chat.activityKind, ...(tool === undefined ? {} : { tool }), chatId, agent }
   }
+  /** Which chat and turn an event is about. */
+  const about = (turnId: string) => ({ ...useChat().turnChat(turnId), turnId })
   return {
     activity,
+    chat: () => useChat().currentChat(),
+    onDidChangeChat(listener) {
+      const tell = scope.guard('an app.onDidChangeChat listener', listener)
+      const chat = useChat()
+      // A string, so only a real change is told.
+      return listen(() => watch(() => JSON.stringify(chat.currentChat()), () => tell(chat.currentChat())))
+    },
     onDidChangeActivity(listener) {
       const tell = scope.guard('an app.onDidChangeActivity listener', listener)
       const chat = useChat()
@@ -145,7 +155,10 @@ export function createAppApi(scope: PluginScope): AppApi {
       const tell = scope.guard('an app.onDidFinishTurn listener', listener)
       return listen(() =>
         useChat().onAgentEvent((e) => {
-          if (e.type === 'turnFinished') tell({ outcome: e.outcome, onScreen: useChat().isTurnOnScreen(e.turnId) })
+          if (e.type !== 'turnFinished') return
+          const from = about(e.turnId)
+          // A new chat's session id arrives with the event.
+          tell({ ...from, sessionId: e.sessionId ?? from.sessionId ?? null, outcome: e.outcome, onScreen: useChat().isTurnOnScreen(e.turnId) })
         }),
       )
     },
@@ -156,7 +169,7 @@ export function createAppApi(scope: PluginScope): AppApi {
           if (e.type !== 'permissionRequest') return
           // Only the kind: what's being asked is part of the conversation.
           const kind = e.questions ? 'question' : e.plan ? 'plan' : 'permission'
-          tell({ kind, onScreen: useChat().isTurnOnScreen(e.turnId) })
+          tell({ ...about(e.turnId), kind, onScreen: useChat().isTurnOnScreen(e.turnId) })
         }),
       )
     },

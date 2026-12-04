@@ -1,6 +1,7 @@
 // Playing an event's sound: whether the user wants to hear it now, and the wiring from
 // the agent's events to Tinkr's own (the table in catalog.ts).
 
+import { browserHasFocus } from '../browser/focus'
 import { prefs } from '../app/preferences'
 import type { Sound } from '../plugins/api'
 import { useChat } from '../stores/chat'
@@ -13,7 +14,7 @@ import { tinkrPlayer } from './preview'
 /** What a call that plays nothing returns. */
 export const silentSound = (): Sound => ({ stop: () => {}, done: Promise.resolve(false) })
 
-const focused = () => typeof document !== 'undefined' && document.hasFocus()
+const focused = () => typeof document !== 'undefined' && (document.hasFocus() || browserHasFocus())
 
 /**
  * Play what the event is set to, if it's on and the user wants it now. `onScreen`: what

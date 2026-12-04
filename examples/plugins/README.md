@@ -48,6 +48,12 @@ A ball that bounces around the conversation and knocks words loose, which then d
 
 ![A ball knocking words loose in the conversation](../../docs/screenshots/examples/bouncing-ball.webp)
 
+## Reply blocks
+
+### [rating-block](rating-block)
+
+Adds a `rating` block that Claude can use in a reply to draw scores as stars, and tells Claude when to use it.
+
 ## Other examples
 
 | Example | What it shows |

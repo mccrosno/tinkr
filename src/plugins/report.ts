@@ -3,8 +3,10 @@
 // Claude can act on - its state, what it registered, what it has on screen and what it
 // logged - or describe the window. The ones that manage the app are in app/manage.ts.
 
+import { browserPage, runBrowserTool } from '../app/browserTool'
 import { takeRecording, type RecordOptions } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
+import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
 import { movePointer } from '../app/pointerTool'
@@ -153,7 +155,7 @@ async function recordReport(ask: RecordOptions): Promise<Report> {
 }
 
 /** Whatever one of Tinkr's tools asks for. */
-export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report & { check?: PluginToolCheck }> {
+export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report & { check?: PluginToolCheck; page?: string }> {
   switch (ask.action) {
     case 'inspect':
       return reportInspection(ask, page)
@@ -164,6 +166,15 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return screenshotReport(ask.panel)
     case 'record':
       return recordReport(ask)
+    case 'help':
+      return tinkrHelp(ask.topic)
+    case 'browserPage':
+      return browserPage()
+    case 'browserOpen':
+    case 'browserRead':
+    case 'browserConsole':
+    case 'browserScreenshot':
+      return runBrowserTool(ask)
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':

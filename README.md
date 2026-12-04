@@ -9,20 +9,25 @@
 
 Tinkr is chat first. You talk to Claude, and the editor opens beside the conversation when there is something to look at: Claude's changes as diffs, or a file you want to edit by hand. The core is small, and everything in the window is a plugin, including the built-in panels. Ask for a new panel or command and Claude can write it, load it and fix it without a restart.
 
-Tinkr runs on your own Claude Code installation and login. It is an independent project, not affiliated with or endorsed by Anthropic.
+Tinkr runs on your own Claude Code installation and login, and on your own installations of the other agents. It is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Google, xAI or the OpenCode project.
 
 ## Features
 
 **Chat**
-- Past chats in a list that you can reopen, continue, rename and delete, shared with the Claude Code CLI and Claude Desktop's Code tab.
+- Past chats in a list that you can reopen, continue, rename and delete. Claude's are shared with the Claude Code CLI and Claude Desktop's Code tab.
+- Other agents: start a chat with Codex, Gemini, Grok or OpenCode instead of Claude, or a local model through OpenCode. See [Other agents](#other-agents).
 - Chats with or without a project folder. Paste, drop or attach images, PDFs and text files.
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
+- Claude's questions are answered on a card in the chat, one at a time or all at once.
+- See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
+- Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.
 - Select code and press Ctrl+L to ask about it or request a change.
+- A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, and take pictures, asking you first each time. Windows (macOS untested).
 - A file tree, a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 
 **Make it yours**
@@ -48,7 +53,35 @@ Tinkr runs on your own Claude Code installation and login. It is an independent 
 
 **Unsigned installer.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether.
 
-Tinkr tells you when a newer release is out. It doesn't download or install anything itself, and the check can be turned off in Settings.
+Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
+
+## Other agents
+
+Claude is the agent Tinkr is built around. A new chat can use another one instead; Settings, Agents sets the default, shows which are installed and gives each one's install and sign-in commands (the ones below are for Windows). Each is a separate program with its own account and limits, and what you send goes to its maker.
+
+| Agent | Install | Sign in |
+|---|---|---|
+| Codex (OpenAI) | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
+| Gemini (Google's Antigravity CLI) | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy acp --login` |
+| Grok (xAI) | `irm https://x.ai/cli/install.ps1 \| iex` | `grok login` |
+| OpenCode | `npm install -g @opencode/cli` | `opencode auth login` |
+
+Their chats do less than Claude's:
+
+- **Manual, Auto or bypass.** In Manual the agent asks before it changes files or runs commands, and may read without asking. Auto is picked per chat: Codex (in a chat with a folder) and Grok use their own reviewer, which approves or blocks actions; OpenCode and Gemini change files in the chat's folder and ordinary Tinkr settings without asking, and still ask about commands.
+- A card for a file in another folder can offer **Allow files in any folder for this chat**. Commands are still asked about, and so are settings folders, other sensitive files and plugins. This one is in Claude chats too.
+- A permission card may offer to allow the same thing for the rest of the chat: one exact command, edits inside the chat's folder, or one of Tinkr's tools. "Allowed" under the message box lists these and takes them back. Gemini offers it for Tinkr's tools only.
+- **Bypass permissions** is in the mode picker, marked as a warning. A chat you put in it runs commands and changes files without asking. Questions still wait for you, Tinkr's own refusals still apply, and no chat starts in it.
+- They have the same Tinkr tools as Claude, including the tools your plugins offer.
+- Settings, Account shows each one's sign-in and usage, as far as it reports them, and `/usage` does the same in its chats. A few of its own commands, such as `/compact`, are in the slash menu.
+- Edits they ask Tinkr about are shown for review. A file changed by a command they run is not.
+- No attachments, forking, rewinding, `/btw`, Plan mode, or messages added to a running turn. Background tasks always run Claude.
+- They don't get what you wrote for Claude (`~/.claude/CLAUDE.md`, skills): Tinkr switches that reading off in OpenCode and Grok. A project's `AGENTS.md` is the way to give them instructions.
+- Tinkr keeps its own copy of these chats in its config folder. Deleting one there may leave the agent's copy.
+
+OpenCode's free models may keep what you send and train on it ([OpenCode Zen](https://opencode.ai/docs/zen)).
+
+**Local models.** In Settings, Agents, give the address of a server with OpenAI's API (Ollama: `http://localhost:11434/v1`, LM Studio: `http://localhost:1234/v1`). Its models then appear in an OpenCode chat's model picker, marked "(local)".
 
 ## Shortcuts
 
@@ -61,6 +94,7 @@ Tinkr tells you when a newer release is out. It doesn't download or install anyt
 | Ctrl+B | Show or hide Chats and Files |
 | Ctrl+Shift+E | Show or hide the editor |
 | Ctrl+` | Show or hide the terminal |
+| Ctrl+Alt+B | Show or hide the browser |
 | Ctrl+L | Ask Claude about the selected code |
 | Ctrl+Shift+F | Search in files |
 | Ctrl+, | Settings, where shortcuts can be changed |
@@ -77,7 +111,7 @@ See [docs/plugins.md](docs/plugins.md) to write or install one, and the [example
 ## How it works
 
 ```
-Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + Claude Agent SDK)
+Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
 ```
 
 | Layer | Choice |
@@ -87,7 +121,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 | Docking | Tinkr's own ([`src/layout/`](src/layout)) |
 | Editor | CodeMirror 6 |
 | Terminal | xterm.js + `portable-pty` |
-| Agent | Claude Agent SDK in a compiled Bun sidecar |
+| Agent | A compiled Bun sidecar: the Claude Agent SDK, and the Agent Client Protocol for other agents |
 
 The Rust core stays thin and most of the logic is TypeScript. [SPEC.md](SPEC.md) records the design decisions.
 
@@ -113,8 +147,8 @@ Layout:
 | Path | What |
 |---|---|
 | `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
-| `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, and the mouse pointer |
-| `sidecar/` | Bun process that drives the Claude Agent SDK |
+| `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view |
+| `sidecar/` | Bun process that drives the Claude Agent SDK and the other agents |
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |
 | `examples/plugins/` | Example plugins and themes |
 | `e2e/` | End-to-end checks that drive the real window over the DevTools protocol |

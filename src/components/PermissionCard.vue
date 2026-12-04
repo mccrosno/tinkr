@@ -29,7 +29,18 @@ const verb = computed(() => {
   if (isEdit.value) return `edit ${props.request.summary}`
   switch (props.request.toolName) {
     case 'Bash':
+    // The other agents' names for it (ACP's kinds, and Grok's own tool names).
+    case 'execute':
+    case 'run_terminal_command':
       return 'run a command'
+    case 'edit':
+    case 'write':
+    case 'search_replace':
+      return 'change a file'
+    case 'read':
+      return 'read a file'
+    case 'other':
+      return 'use a tool'
     case 'WebFetch':
       return 'fetch a web page'
     case 'WebSearch':
@@ -40,6 +51,7 @@ const verb = computed(() => {
 })
 
 const allowForChatHint = computed(() => {
+  if (props.request.grant) return props.request.grant.note
   if (props.request.appChange) return props.request.appChange.allowHint ?? 'Allow other ordinary setting changes for the rest of the chat'
   if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
   const outside = props.request.outsideEdit
@@ -77,7 +89,7 @@ const subject = computed(() => {
   <div v-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
     <!-- Pending card: full detail with actions -->
     <div class="head">
-      <span>Claude wants to <strong>{{ verb }}</strong></span>
+      <span>{{ chat.agentLabel }} wants to <strong>{{ verb }}</strong></span>
     </div>
     <div v-if="request.outsideEdit" class="path">{{ request.outsideEdit.path }}</div>
     <div v-if="isPlan" class="plan">
@@ -96,6 +108,7 @@ const subject = computed(() => {
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
       it's saved, before you review the change.
     </p>
+    <p v-if="request.grant" class="note">"{{ request.grant.label }}": {{ request.grant.note }}</p>
     <p v-if="request.appChange?.note && request.state === 'pending'" class="note">{{ request.appChange.note }}</p>
     <div v-if="isPlan && request.state === 'pending'" class="actions">
       <button v-if="chat.autoAvailable" class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
@@ -110,12 +123,20 @@ const subject = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
-        v-if="!request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
+        v-if="(chat.features.allModes || request.appChange?.kept || request.grant) && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"
       >
-        {{ request.outsideEdit ? 'Allow this folder for this chat' : 'Allow for this chat' }}
+        {{ request.outsideEdit ? 'Allow this folder for this chat' : (request.grant?.label ?? 'Allow for this chat') }}
+      </button>
+      <button
+        v-if="request.anyFolder"
+        class="tk-button"
+        title="Stop asking about files in other folders for the rest of the chat. Commands are still asked about, and so are settings folders such as .git, other sensitive files and plugins."
+        @click="chat.respondToPermission(request.requestId, 'allowAnyFolder')"
+      >
+        Allow files in any folder for this chat
       </button>
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
     </div>

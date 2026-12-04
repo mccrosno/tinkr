@@ -34,7 +34,7 @@ export const HIDDEN_CLAUDE_COMMANDS: ReadonlySet<string> = new Set([
 
 export const visibleClaudeCommands = <T extends { name: string }>(list: T[]): T[] => list.filter((c) => !HIDDEN_CLAUDE_COMMANDS.has(c.name.toLowerCase()))
 
-export type SlashSource = 'tinkr' | 'plugin' | 'panel' | 'claude'
+export type SlashSource = 'tinkr' | 'plugin' | 'panel' | 'claude' | 'agent'
 
 /** What the list needs to know about a command. */
 export interface SlashEntry {

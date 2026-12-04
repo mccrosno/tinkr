@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { findNewVersion, RELEASES_PAGE } from '../src/app/updates'
+import { findNewVersion, logoHint, RELEASES_PAGE } from '../src/app/updates'
 
 const answers = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
 const release = (tag: string, url = `https://github.com/mccrosno/tinkr/releases/tag/${tag}`) => answers({ tag_name: tag, html_url: url })
@@ -23,5 +23,12 @@ describe('looking for a newer release', () => {
 
   test('a link anywhere else is replaced by the releases page', async () => {
     expect((await findNewVersion(release('v2.0.0', 'https://example.com/x'), '1.0.0'))?.url).toBe(RELEASES_PAGE)
+  })
+})
+
+describe("the logo's hover text", () => {
+  test('names this version, and the newer one when there is one', () => {
+    expect(logoHint(null, '1.0.0')).toBe('Tinkr 1.0.0. Click to see releases.')
+    expect(logoHint({ version: '1.1.0', url: RELEASES_PAGE }, '1.0.0')).toBe('Tinkr 1.0.0. Version 1.1.0 is available: click to get it.')
   })
 })

@@ -49,6 +49,8 @@ export type Permission =
   | 'agent:tools'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
+  /** Open web pages in the Browser panel and see its address (`api.browser`). Since 1.1.0. */
+  | 'browser'
   /**
    * Run one program, e.g. "run:gh" (`api.programs`). One entry per program, by bare
    * name. The user is asked to approve each program, with any arguments.
@@ -75,7 +77,8 @@ export interface PluginManifest {
    * `backgroundTasks` and `api.agent.background` need "0.8.0"; `dependencies`,
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
-   * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"). An older
+   * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
+   * needs "1.1.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -348,7 +351,12 @@ export type PartName =
   | 'chat.queue'
   | 'viewer'
   | 'viewer.content'
+  | 'browser'
+  | 'browser.toolbar'
+  | 'browser.address'
+  | 'browser.view'
   | 'chat.artifact'
+  | 'chat.block'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
   | 'chat.local'
@@ -650,23 +658,73 @@ export interface UiApi {
 export interface Activity {
   kind: 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
   tool?: string
+  /** The chat on screen, which this is about. Since 1.1.0. */
+  chatId?: string
+  agent?: AgentName
 }
+
+/** The agent a chat talks to. Since 1.1.0. */
+export type AgentName = 'claude' | 'codex' | 'gemini' | 'grok' | 'opencode'
+
+/** A chat: who it is, and what it can do. Nothing said in it is included. Since 1.1.0. */
+export interface ChatContext {
+  /** Tinkr's id for the chat. Stable while Tinkr runs; remember `sessionId` across restarts. */
+  id: string
+  agent: AgentName
+  /** The agent's own id for the conversation; null until a new chat's first turn starts. */
+  sessionId: string | null
+  /** The folder it works in; null for a chat without one. */
+  folder: string | null
+  /** The model picked for it, or null for the agent's default. */
+  model: string | null
+  /** null: the model's own default. */
+  effort: string | null
+  /** 'default' is Manual. */
+  mode: 'default' | 'plan' | 'auto' | 'bypass'
+  capabilities: {
+    modes: ('default' | 'plan' | 'auto' | 'bypass')[]
+    attachments: boolean
+    /** A running turn can be handed a message; without it, `agent.send` waits for the turn to end. */
+    steering: boolean
+    branching: boolean
+    sideQuestions: boolean
+    /** `agent.registerTool` tools reach this chat's agent. */
+    pluginTools: boolean
+    /** The user can allow some requests for the rest of the chat. */
+    reusableApprovals: boolean
+  }
+}
+
+/** Which chat and turn an event is about. Since 1.1.0; absent if the chat is already gone. */
+export interface TurnSource {
+  turnId: string
+  chatId?: string
+  agent?: AgentName
+  sessionId?: string | null
+}
+
+/** What `agent.onDidReceive` reports, in any chat. */
+export type AgentReply = Partial<TurnSource> & ({ type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' })
 
 /** What's going on in the app. Nothing here includes what was said in the chat. */
 export interface AppApi {
   /** What Claude is doing now. "waiting" means it needs the user's answer. */
   activity(): Activity
   onDidChangeActivity(listener: (activity: Activity) => void): Disposable
+  /** The chat on screen. Since 1.1.0. */
+  chat(): ChatContext
+  /** Another chat is on screen, or this one's agent, session, model, effort or mode changed. Since 1.1.0. */
+  onDidChangeChat(listener: (chat: ChatContext) => void): Disposable
   /**
    * A reply ended, in any chat. `onScreen` (since 0.10.0) is false for a chat running
    * behind the one shown.
    */
-  onDidFinishTurn(listener: (turn: { outcome: 'success' | 'aborted' | 'error'; onScreen: boolean }) => void): Disposable
+  onDidFinishTurn(listener: (turn: Partial<TurnSource> & { outcome: 'success' | 'aborted' | 'error'; onScreen: boolean }) => void): Disposable
   /**
    * Claude is waiting for the user, in any chat: a question card, a plan to approve, or
    * permission for something. What's asked isn't included. Since 0.10.0.
    */
-  onDidNeedAttention(listener: (request: { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
+  onDidNeedAttention(listener: (request: Partial<TurnSource> & { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
   /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
   reducedMotion(): boolean
   onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
@@ -828,7 +886,7 @@ export interface AgentApi {
   /** True while Claude is replying. */
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
-  onDidReceive(listener: (event: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+  onDidReceive(listener: (event: AgentReply) => void): Disposable
 }
 
 /** Why a hold ended. */
@@ -886,14 +944,20 @@ export interface PointerApi {
   moveTo(target: { x: number; y: number } | Target): Promise<void>
 }
 
-/** The Claude plan's limits, as "/usage" shows them. Since 0.5.0. */
+/** An agent's plan limits, as "/usage" shows them. Since 0.5.0. */
 export interface UsageReport {
+  /** Whose limits these are. Since 1.1.0. */
+  agent?: AgentName
+  /** Why `limitsAvailable` is false. Since 1.1.0. */
+  unavailable?: string
+  /** What the agent says besides its limits. Since 1.1.0. */
+  notes?: string[]
   /** "pro", "max", ...; null when signed in with an API key. */
   plan: string | null
   /** False for an API key or a cloud provider: there are no plan limits to show. */
   limitsAvailable: boolean
   /** One per limit, e.g. "Current session (5 hours)". `used` is a percentage, 0 to 100; `resetsAt` an ISO time. */
-  windows: { label: string; used: number | null; resetsAt: string | null }[]
+  windows: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
   /**
    * Set when Claude Code gave no limits on request and `windows` are the ones it reported
    * during the last chat turn: the ISO time of that reading. They don't change until
@@ -907,11 +971,12 @@ export interface UsageReport {
 
 export interface UsageApi {
   /**
-   * The plan's limits now. Reading them starts a Claude Code process, so a report up to
-   * `maxAgeMs` old is given back instead (default 60000, at least 15000). Rejects while
-   * Claude Code isn't available.
+   * The plan limits of the agent of the chat on screen (before 1.1.0: always Claude's),
+   * or of `agent`. Reading them starts the agent's program, so a report up to `maxAgeMs`
+   * old is given back instead (default 60000, at least 15000). Rejects while that agent
+   * can't be asked.
    */
-  get(options?: { maxAgeMs?: number }): Promise<UsageReport>
+  get(options?: { maxAgeMs?: number; agent?: AgentName }): Promise<UsageReport>
 }
 
 /** One terminal tab. */
@@ -1332,6 +1397,84 @@ export interface LogApi {
   error(...parts: unknown[]): void
 }
 
+// ---------------------------------------------------------------------------
+// Reply blocks: fenced code blocks that are drawn instead of shown as code
+// ---------------------------------------------------------------------------
+
+/** What a block's renderer gets besides its element. */
+export interface ReplyBlockContext {
+  /** The text inside the fence. It's Claude's writing: never put it in the page as HTML. */
+  readonly source: string
+  /** The words after the block's name on the opening fence, or the definition's `title`. */
+  readonly title: string
+  /** Draw Markdown into `el`, as safely as a reply (HTML in it is shown as text). */
+  markdown(el: HTMLElement, text: string): void
+  /**
+   * Draw a picture into `el`: an image file inside the open folder or a data: URL. A web
+   * address becomes a button to load it, since showing a reply fetches nothing.
+   */
+  picture(el: HTMLElement, address: string, alt?: string): void
+  /**
+   * Keep something the user changed (any JSON value) for this block, found again when
+   * the chat is reopened. `get` is null until something is `set`.
+   */
+  state: { get(): unknown; set(value: unknown): void }
+}
+
+export interface ReplyBlockDefinition {
+  /**
+   * The fence's language: a reply's ```` ```name Title ```` block is drawn by this.
+   * Lowercase letters, digits and "-". Registering a name Tinkr has ("chart") replaces
+   * its drawing until the plugin is unloaded.
+   */
+  name: string
+  /** The card's heading when the reply gives none. */
+  title?: string
+  /** "card" (the default) has a heading and a Source button; "none" is part of the text. */
+  frame?: 'card' | 'none'
+  /**
+   * One or two sentences telling Claude when to use the block and what goes in it, added
+   * to its instructions with each message (at most 600 characters). Needs "agent:tools"
+   * too. Leave it out to restyle a built-in block, or if the user tells Claude themselves.
+   */
+  claude?: string
+  /**
+   * Draw `block.source` into `el`, which is empty. Throwing shows the message and the
+   * source instead. Return a function to tidy up (timers, observers). It runs again if the
+   * text changes. Use the tokens (`var(--tk-…)`) for colors, so themes apply.
+   */
+  render(el: HTMLElement, block: ReplyBlockContext): void | (() => void)
+}
+
+/** Needs the "ui" permission. Since 1.1.0. */
+export interface ChatApi {
+  registerBlock(block: ReplyBlockDefinition): Disposable
+}
+
+/** What the Browser panel is showing. */
+export interface BrowserState {
+  /** The page's address; "" while no page is open. */
+  url: string
+  title: string
+  loading: boolean
+}
+
+/**
+ * The Browser panel (`"permissions": ["browser"]`). A plugin can send it places, but
+ * can't read what a page holds. Since 1.1.0.
+ */
+export interface BrowserApi {
+  /** False where there is no browser (Linux); `open` then rejects. */
+  supported(): boolean
+  /** Show the panel and load a web (http or https) address. */
+  open(url: string): Promise<void>
+  back(): Promise<void>
+  forward(): Promise<void>
+  reload(): Promise<void>
+  state(): BrowserState
+  onDidChange(listener: (state: BrowserState) => void): Disposable
+}
+
 export interface TinkrApi {
   /** The API's version; bumped when something changes incompatibly. */
   readonly version: 1
@@ -1371,10 +1514,14 @@ export interface TinkrApi {
   }
   actions: { register(action: ActionDefinition): Disposable }
   layout: LayoutApi
+  /** Throws unless plugin.json lists "browser" in `permissions`. Since 1.1.0. */
+  browser: BrowserApi
   themes: ThemesApi
   styles: StylesApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi
+  /** Throws unless plugin.json lists "ui" in `permissions`. Since 1.1.0. */
+  chat: ChatApi
   app: AppApi
   workspace: WorkspaceApi
   editor: EditorApi

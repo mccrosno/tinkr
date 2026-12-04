@@ -1,0 +1,127 @@
+// Tinkr's own reply blocks. They register through `api.chat.registerBlock` like a plugin's,
+// so a plugin can replace any of them. What Claude is told about them is in the sidecar's
+// prompt (sidecar/src/replyBlocks.ts): keep the two in step.
+
+import type { ReplyBlockDefinition } from '../../plugins/api'
+import { drawChart } from './chart'
+import { el } from './dom'
+import { drawFlow } from './flow'
+import { renderMath } from '../math'
+import { compileFormula, formatNumber, withUnit } from './formula'
+import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from './parse'
+
+export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
+  {
+    name: 'stats',
+    render(host, block) {
+      const tiles = parseStats(block.source).map((stat) => {
+        const tile = el('div', { class: 'tkb-stat' }, el('small', {}, stat.label), el('strong', {}, stat.value))
+        if (stat.note) tile.append(el('em', {}, stat.note))
+        if (stat.meter !== undefined) tile.append(el('div', { class: 'tkb-meter' }, el('i', { style: `width:${stat.meter}%` })))
+        return tile
+      })
+      host.append(el('div', { class: 'tkb-stats' }, ...tiles))
+    },
+  },
+  {
+    name: 'chart',
+    render: (host, block) => drawChart(host, parseChart(block.source)),
+  },
+  {
+    name: 'flow',
+    render: (host, block) => drawFlow(host, parseFlow(block.source)),
+  },
+  {
+    name: 'checklist',
+    render(host, block) {
+      const items = parseChecklist(block.source)
+      const kept = block.state.get()
+      const done = items.map((item, i) => (Array.isArray(kept) && typeof kept[i] === 'boolean' ? (kept[i] as boolean) : item.done))
+      const count = el('div', { class: 'tkb-count' })
+      const bar = el('i')
+      const update = () => {
+        const n = done.filter(Boolean).length
+        count.textContent = `${n} of ${done.length} done`
+        bar.style.width = `${(n / done.length) * 100}%`
+      }
+      const rows = items.map((item, i) => {
+        const input = el('input', { type: 'checkbox' })
+        input.checked = done[i]!
+        input.addEventListener('change', () => {
+          done[i] = input.checked
+          block.state.set(done)
+          update()
+        })
+        return el('label', { class: 'tkb-check' }, input, el('span', {}, item.text))
+      })
+      update()
+      host.append(el('div', { class: 'tkb-meter' }, bar), count, ...rows)
+    },
+  },
+  {
+    name: 'steps',
+    render(host, block) {
+      const rows = parseSteps(block.source).map((step, i) => {
+        const head = el('div', {}, el('b', {}, step.name))
+        if (step.when) head.append(el('small', {}, step.when))
+        return el('li', {}, el('span', { class: 'tkb-number' }, String(i + 1)), el('div', {}, head, el('p', {}, step.text)))
+      })
+      host.append(el('ol', { class: 'tkb-steps' }, ...rows))
+    },
+  },
+  {
+    name: 'calc',
+    render(host, block) {
+      const { sliders, outputs } = parseCalc(block.source)
+      const names = sliders.map((s) => s.id)
+      const kept = block.state.get() as Record<string, unknown> | null
+      const values: Record<string, number> = {}
+      const results = outputs.map((o) => ({ ...o, work: compileFormula(o.formula, names), shown: el('strong') }))
+      const update = () => {
+        for (const r of results) r.shown.textContent = withUnit(r.work(values), r.unit)
+      }
+      for (const s of sliders) {
+        const saved = kept?.[s.id]
+        values[s.id] = typeof saved === 'number' && saved >= s.min && saved <= s.max ? saved : s.start
+        const input = el('input', { type: 'range', min: s.min, max: s.max, step: s.step, 'aria-label': s.label })
+        input.value = String(values[s.id])
+        const shown = el('b', {}, formatNumber(values[s.id]!))
+        input.addEventListener('input', () => {
+          values[s.id] = Number(input.value)
+          shown.textContent = formatNumber(values[s.id]!)
+          block.state.set(values)
+          update()
+        })
+        host.append(el('div', { class: 'tkb-field' }, el('span', {}, s.label), input, shown))
+      }
+      update()
+      host.append(el('div', { class: 'tkb-stats tkb-results' }, ...results.map((r) => el('div', { class: 'tkb-stat' }, el('small', {}, r.label), r.shown))))
+    },
+  },
+  {
+    name: 'math',
+    frame: 'none',
+    render(host, block) {
+      const area = el('div', { class: 'math-block' })
+      // KaTeX's own markup, made from the text with `trust: false` (see ../math.ts).
+      area.innerHTML = renderMath(block.source, true)
+      host.append(area)
+    },
+  },
+  {
+    name: 'media',
+    // Pictures beside text, as part of the reply: no card around it.
+    frame: 'none',
+    render(host, block) {
+      const rows = parseMedia(block.source).map((row) => {
+        const text = el('div', { class: 'tkb-media-text' })
+        block.markdown(text, row.text)
+        if (!row.picture) return el('div', { class: 'tkb-media-row' }, text)
+        const picture = el('div', { class: 'tkb-media-picture' })
+        block.picture(picture, row.picture, row.alt)
+        return el('div', { class: 'tkb-media-row' }, picture, text)
+      })
+      host.append(el('div', { class: 'tkb-media' }, ...rows))
+    },
+  },
+]

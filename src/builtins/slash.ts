@@ -6,7 +6,8 @@
 
 import { copyText, replyTexts } from '../chat/copy'
 import { matchModel, modelLabel } from '../chat/models'
-import { formatHelp, formatModels, formatUsage } from '../chat/slashOutput'
+import { useAgentAccounts } from '../stores/agentAccounts'
+import { formatAgentUsage, formatHelp, formatModels, formatUsage } from '../chat/slashOutput'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import type { TinkrApi } from '../plugins/api'
 import { CHAT_MODES, useChat } from '../stores/chat'
@@ -21,6 +22,13 @@ export function registerSlashCommands(api: TinkrApi) {
   const chat = useChat()
   const layout = useLayout()
   const define = api.slashCommands.register
+  /** Say so instead of answering about Claude in another agent's chat. */
+  const claudeOnly = (what: string, reply: (markdown: string) => void) => {
+    if (chat.agentId === 'claude') return false
+    reply(`${what} This chat uses ${chat.agentLabel}.`)
+    return true
+  }
+  const MANUAL_ONLY = 'Plan and Auto modes are only in Claude chats; other agents always ask first.'
 
   define({
     name: 'clear',
@@ -39,10 +47,10 @@ export function registerSlashCommands(api: TinkrApi) {
     run(args, { reply }) {
       // A hand-typed model isn't in the list; show it there while it's the pick.
       const picked = chat.modelOption
-      const shown = picked && !chat.models.some((m) => m.value === picked.value) ? [...chat.models, picked] : chat.models
+      const shown = picked && !chat.chatModels.some((m) => m.value === picked.value) ? [...chat.chatModels, picked] : chat.chatModels
       const list = () => formatModels(shown, chat.model)
       if (!args) return reply(list())
-      const match = matchModel(chat.models, args)
+      const match = matchModel(chat.chatModels, args)
       if (!match.found) {
         const problem = match.ambiguous ? `More than one model matches "${args}". Be more specific.` : `No model matches "${args}".`
         return reply(`${problem}\n\n${list()}`)
@@ -55,7 +63,7 @@ export function registerSlashCommands(api: TinkrApi) {
   define({
     name: 'effort',
     argumentHint: '[low|medium|high|xhigh|max|default]',
-    description: 'Show or change how much Claude thinks',
+    description: 'Show or change how much the agent thinks',
     run(args, { reply }) {
       if (!chat.effortLevels.length) return reply("The picked model has no effort setting.")
       const current = chat.effectiveEffort ?? 'default'
@@ -77,6 +85,7 @@ export function registerSlashCommands(api: TinkrApi) {
     argumentHint: '[manual|plan|auto]',
     description: 'Show or change how much Claude may do without asking',
     async run(args, { reply }) {
+      if (claudeOnly(MANUAL_ONLY, reply)) return
       const label = (m: ChatMode) => CHAT_MODES.find((x) => x.value === m)!.label
       if (!args) return reply(`Mode: **${label(chat.mode)}**. ${CHAT_MODES.find((m) => m.value === chat.mode)!.description}\n\nChange it with \`/mode manual\`, \`/mode plan\` or \`/mode auto\`.`)
       const next = MODE_WORDS[args.toLowerCase()]
@@ -91,7 +100,9 @@ export function registerSlashCommands(api: TinkrApi) {
     name: 'plan',
     argumentHint: '[what to plan]',
     description: 'Switch to plan mode; with text, start planning it',
-    async run(args) {
+    async run(args, { reply }) {
+      // Sending the text anyway would have it carried out rather than planned.
+      if (claudeOnly(`${MANUAL_ONLY} Nothing was sent.`, reply)) return
       await chat.setMode('plan')
       if (args) await chat.send(args)
     },
@@ -120,6 +131,13 @@ export function registerSlashCommands(api: TinkrApi) {
     pluginAccess: 'usage',
     description: "Show your plan's usage limits and this chat's estimated cost",
     async run(_args, { reply }) {
+      const id = chat.agentId
+      if (id !== 'claude') {
+        const accounts = useAgentAccounts()
+        await accounts.loadUsage(id)
+        const state = accounts.states[id]
+        return reply(state?.usage ? formatAgentUsage(chat.agentLabel, state.usage) : `Couldn't read ${chat.agentLabel}'s usage: ${state?.usageError ?? 'no answer'}`)
+      }
       const cost = chat.messages.reduce((sum, m) => sum + (m.done?.costUsd ?? 0), 0)
       try {
         reply(formatUsage(await chat.usage(), cost > 0 ? cost : null))
@@ -134,6 +152,18 @@ export function registerSlashCommands(api: TinkrApi) {
     name: 'status',
     description: 'Show the model, mode, folder and login this chat uses',
     run(_args, { reply }) {
+      if (chat.agentId !== 'claude') {
+        return reply(
+          [
+            `- **Agent:** ${chat.agentLabel}`,
+            `- **Model:** ${chat.modelOption ? modelLabel(chat.modelOption) : chat.model}`,
+            `- **Effort:** ${chat.effectiveEffort ?? 'default'}`,
+            '- **Mode:** Manual',
+            `- **Folder:** ${chat.projectRoot ?? 'none (a chat without a folder)'}`,
+            `- **Chat id:** ${chat.sessionId ?? 'not started yet'}`,
+          ].join('\n'),
+        )
+      }
       const login = chat.auth?.state === 'subscription' ? `subscription (${chat.auth.plan})` : chat.auth?.state === 'apiKey' ? 'API key' : (chat.auth?.state ?? 'unknown')
       const lines = [
         `- **Model:** ${chat.modelOption ? modelLabel(chat.modelOption) : chat.model}`,

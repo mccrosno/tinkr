@@ -12,7 +12,7 @@ Personal open-source project (MIT) for a portfolio. The author is experienced in
 - Select code anywhere and ask Claude about it or request changes to it (selection menu).
 - Everything is a component: dockable, resizable, replaceable. Claude can create new ones.
 - Full theming: tokens, image/SVG backgrounds.
-- Claude only for v1, behind an interface so other agents can be added.
+- Claude first, behind an interface for other agents. Since 1.1.0 there are four more (see "Several agents").
 
 ## Stack
 | Layer | Choice |
@@ -31,16 +31,119 @@ Personal open-source project (MIT) for a portfolio. The author is experienced in
 Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 Rust core modules (keep to these):
-1. Window and config
+1. Window and config (`config.rs`, and `window_icon.rs`: the window's icon following the theme, Windows only)
 2. Sidecar manager (spawn, restart, relay messages)
 3. File watcher and plugin files (watching drives plugin hot reload; `plugins.rs` serves plugin modules to the webview over a `tinkr-plugin` URI scheme and opens the plugins folder to the fs scope)
 4. PTY
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
+6. Browser view: the native webview of the Browser panel (`browser.rs`; see "Browser panel")
 
 ## Agent layer
-- `AgentProvider` interface (start session, send message, stream events, abort, permission requests). Claude is the only implementation in v1.
+- `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
 - Auth: Tinkr has NO login UI. The sidecar uses whatever Claude Code is already signed in with (subscription) or `ANTHROPIC_API_KEY` if set. Tinkr only shows which is active. Anthropic disallows third-party claude.ai login flows unless approved, so verify this approach first.
-- Later: Agent Client Protocol (ACP) adapter for other agents.
+- Several agents: see "Several agents" below, which replaces the rules above where they differ.
+
+## Several agents (decided 2026-12-04, built for 1.1.0)
+A set list: **Claude, Codex, Gemini, Grok and OpenCode** (Gemini added 2026-12-04). Plugins can't add agents.
+
+- **Shared interface.** The app has one `AgentProvider`; `send` names the agent. What a chat can do is a table (`agentFeatures` in `shared/agents.ts`) and the UI hides the rest.
+- **Connection.** Claude stays on the Agent SDK with its hooks. The others speak the Agent Client Protocol: one shared ACP client in the sidecar, with a small file per agent. Tinkr uses the user's installed CLIs and bundles none.
+- **Choosing.** Settings has a default agent, and a new chat has a picker. The agent is fixed once a chat has its first message, since another wouldn't have the conversation.
+- **Every agent knows Tinkr.** The same system prompt text and Tinkr's own tools (`tinkr_help` among them), offered to ACP agents as an MCP server. How the prompt is delivered may differ by agent.
+- **Safety.** What Tinkr can enforce (refusals, asking, review of edits) is checked for each agent and the UI says what isn't. Nothing is promised for an agent until it has been tried with it.
+- **Accounts** (replaces "no login UI"). Settings has an Account page: who is signed in, sign in again, switch account and log out. Tinkr only runs the agent's own CLI commands (`claude auth login`, `logout`, `status`) and never sees a password or token. It builds no OAuth flow of its own. Logging out signs out every use of that CLI on the computer, so it's confirmed first.
+
+- **Missing agents** (added 2026-12-04). An agent that isn't installed is still listed, with how to get it: the vendor's own command, which the user can run from Tinkr (in a terminal tab, where they see what it does) or copy, and a link to the vendor's page. Nothing is installed without the user asking.
+
+| Agent | Install on Windows | Sign in | ACP server |
+|---|---|---|---|
+| Codex | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` | `codex-acp` |
+| OpenCode | `npm install -g @opencode/cli` | `opencode auth login` | `opencode acp` |
+| Grok | `irm https://x.ai/cli/install.ps1 \| iex` | `grok login` | `grok agent stdio` |
+| Gemini | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy acp --login` | `agy acp` |
+
+Gemini means Google's Antigravity CLI (`agy`, 1.5.24 here), since Gemini CLI stopped serving personal accounts on 2026-06-18. Signed in and tried with the file write: in its "default" mode with no settings it **wrote without asking**; with `toolPermission: "strict"` it asked and the refusal held. Tinkr passes `--gemini-dir ~/.config/tinkr/agents/gemini` with that setting in it, leaving the user's `~/.gemini` alone (so chats aren't shared with `agy` in a terminal). Modes: default, accept-edits, auto, plan. Capabilities: load, list, resume, fork, and a system prompt to append (`_meta.antigravity.systemPrompt`). 
+
+Versions tried (2026-12-04): Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100, Antigravity CLI 1.5.24. A link to each vendor's page isn't in the app yet.
+
+### ACP probe (2026-12-04)
+`initialize` and `session/new` with no prompt, against codex-acp 2.13.0, OpenCode 2.4.4 and Grok 1.0.100. All three speak protocol 1, accepted the user's sign-in and opened a session.
+
+| | Codex | OpenCode | Grok |
+|---|---|---|---|
+| Load, list, resume chats | yes | yes | yes |
+| Fork, delete | yes | yes | not offered |
+| Steering (`_meta.steering`) | yes | yes | not offered |
+| MCP over HTTP | yes | yes | yes |
+| System prompt | `sessionCapabilities.systemPrompt` | not offered | not offered |
+| Modes | read-only, workspace, auto review, full access | build, plan | none listed (has an `always-approve` command) |
+| Pickers (`configOptions`) | model, effort, fast, mode, plan | model, mode | model, effort |
+
+What follows from it:
+- Pickers are built from `configOptions`.
+- **Tinkr sets the mode itself.** Codex starts a session in "auto review", not in a mode that asks about every edit.
+- **Asking before changes (tried with a file write, a refusal for every request).** Codex asked, and the refusal held. OpenCode wrote the file **without asking** until Tinkr started it with `OPENCODE_CONFIG_CONTENT={"permission":{"*":"ask"}}`; then it asked and the refusal held. **Grok wrote the file without asking in every setup tried**: it announces a pending permission and resolves it at once, and never sends ACP's `session/request_permission`. `ui.permission_mode` isn't one of the settings its `GROK_CONFIG` overlay may set, `features.support_permission` and `_meta.yoloMode: false` changed nothing, and `grok agent stdio` has no permission flag, and `grok --permission-mode default agent stdio` changed nothing either. 
+- **Grok, solved with app-registered hooks** (same day). `session/new` and resume carry `_meta["x.ai/hooks"] = { PreToolUse: [{ hookCallbackIds: ["tinkr"], timeout: 600 }] }`; Grok then sends `_x.ai/hooks/run` before each tool and waits. Tinkr asks the user itself and answers exactly `continue` or `deny`, except for `read_file`, `list_dir` and `grep`. A file write and a shell command were both refused and held, including Grok's attempts to get the same write done with other tools. **Grok "fails open"** (from its source, `session/acp_session/hooks.rs`): a timeout, an error, a malformed answer or `ask` all let the tool run. So Tinkr denies after 9.5 minutes, and a change to the answers needs the live check run again. Checked later that day: a resumed session still asks, an MCP tool is asked about, and killing the sidecar while Grok (or any of the others) waits leaves nothing written and no process behind. Not tried: sub-agents' tools.
+- **Shell command check:** with the settings above, Codex, OpenCode, Gemini and Grok all asked before `echo hi > hello.txt` and the refusal held. Network access and other tools are untested.
+- OpenCode's default model was `opencode/big-pickle`, a free model that may keep and train on what it's sent. Tinkr must show which model is in use and say so for such models, not take the default silently.
+
+### Account page (built, protocol 20)
+Settings, Account, also reached from the agent status dot, the signed-out notice and a "Sign in again" button under a turn the API refused (`authentication_failed`, sent as `turnFinished.signInNeeded`). The sidecar runs `claude auth status`, `login` and `logout`; the page shows the sign-in link and takes a pasted code. Changes wait until no turn is running, and the agent is restarted after one. Unit tests with a pretend CLI pass; **no real sign-in or logout has been run through it**, and how `claude auth login` behaves without a terminal is untested.
+
+### Several agents notes (protocol 23)
+
+- **Where things are:** `shared/agents.ts` (ids, names, what each chat can do), `sidecar/src/acp/` (`agents.ts` how each is installed and started, `connection.ts` the wire format, `turn.ts` one turn, `runner.ts` what `main.ts` calls, `chatStore.ts` saved chats, `models.ts` model lists and the local server, `tinkrServer.ts` Tinkr's tools), `components/settings/AgentSettings.vue`.
+- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat" (except Tinkr's own browser cards), and show the input, else the diff, else the files named, so nothing is approved unseen. (Changed 2026-12-04: see "Reusable approvals, shared tools, bypass and chat identity".)
+- **Saved chats** are Tinkr's own copy (`~/.config/tinkr/agents/chats/<hash of the session id>.json`): agents differ in what they list and return. It holds the messages and tool lines, not Tinkr's instructions. Continuing one resumes the agent's session, which was checked to remember and to still ask. Written before the turn is reported finished. Delete removes Tinkr's copy only.
+- **Models and effort** come from a session's `configOptions`, asked once per sidecar run by starting a session in an empty folder (it may show up in the agent's own history). A picked model that can't be set fails the turn; an effort is set only if offered for that model. OpenCode's list shows effort only if its default model has one.
+- **Local models:** OpenCode only. `agents.localServer` (set on the Agents page; Claude can't change it) is asked for `/models`, and they're added to `OPENCODE_CONFIG_CONTENT` as the provider `local`, beside the permission settings. Tried with a stand-in server, including a refused write; **not with Ollama or LM Studio**.
+- **Not covered for the other agents:** Tinkr's own refusals (`decide`: sensitive paths, plugin edits' warning), review diffs, plugin authoring and the other Tinkr tools (they have `tinkr_help` and the browser tools), attachments, steering, fork and rewind, `/btw`.
+- **Kept apart from Claude's files** (found 2026-12-04, from the author's use). OpenCode and Grok read `~/.claude/CLAUDE.md` and Claude's skills on their own, so the user's private instructions reached their models; Grok also scans Claude's and Cursor's hooks, MCP servers and sessions. Tinkr starts them with `OPENCODE_DISABLE_CLAUDE_CODE=1` and `GROK_{CLAUDE,CURSOR}_*_ENABLED=false` (`apart` in `agents.ts`). Checked: OpenCode's captured request, and `grok inspect`. A project's `AGENTS.md` is still read; its `CLAUDE.md` no longer is by OpenCode. Codex's session logs showed no trace of the global file; **Gemini couldn't be confirmed**. Recheck when adding or updating an agent.
+- **Accounts and usage** (`acp/account.ts`, protocol 23), each asked of the agent's own program, never from a credential file. Codex: `codex app-server` (`account/read`, `account/rateLimits/read`), `codex logout`. Grok: ACP `x.ai/auth/info` and `x.ai/billing`, `grok logout`; on the Free tier billing gives no percentage. Gemini: `agy usage --json` and ACP `logout`; it can't say who is signed in. OpenCode: `opencode auth list` and `opencode stats`; no plan limit. Sign-in (and OpenCode's logout) is the agent's command typed into a terminal. Reading was run for real with all four; **no logout or sign-in has been**.
+- **Their slash commands** (`AGENT_COMMANDS`): a short fixed list reaches the agent as commands. Any other text starting with "/" gets a line ahead of it (`promptText`), because some commands loosen permissions, change accounts or add tools. (Grok's hooks still held after `/always-approve`, tried.) `/compact` was accepted by all four but answers with nothing, so whether it shrank anything is unconfirmed. Codex's own `/review` runs with approval policy "never", so its read-only sandbox refuses Git without asking; Tinkr's `/review` there sends an ordinary review request instead (`asPrompt`). Left out after trying: OpenCode's `/review` and `/init` (nothing happened).
+- **`tinkr_help`** reaches them through a small MCP server on 127.0.0.1, one per turn, with a random token. Each of the four called it in a live run; each asks the user first.
+- **Default agent** (`chat.defaultAgent`) is a guarded setting: changing it changes which company gets the user's files.
+- **Tried:** unit tests, typecheck, and the real sidecar over stdio with all four (accounts and commands through the runner). **Not tried:** any of it in the running app.
+
+### Reusable approvals, shared tools, bypass and chat identity (added 2026-12-04, protocol 26)
+
+**The rule.** What Tinkr adds around an agent works the same for all five. A feature is Claude only when the other programs can't do it, and then it says so.
+
+**Where the prompts came from.** Tinkr starts a process for each turn of an ACP agent, showed every permission request as its own card and answered "allow once". The agents' own "for this session" answers live in the process that ends with the turn.
+
+**Grants** (`sidecar/src/grants.ts`, one store for every agent, Claude's "for this chat" answers included). Held in memory; later matching requests are answered "allow once", so no agent is told to remember anything.
+- A command: the exact command text in the exact folder. Not if the request names the network or extra permissions.
+- File changes: only inside the chat's folder, following links. Never in a chat without a folder, in the home folder or above it, or under `~/.config`; never under `.git`, `.codex`, `.agents`, `.claude`, `.tinkr`, `.vscode`, `.husky` or `.github`. Not for a moved file or a diff too large to send.
+- One of Tinkr's tools, as before; a plugin tool's grant ends when the plugin changes.
+- Together these let an agent change a file and run it through an allowed command without asking. The card says so.
+- Shown and revoked under the message box (`GrantsMenu.vue`).
+
+**Request shapes** (`candidateFor`, `hookCandidate`). Matching is exact, so an unknown shape offers nothing. Captured from the real programs; recheck when updating.
+- Codex 0.174.0 with codex-acp 2.13.0: a command offers no `allow_for_session`; `rawInput` is `{command, cwd}`. A file change has locations and diffs on the earlier `tool_call`. A call to an MCP tool is a request with `_meta.is_mcp_tool_approval`.
+- OpenCode 2.4.4: `shell` (`{command, cwd}` or `{command, workdir, timeout}`), `write`/`edit` with diffs, options `once`/`always`/`reject`. MCP tools are reached through its code mode `execute`, so a Tinkr call has one extra OpenCode card. Tinkr doesn't answer that one: the card covers code, not one call.
+- Grok 1.0.100: the hook gives `toolName` `run_terminal_command`, `write`, `search_replace` and their input. It may also send an ACP request for the same call, which Tinkr answers.
+- Gemini: never seen, so it has no command or edit grants.
+
+**Shared tools** (`tinkrGate.ts`, `tinkrServer.ts`). The ACP tool server serves the same `pluginTools` definitions as Claude's, plugin tools and diagnostics included, and both ask through one gate. The system instructions are sent with a chat's first message and again only when they change.
+
+**Edit review and refusals** for ACP agents apply to edits they ask about: the same refusals (Tinkr's settings, a plugin's git data), the plugin warning, and a review baseline. What a command writes isn't seen.
+
+**Auto for the other agents** (the author's choice: the agent's own where it has one). Never their default; picked per chat and saved. Codex with a chat folder that `grantableFolder` accepts uses its own `agent` mode ("Auto review"), which edits that folder unasked and unreviewed; without such a folder it would reach Tinkr's settings, so it stays in `read-only` and Tinkr's rule applies. Grok's own auto is switched on; its hook still refuses what Tinkr refuses and asks about plugin and sensitive files, and a request Grok sends afterwards is a card. OpenCode and Gemini stay in manual and Tinkr allows plain changes inside the chat's folder. In all of them ordinary Tinkr setting changes run unasked, as for Claude. With the stand-in model, Codex's and Grok's reviewers get no usable answer (Codex blocks, Grok asks), so what a real reviewer approves is untried.
+
+**Files in any folder** (`edits:anywhere`, every agent). Offered on a card for a file outside the chat's folder; covers plain file changes with every file known (and, for Claude, reading) anywhere that `isSensitivePath` doesn't name and outside plugins. Never commands. OpenCode asks twice about a file outside, the first time without the change (`openCodeTarget`), and writes Windows paths with either slash.
+
+**Bypass permissions** (mode `bypass`). Agents stay in their manual mode and Tinkr answers each request, so refusals and review still apply. Questions and plan approval still wait. A change to one of `GUARDED_SETTINGS` is still asked. It is always in the mode picker, marked with a warning (the author's decision, replacing an opt-in setting). Only the picker selects it: no slash command, plugin call or agent tool does. It is picked per chat, held in memory, and can't be the default.
+
+**Grok's auto mode.** A Grok session takes its permission mode from the user's settings, Claude Code's `defaultMode` included. In "auto", Grok has a model judge each call and blocked Tinkr's tools. `GROK_AUTO_PERMISSION_MODE`, `config.toml`, `--allow` and `--permission-mode` did not change it in `grok agent stdio`; the `_x.ai/yolo_mode_changed` notification after the session opens does (`turn.ts`).
+
+**Plugins** (API "Since 1.1.0"): `app.chat()` and `onDidChangeChat`; `chatId`, `agent`, `sessionId`, `turnId` on events; `usage.get` follows the chat's agent and takes `agent`; `capabilities` reports modes, plugin tools and reusable approvals. A chat's id is Tinkr's own and lasts while the app runs. The other agents get plugins' reply block instructions.
+
+**Still Claude only:** background tasks (an ACP agent's reads can't be held to the declared paths), attachments, steering a running turn, forking, rewinding, `/btw`, Plan mode. `agent.send` still gives no reason when it fails.
+
+**Tried:** the real Codex, OpenCode and Grok programs against a local scripted stand-in model, in throwaway home folders: cards, grants, Tinkr's tools, bypass and refusal behaved as above. **Not tried:** a running 1.1.0 app, any real model, Gemini.
+
+### `tinkr_help` (built, protocol 19)
+A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.
 
 ## Review model (Antigravity-inspired)
 - Each agent turn gets a baseline snapshot (SDK file checkpointing if available, otherwise git-based).
@@ -63,7 +166,7 @@ Each chat has one of Claude Code's permission modes, picked in the message box. 
 - A plan is shown on a card as Markdown, with: approve and use auto mode, approve and ask before each edit, or keep planning. On a model without auto mode, the first is "approve and allow edits".
 - If auto isn't available (the model, or the user's or organization's settings), the turn runs in manual and the chat says so.
 - **Tinkr's own rules hold in every mode** (`decide`, applied in the `PreToolUse` hook, which runs before the mode or any allow rule can approve an edit): edits outside the project and the plugins folder are always asked about (see "Steering, outside edits and plugin usage notes"), no edits to Tinkr's `settings.json`, no edits or setting changes while planning, plugin edits are asked about (the one thing the user can turn off, for auto mode: see "Claude writes plugins"), and so are the guarded changes under "Claude changes settings and plugins". The exception to all of them is what Claude Code writes for itself (plan files and memory notes).
-- **Claude's questions** (`AskUserQuestion`) are a card in every mode: pick one option (or several, if the question allows), or type an answer; Send, or Skip. The answers go back to Claude in the tool's input. Skipping tells Claude there's no answer.
+- **Claude's questions** (`AskUserQuestion`) are a card in every mode: pick one option (or several, if the question allows), or type an answer; Send, or Skip. The answers go back to Claude in the tool's input. Skipping tells Claude there's no answer. Several questions are shown one at a time (since 2026-12-04; `chat.pagedQuestions`, on by default): "2 of 3", Back, and Next once the question on screen has an answer, with Send on the last page. Turned off, they're all listed on the card.
 - **Only the edit tools are covered.** Changes made by shell commands aren't reviewed, and in auto mode commands can run unasked. The rules above don't apply to them either: a command that writes in Tinkr's config folder is stopped only if Claude Code's classifier or the user stops it.
 
 ## Settings (added 2026-11-30, extended the same day)
@@ -72,7 +175,7 @@ A built-in Settings panel (Ctrl+,), saved in `settings.json`. A setting left at 
 | Section | Settings (key under `app`) |
 |---|---|
 | General | Reopen the last folder (`app.reopenLastFolder`), show the side bar (`rail.collapsed`), safe mode (`plugins.safeMode`) |
-| Chat | Default mode (`chat.defaultMode`), default model and effort for new chats (`chat.model`, `chat.effort`; since 2026-12-03 the pickers under the message box change only the chat you're in, which keeps its choice by session id in `chat.models` and `chat.efforts`, as modes do), send with Enter or Ctrl+Enter (`chat.sendKey`; Ctrl+Enter always sends), text size (`chat.fontSize`), cost estimates (`chat.showCost`) |
+| Chat | Default mode (`chat.defaultMode`), default model and effort for new chats (`chat.model`, `chat.effort`; since 2026-12-03 the pickers under the message box change only the chat you're in, which keeps its choice by session id in `chat.models` and `chat.efforts`, as modes do), send with Enter or Ctrl+Enter (`chat.sendKey`; Ctrl+Enter always sends), text size (`chat.fontSize`), cost estimates (`chat.showCost`), Claude's questions one at a time (`chat.pagedQuestions`) |
 | Editor | Open when Claude changes a file (`editor.openOnChange`: Always, Not for plugin files, Never; changed files are listed above the message box either way), font size, indent, wrap long lines (`editor.fontSize`, `editor.indentSize`, `editor.wordWrap`) |
 | Terminal | Font size, scrollback, blinking cursor (`terminal.fontSize`, `terminal.scrollback`, `terminal.cursorBlink`) |
 | Appearance | Theme and "Reduce effects" (previews stay in the Appearance panel) |
@@ -262,6 +365,49 @@ The author wanted Claude to resize, open and close panels. Like the settings too
 - Asked about like an ordinary setting change (manual asks, auto doesn't, plan mode refuses). "Allow for this chat" covers layout changes only, not settings.
 - The chat can't be hidden or closed, since that's where Claude's questions and permission cards appear. Tabbing a panel over it is allowed, and the answer says so. Switching to a preset without the chat adds it.
 - Not included: resetting a layout, and saving or deleting presets, because there's no undo for what they throw away.
+
+## Reply blocks (added 2026-12-04)
+Claude can show information as more than prose without making an HTML page. Decided with the author:
+- **Fenced blocks, not a tool.** A top-level fence whose language is a registered name is drawn (`src/chat/blocks/`). It costs only its data in output tokens, needs no extra model request, streams, and is already in Claude Code's transcript, so nothing new is stored. The price: Claude gets no error back when a block is malformed; the user sees the message and the source.
+- **Look:** a card with a title, Source and Copy (the author's choice of three mockups). `media` (pictures beside text) and `math` have no card.
+- **Built in:** `stats`, `chart` (line, bar, donut), `flow`, `checklist`, `steps`, `calc`, `media`, `math`; tables sort by heading; `$$…$$` and `\(…\)` are typeset with KaTeX (`trust: false`); code is colored with the editor's tokens. Single `$` is not math.
+- **Formats** are line-based and parsed in `parse.ts`. Claude's description of them is `sidecar/src/replyBlocks.ts`, appended to the system prompt (about 250 tokens); a test checks each built-in is named there.
+- **Plugins:** `api.chat.registerBlock` (`ui` permission). The last registration of a name wins, so a plugin can replace a built-in. A `claude` description needs `agent:tools`, is sent with each message (`blocks`, protocol 19), capped, and labelled in the prompt as written by plugins.
+- **Safety:** block text only ever goes into the page as text; `calc` formulas are parsed, never evaluated as code; pictures must be image files inside the open folder or `data:`, and a web picture loads only when pressed.
+- **State** (ticks, sliders) is kept in the webview's `localStorage`, keyed by the block's text, 200 at most. So two identical blocks share it.
+- **Not done:** blocks that read data from a project file (to avoid Claude retyping large sets), forms that send an answer back to Claude, and Mermaid (`flow` is Tinkr's own simple layout).
+- **Checked** with unit tests, the typecheck, a production build, and the real components in headless Edge with Tauri faked (dark, light, narrow; streaming, state, sorting, plugin override).
+- **Tried in the running app** (2026-12-04, one real Sonnet turn): the blocks drew, including the example plugin's `rating` block, and a `media` row showed a project picture. Table sorting, the picture viewer, the Source button, ticks and slider values after a reload, and the Dusk and Tinkr Light themes worked. Found and fixed: a `calc` unit of `$` was written after the number. Not tried: a narrow chat panel in the app.
+
+### Reply blocks and the other agents (added 2026-12-04)
+- Every agent's reply is drawn by the same code, so blocks work for all of them. The ACP agents get the formats (and plugins' block notes) in the instructions ahead of a new chat's first message, so a chat started before a plugin was added doesn't hear of its block.
+- **Seen with Codex 0.174** (one real turn): it asks to read its own `imagegen` skill file, then the image tool's result is a `tool_call_update` holding the picture (base64 PNG, about 2 MB) and the file it saved under `~/.codex/generated_images/`.
+- A picture in an agent's message or tool result (not from a `read` tool) becomes a chat card, saved with the chat. A `media` row that names its file (path or file name) shows it as a thumbnail from the chat's own copy, without reading the file, and the card is then left out.
+- **Tried in the running app** (2026-12-04, Codex): asked for two pictures with text beside each, it put both in a `media` block as thumbnails, and they were still there after reopening the chat. Its only permission request was reading the skill file. Before that, a prompt that asked for the "saved file path" made Codex try to copy its pictures into the project, so the prompt now says no copying is needed.
+- **Not tried:** pictures from Grok, Gemini or OpenCode.
+
+## Browser panel (decided 2026-12-04, 1.1.0)
+A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
+
+**A native view, not an iframe** (many sites refuse to be framed). `browser.rs` creates it with `wry`, the library under Tauri, as a child of Tinkr's window. Tauri's own `add_child` was rejected: it gives every webview Tauri's IPC bridge, so only configuration would keep a web page from commands such as `pty_spawn`, and a second Tauri webview stops `main` being a `WebviewWindow`, which `capture_window`, the pointer commands and single-instance focus rely on.
+
+**What a page can't do.** No IPC handler or custom protocol; web messages and host objects are off. Only `http`, `https` and `about:blank` load. Downloads are cancelled (the panel offers the system browser). Camera, microphone, location, notifications, clipboard reading and the other permissions are denied. SmartScreen stays on. Its cookies and cache are in their own folder (`browser`, or `browser-dev` in debug builds, in the app's local data folder). A page that opens a window with a size (a sign-in popup) gets WebView2's own popup, which none of Tinkr's handlers watch; other new windows load in the panel.
+
+**Drawn above Tinkr.** A native view covers all of Tinkr's HTML. Whatever Tinkr draws over it is marked `data-tk-floating` (menus, the palette, dialogs, toasts, the viewer), and `browser.rs` cuts those rectangles out of the view's window (`SetWindowRgn`), so they show and take clicks while the page stays live. Drags and sash resizes (`data-tk-floating="all"`) hide the whole view. On macOS anything floating hides it. A first plan (a still picture of the page behind menus) was dropped: a picture takes about 1.6 s, and a hidden view never gives one. Plugin overlays are not counted and don't draw over web pages.
+
+**Keys.** While the page has focus Tinkr hears no keys, so `browser.rs` takes only the shortcuts Tinkr claims and forwards them.
+
+**Agents** can open an address, read the page's text and console, and take a picture (`browser_open`, `browser_read`, `browser_console`, `browser_screenshot`). No clicking or typing. **Every agent has them**: Claude from the in-process server, the others from Tinkr's local MCP server.
+- **Tinkr asks, not the agent** (`gateBrowser` in `sidecar/src/browserTools.ts`, one path for all): before every call, in every mode, whatever allow rules or the agent's own settings say. For Claude it runs in the permission check and issues a one-time approval the tool needs; for the others, their server holds the call until the card is answered, and nothing runs if the turn stops or the agent gives up first.
+- "For this chat" is per tool and origin, kept by Tinkr, so it's offered for every agent. Opening a non-local address is asked every time.
+- A call is refused if the page moved to another origin after it was approved. Page text is capped at 50,000 characters and fenced with a random marker. It is untrusted input: labelling it lowers the risk of prompt injection but doesn't remove it.
+- The other agents may ask their own question about the call first, so the user can see two cards. Grok's hook lets these four through to Tinkr's card. The others aren't suppressed: telling for certain that a request is one of these calls needs live checks, and guessing wrong would pass something unasked. (Since 2026-12-04, Codex and Grok show one card; see "Reusable approvals".)
+
+**Plugins** get `api.browser` (permission `browser`) to open and navigate; they can't read page content.
+
+**Platforms.** Windows. macOS compiles and browses, without pictures or console capture, untested. Linux says it isn't supported and links open in the system browser.
+
+**Checked** (2026-12-04, Windows): unit tests, including the question asked for Claude and for a stand-in ACP agent calling the server over HTTP, and a call held past 25 s. In a second dev copy: no way from a page to Tauri (also on `localhost:1420`), refused addresses, downloads and permissions, the holes cut for menus and dialogs (drawing and clicks), following the panel, and the app's side of all four tools against the real view. **Not tried:** the tools with a real turn of any agent (including how long each waits for a slow answer); shortcuts and focus with real keystrokes; developer tools; a sign-in surviving a restart or a sign-in popup; monitors at different scales; a release build; macOS and Linux, including whether they compile.
 
 ## Closing the window and pictures in replies (added 2026-12-03)
 - **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.
@@ -647,7 +793,7 @@ Built 2026-12-01 (protocol 10, the same change as the slash commands; **one Rust
 - **`screenshot` tool** (`mcp__tinkr__screenshot`, in `sidecar/src/pluginTools.ts`): `panel?` (one panel, which must be on screen), `save_to?` (a `.png` inside the project or plugins folder, never in `.git`), `title?`. The app side is `app/screenshot.ts` (`takeScreenshot`, `cropBox`): wait two frames, ask Rust, cut out the panel by its `.panel-host` rectangle. The picture goes to Claude as an image result, to the chat as an artifact card, and to disk if `save_to` is set (written by the sidecar after the user said yes; the place is checked before anything is captured).
 - **Permission.** It is one of the change tools, so the hook asks, but with `askInAuto`: asked in **every mode, including auto and plan** (a picture can show anything in Tinkr: files, chats, other plugins' panels). The card offers "for this chat", remembered separately from setting changes (`<session>:screenshot`). A plugin on disk can't take pictures: no plugin permission exists for it, on purpose. **Other windows and the whole screen are not built**; the plan is to ask for each window by title, never remember it, and show a preview before it goes to Claude, with `screenshot:external` as the plugin permission. macOS needs the screen-recording permission; Wayland only allows capture through a system picker.
 - **`show` tool** (`mcp__tinkr__show`, never asks): `image_path` (png/jpg/gif/webp up to 8 MB, inside the project or plugins folder, links followed first), `audio_path` (mp3/wav/m4a/aac up to 16 MB, the same places; added 2026-12-01) or `html` / `html_path` (up to 400,000 characters). All become an `artifact` event (kinds `image`, `audio`, `html`); `ArtifactCard.vue` draws them in the chat. A sound plays inline in its card with the webview's own `<audio controls>` (from a `blob:` URL made from the base64, released when the card goes); unlike a picture it has no larger view in the viewer. Ogg/Opus and FLAC are left out because WKWebView may not play them. Sound cards are kept with the chat like pictures. Not checked in the running app yet. A page is an `<iframe sandbox="allow-scripts">` (its own origin, so no reach into Tinkr or the user's files) with a content policy placed before the page: inline scripts and styles, and pictures and fonts as `data:` only, so nothing loads from or is sent to the network.
-- **The viewer (floating views).** `ViewerOverlay.vue` (state in `stores/viewer.ts`) shows one thing at a time large over the panels but not the title bar, with a title, a Close button, Escape and click-outside to close, and focus returned afterwards. What it shows is a `ViewerItem`: a `mount(el)` that draws into the content element (and may return a cleanup), a `size` (`fill`: the whole area; `fit`: as big as the content, centered), and `onClose`. A chat picture card opens it with `imageItem(...)` (an `<img>` kept in proportion). Plugins get the general form as `api.ui.showViewer({ title, note?, size?, mount(el, viewer) })` returning `{ close, onDidClose, dispose }`, and `showImage({ src, ... })` for a picture, under the `ui` permission (since 0.4.0). A plugin draws into an element of its own inside Tinkr, as panels and `ui.mount` slots already do, so this adds no new trust. A picture's `src` may only be a `data:image/...;base64` or `blob:` URL, so nothing is fetched. One viewer at a time; replacing one tells the old (`onClose`); a plugin's `close` or unloading closes only its own. Part names `viewer` and `viewer.content`.
+- **The viewer (floating views).** `ViewerOverlay.vue` (state in `stores/viewer.ts`) shows one thing at a time large over the panels but not the title bar, with a title, a Close button, Escape and click-outside to close, and focus returned afterwards. What it shows is a `ViewerItem`: a `mount(el)` that draws into the content element (and may return a cleanup), a `size` (`fill`: the whole area; `fit`: as big as the content, centered), and `onClose`. A chat picture card, or the thumbnail of a picture the user sent, opens it with `imageItem(...)` (an `<img>` kept in proportion). Plugins get the general form as `api.ui.showViewer({ title, note?, size?, mount(el, viewer) })` returning `{ close, onDidClose, dispose }`, and `showImage({ src, ... })` for a picture, under the `ui` permission (since 0.4.0). A plugin draws into an element of its own inside Tinkr, as panels and `ui.mount` slots already do, so this adds no new trust. A picture's `src` may only be a `data:image/...;base64` or `blob:` URL, so nothing is fetched. One viewer at a time; replacing one tells the old (`onClose`); a plugin's `close` or unloading closes only its own. Part names `viewer` and `viewer.content`.
 - **Kept with the chat.** Claude Code's stored transcript has the tool calls but not the pictures, so Tinkr keeps the cards itself: `sidecar/src/artifactStore.ts`, one JSON file per chat in `~/.config/tinkr/artifacts/<chat id>.json` (pictures inline, written atomically, a damaged file just means no cards). Each card is tied to the tool call that made it (`after` = its `toolUseId`; the agent notes `screenshot` and `show` calls as they stream and gives a card to the oldest one still waiting, dropping a call's id once its result arrives so a failed call isn't matched). `loadChat` puts each card back right after its tool call (`HistoryItem` kind `artifact`; cards with no matching call go at the end). If resuming gives a chat a new id its cards are carried over; deleting a chat deletes its file. The `Agent` only keeps cards when it is given a folder (tests don't). Not checked in the running app; whether resuming really changes ids is unverified. The folder is never cleaned up for chats removed outside Tinkr.
 - **Not checked:** the whole path in the running app (the Rust command from the webview, the panel crop, the border offset in `cropBox` for macOS (a guess from one measurement; on Windows the offset is zero by construction), a second monitor and a negative origin (cut-out arithmetic is untested in the app), a real permission card, the iframe), a Tinkr window on a scaled display, and macOS.
 
@@ -757,6 +903,7 @@ The interface refresh. Notes for earlier milestones describe the interface as it
 - **Saved layouts** are copied through JSON before dockview loads them, because the store hands over Vue's reactive objects (`structuredClone` refuses those). Layouts from before this milestone load; their `pinned` tab component is dropped.
 - **Dragging a tab onto the rail** works through dockview's `getPanelData()`; the rail only accepts its panel drags.
 - **Title bar:** everything that isn't a button drags the window, and a double-click there maximizes. macOS and Linux use `data-tauri-drag-region="deep"`. Windows uses our own handler (`src/app/titleBarDrag.ts`, changed 2026-11-30), which asks for a drag only after the pointer has moved with the button held: Tauri asks on the press, and tao 0.37 then ignores later requests until Windows reports a finished move, which a plain click may never produce. `tauri.macos.conf.json` keeps macOS's own window buttons (overlay title bar). Because Tauri merges config arrays by replacing them, that file and `tauri.unfocused.conf.json` repeat the whole window entry.
+- **Logo (added 2026-12-04):** the title bar's logo is a button. Hovering it shows the version, clicking it opens the releases page, and a dot marks a newer release found at startup (so only in built copies with the check on). Not yet seen in a built Tinkr.
 - **Themes:** `--tk-window` is now the darker color around the cards; a theme that sets only `bg` gets a window color derived from it. A theme's CSS that styled `.statusbar` no longer matches anything.
 - **Tests:** unit tests for icons, closed panels' places, chat date groups, the rail, restoring and hiding in the dock, and the gap sizes. The e2e checks for layout, plugins, appearance, terminal and editor pass on Windows; `editor.e2e.ts` includes one short Claude turn, and it last ran before the final small interface fixes. A last change to how the layout and appearance scripts wait for settings is typechecked but not run.
 - **Not checked yet:** dragging the window by the title bar, double-click to maximize and the three window buttons (the e2e can't use the real mouse); dragging a tab onto the rail with a real mouse (the check dispatches the drag events in the page); Windows 11's snap-layout flyout on the maximize button, which a custom button is not expected to get without native code; macOS and Linux; the paid chat, history and review checks.
@@ -775,6 +922,14 @@ Themes and backgrounds.
 - **Example:** `examples/plugins/harbor-theme` (JSON, CSS, a tiled SVG; no code).
 - **Not done yet:** WKWebView (macOS) and native Linux with a GPU are still untested for blur; no theme editor in the app; video and shader backgrounds are later plugins.
 - **Tests:** unit tests for `themeVars` (names, unsafe values, window/popup following, see-through only with a picture, reduce effects, System), the frame percentile, the appearance store (default, remembered choice, fallback and return), and themes from plugins (JSON + CSS without code, broken theme files, validation, `api.plugin.url`). `e2e/appearance.e2e.ts` (free) drives the panel, Dusk's glass and "Reduce effects", the blur check, a theme-only plugin written to disk (its picture loads over `tinkr-plugin`), the terminal's resolved colors, and the fallback when the plugin is deleted; it puts the user's appearance settings back.
+
+## App icon notes (added 2026-12-04)
+
+- The mark is a T made of split panels: the top and middle panels joined into one letter, three dimmer panels behind it. One drawing, `src/theme/mark.ts`.
+- It follows the theme: tile = `bg`, letter = `accent`, panels = 28% accent over `bg`. The title bar and empty-dock logo draw it with CSS variables. `--tk-solid-bg` keeps the tile opaque in see-through themes.
+- On Windows the window's icon (taskbar, Alt+Tab) follows too (`src/theme/windowIcon.ts`, `src-tauri/src/window_icon.rs`). It has its own command because Tauri's `set_icon` only sets the small icon. macOS and Linux keep the fixed icon.
+- Icons read from files (`.exe`, shortcuts, installer) are fixed, in the Tinkr Dark colors: `src-tauri/icons/icon.svg`, from which `bun run tauri icon src-tauri/icons/icon.svg` makes the rest (delete the `android`, `ios` and `64x64.png` it adds). `test/mark.test.ts` checks the SVG matches `mark.ts`.
+- Checked on Windows: both window icons change color with the theme. Not checked: how the taskbar shows a copy that is pinned to it.
 
 ## Milestone 7 notes
 The plugin system; the built-in panels moved onto it.
@@ -839,7 +994,7 @@ How it works:
 - **Compacted chats** (fixed 2026-12-03): `getSessionMessages` returns only the summary and what follows the last compaction. `loadChat` therefore reads the transcript itself and, if it was compacted, hands the SDK the entries cut off at each compaction in turn (`sessionStore`, marked alpha in the SDK, so a failure falls back to the plain call). The summary isn't shown. Checked on real transcripts and in unit tests.
 - **New chats in the list** (fixed 2026-12-03): when a turn starts, the transcript exists but may not hold the message yet, and such a session isn't listed. The Chats list therefore adds open chats the history doesn't have (`liveChats`), without waiting for the turn to end.
 - **Chats tab:** the sidebar has Chats | Files tabs. Chats lists the current folder's chats (or the no-folder ones), newest first, with search once there are more than 6. "All folders" lists every stored chat with its folder; opening one from another folder opens that folder first (asking about unsaved edits and running terminals as usual), then the chat. Rename = double-click or ✎; delete asks first and removes the transcript for good. The list reloads after every turn. Opening a folder yourself switches to the Files tab; opening one from the list keeps Chats.
-- **Attachments** are read in the webview as browser `File`s (paste, drop anywhere on the chat, or an `<input type=file>` behind the Attach button), so the fs scope stays limited to opened folders. Tauri's own drag-and-drop is turned off (`dragDropEnabled: false`) so drops reach the webview. Images (PNG/JPEG/GIF/WebP, ≤ 5 MB), PDFs (≤ 20 MB) and UTF-8 text without NUL bytes (≤ 2 MB) are accepted, ≤ 30 MB per message; anything else is refused with a message. They go to Claude before the text. Sent messages and reopened chats show image thumbnails and chips for the rest.
+- **Attachments** are read in the webview as browser `File`s (paste, drop anywhere on the chat, or an `<input type=file>` behind the Attach button), so the fs scope stays limited to opened folders. Tauri's own drag-and-drop is turned off (`dragDropEnabled: false`) so drops reach the webview. Images (PNG/JPEG/GIF/WebP, ≤ 5 MB), PDFs (≤ 20 MB) and UTF-8 text without NUL bytes (≤ 2 MB) are accepted, ≤ 30 MB per message; anything else is refused with a message. They go to Claude before the text. Sent messages and reopened chats show image thumbnails and chips for the rest. Clicking a sent thumbnail opens it in the viewer, titled with the file name (added 2026-12-04); thumbnails still in the message box don't open.
 - **Model and effort:** pickers in the composer, remembered in localStorage. "Default" sends no `model`, so Claude Code's own default (and the user's settings) apply; effort is only sent when the model offers that level. Each turn's summary line names the model it ran on.
 - **Typing cursor:** only the message still receiving text shows it (`streamingId`), not replies from history, text before a tool call, or a turn cut off by a crash.
 - **Tests:** unit tests for transcript conversion and titles, attachment blocks, folder comparison (sidecar), and in the chat store: models/effort, attachments (accepted, refused, removed), history (per folder, all folders, open, failed open, rename, delete, double folder switch), `parsePrompt`, and the typing cursor. The sidecar smoke test adds the model list, an image with a picked model and effort, and list/load/rename/delete/all folders. `e2e/history.e2e.ts` (a few cents, Haiku) covers the pickers, dropping an image and picking a text file (Claude reads both), the list, reopening and continuing, renaming, deleting, and opening a Desktop session of another folder from "All folders".

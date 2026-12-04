@@ -4,8 +4,20 @@
 // Transport: one JSON object per line over the sidecar's stdio. Rust relays lines
 // without parsing them (see src-tauri/src/sidecar.rs).
 
+import type { AgentId, AgentInfo } from './agents'
+
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 18
+export const PROTOCOL_VERSION = 26
+
+export const MAX_BLOCK_NOTES = 20
+export const MAX_BLOCK_NOTE_CHARS = 600
+
+/** A reply block a plugin added: its fence name and what the plugin says it's for. */
+export interface BlockNote {
+  name: string
+  plugin: string
+  use: string
+}
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -14,6 +26,10 @@ export const PROTOCOL_VERSION = 18
 export type SidecarRequest =
   /** Re-check the CLI and the login, then reply with a `status` event. */
   | { type: 'status' }
+  /** Which of the other agents are installed. Answered with `agents`. */
+  | { type: 'listAgents'; requestId: string }
+  /** The models an agent other than Claude offers. Answered with `agentModels`. */
+  | { type: 'agentModels'; requestId: string; agent: AgentId; localServer?: string }
   /**
    * Run one agent turn. `resumeSessionId` continues an earlier conversation
    * (Claude Code stores sessions itself, per working directory); null starts a new one.
@@ -26,10 +42,15 @@ export type SidecarRequest =
    * plugins and settings (see `pluginRequest`). `mode` omitted = manual ("default").
    * `autoPluginEdits` is the user's setting that lets auto mode change plugin files
    * without asking; omitted = every plugin edit is asked about.
+   * `agent` omitted = Claude. Any other agent (shared/agents.ts) takes only the text,
+   * `cwd`, `resumeSessionId`, `model`, `effort` and `localServer`, and always runs in
+   * manual mode. `localServer` is a model server OpenCode may offer as "local".
    */
   | {
       type: 'send'
       turnId: string
+      agent?: AgentId
+      localServer?: string
       resumeSessionId: string | null
       text: string
       cwd?: string
@@ -37,6 +58,8 @@ export type SidecarRequest =
       effort?: EffortLevel
       attachments?: Attachment[]
       pluginsDir?: string
+      /** Reply blocks plugins added, for Claude's instructions. */
+      blocks?: BlockNote[]
       mode?: ChatMode
       autoPluginEdits?: boolean
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
@@ -69,7 +92,7 @@ export type SidecarRequest =
    * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
    * frames of it for Claude to see.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -100,6 +123,28 @@ export type SidecarRequest =
    * to the chat and doesn't wait for a running turn. Answered with `sideAnswer`.
    */
   | { type: 'sideQuestion'; requestId: string; text: string; sessionId: string | null; cwd?: string; model?: string }
+  // The Account page, all done with Claude Code's own `claude auth` commands.
+  /** Who is signed in. Answered with `account`. */
+  | { type: 'account'; requestId: string }
+  /**
+   * Run `claude auth login`, which opens the browser. A `loginUrl` event gives the link
+   * meanwhile; `requestDone` follows once signed in (or with `error`).
+   */
+  | { type: 'login'; requestId: string; email?: string }
+  /** The code the browser showed, for the sign-in `loginId` (a `login`'s requestId). */
+  | { type: 'loginCode'; loginId: string; code: string }
+  | { type: 'cancelLogin'; loginId: string }
+  /** Run `claude auth logout`. Answered with `requestDone`. */
+  | { type: 'logout'; requestId: string }
+  // The same for the other agents, asked of each one's own program.
+  /** Who is signed in to it. Answered with `agentAccount`. */
+  | { type: 'agentAccount'; requestId: string; agent: AgentId }
+  /** Its plan limits or recorded usage. Answered with `agentUsage`. */
+  | { type: 'agentUsage'; requestId: string; agent: AgentId }
+  /** Take back what was allowed for a chat: one grant, or all of them without `grantId`. */
+  | { type: 'revokeGrant'; sessionId: string; grantId?: string }
+  /** Sign it out. Answered with `requestDone`. */
+  | { type: 'agentLogout'; requestId: string; agent: AgentId }
   | BackgroundRunRequest
   | BackgroundFileRequest
   /** Stop a background run. It still answers, with `cancelled`. */
@@ -228,7 +273,7 @@ export interface ReportImage {
  * a sandbox with no access to Tinkr.
  */
 export type Artifact =
-  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved: relative to the project, or the whole path for one an agent generated. */ savedTo?: string; /** An agent sent it; a reply can place it in a `media` block. */ generated?: true }
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'video'; title: string; mediaType: string; data: string; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
@@ -254,7 +299,7 @@ export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
  * proposes, and changes nothing until the user approves its plan. "auto": Claude Code's
  * classifier approves or blocks actions itself, asking only when it can't decide.
  */
-export type ChatMode = 'default' | 'plan' | 'auto'
+export type ChatMode = 'default' | 'plan' | 'auto' | 'bypass'
 
 /** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents. */
 export interface Attachment {
@@ -283,6 +328,42 @@ export type AuthStatus =
   | { state: 'signedOut' }
   | { state: 'unknown'; detail: string }
 
+/** What `claude auth status` says. */
+export interface AgentAccount {
+  /** Null = the agent has no way to say. */
+  loggedIn: boolean | null
+  email?: string
+  plan?: string
+  /** For an agent with several providers (OpenCode), the ones connected. */
+  providers?: string[]
+  /** Why it couldn't be told. */
+  note?: string
+}
+
+export interface AgentUsage {
+  plan?: string
+  /** `used` is a percentage; `resetsAt` an ISO time. */
+  limits: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
+  notes: string[]
+}
+
+/** Something the user allowed for the rest of a chat, as listed for revoking. */
+export interface ChatGrant {
+  id: string
+  label: string
+}
+
+export interface AccountDetails {
+  loggedIn: boolean
+  email?: string
+  organization?: string
+  plan?: string
+  /** ISO time the stored login stops working. */
+  expiresAt?: string
+  /** ANTHROPIC_API_KEY is set, which Claude Code uses instead of the stored login. */
+  apiKeyInEnv: boolean
+}
+
 export type TurnOutcome = 'success' | 'aborted' | 'error'
 
 export type SteerState = 'taken' | 'withdrawn' | 'returned'
@@ -302,7 +383,7 @@ export interface OutsideEdit {
  * mode, "allowForChat" does the same but lets edits through without asking, "allowAuto"
  * approves it and switches to auto mode, and "deny" keeps planning.
  */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'deny'
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -331,6 +412,16 @@ export interface QuestionOption {
 export type Answers = Record<string, string>
 
 /**
+ * One of Claude's browser tools, as the user approved it. `origin` is the site they were
+ * shown: the app refuses if the page is on another by the time it runs.
+ */
+export type BrowserAsk =
+  | { action: 'browserOpen'; url: string }
+  | { action: 'browserRead'; origin: string }
+  | { action: 'browserConsole'; origin: string }
+  | { action: 'browserScreenshot'; origin: string }
+
+/**
  * What Tinkr's own tools ask the app to do. "reload": load a plugin afresh and
  * report. "status": just report. "inspect": describe what's on screen, without any of
  * its text: inside one `part` (narrowed to a `panel`), and/or what the plugin `name`
@@ -343,6 +434,8 @@ export type Answers = Record<string, string>
  * "listPluginTools": the tools plugins offer Claude. "checkPluginTool": is there such a
  * tool and are the inputs right (answered with a `check`), before the user is asked.
  * "callPluginTool": run it, as approved. "cancelPluginTool": the turn was stopped.
+ * "browserPage": where the Browser panel is (answered with `page`, "" = nowhere), before
+ * the user is asked about one of the browser tools; the rest are those tools (`BrowserAsk`).
  * The sidecar has asked the user, where needed, before a change is sent.
  */
 export type PluginAsk =
@@ -350,6 +443,8 @@ export type PluginAsk =
   | { action: 'status'; name: string }
   | { action: 'inspect'; name?: string; part?: string; panel?: string }
   | { action: 'listPlugins' }
+  /** How to use Tinkr: one help topic, or without one the list of them. */
+  | { action: 'help'; topic?: string }
   /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
   | { action: 'screenshot'; panel?: string }
   /**
@@ -367,6 +462,8 @@ export type PluginAsk =
   | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
   | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }
   | { action: 'cancelPluginTool'; callId: string }
+  | { action: 'browserPage' }
+  | BrowserAsk
 
 /**
  * One change to the dock. "show": open a panel or bring it to the front. "hide": hide
@@ -392,7 +489,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode']
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const
@@ -431,6 +528,8 @@ export interface AppChange {
    */
   askInAuto?: boolean
   allowHint?: string
+  /** Tinkr itself remembers "for this chat", so it's offered for every agent. */
+  kept?: boolean
 }
 
 /** A model the user can pick: from Claude Code's list (so it follows the user's plan), or a version Tinkr adds. */
@@ -457,6 +556,8 @@ export interface ChatSummary {
   folder: string | null
   /** Milliseconds since the epoch. */
   lastModified: number
+  /** Omitted = Claude. */
+  agent?: AgentId
 }
 
 /** A file shown on a message from history. `data` (base64) is included for images only. */
@@ -525,7 +626,11 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean }
+  /** A request answered without asking, because of an earlier "Allow for this chat". */
+  | { type: 'allowedByGrant'; turnId: string; label: string }
+  /** What is allowed for a chat now, sent whenever it changes. */
+  | { type: 'grants'; sessionId: string; grants: ChatGrant[] }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**
@@ -542,6 +647,8 @@ export type SidecarEvent =
       /** Estimated API cost. Subscriptions report it too, but aren't charged it. */
       costUsd?: number
       message?: string
+      /** It failed because the login no longer works: offer to sign in again. */
+      signInNeeded?: boolean
       /**
        * How full the chat's context window is now, 0 to 100. Null: not known any more (the
        * chat was compacted). Left out: this turn said nothing about it.
@@ -549,8 +656,11 @@ export type SidecarEvent =
       contextPercent?: number | null
     }
   /** Answers to the history requests (see `listChats` and friends). */
+  | { type: 'agents'; requestId: string; agents: AgentInfo[] }
+  | { type: 'agentModels'; requestId: string; models: ModelOption[] }
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }
-  | { type: 'chatHistory'; requestId: string; items: HistoryItem[] }
+  /** `agent` omitted = Claude. */
+  | { type: 'chatHistory'; requestId: string; items: HistoryItem[]; agent?: AgentId }
   | { type: 'chatBranch'; requestId: string; branch: ChatBranch }
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
   | { type: 'usageReport'; requestId: string; report: UsageReport }
@@ -558,6 +668,11 @@ export type SidecarEvent =
   | { type: 'backgroundResult'; requestId: string; outcome: BackgroundOutcome }
   /** `content` is null for a missing file, and after a write. Failures are a `requestDone`. */
   | { type: 'backgroundFileResult'; requestId: string; content: string | null }
+  | { type: 'account'; requestId: string; details: AccountDetails }
+  | { type: 'agentAccount'; requestId: string; account: AgentAccount }
+  | { type: 'agentUsage'; requestId: string; usage: AgentUsage }
+  /** Where to sign in, if no browser opened. Not the end of the `login`. */
+  | { type: 'loginUrl'; requestId: string; url: string }
   /** A history request finished; `error` is set if it failed. */
   | { type: 'requestDone'; requestId: string; error?: string }
   /** A problem not tied to a turn, e.g. a malformed request. */

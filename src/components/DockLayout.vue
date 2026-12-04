@@ -333,6 +333,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       :key="sashKey(s)"
       class="tk-sash"
       :class="[s.direction, { active: resizing === sashKey(s) }]"
+      :data-tk-floating="resizing === sashKey(s) ? 'all' : undefined"
       :style="place(s.box)"
       role="separator"
       tabindex="0"
@@ -346,7 +347,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
     <EmptyDock v-if="layout.empty" />
     <Teleport to="body">
       <!-- Beside the pointer, so it never hides what's under it. -->
-      <div v-if="dragging" class="tk-drag-label" :style="{ left: `${dragging.x + 14}px`, top: `${dragging.y + 12}px` }">{{ dragging.title }}</div>
+      <div v-if="dragging" class="tk-drag-label" data-tk-floating="all" :style="{ left: `${dragging.x + 14}px`, top: `${dragging.y + 12}px` }">{{ dragging.title }}</div>
     </Teleport>
   </div>
 </template>

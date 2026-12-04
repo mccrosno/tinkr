@@ -5,6 +5,7 @@
 
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
+import BrowserPanel from '../components/BrowserPanel.vue'
 import ChatList from '../components/ChatList.vue'
 import ChatView from '../components/ChatView.vue'
 import ConsolePanel from '../components/ConsolePanel.vue'
@@ -16,8 +17,10 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
+import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
+import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
@@ -37,6 +40,7 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,
   themes,
   builtIn('chat', 'Chat', (api) => {
+    for (const block of BUILT_IN_BLOCKS) api.chat.registerBlock(block)
     api.panels.register({
       id: 'chat',
       title: 'Chat',
@@ -82,6 +86,18 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
     const isEnabled = () => !!useWorkspace().root
     api.panels.register({ id: 'terminal', title: 'Terminal', location: 'bottom', icon: icon.terminal, isEnabled, mount: vueMount(TerminalPanel) })
   }),
+  builtIn('browser', 'Browser', (api) => {
+    api.panels.register({
+      id: 'browser',
+      title: 'Browser',
+      location: 'right',
+      icon: icon.browser,
+      // A dot when the page on screen has logged an error.
+      badge: () => useBrowser().errorCount > 0,
+      mount: (el, ctx) => vueMount(BrowserPanel, { ctx })(el, ctx),
+    })
+    api.commands.register({ id: 'view.browser', title: 'View: Browser', keybinding: 'Ctrl+Alt+B', run: () => api.layout.show('browser') })
+  }),
   builtIn('console', 'Console', (api) => {
     const badge = () => usePlugins().log.some((l) => l.level === 'error')
     api.panels.register({ id: 'console', title: 'Console', location: 'bottom', icon: icon.console, badge, mount: vueMount(ConsolePanel) })
@@ -97,6 +113,14 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('settings', 'Settings', (api) => {
     api.panels.register({ id: 'settings', title: 'Settings', location: 'right', icon: icon.settings, mount: vueMount(SettingsPanel) })
     api.commands.register({ id: 'view.settings', title: 'View: Settings', keybinding: 'Ctrl+,', run: () => api.layout.show('settings') })
+    api.commands.register({
+      id: 'view.account',
+      title: 'View: Account (sign in, switch or log out)',
+      run() {
+        useSettingsView().showSection('Account')
+        api.layout.show('settings')
+      },
+    })
     // With a plugin's name, opens at that plugin's settings. A theme's are in the Appearance panel.
     api.commands.register({
       id: 'view.pluginSettings',

@@ -1,0 +1,8 @@
+{
+  "name": "rating-block",
+  "displayName": "Rating block",
+  "version": "0.1.0",
+  "description": "Adds a `rating` block to Claude's replies: a score out of five on each line.",
+  "minTinkr": "1.1.0",
+  "permissions": ["ui", "agent:tools"]
+}

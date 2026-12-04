@@ -12,6 +12,7 @@ import { findNewVersion, newVersion } from './app/updates'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { answerPluginTool } from './plugins/report'
+import { useBrowser } from './stores/browser'
 import { watchSafeModeShortcut } from './plugins/safeMode'
 import { TINKR_VERSION } from './plugins/version'
 import { startEventSounds } from './sound/events'
@@ -28,6 +29,8 @@ import { useWorkspace } from './stores/workspace'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
+import './styles/blocks.css'
+import 'katex/dist/katex.min.css'
 
 const app = createApp(App)
 app.use(pinia)
@@ -71,6 +74,9 @@ review.onChanged(async (path) => {
   await editor.onDiskChange([path]) // refresh it now if it's already open (the watcher is slower)
   if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
+
+// The Browser panel's native view: find out if there is one, and listen to it.
+void useBrowser().init()
 
 // Claude's Tinkr tools: reload and inspect plugins, change settings, turn plugins on or off.
 chat.setPluginRequestHandler(async (ask) => {

@@ -9,7 +9,7 @@ defineEmits<{ pick: [entry: SlashEntry] }>()
 
 const list = ref<HTMLElement>()
 
-const BADGE: Record<SlashEntry['source'], string> = { tinkr: '', plugin: 'plugin', panel: 'panel', claude: 'Claude Code' }
+const BADGE: Record<SlashEntry['source'], string> = { tinkr: '', plugin: 'plugin', panel: 'panel', claude: 'Claude Code', agent: 'agent' }
 
 // Keep the highlighted row in view as the arrows move it.
 watch(

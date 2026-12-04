@@ -14,11 +14,18 @@ export const useSettingsView = defineStore('settingsView', () => {
   /** The theme whose settings the Appearance panel shows (themes aren't on the page above). */
   const theme = ref<string | null>(null)
 
+  /** A section of the Tinkr page to go to; the panel clears it once there. */
+  const section = ref<string | null>(null)
+  function showSection(name: string) {
+    page.value = 'tinkr'
+    section.value = name
+  }
+
   /** Go to the plugin settings page, at a plugin's settings or at the list. */
   function showPlugins(name: string | null = null) {
     page.value = 'plugins'
     plugin.value = name
   }
 
-  return { page, plugin, theme, showPlugins }
+  return { page, plugin, theme, section, showSection, showPlugins }
 })

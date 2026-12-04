@@ -4,11 +4,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
-import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
+import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -41,7 +41,10 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'permissionCancelled':
     case 'pluginRequest':
     case 'modeChanged':
+    case 'grants':
       return e
+    case 'allowedByGrant':
+      return { type: 'log', message: `allowed by an earlier answer in this chat: ${e.label}` }
     case 'error':
       return { type: 'log', message: `sidecar error: ${e.message}` }
     case 'chatList':
@@ -53,6 +56,12 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'sideAnswer':
     case 'backgroundResult':
     case 'backgroundFileResult':
+    case 'account':
+    case 'agents':
+    case 'agentModels':
+    case 'agentAccount':
+    case 'agentUsage':
+    case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
 }
@@ -65,6 +74,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
   private nextRequest = 0
   /** History requests waiting for their answer, by request id. */
   private waiting = new Map<string, { resolve: (r: Reply) => void; reject: (e: Error) => void }>()
+  /** Who to give a sign-in's link to, by request id. */
+  private loginUrls = new Map<string, (url: string) => void>()
   /** Current sidecar pid, so exits of processes we already replaced are ignored. */
   private pid: number | null = null
 
@@ -84,6 +95,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async connect() {
     await listen<string>('sidecar://line', ({ payload }) => {
       const e = parseLine<SidecarEvent>(payload)
+      if (e?.type === 'loginUrl') return this.loginUrls.get(e.requestId)?.(e.url)
       if (e && REPLY_TYPES.has(e.type)) return this.settle(e as Reply)
       const mapped = e ? toAgentEvent(e) : { type: 'log' as const, message: `unreadable sidecar line: ${payload}` }
       if (mapped) this.dispatch(mapped)
@@ -103,6 +115,16 @@ export class ClaudeSidecarProvider implements AgentProvider {
     this.dispatch({ type: 'connected' })
     // Rust started the sidecar before we were listening, so ask for status explicitly.
     await this.refreshStatus()
+  }
+
+  async listAgents() {
+    const r = await this.ask({ type: 'listAgents' })
+    return r.type === 'agents' ? r.agents : []
+  }
+
+  async listAgentModels(agent: AgentId, localServer?: string) {
+    const r = await this.ask({ type: 'agentModels', agent, localServer })
+    return r.type === 'agentModels' ? r.models : []
   }
 
   refreshStatus() {
@@ -167,9 +189,9 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return r.type === 'chatList' ? r.chats : []
   }
 
-  async loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]> {
+  async loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }> {
     const r = await this.ask({ type: 'loadChat', sessionId, cwd })
-    return r.type === 'chatHistory' ? r.items : []
+    return r.type === 'chatHistory' ? { items: r.items, agent: r.agent } : { items: [] }
   }
 
   async renameChat(sessionId: string, title: string, cwd?: string) {
@@ -226,8 +248,53 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'permissionResponse', requestId, decision, answers })
   }
 
+  revokeGrant(sessionId: string, grantId?: string) {
+    return this.request({ type: 'revokeGrant', sessionId, grantId })
+  }
+
   respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }) {
     return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}) })
+  }
+
+  async getAgentAccount(agent: AgentId) {
+    const r = await this.ask({ type: 'agentAccount', agent })
+    if (r.type !== 'agentAccount') throw new Error('the agent sent no account')
+    return r.account
+  }
+
+  async getAgentUsage(agent: AgentId) {
+    const r = await this.ask({ type: 'agentUsage', agent })
+    if (r.type !== 'agentUsage') throw new Error('the agent sent no usage')
+    return r.usage
+  }
+
+  async logOutAgent(agent: AgentId) {
+    await this.ask({ type: 'agentLogout', agent })
+  }
+
+  async getAccount() {
+    const r = await this.ask({ type: 'account' })
+    if (r.type !== 'account') throw new Error('the agent sent no account')
+    return r.details
+  }
+
+  signIn(email: string | undefined, onUrl: (url: string) => void) {
+    const requestId = this.newRequestId()
+    this.loginUrls.set(requestId, onUrl)
+    const done = this.ask({ type: 'login', email }, requestId)
+      .then(() => {})
+      .finally(() => this.loginUrls.delete(requestId))
+    // If these can't be sent, the sign-in's own answer says why.
+    const tell = (req: SidecarRequest) => void this.request(req).catch(() => {})
+    return {
+      done,
+      sendCode: (code: string) => tell({ type: 'loginCode', loginId: requestId, code }),
+      cancel: () => tell({ type: 'cancelLogin', loginId: requestId }),
+    }
+  }
+
+  async logOut() {
+    await this.ask({ type: 'logout' })
   }
 
   async restart() {

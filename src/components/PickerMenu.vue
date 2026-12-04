@@ -12,6 +12,8 @@ export interface PickerOption {
   label: string
   description?: string
   disabled?: boolean
+  /** A risky choice: marked and colored, with the description as its warning. */
+  warning?: boolean
   /** A second step: these are what can be picked, and this one only shows them. */
   children?: PickerOption[]
 }
@@ -31,6 +33,9 @@ const emit = defineEmits<{ pick: [value: string] }>()
 const button = ref<HTMLButtonElement>()
 const at = ref<{ x: number; y: number } | null>(null)
 const current = computed(() => props.options.flatMap((o) => o.children ?? [o]).find((o) => o.value === props.value)?.label ?? props.value)
+
+/** The button warns too while a risky choice is the one picked. */
+const warned = computed(() => props.options.find((o) => o.value === props.value && o.warning))
 
 /** The choice whose children are showing; null = the first step. */
 const openedValue = ref<string | null>(null)
@@ -69,18 +74,19 @@ function pick(option: PickerOption) {
     ref="button"
     type="button"
     class="picker"
-    :class="{ fixed }"
+    :class="{ fixed, warning: warned }"
     :data-picker="label"
     data-tk-part="chat.picker"
     :data-tk-picker="label"
     :aria-label="`${label}: ${current}`"
-    :title="title"
+    :title="warned?.description ?? title"
     aria-haspopup="menu"
     :aria-expanded="!!at"
     @click="toggle"
     @keydown.up.prevent="open"
     @keydown.down.prevent="open"
   >
+    <span v-if="warned" aria-hidden="true">⚠</span>
     <span class="current">{{ current }}</span>
     <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
   </button>
@@ -95,6 +101,7 @@ function pick(option: PickerOption) {
         :key="o.value"
         type="button"
         class="tk-menu-item choice"
+        :class="{ warning: o.warning }"
         :role="o.children ? 'menuitem' : 'menuitemradio'"
         :aria-checked="o.children ? undefined : o.value === value"
         :aria-haspopup="o.children ? 'menu' : undefined"
@@ -107,6 +114,7 @@ function pick(option: PickerOption) {
       >
         <span class="check" aria-hidden="true">{{ holdsCurrent(o) ? '✓' : '' }}</span>
         <span class="name">{{ o.label }}</span>
+        <span v-if="o.warning" class="more" aria-hidden="true">⚠</span>
         <span v-if="o.children" class="more" aria-hidden="true">›</span>
       </button>
     </div>
@@ -119,6 +127,7 @@ function pick(option: PickerOption) {
    line of its own is cut short; the mode and effort stay readable. */
 .picker.fixed { flex: none; }
 .picker:hover, .picker[aria-expanded='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
+.picker.warning, .picker.warning:hover, .picker.warning[aria-expanded='true'], .choice.warning, .choice.warning .more { color: var(--tk-danger); }
 .current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chevron { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .list { display: flex; flex-direction: column; }

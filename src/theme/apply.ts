@@ -88,7 +88,11 @@ export function themeVars(
   // The solid colors, before any are replaced by see-through ones.
   const solid = SEE_THROUGH_TOKENS.map((name) => [name, vars[name] ?? base(name)] as const)
   const colors = (through: number) => Object.fromEntries(solid.map(([name, color]) => [name, mix(color, through)]))
-  if (see.panels > 0) Object.assign(vars, colors(see.panels))
+  if (see.panels > 0) {
+    // The logo's tile stays opaque (mark.ts).
+    vars['--tk-solid-bg'] = solid[0][1]
+    Object.assign(vars, colors(see.panels))
+  }
   const panels = Object.fromEntries(
     Object.entries(see.panel)
       .filter(([, through]) => through !== see.panels)

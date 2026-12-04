@@ -74,7 +74,7 @@ to Claude. `prompt` returns the message to send to Claude (needs "agent" in perm
 Give exactly one. Panels are commands automatically, and Claude Code's skills are listed by
 themselves.
 
-`api.usage.get()` gives the Claude plan's limits ("usage" permission, `"minTinkr": "0.5.0"`),
+`api.usage.get()` gives the plan limits of the agent on screen ("usage" permission, `"minTinkr": "0.5.0"`; Claude's only before 1.1.0),
 and `api.slashCommands.run('usage')` the same as Markdown. See "Plan usage limits" in the
 guide.
 
@@ -85,9 +85,12 @@ drags your element, reporting the movement they attempt (`onPush`). Check
 pointer" in the guide.
 
 `api.agent.registerTool({ name, description, input, run })` ("agent:tools" permission,
-`"minTinkr": "0.7.0"`) offers Claude a tool in your plugin. `run` returns
+`"minTinkr": "0.7.0"`) offers the chat's agent a tool in your plugin. `run` returns
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
+
+`api.browser` ("browser" permission, `"minTinkr": "1.1.0"`) opens web pages in the
+Browser panel and navigates it; it can't read them. See "The Browser panel" in the guide.
 
 ## Background tasks
 Declared in `plugin.json` as `backgroundTasks`, run with `api.agent.background`

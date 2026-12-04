@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Claude's multiple-choice questions. Each takes one of its options (or several), or an
-// answer the user types. Once answered it shrinks to the questions and what was said.
-import { computed, ref } from 'vue'
-import { noChoice, pick, toAnswers, typeOther, type Choice } from '../chat/questions'
+// answer the user types. Several questions are shown one at a time (a setting) or all
+// together. Once answered it shrinks to the questions and what was said.
+import { computed, nextTick, ref } from 'vue'
+import { prefs } from '../app/preferences'
+import { isAnswered, noChoice, pick, toAnswers, typeOther, type Choice } from '../chat/questions'
 import { useChat, type ChatMessage } from '../stores/chat'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
@@ -29,32 +31,52 @@ const outcome = computed(() => {
 /** The picked option's preview, shown under a question's options. */
 const preview = (i: number) => questions.value[i].options.find((o) => o.preview && choices.value[i].picked.includes(o.label))?.preview
 
+// One at a time: which question is on screen. Next waits for an answer, so every
+// question before the last one has been answered by the time Send shows.
+const paged = computed(() => prefs.pagedQuestions.get() && questions.value.length > 1)
+const page = ref(0)
+const shown = computed(() => (paged.value ? [page.value] : questions.value.map((_, i) => i)))
+const onLastPage = computed(() => !paged.value || page.value === questions.value.length - 1)
+const canGoNext = computed(() => isAnswered(questions.value[page.value], choices.value[page.value]))
+const card = ref<HTMLElement>()
+
+async function turnPage(by: 1 | -1) {
+  page.value += by
+  // The control that had the keyboard may be gone with the old page.
+  await nextTick()
+  card.value?.querySelector<HTMLInputElement>('fieldset input')?.focus({ preventScroll: true })
+}
+
 function send() {
   if (answers.value) chat.respondToPermission(props.request.requestId, 'allow', answers.value)
 }
 function onEnter(e: KeyboardEvent) {
-  if (!e.isComposing) send()
+  if (e.isComposing) return
+  if (onLastPage.value) send()
+  else if (canGoNext.value) turnPage(1)
 }
 </script>
 
 <template>
-  <div class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
+  <div ref="card" class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
     <div class="head">
       <span>Claude asks <strong>{{ title }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
+      <span v-else-if="paged" class="progress" data-testid="question-page" aria-live="polite">{{ page + 1 }} of {{ questions.length }}</span>
     </div>
 
     <template v-if="request.state === 'pending'">
-      <fieldset v-for="(q, i) in questions" :key="i">
-        <legend><span v-if="q.header" class="chip">{{ q.header }}</span> {{ q.question }}</legend>
-        <p v-if="q.multiSelect" class="note">Pick as many as apply.</p>
-        <label v-for="o in q.options" :key="o.label" class="option">
+      <!-- Keyed by question, so one page's inputs are never reused for the next. -->
+      <fieldset v-for="i in shown" :key="i">
+        <legend><span v-if="questions[i].header" class="chip">{{ questions[i].header }}</span> {{ questions[i].question }}</legend>
+        <p v-if="questions[i].multiSelect" class="note">Pick as many as apply.</p>
+        <label v-for="o in questions[i].options" :key="o.label" class="option">
           <input
-            :type="q.multiSelect ? 'checkbox' : 'radio'"
+            :type="questions[i].multiSelect ? 'checkbox' : 'radio'"
             :name="`${request.requestId}-${i}`"
             :value="o.label"
             :checked="choices[i].picked.includes(o.label)"
-            @change="choices[i] = pick(q, choices[i], o.label)"
+            @change="choices[i] = pick(questions[i], choices[i], o.label)"
           />
           <span><span class="label">{{ o.label }}</span><span v-if="o.description" class="note">{{ o.description }}</span></span>
         </label>
@@ -64,14 +86,16 @@ function onEnter(e: KeyboardEvent) {
           :class="{ used: choices[i].useOther }"
           :value="choices[i].other"
           placeholder="Or type your own answer"
-          :aria-label="`Your own answer to: ${q.question}`"
-          @input="choices[i] = typeOther(q, choices[i], ($event.target as HTMLInputElement).value)"
-          @focus="choices[i] = typeOther(q, choices[i], choices[i].other)"
+          :aria-label="`Your own answer to: ${questions[i].question}`"
+          @input="choices[i] = typeOther(questions[i], choices[i], ($event.target as HTMLInputElement).value)"
+          @focus="choices[i] = typeOther(questions[i], choices[i], choices[i].other)"
           @keydown.enter.prevent="onEnter"
         />
       </fieldset>
       <div class="actions">
-        <button class="tk-button primary" data-testid="send-answers" :disabled="!answers" @click="send">Send answers</button>
+        <button v-if="paged" class="tk-button" data-testid="previous-question" :disabled="page === 0" @click="turnPage(-1)">Back</button>
+        <button v-if="onLastPage" key="send" class="tk-button primary" data-testid="send-answers" :disabled="!answers" @click="send">Send answers</button>
+        <button v-else key="next" class="tk-button primary" data-testid="next-question" :disabled="!canGoNext" @click="turnPage(1)">Next</button>
         <button class="tk-button" title="Claude is told you didn't answer" @click="chat.respondToPermission(request.requestId, 'deny')">Skip</button>
       </div>
     </template>
@@ -90,7 +114,8 @@ function onEnter(e: KeyboardEvent) {
 .card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: 13px; color: var(--tk-text-muted); gap: 4px; }
 .head { display: flex; gap: 8px; }
 .head span:first-child { flex: 1; }
-.outcome { font-size: 12px; }
+.outcome, .progress { font-size: 12px; }
+.progress { color: var(--tk-text-muted); }
 .card.denied .outcome { color: var(--tk-danger); }
 .card.allowed .outcome { color: var(--tk-ok); }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

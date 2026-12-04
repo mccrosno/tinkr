@@ -1,3 +1,5 @@
+import { useChat } from '../src/stores/chat'
+import type { AgentProvider } from '../src/agent/types'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { PluginManifest, PluginModule, TinkrApi } from '../src/plugins/api'
@@ -389,6 +391,29 @@ describe('plan usage and running slash commands', () => {
     expect(() => apiFor([]).usage.get()).toThrow(/needs "usage"/)
     // With it, the request gets as far as the agent (none is connected here).
     await expect(apiFor(['usage']).usage.get()).rejects.toThrow(/not connected/)
+  })
+
+  test('usage is the agent of the chat on screen, or the one asked for', async () => {
+    const asked: string[] = []
+    await useChat().connect({
+      onEvent: () => () => {},
+      connect: async () => {},
+      getUsage: async () => (asked.push('claude'), { plan: 'max', limitsAvailable: true, windows: [] }),
+      getAgentUsage: async (id: string) => {
+        asked.push(id)
+        return id === 'codex' ? { plan: 'ChatGPT Plus', limits: [{ label: '5 hours', used: 8, resetsAt: null, windowMinutes: 300 }], notes: [] } : { limits: [], notes: ['No plan limit here.'] }
+      },
+      listAgentModels: async () => [],
+    } as unknown as AgentProvider)
+    const usage = apiFor(['usage']).usage
+    expect(await usage.get()).toMatchObject({ agent: 'claude', plan: 'max' })
+    useChat().setAgent('codex')
+    expect(await usage.get()).toMatchObject({ agent: 'codex', plan: 'ChatGPT Plus', limitsAvailable: true, windows: [{ used: 8, windowMinutes: 300 }] })
+    expect(await usage.get({ agent: 'opencode' })).toMatchObject({ agent: 'opencode', limitsAvailable: false, unavailable: 'No plan limit here.', windows: [] })
+    expect(await usage.get({ agent: 'claude' })).toMatchObject({ agent: 'claude' })
+    await usage.get() // kept for a while
+    expect(asked).toEqual(['claude', 'codex', 'opencode'])
+    await expect(usage.get({ agent: 'nobody' as 'codex' })).rejects.toThrow(/no agent/)
   })
 
   test("a plugin runs its own commands and Tinkr's reports, and nothing else", async () => {

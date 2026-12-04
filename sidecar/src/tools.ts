@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
 import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -85,6 +86,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
     case SCREENSHOT_TOOL:
     case RECORD_TOOL:
       return str('panel') ? `${str('panel')} panel` : "Tinkr's window"
+    case BROWSER_OPEN_TOOL:
+      return clip(str('url'))
     case SHOW_TOOL:
       return clip(str('image_path') || str('html_path') || str('title') || 'a page')
     case CALL_PLUGIN_TOOL:
@@ -162,6 +165,8 @@ export function toQuestions(input: unknown): Question[] {
 export type PolicyDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; message: string }
+  /** Ask about one of the browser tools. */
+  | { kind: 'ask'; browser: true; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** Ask about a call to a plugin's tool. */
   | { kind: 'ask'; pluginCall: true; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /**
@@ -218,6 +223,20 @@ export async function outsideEdit(path: string, pluginsDir?: string, home = home
 }
 
 /**
+ * Whether "files in any folder" may cover these: each can be followed, and none is a
+ * sensitive file, in Tinkr's folders included. The same for every agent.
+ */
+export async function coveredAnywhere(files: string[], pluginsDir?: string): Promise<boolean> {
+  if (!files.length) return false
+  for (const file of files) {
+    const edit = await outsideEdit(file, pluginsDir)
+    // The name asked for and where it leads both count: either could be the sensitive one.
+    if (!edit || isSensitivePath(file, pluginsDir) || isSensitivePath(edit.path, pluginsDir)) return false
+  }
+  return true
+}
+
+/**
  * Tinkr's rules, on top of Claude Code's permission mode. They're applied twice: before
  * every edit (the `PreToolUse` hook, so no mode or allow rule can get around a "deny"),
  * and when Claude Code asks for permission (`canUseTool`). What gets asked about is
@@ -238,6 +257,8 @@ export async function outsideEdit(path: string, pluginsDir?: string, home = home
  */
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
   if (PLUGIN_TOOLS.has(toolName)) return { kind: 'allow' }
+  // Even while planning, since none of them changes the user's files; always asked.
+  if (BROWSER_TOOLS.has(toolName)) return { kind: 'ask', browser: true }
   if (toolName === CALL_PLUGIN_TOOL) {
     // A plugin can't prove its tool changes nothing, so none run while planning.
     return planning
@@ -348,7 +369,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         verb: 'take a picture of the Tinkr window',
         once: false,
         askInAuto: true,
-        note: 'The picture goes to Claude and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so keep other windows off Tinkr while it is taken.',
+        note: 'The picture goes to the agent and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr while it is taken.',
         allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
       },
     }
@@ -360,7 +381,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         verb: 'record the Tinkr window',
         once: false,
         askInAuto: true,
-        note: 'The recording is shown in the chat, and Claude sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so keep other windows off Tinkr until it is done.',
+        note: 'The recording is shown in the chat, and the agent sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done.',
         allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },
     }
@@ -383,7 +404,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     return ask(`change a setting of the plugin ${i.plugin}`, commands ? 'This plugin can run commands, and may use its settings in them.' : undefined)
   }
   const guarded = typeof i.key === 'string' && GUARDED_SETTINGS.includes(i.key)
-  return ask('change a Tinkr setting', guarded ? 'This setting controls what Claude or plugins may do.' : undefined)
+  return ask('change a Tinkr setting', guarded ? 'This setting controls what the agent or plugins may do.' : undefined)
 }
 
 /** Where `path` really leads once links are followed; the end of it needn't exist yet. */

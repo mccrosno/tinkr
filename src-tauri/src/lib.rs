@@ -1,9 +1,11 @@
+mod browser;
 mod config;
 mod plugins;
 mod pointer;
 mod programs;
 mod pty;
 mod sidecar;
+mod window_icon;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_window_state::StateFlags;
@@ -112,8 +114,25 @@ pub fn run() {
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
-            pty::pty_kill
+            pty::pty_kill,
+            browser::browser_supported,
+            browser::browser_open,
+            browser::browser_place,
+            browser::browser_navigate,
+            browser::browser_action,
+            browser::browser_keys,
+            browser::browser_close,
+            browser::browser_text,
+            browser::browser_snapshot,
+            browser::browser_console_capture,
+            window_icon::set_window_icon
         ])
+        // The browser panel's view is told when the window moves.
+        .on_window_event(|_window, event| {
+            if let tauri::WindowEvent::Moved(_) = event {
+                browser::window_moved();
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         // `run` takes a callback for app lifecycle events. On exit, kill the sidecar

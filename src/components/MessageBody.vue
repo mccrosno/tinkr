@@ -1,35 +1,29 @@
 <script setup lang="ts">
-// Renders an assistant reply as Markdown. Raw HTML in the reply is escaped (html: false),
-// so model output can't inject markup. Web links open in the system browser and links to
-// the folder's files open in the editor; every code block has a button that copies it.
+// Renders an assistant reply as Markdown. Raw HTML in the reply is escaped (html: false, see
+// chat/markdown.ts), so model output can't inject markup. A fenced block with a registered
+// name is drawn (ReplyBlock.vue) instead of shown as code. Web links open in the Browser
+// panel or the system browser (Ctrl or middle click) and links to the folder's files open in
+// the editor; every code block has a button that copies it, and a table's headings sort it.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import MarkdownIt from 'markdown-it'
-import { openUrl } from '@tauri-apps/plugin-opener'
-import { UI_ICONS } from '../builtins/icons'
+import { blockFor } from '../chat/blocks/registry'
+import { splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
-import { linkRemoteImages } from '../chat/images'
-import { linkFullAddressesOnly, replyLink } from '../chat/links'
+import { highlightRevision } from '../chat/highlight'
+import { replyLink } from '../chat/links'
+import { replyMarkdown } from '../chat/markdown'
+import { sortByHeading } from '../chat/tables'
 import { openInEditor, openOutsideFile } from '../app/openFile'
+import { openWebLink } from '../app/openLink'
 import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
-
-const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
-// Nothing in a reply is fetched just by showing it.
-linkRemoteImages(md)
-linkFullAddressesOnly(md)
-
-// The button is part of the rendered HTML (a component can't go inside `v-html`); it
-// holds both icons, and CSS shows one.
-const icon = (name: 'copy' | 'check') => `<svg class="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${UI_ICONS[name]}"/></svg>`
-const BUTTON = `<button type="button" class="code-copy" aria-label="Copy code" title="Copy code">${icon('copy')}${icon('check')}</button>`
-// Both kinds of code block: fenced (```) and indented.
-for (const kind of ['fence', 'code_block'] as const) {
-  const render = md.renderer.rules[kind]!
-  md.renderer.rules[kind] = (...args) => `<div class="code-block">${BUTTON}${render(...args)}</div>`
-}
+import ReplyBlock from './ReplyBlock.vue'
 
 const props = defineProps<{ text: string; streaming?: boolean }>()
-const html = computed(() => md.render(props.text))
+const parts = computed(() => {
+  // Draw again when a language for code colors has loaded.
+  void highlightRevision.value
+  return splitReply(replyMarkdown, props.text, (name) => !!blockFor(name))
+})
 
 const root = ref<HTMLElement>()
 /** Which code block was just copied, counting from the top. */
@@ -45,7 +39,7 @@ function mark() {
   })
 }
 // While a reply streams in, its HTML is replaced again and again: mark the new buttons.
-watch(html, mark, { flush: 'post' })
+watch(parts, mark, { flush: 'post' })
 
 async function copyBlock(button: HTMLButtonElement) {
   const index = buttons().indexOf(button)
@@ -62,10 +56,10 @@ async function copyBlock(button: HTMLButtonElement) {
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
-async function followLink(href: string) {
+async function followLink(href: string, outside = false) {
   const link = replyLink(href, useWorkspace().root)
   const say = (text: string) => useNotifications().show({ level: 'warn', text })
-  if (link.kind === 'web') return openUrl(link.url).catch(() => say(`Couldn't open ${link.url}`))
+  if (link.kind === 'web') return openWebLink(link.url, { outside }).catch(() => say(`Couldn't open ${link.url}`))
   if (link.kind === 'outside') return openOutsideFile(link.path, link.line)
   if (link.kind === 'file') return openInEditor(link.path, link.line)
 }
@@ -85,7 +79,18 @@ function onPointerUp(e: PointerEvent) {
   if (button) void copyBlock(button)
 }
 
+const headingAt = (e: Event) => (e.target as Element).closest<HTMLTableCellElement>('.md-part th, .tkb-media-text th')
+function onKeydown(e: KeyboardEvent) {
+  const heading = (e.key === 'Enter' || e.key === ' ') && headingAt(e)
+  if (!heading) return
+  e.preventDefault()
+  sortByHeading(heading)
+}
+
 function onClick(e: MouseEvent) {
+  const heading = headingAt(e)
+  // A link in a heading is followed, not sorted by.
+  if (heading && !linkAt(e)) sortByHeading(heading)
   const button = buttonAt(e)
   // `detail` 0: pressed with the keyboard, so no pointer events came before it.
   if (button && e.detail === 0) void copyBlock(button)
@@ -93,23 +98,32 @@ function onClick(e: MouseEvent) {
   if (!a) return
   e.preventDefault()
   // The address as written: `a.href` puts the app's own address before a relative path.
-  void followLink(a.getAttribute('href') ?? '')
+  void followLink(a.getAttribute('href') ?? '', e.ctrlKey || e.metaKey)
 }
 const linkAt = (e: Event) => (e.target as Element).closest('a')
 // A middle click would otherwise open the address in a window of its own.
 function onAuxClick(e: MouseEvent) {
-  if (linkAt(e)) e.preventDefault()
+  const a = linkAt(e)
+  if (!a) return
+  e.preventDefault()
+  // Middle click: the system browser.
+  if (e.button === 1) void followLink(a.getAttribute('href') ?? '', true)
 }
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
-  <div ref="root" class="md" :class="{ streaming }" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" v-html="html" />
+  <div ref="root" class="md" :class="{ streaming }" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown">
+    <template v-for="(part, i) in parts" :key="i">
+      <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
+      <div v-if="part.kind === 'html'" class="md-part" v-html="part.html" />
+      <ReplyBlock v-else :name="part.name" :title="part.title" :source="part.source" :closed="part.closed" :streaming="streaming" />
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.md :deep(> :first-child) { margin-top: 0; }
-.md :deep(> :last-child) { margin-bottom: 0; }
+.md > .md-part:first-child :deep(> :first-child), .md > .reply-block:first-child { margin-top: 0; }
+.md > .md-part:last-child :deep(> :last-child), .md > .reply-block:last-child { margin-bottom: 0; }
 .md :deep(p), .md :deep(ul), .md :deep(ol), .md :deep(.code-block) { margin: 0.6em 0; }
 .md :deep(pre) { margin: 0; background: var(--tk-code-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 10px 12px; overflow-x: auto; }
 .md :deep(.code-block) { position: relative; }
@@ -125,13 +139,21 @@ function onAuxClick(e: MouseEvent) {
 .md :deep(:not(pre) > code) { background: var(--tk-code-bg); border-radius: 4px; padding: 1px 5px; }
 .md :deep(a) { color: var(--tk-accent); }
 .md :deep(blockquote) { margin: 0.6em 0; padding-left: 12px; border-left: 3px solid var(--tk-border); color: var(--tk-text-muted); }
-/* A table wider than the panel scrolls sideways instead of squeezing its columns. */
-.md :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+/* A table is a card like a reply block. Wider than the panel, it scrolls sideways instead
+   of squeezing its columns. */
+.md :deep(table) { display: block; width: fit-content; max-width: 100%; margin: 0.8em 0; overflow-x: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); border-spacing: 0; background: var(--tk-surface); }
 /* The message breaks words anywhere (overflow-wrap: anywhere), which would let the table
    shrink each cell to one letter wide; cells break only between words. */
-.md :deep(th), .md :deep(td) { border: 1px solid var(--tk-border); padding: 4px 8px; overflow-wrap: normal; word-break: normal; }
-/* The typing cursor: after the last thing written, inside it if that's a code block. */
-.streaming :deep(> :last-child:not(.code-block))::after,
-.streaming :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1s steps(2) infinite; }
+.md :deep(th), .md :deep(td) { border-bottom: 1px solid var(--tk-border); padding: 6px 12px; text-align: left; overflow-wrap: normal; word-break: normal; }
+.md :deep(tbody tr:last-child td) { border-bottom: 0; }
+.md :deep(th) { cursor: pointer; user-select: none; }
+.md :deep(th:hover) { background: var(--tk-surface-2); }
+.md :deep(th[aria-sort='ascending'])::after { content: ' ↑'; color: var(--tk-accent); }
+.md :deep(th[aria-sort='descending'])::after { content: ' ↓'; color: var(--tk-accent); }
+.md :deep(.math-block) { margin: 0.8em 0; overflow-x: auto; overflow-y: hidden; }
+/* The typing cursor: after the last thing written, inside it if that's a code block. A
+   block being written says so itself. */
+.streaming > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
+.streaming > .md-part:last-child :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 </style>

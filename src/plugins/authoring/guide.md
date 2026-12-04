@@ -242,6 +242,37 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
 Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
+## Drawing things inside Claude's replies
+
+A fenced code block in a reply whose language is a **block name** is drawn instead of
+shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`
+and `math`. A plugin adds its own, or replaces one of these by registering the same name,
+with `api.chat.registerBlock` (needs the `ui` permission and `"minTinkr": "1.1.0"`):
+
+```js
+api.chat.registerBlock({
+  name: 'rating',          // ```rating Title
+  claude: 'Scores out of five, one "name | score" per line.', // needs "agent:tools"
+  frame: 'card',           // or 'none'
+  render(el, block) {      // block.source is the text inside the fence
+    el.textContent = block.source
+    // return a cleanup function if you start timers or observers
+  },
+})
+```
+
+- `claude` is how Claude learns the block exists. Keep it to the format in a sentence or
+  two. Leave it out when only changing how a built-in block looks.
+- `block.source` is Claude's writing, which may repeat things it read. Put it in the page
+  with `textContent`, never `innerHTML`, and don't fetch addresses found in it.
+- `block.markdown(el, text)` draws Markdown safely, `block.picture(el, path, alt)` draws a
+  picture from the open folder, and `block.state.get()` / `set(value)` keeps what the user
+  changed.
+- Use tokens for colors (`var(--tk-accent)`, `var(--tk-chart-1)` to `8`), so every theme
+  applies. To only restyle the built-in blocks, style `[data-tk-part~="chat.block"]` (each
+  has `data-tk-kind`) with `api.styles.add`; no `registerBlock` needed.
+- Throwing from `render` shows your message and the source.
+
 ## Drawing over Tinkr and finding things on screen
 
 For anything that moves around the window (a pet, a ball, particles) or needs to know
@@ -358,8 +389,8 @@ if (grab) {
 
 ## Offering Claude tools
 
-`api.agent.registerTool` gives Claude something it can run in your plugin: search your
-notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
+`api.agent.registerTool` gives the chat's agent (Claude, or since 1.1.0 any of the others)
+something it can run in your plugin: search your notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
 `"agent"`) and `"minTinkr": "0.7.0"`, or check first and keep working without it.
 
 ```js
@@ -591,7 +622,10 @@ its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`
 ## Plan usage limits
 
 For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
-`"minTinkr": "0.5.0"`):
+`"minTinkr": "0.5.0"`). From 1.1.0 it answers for the agent of the chat on screen (before,
+always Claude), and `get({ agent: 'claude' })` asks about one in particular. The report says
+whose it is (`agent`), and when there are no limits, why (`unavailable`). Codex windows also
+have `windowMinutes`.
 
 ```js
 const report = await api.usage.get() // or get({ maxAgeMs: 15000 })
@@ -609,12 +643,47 @@ false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`,
 15000), and it rejects until Claude Code is ready, so catch errors and try again later.
 Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 
+## The Browser panel
+
+`api.browser` (`"permissions": ["browser"]`, `"minTinkr": "1.1.0"`) sends Tinkr's built-in
+browser places. It can't read what a page holds.
+
+```js
+// `browser` is missing on an older Tinkr; `supported()` is false on Linux.
+if (api.browser?.supported()) {
+  await api.browser.open('http://localhost:3000') // http and https only
+  api.browser.onDidChange(({ url, title, loading }) => { /* update your button */ })
+}
+```
+
+Also `back()`, `forward()`, `reload()` and `state()`. A web page is drawn above Tinkr, so
+overlays don't show over it.
+
 ## Reacting to what's happening
 
 `api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |
 'tool' | 'waiting', tool? }`) and `onDidChangeActivity`, `onDidFinishTurn(({ outcome }) =>
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
+
+**Which chat** (`"minTinkr": "1.1.0"`, or check `api.app.chat` first). Chats can use
+different agents, and several can run at once, so don't assume Claude:
+
+```js
+const chat = api.app.chat()
+// { id, agent: 'codex', sessionId: null /* until its first turn */, folder, model, effort,
+//   mode, capabilities: { modes, attachments, steering, branching, sideQuestions,
+//     pluginTools, reusableApprovals } }
+api.app.onDidChangeChat((chat) => { /* another chat, or its agent or session changed */ })
+```
+
+`activity()`, `onDidFinishTurn`, `onDidNeedAttention` and `agent.onDidReceive` also give
+`chatId`, `agent` and (for the last three) `sessionId` and `turnId`. Anything you load for a
+chat may arrive after the user has switched: remember which chat you asked for.
+`agent.send` goes to the chat on screen, whichever its agent is. Tools from
+`agent.registerTool` reach every agent (`capabilities.pluginTools`); background tasks
+always run Claude. A `mode` of `'bypass'` means the user turned permission prompts off for
+that chat.
 
 `activity()` is about the chat on screen only. With `"minTinkr": "0.10.0"`,
 `onDidNeedAttention(({ kind, onScreen }) => ...)` says when any chat is waiting for the

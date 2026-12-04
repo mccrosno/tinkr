@@ -7,12 +7,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { TINKR_VERSION } from '../plugins/version'
 import { useAppearance } from '../stores/appearance'
+import { useBrowser } from '../stores/browser'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -20,6 +21,9 @@ import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
 import { useSettingsView, type SettingsPage } from '../stores/settingsView'
+import AgentAccounts from './settings/AgentAccounts.vue'
+import AccountSettings from './settings/AccountSettings.vue'
+import AgentSettings from './settings/AgentSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
@@ -27,6 +31,7 @@ import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
+const browser = useBrowser()
 const chat = useChat()
 const editor = useEditor()
 const layout = useLayout()
@@ -40,7 +45,14 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Browser', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+/** What the "Clear browsing data" button last did. */
+const cleared = ref('')
+async function clearBrowsingData() {
+  cleared.value = 'Clearing…'
+  cleared.value = await browser.clearData().then(() => 'Cleared.', (e) => `Couldn't clear it: ${e}`)
+}
+
 const scroller = ref<HTMLElement>()
 const currentSection = ref<string>(SECTIONS[0])
 const query = ref('')
@@ -71,6 +83,16 @@ function showSections() {
   scroller.value?.scrollTo({ top: 0 })
 }
 
+// Asked for from elsewhere (the account menu item, a "Sign in again" button).
+watch(
+  () => view.section,
+  (wanted) => {
+    if (!wanted) return
+    goTo(wanted)
+    view.section = null
+  },
+  { immediate: true },
+)
 onMounted(showSections)
 watch([query, currentSection], showSections, { flush: 'post' })
 
@@ -184,6 +206,19 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
+        <section data-section="Account">
+        <h2>Account</h2>
+        <AccountSettings />
+        <AgentAccounts />
+
+        </section>
+
+        <section data-section="Agents">
+        <h2>Agents</h2>
+        <AgentSettings />
+
+        </section>
+
         <section data-section="Chat">
         <h2>Chat</h2>
         <div class="group">
@@ -195,7 +230,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="settings.setAppValue(KEY_DEFAULT_MODE, undefined)"
           >
             <select v-bind="bind" data-testid="default-mode" :value="chat.defaultMode" @change="settings.setAppValue(KEY_DEFAULT_MODE, select($event).value as ChatMode)">
-              <option v-for="m in CHAT_MODES" :key="m.value" :value="m.value">{{ m.label }}</option>
+              <option v-for="m in CHAT_MODES.filter((m) => m.value !== 'bypass')" :key="m.value" :value="m.value">{{ m.label }}</option>
             </select>
           </SettingRow>
           <SettingRow
@@ -267,6 +302,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
+            label="Show Claude's questions one at a time"
+            description="When Claude asks several questions, shows them a page each, with Back and Next. Off lists them all on one card."
+            :changed="!prefs.pagedQuestions.isDefault()"
+            @reset="prefs.pagedQuestions.reset()"
+          >
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="paged-questions" :checked="prefs.pagedQuestions.get()" @change="prefs.pagedQuestions.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
             label="Show what Claude is doing, step by step"
             description="Names the file or command in progress, shows the end of Claude's thinking and what sub-agents are up to, and folds runs of tool calls into one line. Off keeps the short 'Thinking…' line and a plain list of tool calls."
             :changed="!prefs.progressDetail.isDefault()"
@@ -321,6 +365,37 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
+        </section>
+
+        <section data-section="Browser">
+        <h2>Browser</h2>
+        <div class="group">
+          <SettingRow
+            v-slot="{ bind }"
+            label="Web links open"
+            description="Links in the chat and terminal. Ctrl or middle click on a chat link always uses the system browser."
+            :changed="!prefs.openLinks.isDefault()"
+            @reset="prefs.openLinks.reset()"
+          >
+            <select v-bind="bind" :value="prefs.openLinks.get()" @change="pick(prefs.openLinks, LINK_TARGETS, $event)">
+              <option v-for="o in LINK_TARGETS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Search engine"
+            description="Where words typed in the address bar go."
+            :changed="!prefs.browserSearch.isDefault()"
+            @reset="prefs.browserSearch.reset()"
+          >
+            <select v-bind="bind" :value="prefs.browserSearch.get()" @change="pick(prefs.browserSearch, SEARCH_ENGINES, $event)">
+              <option v-for="o in SEARCH_ENGINES" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Browsing data" :description="cleared || 'Cookies, cache and sign-ins of the Browser panel.'" :changed="false">
+            <button v-bind="bind" class="tk-button" :disabled="!browser.supported" @click="clearBrowsingData">Clear browsing data</button>
+          </SettingRow>
+        </div>
         </section>
 
         <section data-section="Sound">

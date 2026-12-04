@@ -8,7 +8,9 @@
 
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { useAppearance } from '../stores/appearance'
-import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
+import { AGENT_IDS } from '@shared/agents'
+import type { AgentId } from '../agent/types'
+import { CHAT_MODES, KEY_DEFAULT_AGENT, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -16,7 +18,7 @@ import { useSettings } from '../stores/settings'
 import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
+import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
 
 export type Accepts =
   | { kind: 'boolean' }
@@ -197,6 +199,15 @@ function fixedSettings(): CatalogSetting[] {
       reset: () => forget(KEY_DEFAULT_MODE),
     },
     {
+      key: KEY_DEFAULT_AGENT,
+      label: 'The agent new chats start with',
+      accepts: { kind: 'choice', options: [...AGENT_IDS] },
+      value: () => chat.defaultAgent,
+      changed: () => chat.defaultAgent !== 'claude',
+      set: (v) => chat.setDefaultAgent(v as AgentId),
+      reset: () => chat.setDefaultAgent('claude'),
+    },
+    {
       key: 'chat.model',
       label: 'The model new chats start with',
       accepts: { kind: 'choice', options: [...new Set(['default', ...chat.models.map((m) => m.value)])] },
@@ -214,9 +225,12 @@ function fixedSettings(): CatalogSetting[] {
       set: (v) => chat.setDefaultEffort(v as never),
       reset: () => chat.setDefaultEffort(null),
     },
+    choice(prefs.openLinks, 'Where web links in the chat and terminal open', LINK_TARGETS),
+    choice(prefs.browserSearch, "The Browser panel's search engine", SEARCH_ENGINES),
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
     number(prefs.chatFontSize, 'Chat text size'),
     flag(prefs.showCost, 'Show cost estimates'),
+    flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),

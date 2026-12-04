@@ -6,8 +6,10 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
+import { registerBlock } from '../chat/blocks/registry'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
+import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -27,7 +29,9 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
-import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import { isAgentId } from '@shared/agents'
+import { agentReport } from './agentUsage'
+import type { AgentReply, BrowserState, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -75,6 +79,12 @@ function safeJson(v: unknown) {
 /** Is `path` the folder `root` or inside it? Either slash, any case on Windows (like `samePath`). */
 function isInside(path: string, root: string) {
   return samePath(path, root) || relativeTo(root, path) !== path
+}
+
+/** The part of the Browser panel's state plugins see. */
+function browserState(): BrowserState {
+  const { url, title, loading } = useBrowser()
+  return { url, title, loading }
 }
 
 export function createApi(
@@ -166,8 +176,15 @@ export function createApi(
   const usage: UsageApi = {
     async get(options = {}) {
       const maxAge = Number.isFinite(options.maxAgeMs) ? Math.max(options.maxAgeMs!, 15_000) : 60_000
+      const chat = useChat()
+      const agent = options.agent ?? chat.agentId
+      if (!isAgentId(agent)) throw new Error(`api.usage.get: there's no agent "${String(agent)}"`)
       // A copy: the report is shared with other callers.
-      return structuredClone(await useChat().usage(maxAge))
+      if (agent === 'claude') {
+        const report = structuredClone(await chat.usage(maxAge))
+        return { ...report, agent, ...(report.limitsAvailable ? {} : { unavailable: 'Signed in with an API key or a cloud provider: there are no plan limits.' }) }
+      }
+      return agentReport(agent, await chat.agentUsage(agent, maxAge))
     },
   }
 
@@ -339,6 +356,25 @@ export function createApi(
       register: (def) => register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
     },
 
+    browser: {
+      // Not behind the permission check: it's how a plugin finds out what it can do.
+      supported: () => !!useBrowser().supported,
+      ...needs('browser', 'browser', {
+        async open(url: string) {
+          if (disposed) return
+          if (!useBrowser().supported) throw new Error("the browser isn't available on this system")
+          await useBrowser().show(url)
+        },
+        back: () => useBrowser().action('back'),
+        forward: () => useBrowser().action('forward'),
+        reload: () => useBrowser().action('reload'),
+        state: () => browserState(),
+        onDidChange(listener: (state: BrowserState) => void) {
+          return listen(() => watch(() => JSON.stringify(browserState()), guard('a browser.onDidChange listener', () => listener(browserState()))))
+        },
+      }),
+    },
+
     layout: {
       show: (id) => useLayout().show(id),
       hide: (id) => useLayout().hide(id),
@@ -370,6 +406,16 @@ export function createApi(
     },
 
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),
+
+    chat: needs('ui', 'chat', {
+      registerBlock(def: ReplyBlockDefinition) {
+        // Telling Claude something is a power over it, like offering it a tool.
+        if (def.claude && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerBlock with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
+      },
+    }),
 
     app: createAppApi(scope),
 
@@ -409,12 +455,14 @@ export function createApi(
           useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
         },
         busy: () => useChat().busy,
-        onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
+        onDidReceive(listener: (e: AgentReply) => void) {
           const tell = guard('an agent.onDidReceive listener', listener)
           return listen(() =>
             useChat().onAgentEvent((e: AgentEvent) => {
-              if (e.type === 'text') tell({ type: 'text', text: e.text })
-              else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
+              if (e.type !== 'text' && e.type !== 'turnFinished') return
+              const from = { ...useChat().turnChat(e.turnId), turnId: e.turnId }
+              if (e.type === 'text') tell({ ...from, type: 'text', text: e.text })
+              else tell({ ...from, type: 'done', outcome: e.outcome })
             }),
           )
         },

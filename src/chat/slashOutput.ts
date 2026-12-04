@@ -1,7 +1,7 @@
 // The text built-in slash commands show in the chat (Markdown). Pure, tested in
 // test/slash.test.ts.
 
-import type { ModelOption, UsageReport } from '../agent/types'
+import type { AgentUsage, ModelOption, UsageReport } from '../agent/types'
 import { modelLabel } from './models'
 import type { SlashEntry } from './slash'
 
@@ -43,6 +43,18 @@ export function formatUsage(report: UsageReport, chatCostUsd: number | null, now
   return lines.join('\n')
 }
 
+/** `/usage` in another agent's chat. */
+export function formatAgentUsage(label: string, usage: AgentUsage, now = Date.now()): string {
+  const lines = [usage.plan ? `**Plan:** ${usage.plan}` : `**${label} usage**`, '']
+  for (const l of usage.limits) {
+    const used = l.used === null ? 'unknown' : `${Math.round(l.used)}% used`
+    const reset = formatReset(l.resetsAt, now)
+    lines.push(`- **${l.label}:** ${used}${reset ? `, resets ${reset}` : ''}`)
+  }
+  if (usage.notes.length) lines.push('', ...usage.notes)
+  return lines.join('\n')
+}
+
 /** The model list for `/model` with no argument; the picked one is marked. */
 export function formatModels(models: ModelOption[], current: string): string {
   if (!models.length) return "The model list isn't loaded yet. Check that Claude Code is signed in."
@@ -59,6 +71,7 @@ const SOURCE_NOTE: Record<SlashEntry['source'], string> = {
   plugin: ' (plugin)',
   panel: '',
   claude: ' (Claude Code)',
+  agent: ' (agent)',
 }
 
 /** Every command, grouped, for `/help`. */
@@ -67,11 +80,12 @@ export function formatHelp(entries: SlashEntry[]): string {
   const group = (title: string, list: SlashEntry[]) =>
     list.length ? [`**${title}**`, '', ...list.slice().sort((a, b) => a.name.localeCompare(b.name)).map(line), ''] : []
   return [
-    'Type `/` in the message box to pick a command. Commands from Tinkr and plugins run here and are never sent to Claude; Claude Code commands and skills are sent to it as typed.',
+    'Type `/` in the message box to pick a command. Commands from Tinkr and plugins run here and are never sent to Claude; commands marked as the agent\'s are sent to it as typed.',
     '',
     ...group('Tinkr and plugins', entries.filter((e) => e.source === 'tinkr' || e.source === 'plugin')),
     ...group('Open a panel', entries.filter((e) => e.source === 'panel')),
     ...group('Claude Code commands and skills', entries.filter((e) => e.source === 'claude')),
+    ...group("The agent's own commands", entries.filter((e) => e.source === 'agent')),
   ]
     .join('\n')
     .trim()

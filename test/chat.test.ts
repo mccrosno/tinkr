@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { AgentEvent, AgentProvider, BranchKind, ChatBranch, ChatSummary, HistoryItem, ModelOption, PermissionDecision, SendOptions, SlashCommandInfo, UsageReport } from '../src/agent/types'
@@ -48,6 +49,10 @@ class FakeProvider implements AgentProvider {
   loggedOut: string[] = []
   async getAgentAccount(agent: string) {
     return this.loggedOut.includes(agent) ? { loggedIn: false } : { loggedIn: true, plan: 'ChatGPT Plus' }
+  }
+  revoked: unknown[] = []
+  async revokeGrant(sessionId: string, grantId?: string) {
+    this.revoked.push([sessionId, grantId])
   }
   async getAgentUsage() {
     return { limits: [{ label: 'Week', used: 40, resetsAt: null }], notes: [] }
@@ -869,9 +874,9 @@ describe('history', () => {
     fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p2', toolName: 'ExitPlanMode', summary: '', plan: 'secret plan' })
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
     expect(heard).toEqual([
-      { kind: 'permission', onScreen: true },
-      { kind: 'plan', onScreen: false },
-      { outcome: 'success', onScreen: false },
+      expect.objectContaining({ kind: 'permission', onScreen: true, turnId: 'turn1', sessionId: 's1', agent: 'claude' }),
+      expect.objectContaining({ kind: 'plan', onScreen: false, turnId: 'turn1', sessionId: 's1' }),
+      expect.objectContaining({ outcome: 'success', onScreen: false, turnId: 'turn1', sessionId: 's1' }),
     ])
   })
 
@@ -1400,6 +1405,89 @@ describe('fork and rewind', () => {
   })
 })
 
+describe('which chat is which, for plugins', () => {
+  const plugin = () => createApi({ name: 'p', manifest: { name: 'p', permissions: ['agent'] }, dir: null, builtIn: false }).api
+
+  test('a new chat has an id before it has a session, and keeps it when reopened', async () => {
+    const api = plugin()
+    chat.setAgent('codex')
+    const before = api.app.chat()
+    expect(before).toMatchObject({ agent: 'codex', sessionId: null, mode: 'default' })
+    expect(before.capabilities).toMatchObject({ steering: false, pluginTools: true, reusableApprovals: true, modes: ['default'] })
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
+    expect(api.app.chat()).toMatchObject({ id: before.id, sessionId: 'x1' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 'x1', outcome: 'success', durationMs: 1 })
+    chat.newChat()
+    expect(api.app.chat().id).not.toBe(before.id)
+    fake.transcripts.set('x1', [])
+    fake.agentOfChat.set('x1', 'codex')
+    await chat.openChat('x1')
+    expect(api.app.chat().id).toBe(before.id)
+  })
+
+  test('switching chats is told, and replies say which chat they are from', async () => {
+    const api = plugin()
+    const chats: string[] = []
+    const replies: unknown[] = []
+    api.app.onDidChangeChat((c) => void chats.push(c.agent))
+    api.agent.onDidReceive((e) => void replies.push(e))
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    await nextTick()
+    const first = api.app.chat().id
+    chat.newChat()
+    chat.setAgent('codex')
+    await nextTick()
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'behind' })
+    expect(chats.at(-1)).toBe('codex')
+    expect(replies).toEqual([{ type: 'text', text: 'behind', turnId: 'turn1', chatId: first, agent: 'claude', sessionId: 's1' }])
+  })
+
+  test('what a chat was allowed is shown for that chat only, and can be taken back', async () => {
+    chat.setAgent('codex')
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
+    fake.emit({ type: 'grants', sessionId: 'x1', grants: [{ id: 'g1', label: 'Run bun test in /p' }] })
+    expect(chat.grants).toHaveLength(1)
+    await chat.revokeGrant('g1')
+    expect(fake.revoked).toEqual([['x1', 'g1']])
+    chat.newChat()
+    expect(chat.grants).toEqual([])
+  })
+})
+
+describe('bypass permissions', () => {
+  test('is only there once the user turns it on, for any agent, and is never saved', async () => {
+    await chat.setMode('bypass')
+    expect(chat.mode).not.toBe('bypass')
+
+    prefs.allowBypass.set(true)
+    chat.setAgent('codex')
+    await chat.setMode('bypass')
+    expect(chat.mode).toBe('bypass')
+    expect(chat.currentChat().capabilities.modes).toEqual(['default', 'bypass'])
+    await chat.send('go')
+    expect(fake.sent[0]).toMatchObject({ agent: 'codex', mode: 'bypass' })
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt', mode: 'bypass' })
+    expect(chat.mode).toBe('bypass')
+    expect(JSON.stringify(useSettings().data)).not.toContain('"x1":"bypass"')
+
+    // Turning the setting off ends it at once.
+    prefs.allowBypass.set(false)
+    expect(chat.mode).toBe('default')
+  })
+
+  test('a new chat doesn’t start in it, and it can be left', async () => {
+    prefs.allowBypass.set(true)
+    useSettings().setAppValue(KEY_DEFAULT_MODE, 'bypass')
+    expect(chat.defaultMode).toBe('auto')
+    await chat.setMode('bypass')
+    await chat.setMode('default')
+    expect(chat.mode).toBe('default')
+  })
+})
+
 describe('choosing an agent', () => {
   const finish = (turnId: string, sessionId: string) => {
     fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'gpt' })
@@ -1411,7 +1499,7 @@ describe('choosing an agent', () => {
     await chat.setMode('auto')
     expect(chat.mode).toBe('default')
     await chat.send('go')
-    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined })
+    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined, blocks: [], pluginsDir: undefined, mode: 'default' })
     finish('turn1', 'x1')
     chat.setAgent('claude') // too late
     chat.setDefaultAgent('grok')

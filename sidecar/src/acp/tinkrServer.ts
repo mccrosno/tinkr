@@ -1,9 +1,12 @@
 // Tinkr's tools for ACP agents: a very small MCP server on this machine only, started for
-// one turn. Claude gets the same tools in-process (pluginTools.ts); ACP agents can only
-// be handed a server's address. `tinkr_help`, which changes nothing, and the browser
-// tools, which ask the user themselves (browserTools.ts) whatever the agent asked.
+// one turn. Claude gets the same tools in-process (pluginTools.ts); ACP agents can only be
+// handed a server's address. The definitions are the same ones, and so is the check made
+// before a call runs (tinkrGate.ts): Tinkr asks the user itself, whatever the agent asked.
 
-import { BROWSER_TOOL_LIST, BROWSER_TOOL_NAMES, browserFailure, type BrowserToolName } from '../browserTools'
+import { z } from 'zod'
+import { browserFailure } from '../browserTools'
+import type { pluginTools } from '../pluginTools'
+import type { Gated } from '../tinkrGate'
 
 export interface TinkrServer {
   /** The entry for ACP's `mcpServers`. */
@@ -11,24 +14,22 @@ export interface TinkrServer {
   stop(): void
 }
 
-/** Make a browser call. `signal` ends when the agent gives up on it. */
-export type BrowserCall = (name: BrowserToolName, input: Record<string, unknown>, signal: AbortSignal) => Promise<object>
+export type TinkrTool = ReturnType<typeof pluginTools>[number]
 
-const HELP_TOOL = {
-  name: 'tinkr_help',
-  description:
-    'How to use Tinkr, the app you are running in: the agent status dot and restarting, signing in, chats, review, ' +
-    'panels, files, settings and plugins. Call it whenever the user asks how to do something in Tinkr or what ' +
-    'something on screen is, instead of guessing. Without `topic` it lists the topics.',
-  inputSchema: { type: 'object', properties: { topic: { type: 'string' } } },
-}
+/** The check before a call; `signal` ends when the agent gives up on it. */
+export type Check = (name: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<Gated>
 
-export function startTinkrServer(help: (topic?: string) => Promise<{ text: string; isError: boolean }>, browser?: BrowserCall): TinkrServer {
+export function startTinkrServer(tools: TinkrTool[], check: Check = async (_name, input) => ({ input })): TinkrServer {
   // Only the agent this was started for knows it, so nothing else on the machine can call.
   const token = `Bearer ${crypto.randomUUID()}`
-  /** Browser calls being answered, by their request id. */
+  /** Calls being answered, by their request id. */
   const running = new Map<unknown, AbortController>()
-  const tools = [HELP_TOOL, ...(browser ? BROWSER_TOOL_LIST : [])]
+  const list = tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: z.toJSONSchema(z.object(t.inputSchema), { io: 'input' }),
+    ...(t.annotations ? { annotations: t.annotations } : {}),
+  }))
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0, // any free one
@@ -51,29 +52,27 @@ export function startTinkrServer(help: (topic?: string) => Promise<{ text: strin
       if (m.method === 'initialize')
         return reply({ result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'tinkr', version: '1' } } })
       if (m.method === 'ping') return reply({ result: {} })
-      if (m.method === 'tools/list') return reply({ result: { tools } })
-      const name = BROWSER_TOOL_NAMES.find((n) => n === m.params?.name)
-      if (browser && m.method === 'tools/call' && name) {
-        // The user may take a while to answer; Bun would hang up after 10 quiet seconds.
-        serving.timeout(request, 0)
-        const gaveUp = new AbortController()
-        request.signal.addEventListener('abort', () => gaveUp.abort(), { once: true })
-        running.set(m.id, gaveUp)
-        const args = m.params.arguments && typeof m.params.arguments === 'object' ? m.params.arguments : {}
-        try {
-          return reply({ result: await browser(name, args, gaveUp.signal) })
-        } catch (e) {
-          return reply({ result: browserFailure(`Tinkr couldn't do that: ${e instanceof Error ? e.message : String(e)}`) })
-        } finally {
-          running.delete(m.id)
-        }
+      if (m.method === 'tools/list') return reply({ result: { tools: list } })
+      const tool = m.method === 'tools/call' ? tools.find((t) => t.name === m.params?.name) : undefined
+      if (!tool) return reply({ error: { code: -32601, message: 'not offered' } })
+      // The user may take a while to answer; Bun would hang up after 10 quiet seconds.
+      serving.timeout(request, 0)
+      const gaveUp = new AbortController()
+      request.signal.addEventListener('abort', () => gaveUp.abort(), { once: true })
+      running.set(m.id, gaveUp)
+      try {
+        const args = z.object(tool.inputSchema).safeParse(m.params.arguments ?? {})
+        if (!args.success) return reply({ result: browserFailure(`Those inputs don't fit ${tool.name}: ${z.prettifyError(args.error)}`) })
+        const gated = await check(tool.name, args.data as Record<string, unknown>, gaveUp.signal)
+        if ('refused' in gated) return reply({ result: browserFailure(gated.refused) })
+        // Stopped, or the agent gave up while the user was deciding: nothing runs.
+        if ('stopped' in gated || gaveUp.signal.aborted) return reply({ result: browserFailure('Not run: the request was withdrawn.') })
+        return reply({ result: await tool.handler(gated.input as never, {}) })
+      } catch (e) {
+        return reply({ result: browserFailure(`Tinkr couldn't do that: ${e instanceof Error ? e.message : String(e)}`) })
+      } finally {
+        running.delete(m.id)
       }
-      if (m.method === 'tools/call' && m.params?.name === HELP_TOOL.name) {
-        const topic = m.params.arguments?.topic
-        const report = await help(typeof topic === 'string' ? topic : undefined)
-        return reply({ result: { content: [{ type: 'text', text: report.text }], isError: report.isError } })
-      }
-      return reply({ error: { code: -32601, message: 'not offered' } })
     },
   })
   return {

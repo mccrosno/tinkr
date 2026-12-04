@@ -9,6 +9,7 @@ import { ChatStore } from '../src/acp/chatStore'
 import { agentEnv, localModelIds, toModels, withLocalProvider } from '../src/acp/models'
 import { AcpRunner, listAgents } from '../src/acp/runner'
 import { startTinkrServer } from '../src/acp/tinkrServer'
+import { pluginTools } from '../src/pluginTools'
 import { modeValue, startAcpTurn } from '../src/acp/turn'
 
 /** A pretend agent: `answer` gets each message Tinkr sends and can send some back. */
@@ -186,6 +187,14 @@ describe("Grok's hooks", () => {
     expect(await run('write', 'stop')).toMatchObject({ answer: 'deny' })
   })
 
+  test("turns off the auto mode a session can take from the user's settings, before the prompt", async () => {
+    const { transport, sent } = hooks('read_file')
+    await startAcpTurn({ ...input, grokHooks: true }, transport, () => {}).done
+    const at = (method: string) => sent.findIndex((m) => m.method === method)
+    expect(sent[at('_x.ai/yolo_mode_changed')].params).toEqual({ sessionId: 's1', yolo_mode: false, auto_mode: false })
+    expect(at('_x.ai/yolo_mode_changed')).toBeLessThan(at('session/prompt'))
+  })
+
   test("a tool Tinkr doesn't know is asked about; one that only reads isn't", async () => {
     expect(await run('something_new', 'deny')).toMatchObject({ asked: 1, answer: 'deny' })
     expect(await run('read_file', 'deny')).toMatchObject({ asked: 0, answer: 'continue' })
@@ -275,7 +284,8 @@ describe('models', () => {
 
 describe("Tinkr's tool server", () => {
   test('answers tinkr_help, and only to whoever has the token', async () => {
-    const server = startTinkrServer(async (topic) => ({ text: `about ${topic}`, isError: false }))
+    const help = pluginTools(async (ask) => ({ text: `about ${'topic' in ask ? ask.topic : ''}`, isError: false })).filter((t) => t.name === 'tinkr_help')
+    const server = startTinkrServer(help)
     const { url, headers } = server.entry
     const call = (body: object, auth = headers[0]!.value) => fetch(url, { method: 'POST', headers: { Authorization: auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     try {

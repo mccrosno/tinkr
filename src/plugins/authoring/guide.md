@@ -389,8 +389,8 @@ if (grab) {
 
 ## Offering Claude tools
 
-`api.agent.registerTool` gives Claude something it can run in your plugin: search your
-notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
+`api.agent.registerTool` gives the chat's agent (Claude, or since 1.2.0 any of the others)
+something it can run in your plugin: search your notes, refresh a list, post a status. Needs `"permissions": ["agent:tools"]` (not
 `"agent"`) and `"minTinkr": "0.7.0"`, or check first and keep working without it.
 
 ```js
@@ -622,7 +622,10 @@ its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`
 ## Plan usage limits
 
 For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
-`"minTinkr": "0.5.0"`):
+`"minTinkr": "0.5.0"`). From 1.2.0 it answers for the agent of the chat on screen (before,
+always Claude), and `get({ agent: 'claude' })` asks about one in particular. The report says
+whose it is (`agent`), and when there are no limits, why (`unavailable`). Codex windows also
+have `windowMinutes`.
 
 ```js
 const report = await api.usage.get() // or get({ maxAgeMs: 15000 })
@@ -662,6 +665,25 @@ overlays don't show over it.
 'tool' | 'waiting', tool? }`) and `onDidChangeActivity`, `onDidFinishTurn(({ outcome }) =>
 ...)`, and `reducedMotion()` with `onDidChangeReducedMotion`. **Respect reduced motion:**
 hold still or move gently when it's true.
+
+**Which chat** (`"minTinkr": "1.2.0"`, or check `api.app.chat` first). Chats can use
+different agents, and several can run at once, so don't assume Claude:
+
+```js
+const chat = api.app.chat()
+// { id, agent: 'codex', sessionId: null /* until its first turn */, folder, model, effort,
+//   mode, capabilities: { modes, attachments, steering, branching, sideQuestions,
+//     pluginTools, reusableApprovals } }
+api.app.onDidChangeChat((chat) => { /* another chat, or its agent or session changed */ })
+```
+
+`activity()`, `onDidFinishTurn`, `onDidNeedAttention` and `agent.onDidReceive` also give
+`chatId`, `agent` and (for the last three) `sessionId` and `turnId`. Anything you load for a
+chat may arrive after the user has switched: remember which chat you asked for.
+`agent.send` goes to the chat on screen, whichever its agent is. Tools from
+`agent.registerTool` reach every agent (`capabilities.pluginTools`); background tasks
+always run Claude. A `mode` of `'bypass'` means the user turned permission prompts off for
+that chat.
 
 `activity()` is about the chat on screen only. With `"minTinkr": "0.10.0"`,
 `onDidNeedAttention(({ kind, onScreen }) => ...)` says when any chat is waiting for the

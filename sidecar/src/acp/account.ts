@@ -174,7 +174,10 @@ export async function readAgentUsage(id: AcpAgentId, deps: AccountDeps): Promise
         plan: limits.planType ? `ChatGPT ${capital(String(limits.planType))}` : undefined,
         limits: [limits.primary, limits.secondary]
           .filter(Boolean)
-          .map((w: any) => ({ label: windowName(num(w.windowDurationMins)), used: num(w.usedPercent), resetsAt: seconds(w.resetsAt) })),
+          .map((w: any) => {
+            const minutes = num(w.windowDurationMins)
+            return { label: windowName(minutes), used: num(w.usedPercent), resetsAt: seconds(w.resetsAt), ...(minutes === null ? {} : { windowMinutes: minutes }) }
+          }),
         notes: [],
       }
     }

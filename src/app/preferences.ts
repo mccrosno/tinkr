@@ -111,6 +111,11 @@ export const prefs = {
   /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */
   progressDetail: flag('chat.progressDetail', true),
   autoPluginEdits: flag('chat.autoPluginEdits', false),
+  /**
+   * Offer "Bypass permissions" in the mode picker. Set only by the user, in Settings: it is
+   * deliberately not in settingsCatalog.ts, so no agent or tool can read or change it.
+   */
+  allowBypass: flag('chat.allowBypass', false),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),

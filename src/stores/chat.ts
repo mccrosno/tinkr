@@ -13,6 +13,7 @@ import type {
   AgentId,
   AgentInfo,
   AgentProvider,
+  AgentUsage,
   Artifact,
   ReportImage,
   Answers,
@@ -20,6 +21,7 @@ import type {
   AttachmentPreview,
   AuthStatus,
   BranchKind,
+  ChatGrant,
   ChatMode,
   ChatSummary,
   CliStatus,
@@ -59,6 +61,7 @@ export const CHAT_MODES: { value: ChatMode; label: string; description: string }
   { value: 'default', label: 'Manual', description: 'Claude asks before editing files, running commands or using the network.' },
   { value: 'plan', label: 'Plan', description: 'Claude looks around and proposes a plan. Nothing changes until you approve it.' },
   { value: 'auto', label: 'Auto', description: "Claude Code approves or blocks actions itself. Changes made by commands aren't shown for review." },
+  { value: 'bypass', label: 'Bypass permissions', description: "Nothing is asked: the agent edits any file, runs any command and uses Tinkr's tools on its own. Only for work you'd trust it to do unwatched." },
 ]
 const modeLabel = (mode: ChatMode) => CHAT_MODES.find((m) => m.value === mode)!.label
 const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.value === value)
@@ -109,6 +112,8 @@ export interface ChatMessage {
     pluginEdit?: PluginEdit
     appChange?: AppChange
     outsideEdit?: OutsideEdit
+    /** What "Allow for this chat" would cover, for another agent's request that can be granted. */
+    grant?: { label: string; note: string }
     plan?: string
     questions?: Question[]
     /** What the user answered `questions` with. */
@@ -201,6 +206,8 @@ export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; i
  * running, or that finished while out of sight, in `parked`.
  */
 interface Conversation {
+  /** Tinkr's own id for the chat, for plugins: stable while the app runs. */
+  key: string
   messages: ChatMessage[]
   /** The agent picked for it; null = the default, until the first message fixes it. */
   agent: AgentId | null
@@ -237,6 +244,8 @@ interface Conversation {
   draftEffort: EffortLevel | 'default' | null
   /** The mode its latest message was sent with, to tell when Claude Code used another. */
   sentMode: ChatMode | null
+  /** The user picked "Bypass permissions" for this chat. Never saved: it ends with Tinkr. */
+  bypass: boolean
   /** The folder it works in (null = none). */
   folder: string | null
   /** It finished, or needs an answer, while it wasn't on screen. */
@@ -245,7 +254,10 @@ interface Conversation {
   heldFileEvents: FileEvent[]
 }
 
+let nextChat = 1
+
 const blankConversation = (folder: string | null): Conversation => ({
+  key: `chat-${nextChat++}`,
   messages: [],
   agent: null,
   sessionId: null,
@@ -264,6 +276,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   draftModel: null,
   draftEffort: null,
   sentMode: null,
+  bypass: false,
   folder,
   unseen: false,
   heldFileEvents: [],
@@ -397,27 +410,43 @@ export const useChat = defineStore('chat', () => {
   // the user picks another in Settings).
   const defaultMode = computed<ChatMode>(() => {
     const saved = settings.appValue<unknown>(KEY_DEFAULT_MODE, 'auto')
-    return isMode(saved) ? saved : 'auto'
+    // Bypass is only ever picked for one chat, never what new chats start in.
+    return isMode(saved) && saved !== 'bypass' ? saved : 'auto'
   })
   const savedModes = () => settings.appValue<Record<string, unknown>>(KEY_MODES, {})
   /** A chat's mode as picked, whether or not the model can use it. */
   const modeOf = (conv: Conversation): ChatMode => {
+    // Turning the setting off ends bypass everywhere at once.
+    if (conv.bypass && prefs.allowBypass.get()) return 'bypass'
     const saved = conv.sessionId ? savedModes()[conv.sessionId] : conv.draftMode
-    return isMode(saved) ? saved : defaultMode.value
+    return isMode(saved) && saved !== 'bypass' ? saved : defaultMode.value
   }
   const chosenMode = computed<ChatMode>(() => modeOf(current.value))
   const autoAvailable = computed(() => modelOption.value?.supportsAutoMode !== false)
   /** The mode a message is sent with: manual stands in for auto on a model without it, and for other agents. */
-  const mode = computed<ChatMode>(() => (!features.value.allModes || (chosenMode.value === 'auto' && !autoAvailable.value) ? 'default' : chosenMode.value))
+  const mode = computed<ChatMode>(() => {
+    const chosen = chosenMode.value
+    if (chosen === 'bypass') return chosen
+    return !features.value.allModes || (chosen === 'auto' && !autoAvailable.value) ? 'default' : chosen
+  })
 
   const saveMode = (id: string, value: ChatMode | undefined) => saveChoice(KEY_MODES, id, value)
 
   /** Change this chat's mode, including that of a turn that's running. */
   async function setMode(value: ChatMode) {
     const conv = current.value
-    if (!featuresOf(conv).allModes) return
-    if (conv.sessionId) saveMode(conv.sessionId, value)
-    else conv.draftMode = value
+    if (value === 'bypass') {
+      if (!prefs.allowBypass.get()) return
+      conv.bypass = true
+    } else {
+      // Agents without Claude's modes have manual and bypass.
+      if (!featuresOf(conv).allModes && value !== 'default') return
+      conv.bypass = false
+      if (featuresOf(conv).allModes) {
+        if (conv.sessionId) saveMode(conv.sessionId, value)
+        else conv.draftMode = value
+      }
+    }
     const turn = conv.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.setMode(turn, value)
   }
@@ -584,6 +613,50 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** The chat a turn belongs to (null for a turn that is over or dropped). */
+  /** Session ids to chat keys, so a chat reopened from the list keeps its key. */
+  const chatKeys = new Map<string, string>()
+
+  /** What the other agents were allowed to keep doing, by session. */
+  const grantsBySession = ref<Record<string, ChatGrant[]>>({})
+  const grants = computed(() => (current.value.sessionId ? (grantsBySession.value[current.value.sessionId] ?? []) : []))
+  async function revokeGrant(grantId?: string) {
+    const id = current.value.sessionId
+    if (id) await provider.value?.revokeGrant(id, grantId)
+  }
+
+  /** Who a chat is and what it can do, for plugins. */
+  function chatInfo(conv: Conversation) {
+    const agent = agentOf(conv)
+    const can = agentFeatures(agent)
+    const picked = modelOf(conv)
+    return {
+      id: conv.key,
+      agent,
+      sessionId: conv.sessionId,
+      folder: conv.folder,
+      model: picked === 'default' ? null : picked,
+      effort: effortFor(conv),
+      mode: modeFor(conv),
+      capabilities: {
+        modes: CHAT_MODES.map((m) => m.value).filter((m) => (m === 'bypass' ? prefs.allowBypass.get() : can.allModes || m === 'default')),
+        attachments: can.attachments,
+        steering: can.steering,
+        branching: can.branching,
+        sideQuestions: can.sideQuestions,
+        // Every agent gets Tinkr's tools, plugins' own among them.
+        pluginTools: true,
+        // Gemini's requests haven't been seen, so only Tinkr's own tools are remembered there.
+        reusableApprovals: agent !== 'gemini',
+      },
+    }
+  }
+  const currentChat = () => chatInfo(current.value)
+  /** The chat a running turn belongs to, or null. */
+  function turnChat(turnId: string) {
+    const conv = conversationOf(turnId)
+    return conv && { chatId: conv.key, agent: agentOf(conv), sessionId: conv.sessionId }
+  }
+
   function conversationOf(turnId: string) {
     if (finishedTurns.has(turnId)) return null
     const all = everyConversation()
@@ -688,6 +761,7 @@ export const useChat = defineStore('chat', () => {
         break
       case 'disconnected':
         connection.value = 'disconnected'
+        grantsBySession.value = {} // they lived in the process that ended
         disconnectReason.value = e.reason
         for (const c of everyConversation()) {
           if (c.activeTurnId) settleTurn(c, c.activeTurnId)
@@ -705,8 +779,12 @@ export const useChat = defineStore('chat', () => {
         void refreshChats() // the other agents' chats don't need Claude Code
         void loadAgents()
         break
+      case 'grants':
+        grantsBySession.value = { ...grantsBySession.value, [e.sessionId]: e.grants }
+        break
       case 'turnStarted': {
         if (!conv) break
+        chatKeys.set(e.sessionId, conv.key)
         // Read before the chat gets its session id.
         const chosen = modeOf(conv)
         const chosenModel = modelOf(conv)
@@ -717,7 +795,7 @@ export const useChat = defineStore('chat', () => {
         // A new chat keeps the mode, model and effort it started with, even if the defaults change later.
         // (Another agent's chat has no mode to keep.)
         const claude = agentOf(conv) === 'claude'
-        if (claude && !isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
+        if (claude && chosen !== 'bypass' && !isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
         if (isNew) {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
@@ -743,7 +821,11 @@ export const useChat = defineStore('chat', () => {
         break
       case 'modeChanged':
         if (!conv || e.turnId !== conv.activeTurnId) break
-        if (conv.sessionId) saveMode(conv.sessionId, e.mode)
+        // Claude can move out of bypass itself (into plan mode); bypass is never saved.
+        if (e.mode !== 'bypass') {
+          conv.bypass = false
+          if (conv.sessionId) saveMode(conv.sessionId, e.mode)
+        }
         if (e.error) push(conv, { role: 'notice', turnId: e.turnId, text: `Couldn't change the mode: ${e.error}` })
         break
       case 'text':
@@ -794,6 +876,7 @@ export const useChat = defineStore('chat', () => {
             pluginEdit: e.pluginEdit,
             appChange: e.appChange,
             outsideEdit: e.outsideEdit,
+            grant: e.grant,
             plan: e.plan,
             questions: e.questions,
             state: 'pending',
@@ -928,8 +1011,9 @@ export const useChat = defineStore('chat', () => {
 
   /** The mode a message to `conv` is sent with: manual stands in for auto on a model without it. */
   const modeFor = (conv: Conversation): ChatMode => {
-    if (!featuresOf(conv).allModes) return 'default'
     const chosen = modeOf(conv)
+    if (chosen === 'bypass') return chosen
+    if (!featuresOf(conv).allModes) return 'default'
     return chosen === 'auto' && pickedModel(models.value, modelOf(conv))?.supportsAutoMode === false ? 'default' : chosen
   }
 
@@ -972,6 +1056,9 @@ export const useChat = defineStore('chat', () => {
         model: own !== 'default' ? own : undefined,
         effort: effortOf(conv) ?? undefined,
         localServer: id === 'opencode' ? localServer.value || undefined : undefined,
+        blocks: blockNotes(),
+        pluginsDir: usePlugins().dir ?? undefined,
+        mode: conv.sentMode ?? undefined,
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1224,6 +1311,20 @@ export const useChat = defineStore('chat', () => {
     if (turn && turn !== 'pending') await provider.value?.abort(turn)
   }
 
+  /** Another agent's plan limits, read at most once per `maxAgeMs`. */
+  const agentLimits = new Map<AgentId, { at: number; usage: Promise<AgentUsage> }>()
+  async function agentUsage(id: AgentId, maxAgeMs = 0): Promise<AgentUsage> {
+    if (!provider.value) throw new Error('the agent is not connected')
+    const last = agentLimits.get(id)
+    if (last && Date.now() - last.at < maxAgeMs) return last.usage
+    const asked = { at: Date.now(), usage: provider.value.getAgentUsage(id) }
+    agentLimits.set(id, asked)
+    asked.usage.catch(() => {
+      if (agentLimits.get(id) === asked) agentLimits.delete(id)
+    })
+    return asked.usage
+  }
+
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
@@ -1372,6 +1473,9 @@ export const useChat = defineStore('chat', () => {
       conv.messages = historyMessages(items)
       conv.sessionId = id
       conv.agent = agent ?? 'claude'
+      const known = chatKeys.get(id)
+      if (known) conv.key = known
+      else chatKeys.set(id, conv.key)
       showConversation(conv)
       chatsError.value = ''
       return true
@@ -1493,6 +1597,7 @@ export const useChat = defineStore('chat', () => {
 
   return {
     agentProvider, anyRunning,
+    grants, revokeGrant, currentChat, turnChat, agentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,

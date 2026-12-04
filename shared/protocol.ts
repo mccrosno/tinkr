@@ -7,7 +7,7 @@
 import type { AgentId, AgentInfo } from './agents'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 25
+export const PROTOCOL_VERSION = 26
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -141,6 +141,8 @@ export type SidecarRequest =
   | { type: 'agentAccount'; requestId: string; agent: AgentId }
   /** Its plan limits or recorded usage. Answered with `agentUsage`. */
   | { type: 'agentUsage'; requestId: string; agent: AgentId }
+  /** Take back what was allowed for a chat: one grant, or all of them without `grantId`. */
+  | { type: 'revokeGrant'; sessionId: string; grantId?: string }
   /** Sign it out. Answered with `requestDone`. */
   | { type: 'agentLogout'; requestId: string; agent: AgentId }
   | BackgroundRunRequest
@@ -297,7 +299,7 @@ export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
  * proposes, and changes nothing until the user approves its plan. "auto": Claude Code's
  * classifier approves or blocks actions itself, asking only when it can't decide.
  */
-export type ChatMode = 'default' | 'plan' | 'auto'
+export type ChatMode = 'default' | 'plan' | 'auto' | 'bypass'
 
 /** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents. */
 export interface Attachment {
@@ -341,8 +343,14 @@ export interface AgentAccount {
 export interface AgentUsage {
   plan?: string
   /** `used` is a percentage; `resetsAt` an ISO time. */
-  limits: { label: string; used: number | null; resetsAt: string | null }[]
+  limits: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
   notes: string[]
+}
+
+/** Something the user allowed for the rest of a chat, as listed for revoking. */
+export interface ChatGrant {
+  id: string
+  label: string
 }
 
 export interface AccountDetails {
@@ -618,7 +626,11 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string } }
+  /** A request answered without asking, because of an earlier "Allow for this chat". */
+  | { type: 'allowedByGrant'; turnId: string; label: string }
+  /** What is allowed for a chat now, sent whenever it changes. */
+  | { type: 'grants'; sessionId: string; grants: ChatGrant[] }
   /** A pending request no longer needs an answer (the turn was stopped). */
   | { type: 'permissionCancelled'; requestId: string }
   /**

@@ -29,7 +29,9 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
-import type { BrowserState, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import { isAgentId } from '@shared/agents'
+import { agentReport } from './agentUsage'
+import type { AgentReply, BrowserState, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -174,8 +176,15 @@ export function createApi(
   const usage: UsageApi = {
     async get(options = {}) {
       const maxAge = Number.isFinite(options.maxAgeMs) ? Math.max(options.maxAgeMs!, 15_000) : 60_000
+      const chat = useChat()
+      const agent = options.agent ?? chat.agentId
+      if (!isAgentId(agent)) throw new Error(`api.usage.get: there's no agent "${String(agent)}"`)
       // A copy: the report is shared with other callers.
-      return structuredClone(await useChat().usage(maxAge))
+      if (agent === 'claude') {
+        const report = structuredClone(await chat.usage(maxAge))
+        return { ...report, agent, ...(report.limitsAvailable ? {} : { unavailable: 'Signed in with an API key or a cloud provider: there are no plan limits.' }) }
+      }
+      return agentReport(agent, await chat.agentUsage(agent, maxAge))
     },
   }
 
@@ -446,12 +455,14 @@ export function createApi(
           useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })
         },
         busy: () => useChat().busy,
-        onDidReceive(listener: (e: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void) {
+        onDidReceive(listener: (e: AgentReply) => void) {
           const tell = guard('an agent.onDidReceive listener', listener)
           return listen(() =>
             useChat().onAgentEvent((e: AgentEvent) => {
-              if (e.type === 'text') tell({ type: 'text', text: e.text })
-              else if (e.type === 'turnFinished') tell({ type: 'done', outcome: e.outcome })
+              if (e.type !== 'text' && e.type !== 'turnFinished') return
+              const from = { ...useChat().turnChat(e.turnId), turnId: e.turnId }
+              if (e.type === 'text') tell({ ...from, type: 'text', text: e.text })
+              else tell({ ...from, type: 'done', outcome: e.outcome })
             }),
           )
         },

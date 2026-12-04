@@ -68,10 +68,13 @@ Claude is the agent Tinkr is built around. A new chat can use another one instea
 
 Their chats do less than Claude's:
 
-- **Manual mode only.** The agent asks before it changes files or runs commands, and may read without asking.
+- **Manual mode, or bypass.** The agent asks before it changes files or runs commands, and may read without asking.
+- A permission card may offer to allow the same thing for the rest of the chat: one exact command, edits inside the chat's folder, or one of Tinkr's tools. "Allowed" under the message box lists these and takes them back. Gemini offers it for Tinkr's tools only.
+- Settings, Chat can offer **Bypass permissions** (off to start with). A chat you put in it runs commands and changes files without asking. Questions still wait for you, Tinkr's own refusals still apply, and no chat starts in it.
+- They have the same Tinkr tools as Claude, including the tools your plugins offer.
 - Settings, Account shows each one's sign-in and usage, as far as it reports them, and `/usage` does the same in its chats. A few of its own commands, such as `/compact`, are in the slash menu.
-- Their changes aren't shown as review diffs, and Tinkr's extra protections for sensitive files and plugin code don't apply.
-- No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they have the help and the browser tools.
+- Edits they ask Tinkr about are shown for review. A file changed by a command they run is not.
+- No attachments, forking, rewinding, `/btw`, Plan or Auto modes, or messages added to a running turn. Background tasks always run Claude.
 - They don't get what you wrote for Claude (`~/.claude/CLAUDE.md`, skills): Tinkr switches that reading off in OpenCode and Grok. A project's `AGENTS.md` is the way to give them instructions.
 - Tinkr keeps its own copy of these chats in its config folder. Deleting one there may leave the agent's copy.
 

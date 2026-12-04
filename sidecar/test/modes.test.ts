@@ -32,6 +32,26 @@ function turn(mode?: ChatMode) {
 
 const denied = { hookSpecificOutput: { permissionDecision: 'deny' } }
 
+describe('bypass permissions', () => {
+  test('Claude Code stays in manual, and Tinkr answers without a card', async () => {
+    const { options, ask, hook, asked, events } = turn('bypass')
+    expect(options.permissionMode).toBe('default')
+    expect(await hook(inside)).toEqual({}) // still gets a review baseline
+    for (const [tool, input] of [['Edit', inside], ['Edit', outside], ['Bash', { command: 'rm -rf x' }], ['WebFetch', { url: 'https://example.com' }]] as const)
+      expect(await ask(tool, input)).toMatchObject({ behavior: 'allow' })
+    expect(asked()).toEqual([])
+    expect(events.map((e) => e.type)).toEqual(['fileWillChange'])
+  })
+
+  test('questions still wait for the user, and Tinkr’s refusals still hold', async () => {
+    const { ask, asked, answer } = turn('bypass')
+    const plan = ask('ExitPlanMode', { plan: '# Do it' })
+    expect(asked()).toHaveLength(1)
+    answer('deny')
+    expect(await plan).toMatchObject({ behavior: 'deny' })
+  })
+})
+
 describe('permission modes', () => {
   test('a turn starts in the mode it was sent with, manual by default', () => {
     expect(turn().options.permissionMode).toBe('default')

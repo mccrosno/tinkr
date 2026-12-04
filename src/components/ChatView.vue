@@ -28,6 +28,7 @@ import CopyButton from './CopyButton.vue'
 import FileMenu from './FileMenu.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
+import GrantsMenu from './GrantsMenu.vue'
 import PickerMenu from './PickerMenu.vue'
 import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
@@ -89,9 +90,9 @@ function onPicked() {
 const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
 
 const modeDescription = computed(() =>
-  chat.features.allModes
+  chat.features.allModes || chat.mode === 'bypass'
     ? CHAT_MODES.find((m) => m.value === chat.mode)?.description
-    : `${chat.agentLabel} asks before changing files or running commands, and may read without asking. Changes aren't shown for review.`,
+    : `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`,
 )
 
 /** Not a value an agent has: opens Settings, Agents. */
@@ -112,9 +113,10 @@ const pickAgent = (value: string) => (value === SET_UP ? setUpAgents() : chat.se
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 const modeOptions = computed(() =>
-  CHAT_MODES.filter((m) => chat.features.allModes || m.value === 'default').map((m) => {
+  // Bypass is offered once the user turns it on in Settings, for every agent.
+  CHAT_MODES.filter((m) => (m.value === 'bypass' ? prefs.allowBypass.get() : chat.features.allModes || m.value === 'default')).map((m) => {
     const unavailable = m.value === 'auto' && !chat.autoAvailable
-    const description = chat.features.allModes ? m.description : modeDescription.value
+    const description = chat.features.allModes || m.value === 'bypass' ? m.description : `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`
     return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable }
   }),
 )
@@ -538,6 +540,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             :options="modeOptions"
             @pick="chat.setMode($event as ChatMode)"
           />
+          <GrantsMenu v-if="chat.grants.length" />
           <PickerMenu
             v-if="chat.chatModels.length"
             label="Model"

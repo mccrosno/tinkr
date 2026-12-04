@@ -1,7 +1,8 @@
 // The agent's tools for the Browser panel: open an address, read the page, read its
 // console and take a picture of it. No clicking or typing. The page lives in the app, so
 // each call is passed on there (src/app/browserTool.ts). Every agent gets them: Claude
-// from an in-process server (pluginTools.ts), the others over HTTP (acp/tinkrServer.ts).
+// from an in-process server (pluginTools.ts), the others over HTTP (acp/tinkrServer.ts),
+// with the same tools and the same check (tinkrGate.ts).
 //
 // What a page holds is written by whoever made the page, and a signed-in page shows the
 // user's own things, so Tinkr itself asks before every call, in every mode, whatever the
@@ -12,6 +13,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { AppChange, Artifact, PermissionDecision, PluginAsk } from '../../shared/protocol'
 import { isLocalUrl, originOf, webUrl } from '../../shared/webAddress'
+import type { Grants } from './grants'
 import type { PluginReport } from './pluginTools'
 
 export const BROWSER_TOOL_NAMES = ['browser_open', 'browser_read', 'browser_console', 'browser_screenshot'] as const
@@ -48,16 +50,6 @@ const DESCRIPTIONS: Record<BrowserToolName, string> = {
 }
 
 const URL_HELP = 'The full address, starting http:// or https://'
-
-/** The tools as an MCP server over HTTP lists them. */
-export const BROWSER_TOOL_LIST = NAMES.map((name) => ({
-  name: name as string,
-  description: DESCRIPTIONS[name],
-  inputSchema:
-    name === 'browser_open'
-      ? { type: 'object', properties: { url: { type: 'string', description: URL_HELP } }, required: ['url'] }
-      : { type: 'object', properties: {} },
-}))
 
 export function browserToolName(toolName: string): BrowserToolName | null {
   return NAMES.find((n) => fullName(n) === toolName) ?? null
@@ -103,7 +95,7 @@ export interface Gate {
   /** Put a permission card up in the chat. */
   askUser(card: { toolName: string; summary: string; detail: string; appChange: AppChange }): Promise<PermissionDecision | 'cancelled'>
   /** What was allowed "for this chat", and the chat's session. */
-  grants: Set<string>
+  grants: Grants
   session: () => string | null
 }
 
@@ -122,12 +114,15 @@ export async function gateBrowser(name: BrowserToolName, input: Record<string, u
   }
   const { appChange, line, grant } = describeBrowserCall(name, url)
   const session = gate.session()
-  const key = grant && session ? `${session}:browser:${grant}` : null
-  if (!key || !gate.grants.has(key)) {
+  const key = grant && session ? `browser:${grant}` : null
+  if (!key || !gate.grants.has(session!, key)) {
     const answer = await gate.askUser({ toolName: fullName(name), summary: line, detail: line, appChange })
     if (answer === 'cancelled') return { stopped: true }
     if (answer === 'deny') return { refused: 'The user declined this in Tinkr.' }
-    if (key && answer === 'allowForChat') gate.grants.add(key)
+    if (key && answer === 'allowForChat') {
+      const what = name === 'browser_open' ? 'Open pages of' : name === 'browser_read' ? 'Read pages of' : name === 'browser_console' ? 'Read the console of' : 'Take pictures of pages of'
+      gate.grants.add(session!, { kind: 'tinkr', key, label: `${what} ${originOf(url)}` })
+    }
   }
   return { ask: browserAsk(name, url) }
 }
@@ -146,7 +141,7 @@ export async function runBrowser(ask: BrowserAsk, askApp: Gate['askApp'], show: 
   return { content: [text, { type: 'image' as const, data: report.image.data, mimeType: report.image.mediaType }] }
 }
 
-/** Claude's copies. They're approved by the permission check (agent.ts), which the one-time `approval` proves. */
+/** The tools. They're approved by the permission check (tinkrGate.ts), which the one-time `approval` proves. */
 export function browserTools(ask: (ask: PluginAsk, timeoutMs?: number) => Promise<PluginReport>, show: (artifact: Artifact) => void, approvals: PageApprovals) {
   const listed = { alwaysLoad: true }
   const run = async (name: BrowserToolName, approval: string | undefined) => {

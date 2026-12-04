@@ -40,7 +40,8 @@ const runs = new Map<string, AbortController>()
 const login = new Login()
 
 /** Turns of the agents other than Claude. */
-const others = new AcpRunner(emit)
+// One list of what's allowed "for this chat", whichever agent the chat is with.
+const others = new AcpRunner(emit, undefined, undefined, undefined, agent.grants)
 
 async function handle(line: string) {
   const req = parseLine<SidecarRequest>(line)
@@ -59,7 +60,7 @@ async function handle(line: string) {
       })
     case 'send':
       if (req.agent && req.agent !== 'claude')
-        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks })
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks, pluginsDir: req.pluginsDir, mode: req.mode })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -81,6 +82,7 @@ async function handle(line: string) {
     case 'stopTask':
       return agent.stopTask(req.turnId, req.taskId)
     case 'setMode':
+      others.setMode(req.turnId, req.mode)
       return agent.setMode(req.turnId, req.mode)
     // These name a turn or a request, which only one of the two knows.
     case 'abort':
@@ -90,7 +92,7 @@ async function handle(line: string) {
       others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
-      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, page: req.page })
+      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page })
       return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page })
     case 'listChats':
       return answer(req.requestId, async () => {
@@ -143,6 +145,8 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         emit({ type: 'agentUsage', requestId: req.requestId, usage: await others.usage(otherAgent(req.agent)) })
       })
+    case 'revokeGrant':
+      return others.revokeGrant(req.sessionId, req.grantId)
     case 'agentLogout':
       return answer(req.requestId, async () => {
         await others.logOut(otherAgent(req.agent))

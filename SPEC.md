@@ -93,7 +93,7 @@ Settings, Account, also reached from the agent status dot, the signed-out notice
 ### Several agents notes (protocol 23)
 
 - **Where things are:** `shared/agents.ts` (ids, names, what each chat can do), `sidecar/src/acp/` (`agents.ts` how each is installed and started, `connection.ts` the wire format, `turn.ts` one turn, `runner.ts` what `main.ts` calls, `chatStore.ts` saved chats, `models.ts` model lists and the local server, `tinkrServer.ts` Tinkr's tools), `components/settings/AgentSettings.vue`.
-- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat" (except Tinkr's own browser cards), and show the input, else the diff, else the files named, so nothing is approved unseen.
+- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat" (except Tinkr's own browser cards), and show the input, else the diff, else the files named, so nothing is approved unseen. (Changed 2026-12-04: see "Reusable approvals, shared tools, bypass and chat identity".)
 - **Saved chats** are Tinkr's own copy (`~/.config/tinkr/agents/chats/<hash of the session id>.json`): agents differ in what they list and return. It holds the messages and tool lines, not Tinkr's instructions. Continuing one resumes the agent's session, which was checked to remember and to still ask. Written before the turn is reported finished. Delete removes Tinkr's copy only.
 - **Models and effort** come from a session's `configOptions`, asked once per sidecar run by starting a session in an empty folder (it may show up in the agent's own history). A picked model that can't be set fails the turn; an effort is set only if offered for that model. OpenCode's list shows effort only if its default model has one.
 - **Local models:** OpenCode only. `agents.localServer` (set on the Agents page; Claude can't change it) is asked for `/models`, and they're added to `OPENCODE_CONFIG_CONTENT` as the provider `local`, beside the permission settings. Tried with a stand-in server, including a refused write; **not with Ollama or LM Studio**.
@@ -104,6 +104,39 @@ Settings, Account, also reached from the agent status dot, the signed-out notice
 - **`tinkr_help`** reaches them through a small MCP server on 127.0.0.1, one per turn, with a random token. Each of the four called it in a live run; each asks the user first.
 - **Default agent** (`chat.defaultAgent`) is a guarded setting: changing it changes which company gets the user's files.
 - **Tried:** unit tests, typecheck, and the real sidecar over stdio with all four (accounts and commands through the runner). **Not tried:** any of it in the running app.
+
+### Reusable approvals, shared tools, bypass and chat identity (added 2026-12-04, protocol 26)
+
+**The rule.** What Tinkr adds around an agent works the same for all five. A feature is Claude only when the other programs can't do it, and then it says so.
+
+**Where the prompts came from.** Tinkr starts a process for each turn of an ACP agent, showed every permission request as its own card and answered "allow once". The agents' own "for this session" answers live in the process that ends with the turn.
+
+**Grants** (`sidecar/src/grants.ts`, one store for every agent, Claude's "for this chat" answers included). Held in memory; later matching requests are answered "allow once", so no agent is told to remember anything.
+- A command: the exact command text in the exact folder. Not if the request names the network or extra permissions.
+- File changes: only inside the chat's folder, following links. Never in a chat without a folder, in the home folder or above it, or under `~/.config`; never under `.git`, `.codex`, `.agents`, `.claude`, `.tinkr`, `.vscode`, `.husky` or `.github`. Not for a moved file or a diff too large to send.
+- One of Tinkr's tools, as before; a plugin tool's grant ends when the plugin changes.
+- Together these let an agent change a file and run it through an allowed command without asking. The card says so.
+- Shown and revoked under the message box (`GrantsMenu.vue`).
+
+**Request shapes** (`candidateFor`, `hookCandidate`). Matching is exact, so an unknown shape offers nothing. Captured from the real programs; recheck when updating.
+- Codex 0.174.0 with codex-acp 2.13.0: a command offers no `allow_for_session`; `rawInput` is `{command, cwd}`. A file change has locations and diffs on the earlier `tool_call`. A call to an MCP tool is a request with `_meta.is_mcp_tool_approval`.
+- OpenCode 2.4.4: `shell` (`{command, cwd}` or `{command, workdir, timeout}`), `write`/`edit` with diffs, options `once`/`always`/`reject`. MCP tools are reached through its code mode `execute`, so a Tinkr call has one extra OpenCode card. Tinkr doesn't answer that one: the card covers code, not one call.
+- Grok 1.0.100: the hook gives `toolName` `run_terminal_command`, `write`, `search_replace` and their input. It may also send an ACP request for the same call, which Tinkr answers.
+- Gemini: never seen, so it has no command or edit grants.
+
+**Shared tools** (`tinkrGate.ts`, `tinkrServer.ts`). The ACP tool server serves the same `pluginTools` definitions as Claude's, plugin tools and diagnostics included, and both ask through one gate. The system instructions are sent with a chat's first message and again only when they change.
+
+**Edit review and refusals** for ACP agents apply to edits they ask about: the same refusals (Tinkr's settings, a plugin's git data), the plugin warning, and a review baseline. What a command writes isn't seen.
+
+**Bypass permissions** (mode `bypass`). Agents stay in their manual mode and Tinkr answers each request, so refusals and review still apply. Questions and plan approval still wait. A change to one of `GUARDED_SETTINGS` is still asked. It exists only after the user turns on `chat.allowBypass`, which is not in the settings catalog, so no agent can read or change it. It is picked per chat, held in memory, and can't be the default.
+
+**Grok's auto mode.** A Grok session takes its permission mode from the user's settings, Claude Code's `defaultMode` included. In "auto", Grok has a model judge each call and blocked Tinkr's tools. `GROK_AUTO_PERMISSION_MODE`, `config.toml`, `--allow` and `--permission-mode` did not change it in `grok agent stdio`; the `_x.ai/yolo_mode_changed` notification after the session opens does (`turn.ts`).
+
+**Plugins** (API "Since 1.2.0"): `app.chat()` and `onDidChangeChat`; `chatId`, `agent`, `sessionId`, `turnId` on events; `usage.get` follows the chat's agent and takes `agent`; `capabilities` reports modes, plugin tools and reusable approvals. A chat's id is Tinkr's own and lasts while the app runs. The other agents get plugins' reply block instructions.
+
+**Still Claude only:** background tasks (an ACP agent's reads can't be held to the declared paths), attachments, steering a running turn, forking, rewinding, `/btw`, Plan and Auto modes. `agent.send` still gives no reason when it fails.
+
+**Tried:** the real Codex, OpenCode and Grok programs against a local scripted stand-in model, in throwaway home folders: cards, grants, Tinkr's tools, bypass and refusal behaved as above. **Not tried:** a running 1.2.0 app, any real model, Gemini.
 
 ### `tinkr_help` (built, protocol 19)
 A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.
@@ -364,7 +397,7 @@ A built-in **Browser** panel for previewing local apps and for browsing. One pag
 - **Tinkr asks, not the agent** (`gateBrowser` in `sidecar/src/browserTools.ts`, one path for all): before every call, in every mode, whatever allow rules or the agent's own settings say. For Claude it runs in the permission check and issues a one-time approval the tool needs; for the others, their server holds the call until the card is answered, and nothing runs if the turn stops or the agent gives up first.
 - "For this chat" is per tool and origin, kept by Tinkr, so it's offered for every agent. Opening a non-local address is asked every time.
 - A call is refused if the page moved to another origin after it was approved. Page text is capped at 50,000 characters and fenced with a random marker. It is untrusted input: labelling it lowers the risk of prompt injection but doesn't remove it.
-- The other agents may ask their own question about the call first, so the user can see two cards. Grok's hook lets these four through to Tinkr's card. The others aren't suppressed: telling for certain that a request is one of these calls needs live checks, and guessing wrong would pass something unasked.
+- The other agents may ask their own question about the call first, so the user can see two cards. Grok's hook lets these four through to Tinkr's card. The others aren't suppressed: telling for certain that a request is one of these calls needs live checks, and guessing wrong would pass something unasked. (Since 2026-12-04, Codex and Grok show one card; see "Reusable approvals".)
 
 **Plugins** get `api.browser` (permission `browser`) to open and navigate; they can't read page content.
 

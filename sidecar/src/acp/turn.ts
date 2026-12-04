@@ -1,11 +1,17 @@
 // One turn with an ACP agent, reported as the same protocol events a Claude turn sends,
 // so the app can draw it the same way.
 //
-// Not covered yet: edit review, attachments, steering and Tinkr's own
-// refusals. What an agent does without asking is up to the agent and its mode.
+// An edit the agent asks about gets the same treatment as one of Claude's: Tinkr's refusals
+// and plugin-folder warning (tools.ts), the user's earlier "for this chat" (grants.ts) and a
+// baseline for review. What an agent does without asking is up to the agent and its mode.
+//
+// Not covered yet: attachments and steering.
 
-import type { AppChange, Artifact, ChatMode, PermissionDecision, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
-import { BROWSER_TOOL_NAMES } from '../browserTools'
+import { resolve } from 'node:path'
+import type { AgentId } from '../../../shared/agents'
+import type { AppChange, Artifact, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
+import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants } from '../grants'
+import { decide, isInside, isOrdinaryPluginFile, readBaseline } from '../tools'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
 
@@ -15,7 +21,7 @@ export interface AcpTurnInput {
   sessionId: string | null
   text: string
   cwd: string
-  /** Given to the agent ahead of the first message of a new session. */
+  /** Given to the agent ahead of this message: a new session's first, or when they've changed. */
   instructions?: string
   model?: string
   /** A thinking level, used if the session offers it for its model. */
@@ -29,6 +35,17 @@ export interface AcpTurnInput {
   prompts?: Readonly<Record<string, string>>
   /** Hold each tool call with Grok's app-registered hooks, since it sends no permission request. */
   grokHooks?: boolean
+  /** What the user has allowed "for this chat". Without it, nothing is offered. */
+  grants?: Grants
+  /** Whose requests these are: each agent's are read their own way (grants.ts). */
+  agent?: AgentId
+  /** The chat's own folder (`cwd` is the home folder for a chat without one). */
+  folder?: string | null
+  pluginsDir?: string
+  /** Whether the chat is in "Bypass permissions" now (the user can switch while it runs). */
+  bypass?: () => boolean
+  /** The names of Tinkr's tools this turn's server offers. Tinkr asks about those itself. */
+  tinkrTools?: readonly string[]
 }
 
 /**
@@ -37,8 +54,6 @@ export interface AcpTurnInput {
  * Tinkr doesn't know must not pass unasked.
  */
 const GROK_READ_TOOLS = new Set(['read_file', 'list_dir', 'grep', 'search_tool', 'tinkr__tinkr_help'])
-/** Tinkr's own tools that ask the user from Tinkr's server (browserTools.ts), so Grok's hook doesn't ask too. */
-const GROK_SELF_ASKING = new Set(BROWSER_TOOL_NAMES.map((n) => `tinkr__${n}`))
 /**
  * Grok goes ahead when a hook isn't answered in time (it "fails open"), so it is given
  * the longest wait it allows and Tinkr says no well before that.
@@ -60,7 +75,10 @@ export interface ConfigOption {
 export function modeValue(options: ConfigOption[], mode: ChatMode): { id: string; value: string } | null {
   const option = options.find((o) => o.category === 'mode')
   if (!option) return null
-  const wanted = { default: ['read-only', 'build', 'default'], plan: ['plan', 'read-only'], auto: ['agent', 'auto', 'build'] }[mode]
+  // Bypass keeps the agent in its manual mode, so it still asks and Tinkr answers: the
+  // refusals and edit review stay, and switching back takes effect at once.
+  const manual = ['read-only', 'build', 'default']
+  const wanted = { default: manual, plan: ['plan', 'read-only'], auto: ['agent', 'auto', 'build'], bypass: manual }[mode]
   const value = wanted.find((w) => option.options?.some((o) => o.value === w))
   return value ? { id: option.id, value } : null
 }
@@ -97,6 +115,12 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   const asking = new Map<string, (decision: PermissionDecision | null) => void>()
   /** What each tool call said about itself, by id (a permission request may not repeat it). */
   const tools = new Map<string, any>()
+  /** Grok's names for the tools of Tinkr's own server, which asks about them itself. */
+  const selfAsking = new Set((input.tinkrTools ?? []).map((n) => `tinkr__${n}`))
+  /** Calls let through Grok's hook, so a later permission request about one isn't a second card. */
+  const hooked = new Set<string>()
+  /** Edits a baseline was sent for, by tool call id. */
+  const editing = new Map<string, string[]>()
 
   /** Pictures already shown: a later update about the same call can send one again. */
   const pictures = new Set<string>()
@@ -122,17 +146,43 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       }
       // A picture the agent only looked at isn't something it made.
       if (tools.get(id).kind !== 'read' && Array.isArray(u.content)) for (const c of u.content) if (c?.type === 'content') picture(c.content)
-      if (u.status === 'completed' || u.status === 'failed') emit({ type: 'toolResult', turnId, toolUseId: id, isError: u.status === 'failed' })
+      if (u.status === 'completed' || u.status === 'failed') finished(id, u.status === 'failed')
     }
   }
 
+  function finished(toolUseId: string, isError: boolean) {
+    emit({ type: 'toolResult', turnId, toolUseId, isError })
+    for (const path of editing.get(toolUseId) ?? []) emit({ type: 'fileChanged', turnId, toolUseId, path })
+    editing.delete(toolUseId)
+  }
+
+  /** Send each file's text as it is now, before the agent is told it may change it. */
+  async function baselines(toolUseId: string, files: string[]) {
+    for (const file of files) {
+      const path = resolve(input.cwd, file)
+      const reviewed = (input.folder && isInside(path, input.folder)) || (input.pluginsDir && isInside(path, input.pluginsDir))
+      if (!reviewed) continue
+      // undefined = it can't be diffed, so it isn't reviewed
+      const before = await readBaseline(path)
+      if (before === undefined) continue
+      editing.set(toolUseId, [...(editing.get(toolUseId) ?? []), path])
+      emit({ type: 'fileWillChange', turnId, toolUseId, path, before })
+    }
+  }
+
+  interface Extras {
+    appChange?: AppChange
+    grant?: { label: string; note: string }
+    pluginEdit?: PluginEdit
+  }
+
   /** Put a permission card up; null = no answer is coming (stopped). */
-  function askUser(toolName: string, summary: string, detail: string, appChange?: AppChange, withdrawn?: AbortSignal) {
+  function askUser(toolName: string, summary: string, detail: string, extras: Extras = {}, withdrawn?: AbortSignal) {
     const requestId = `${turnId}-p${++nextRequest}`
     return new Promise<PermissionDecision | null>((resolve) => {
       if (aborted || withdrawn?.aborted) return resolve(null)
       asking.set(requestId, resolve)
-      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}), ...(appChange ? { appChange } : {}) })
+      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}), ...extras })
       withdrawn?.addEventListener('abort', () => {
         if (!asking.delete(requestId)) return // already answered
         emit({ type: 'permissionCancelled', requestId })
@@ -155,30 +205,153 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   }
 
   /**
+   * Whether a change to these files may be made at all, and what to warn about. The same
+   * rules as for Claude's edits: Tinkr's settings and plugins' git data are never changed,
+   * and a plugin's files get the warning that plugin code runs inside Tinkr.
+   */
+  function editPolicy(files: string[]): { refused: string } | { pluginEdit?: PluginEdit } {
+    let pluginEdit: PluginEdit | undefined
+    for (const file of files) {
+      const policy = decide('Write', { file_path: resolve(input.cwd, file) }, input.folder ?? undefined, input.pluginsDir)
+      if (policy.kind === 'deny') return { refused: policy.message.replaceAll('Claude', 'The agent') }
+      if (policy.kind === 'ask' && 'pluginEdit' in policy) pluginEdit ??= policy.pluginEdit
+    }
+    return { pluginEdit }
+  }
+
+  /**
+   * "For this chat" for a change inside one plugin: only for its ordinary files, and only
+   * when the request is a plain edit whose every file is known.
+   */
+  async function pluginCandidate(files: string[] | null, pluginEdit: PluginEdit): Promise<Candidate | null> {
+    const dir = input.pluginsDir
+    if (!files?.length || !dir || !pluginEdit.plugin) return null
+    for (const file of files) {
+      const path = resolve(input.cwd, file)
+      const policy = decide('Write', { file_path: path }, input.folder ?? undefined, dir)
+      if (policy.kind !== 'ask' || !('pluginEdit' in policy) || policy.pluginEdit?.plugin !== pluginEdit.plugin) return null
+      if (!(await isOrdinaryPluginFile(path, dir))) return null
+    }
+    return pluginGrant(pluginEdit.plugin)
+  }
+
+  /**
+   * One decision for a call, however the agent asked: refused by Tinkr's rules, covered by
+   * an earlier "for this chat", or put to the user. `files` are the ones an edit changes.
+   */
+  async function decideCall(call: {
+    id: string
+    toolName: string
+    title: string
+    detail: string
+    candidate: Candidate | null
+    files: string[]
+    /** The files, if this is a plain edit and they're all known. */
+    plain: string[] | null
+    withdrawn?: AbortSignal
+  }): Promise<'allow' | 'deny' | null> {
+    const policy = editPolicy(call.files)
+    if ('refused' in policy) {
+      emit({ type: 'textDelta', turnId, text: `\n\n_Tinkr refused a change. ${policy.refused}_\n\n` })
+      return 'deny'
+    }
+    // The user's "Bypass permissions": whatever Tinkr doesn't refuse goes ahead.
+    if (!aborted && input.bypass?.()) {
+      await baselines(call.id, call.files)
+      return 'allow'
+    }
+    const { pluginEdit } = policy
+    const candidate = pluginEdit ? await pluginCandidate(call.plain, pluginEdit) : call.candidate
+    const grants = input.grants
+    if (!aborted && candidate && grants?.has(sessionId!, candidate)) {
+      emit({ type: 'allowedByGrant', turnId, label: (call.title || call.toolName).slice(0, 200) })
+      await baselines(call.id, call.files)
+      return 'allow'
+    }
+    const offer = !candidate || !grants ? undefined : candidate.kind === 'tinkr' ? { label: 'Allow for this chat', note: 'Allow edits to this plugin for the rest of the chat' } : offerFor(candidate)
+    const decision = await askUser(call.toolName, call.title || 'Use a tool', call.detail, { ...(offer ? { grant: offer } : {}), ...(pluginEdit ? { pluginEdit } : {}) }, call.withdrawn)
+    if (decision === null || aborted) return null
+    if (decision === 'deny') return 'deny'
+    if (decision === 'allowForChat' && candidate && grants) grants.add(sessionId!, candidate)
+    await baselines(call.id, call.files)
+    return 'allow'
+  }
+
+  /**
    * Grok's hook before a tool runs. The answer must be exactly "continue" or "deny":
    * Grok treats an error, and any other answer, as permission to go on.
    */
   async function grokHook(params: any) {
     const name = String(params?.toolName ?? 'tool')
-    if (GROK_READ_TOOLS.has(name) || GROK_SELF_ASKING.has(name)) return { decision: 'continue' }
-    const input = params?.toolInput
+    if (selfAsking.has(name)) {
+      // Tinkr's server asks about it, so a permission request of Grok's own mustn't too.
+      if (params?.toolUseId) hooked.add(String(params.toolUseId))
+      return { decision: 'continue' }
+    }
+    if (GROK_READ_TOOLS.has(name)) return { decision: 'continue' }
+    const refused = { decision: 'deny', reason: 'The user did not allow this.' }
     let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HOOK_DENY_AFTER_MS)))
-    const decision = await Promise.race([askUser(name, String(input?.command ?? input?.file_path ?? name), shown({ rawInput: input })), late])
-    clearTimeout(timer)
-    return decision === 'allow' || decision === 'allowForChat' ? { decision: 'continue' } : { decision: 'deny', reason: 'The user did not allow this.' }
+    const tooLate = new AbortController()
+    timer = setTimeout(() => tooLate.abort(), HOOK_DENY_AFTER_MS)
+    try {
+      const toolInput = params?.toolInput
+      const file = (name === 'write' || name === 'search_replace') && typeof toolInput?.file_path === 'string' ? toolInput.file_path : null
+      const id = String(params?.toolUseId ?? '')
+      const decision = await decideCall({
+        id,
+        toolName: name,
+        title: String(toolInput?.command ?? toolInput?.file_path ?? name),
+        detail: shown({ rawInput: toolInput }),
+        candidate: input.grants ? hookCandidate(name, toolInput, { cwd: params?.cwd, folder: input.folder ?? null, truncated: params?.toolInputTruncated }) : null,
+        files: file ? [file] : [],
+        plain: file && !params?.toolInputTruncated ? [file] : null,
+        withdrawn: tooLate.signal,
+      })
+      if (decision !== 'allow') return refused
+      if (id) hooked.add(id)
+      return { decision: 'continue' }
+    } catch {
+      return refused // an error would let it run
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
-  /** Ask the user. Only ever "once": an agent's "always" can outlast the chat. */
+  /**
+   * An ACP permission request. The agent is only ever told "once": its own "always" can
+   * outlast the chat, and couldn't be taken back here.
+   */
   async function permission(params: any) {
     const asked = params?.toolCall ?? {}
-    const call = { ...tools.get(String(asked.toolCallId)), ...asked }
-    const decision = await askUser(String(call.kind ?? 'tool'), String(call.title || 'Use a tool'), shown(call))
-    if (decision === null) return { outcome: { outcome: 'cancelled' } }
-    const kind = decision === 'deny' ? 'reject_once' : 'allow_once'
-    const option = (params?.options ?? []).find((o: any) => o.kind === kind)
-    // Without a one-off option there is nothing safe to pick.
-    return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } }
+    const id = String(asked.toolCallId)
+    const call = { ...tools.get(id), ...asked }
+    const options: any[] = params?.options ?? []
+    const answer = (kind: 'allow_once' | 'reject_once') => {
+      const option = options.find((o) => o.kind === kind)
+      // Without a one-off option there is nothing safe to pick.
+      return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } }
+    }
+    if (aborted) return { outcome: { outcome: 'cancelled' } }
+    // Codex asks before using a tool of any server. For Tinkr's own that would be a second
+    // question: Tinkr's server makes its own check before anything runs.
+    const own = params?._meta?.is_mcp_tool_approval === true && call.rawInput?.server === 'tinkr' && !!input.tinkrTools?.includes(call.rawInput?.tool)
+    // Grok may ask about a call its hook already put to the user.
+    if (own || hooked.has(id)) return answer('allow_once')
+    const changes = call.kind === 'edit' || call.kind === 'delete' || call.kind === 'move'
+    const files: string[] = changes ? (call.locations ?? []).map((l: any) => String(l?.path ?? '')).filter(Boolean) : []
+    // A move's destination may only be in its diff.
+    for (const c of call.content ?? []) if (c?.type === 'diff' && c.path && !files.includes(c.path)) files.push(String(c.path))
+    const decision = await decideCall({
+      id,
+      toolName: String(call.kind ?? 'tool'),
+      title: String(call.title ?? ''),
+      detail: shown(call),
+      candidate: input.grants && input.agent ? candidateFor(input.agent, asked, call, options, input.folder ?? null) : null,
+      files,
+      plain: call.kind === 'edit' ? editedFiles(asked, call) : null,
+    })
+    if (decision === null || aborted) return { outcome: { outcome: 'cancelled' } }
+    return answer(decision === 'deny' ? 'reject_once' : 'allow_once')
   }
 
   const connection = new Connection(transport, {
@@ -205,6 +378,10 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       const method = init?.agentCapabilities?.sessionCapabilities?.resume ? 'session/resume' : 'session/load'
       session = await connection.request(method, { ...where, sessionId })
     }
+    // A Grok session takes its permission mode from the user's settings, Claude Code's
+    // `defaultMode` included, and in "auto" a model blocks calls unasked, Tinkr's tools
+    // too. Only this message was found to turn that off.
+    if (input.grokHooks) connection.notify('_x.ai/yolo_mode_changed', { sessionId, yolo_mode: false, auto_mode: false })
     const options: ConfigOption[] = session?.configOptions ?? []
     const mode = modeValue(options, input.mode ?? 'default')
     if (mode) await connection.request('session/set_config_option', { sessionId, configId: mode.id, value: mode.value })
@@ -222,9 +399,9 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       await connection.request('session/set_config_option', { sessionId, configId: thought.id, value: input.effort })
     if (aborted) return null
     const using = input.model && input.model !== 'default' ? input.model : (model?.currentValue ?? 'default')
-    emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.mode ?? 'default' })
+    emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.bypass?.() ? 'bypass' : (input.mode ?? 'default') })
     live = true
-    const text = promptText(input.text, input.commands ?? [], input.sessionId === null ? input.instructions : undefined, input.prompts)
+    const text = promptText(input.text, input.commands ?? [], input.instructions, input.prompts)
     if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
     return connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
   }
@@ -251,7 +428,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     done,
     /** A question of Tinkr's own in this turn (a browser tool); null = no answer is coming. */
     ask: (card: { toolName: string; summary: string; detail: string; appChange: AppChange }, withdrawn: AbortSignal) =>
-      askUser(card.toolName, card.summary, card.detail, card.appChange, withdrawn),
+      // Tinkr remembers "for this chat" for these itself, so it's offered for any agent.
+      askUser(card.toolName, card.summary, card.detail, { appChange: { ...card.appChange, kept: true } }, withdrawn),
     /** A card for the chat. */
     show(artifact: Artifact) {
       // The agent may send the same picture back in the tool's result (a browser

@@ -230,8 +230,17 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="settings.setAppValue(KEY_DEFAULT_MODE, undefined)"
           >
             <select v-bind="bind" data-testid="default-mode" :value="chat.defaultMode" @change="settings.setAppValue(KEY_DEFAULT_MODE, select($event).value as ChatMode)">
-              <option v-for="m in CHAT_MODES" :key="m.value" :value="m.value">{{ m.label }}</option>
+              <option v-for="m in CHAT_MODES.filter((m) => m.value !== 'bypass')" :key="m.value" :value="m.value">{{ m.label }}</option>
             </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Offer “Bypass permissions”"
+            description="Adds a mode, for any agent, in which nothing is asked: files anywhere are edited, any command runs, and Tinkr’s tools act on their own. Pick it per chat under the message box. A mistake or a malicious instruction in something the agent reads can then do anything you can."
+            :changed="!prefs.allowBypass.isDefault()"
+            @reset="prefs.allowBypass.reset()"
+          >
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="allow-bypass" :checked="prefs.allowBypass.get()" @change="prefs.allowBypass.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"

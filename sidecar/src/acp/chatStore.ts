@@ -20,6 +20,8 @@ export interface StoredChat {
   title: string
   lastModified: number
   items: HistoryItem[]
+  /** A hash of the instructions the agent has been given, so changed ones are sent again. */
+  told?: string
 }
 
 /** Tinkr's folder for the other agents' things. */

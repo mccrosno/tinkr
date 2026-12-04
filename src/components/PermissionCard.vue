@@ -51,6 +51,7 @@ const verb = computed(() => {
 })
 
 const allowForChatHint = computed(() => {
+  if (props.request.grant) return props.request.grant.note
   if (props.request.appChange) return props.request.appChange.allowHint ?? 'Allow other ordinary setting changes for the rest of the chat'
   if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
   const outside = props.request.outsideEdit
@@ -107,6 +108,7 @@ const subject = computed(() => {
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
       it's saved, before you review the change.
     </p>
+    <p v-if="request.grant" class="note">"{{ request.grant.label }}": {{ request.grant.note }}</p>
     <p v-if="request.appChange?.note && request.state === 'pending'" class="note">{{ request.appChange.note }}</p>
     <div v-if="isPlan && request.state === 'pending'" class="actions">
       <button v-if="chat.autoAvailable" class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
@@ -121,12 +123,12 @@ const subject = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
-        v-if="(chat.features.allModes || request.appChange?.kept) && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
+        v-if="(chat.features.allModes || request.appChange?.kept || request.grant) && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"
       >
-        {{ request.outsideEdit ? 'Allow this folder for this chat' : 'Allow for this chat' }}
+        {{ request.outsideEdit ? 'Allow this folder for this chat' : (request.grant?.label ?? 'Allow for this chat') }}
       </button>
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
     </div>

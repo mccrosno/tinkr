@@ -1,0 +1,201 @@
+// Whether a call to one of Tinkr's own tools may run, and passing it to the app. One copy
+// for every agent: Claude reaches it from its permission check (agent.ts), the others from
+// Tinkr's server (acp/tinkrServer.ts). What each tool needs asking about is `decide`
+// (tools.ts); the tools themselves are `pluginTools` (pluginTools.ts).
+
+import { randomUUID } from 'node:crypto'
+import { GUARDED_SETTINGS, type AppChange, type PermissionDecision, type PluginAsk, type PluginToolCheck, type SidecarEvent } from '../../shared/protocol'
+import { browserToolName, gateBrowser, type BrowserAsk, type BrowserToolName } from './browserTools'
+import type { Grants } from './grants'
+import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, SCREENSHOT_TOOL, type PluginReport } from './pluginTools'
+import { decide, describeChange, describePluginCall } from './tools'
+
+/** How long the app has to check a plugin tool call before it's given up. */
+const CHECK_TIMEOUT_MS = 30_000
+
+/** The calls the user's answer let through, each usable once. */
+export class ToolApprovals {
+  private pages = new Map<string, { turnId: string; tool: BrowserToolName; ask: BrowserAsk }>()
+  private calls = new Map<string, { turnId: string; check: PluginToolCheck }>()
+  /** Calls to plugin tools running now, to cancel when their turn is stopped. */
+  private running = new Map<string, string>()
+
+  page(turnId: string, tool: BrowserToolName, ask: BrowserAsk) {
+    const approval = randomUUID()
+    this.pages.set(approval, { turnId, tool, ask })
+    return approval
+  }
+
+  call(turnId: string, check: PluginToolCheck) {
+    const approval = randomUUID()
+    this.calls.set(approval, { turnId, check })
+    return approval
+  }
+
+  /** Use up the approval of a browser call, for the tool it was given for. */
+  takePage(turnId: string, approval: string, tool: BrowserToolName) {
+    const page = this.pages.get(approval)
+    if (!page || page.turnId !== turnId || page.tool !== tool) return undefined
+    this.pages.delete(approval)
+    return page.ask
+  }
+
+  /** Use up the approval of a call to a plugin's tool. */
+  takeCall(turnId: string, approval: string) {
+    const call = this.calls.get(approval)
+    if (!call || call.turnId !== turnId) return undefined
+    this.calls.delete(approval)
+    this.running.set(approval, turnId)
+    return { check: call.check, callId: approval, done: () => void this.running.delete(approval) }
+  }
+
+  /** The turn is over: drop what it never used, and give back the calls still running. */
+  forget(turnId: string): string[] {
+    for (const [approval, call] of this.calls) if (call.turnId === turnId) this.calls.delete(approval)
+    for (const [approval, page] of this.pages) if (page.turnId === turnId) this.pages.delete(approval)
+    const running = [...this.running].filter(([, turn]) => turn === turnId).map(([callId]) => callId)
+    for (const callId of running) this.running.delete(callId)
+    return running
+  }
+}
+
+/** Requests to the app on behalf of a tool, and the app's answers. */
+export class AppRequests {
+  readonly approvals = new ToolApprovals()
+  private waiting = new Map<string, { turnId: string; resolve: (report: PluginReport) => void }>()
+  private next = 0
+
+  /** `mark` keeps the ids of two agents' requests apart. */
+  constructor(
+    private emit: (event: SidecarEvent) => void,
+    private mark = 'g',
+  ) {}
+
+  /**
+   * Pass a call to one of Tinkr's tools to the app and wait for its report. No time limit
+   * unless one is given: loading a new plugin waits for the user to answer a dialog.
+   * Plugin tools get one, so a stuck window can't stall the chat.
+   */
+  async ask(turnId: string, ask: PluginAsk, timeoutMs?: number): Promise<PluginReport> {
+    const requestId = `${turnId}-${this.mark}${++this.next}`
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const report = await new Promise<PluginReport>((resolve) => {
+      this.waiting.set(requestId, { turnId, resolve })
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => resolve({ text: "Tinkr didn't answer in time. A plugin may have frozen the window.", isError: true }), timeoutMs)
+      }
+      this.emit({ type: 'pluginRequest', turnId, requestId, ...ask })
+    })
+    clearTimeout(timer)
+    this.waiting.delete(requestId)
+    return report
+  }
+
+  answer(requestId: string, report: PluginReport) {
+    this.waiting.get(requestId)?.resolve(report)
+  }
+
+  /** The turn is over or being stopped: nothing it's waiting for matters any more. */
+  cancel(turnId: string) {
+    for (const p of this.waiting.values()) if (p.turnId === turnId) p.resolve({ text: 'The user stopped this turn.', isError: true })
+    // Tell the app to give up on plugin tools this turn is running. Nothing waits for it.
+    for (const callId of this.approvals.forget(turnId)) {
+      this.emit({ type: 'pluginRequest', turnId, requestId: `${turnId}-${this.mark}${++this.next}`, action: 'cancelPluginTool', callId })
+    }
+  }
+}
+
+/** What asking about a tool needs, from whichever agent's turn the call is in. */
+export interface ToolGate {
+  turnId: string
+  askApp(ask: PluginAsk, timeoutMs?: number): Promise<PluginReport>
+  /** Put a permission card up in the chat. */
+  askUser(card: { toolName: string; summary: string; detail: string; appChange: AppChange }): Promise<PermissionDecision | 'cancelled'>
+  approvals: ToolApprovals
+  grants: Grants
+  session: () => string | null
+  project?: string
+  pluginsDir?: string
+  planning: boolean
+  /** The chat is in "Bypass permissions": nothing is asked, except `keepsAsking`. */
+  bypass?: boolean
+}
+
+/**
+ * Asked about even in bypass: Tinkr's own guarded settings, which decide what later chats
+ * and plugins may do, so a change would outlast the chat the user turned bypass on for.
+ */
+const keepsAsking = (toolName: string, input: Record<string, unknown>) =>
+  toolName === SET_SETTING && typeof input.plugin !== 'string' && GUARDED_SETTINGS.includes(String(input.key))
+
+/** `input` is what the tool is to be run with, which may not be what the agent sent. */
+export type Gated = { input: Record<string, unknown> } | { refused: string } | { stopped: true }
+
+const DECLINED = 'The user declined this in Tinkr.'
+const SET_SETTING = 'mcp__tinkr__change_setting'
+
+/**
+ * A change to a setting, the layout or whether a plugin is on, or a picture of the window.
+ * Pictures, recordings, layout changes, pointer moves and setting changes are each allowed
+ * "for this chat" on their own; a guarded change is asked about every time.
+ */
+async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const { appChange, line } = await describeChange(toolName, input, gate.pluginsDir)
+  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : 'settings'
+  const key = `app:${kind}`
+  const session = gate.session() ?? ''
+  if (!appChange.once && gate.grants.has(session, key)) return { input }
+  const answer = await gate.askUser({ toolName, summary: line, detail: line, appChange })
+  if (answer === 'cancelled') return { stopped: true }
+  if (answer === 'deny') return { refused: DECLINED }
+  if (!appChange.once && answer === 'allowForChat') {
+    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', settings: 'Change ordinary settings' }
+    gate.grants.add(session, { kind: 'tinkr', key, label: labels[kind] })
+  }
+  return { input }
+}
+
+/**
+ * A call to a plugin's tool. The app checks it first, so the user is never asked about one
+ * that can't run, and is shown exactly what will.
+ */
+async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const report = await gate.askApp(
+    { action: 'checkPluginTool', plugin: String(input.plugin ?? ''), tool: String(input.tool ?? ''), input: input.input as Record<string, unknown> | undefined },
+    CHECK_TIMEOUT_MS,
+  )
+  const check = report.check
+  if (report.isError || !check) return { refused: report.text }
+  // "For this chat" covers one tool as registered now: a reloaded plugin is asked about again.
+  const key = `tool:${check.plugin}/${check.tool}:${check.revision}`
+  const session = gate.session() ?? ''
+  if (!gate.grants.has(session, key)) {
+    const { appChange, line, detail } = describePluginCall(check)
+    const answer = await gate.askUser({ toolName: CALL_PLUGIN_TOOL, summary: line, detail, appChange })
+    if (answer === 'cancelled') return { stopped: true }
+    if (answer === 'deny') return { refused: DECLINED }
+    if (answer === 'allowForChat') gate.grants.add(session, { kind: 'tinkr', key, label: `Run "${check.tool}" from the plugin ${check.plugin}` })
+  }
+  const approval = gate.approvals.call(gate.turnId, check)
+  return { input: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }
+}
+
+/** `toolName` is the full name, "mcp__tinkr__<tool>". */
+export async function gateTinkrTool(toolName: string, input: Record<string, unknown>, asked: ToolGate): Promise<Gated> {
+  // "Allow once", so nothing is remembered from an answer the user didn't give.
+  const gate: ToolGate = asked.bypass && !keepsAsking(toolName, input) ? { ...asked, askUser: async () => 'allow' } : asked
+  const policy = decide(toolName, input, gate.project, gate.pluginsDir, gate.planning)
+  if (policy.kind === 'allow') return { input }
+  if (policy.kind === 'deny') return { refused: policy.message }
+  if ('browser' in policy) {
+    const name = browserToolName(toolName)
+    if (!name) return { refused: 'Unknown browser tool.' }
+    const gated = await gateBrowser(name, input, gate)
+    if (!('ask' in gated)) return gated
+    const approval = gate.approvals.page(gate.turnId, name, gated.ask)
+    return { input: { ...(gated.ask.action === 'browserOpen' ? { url: gated.ask.url } : {}), approval } }
+  }
+  if ('pluginCall' in policy) return gatePluginCall(input, gate)
+  if (policy.appChange) return gateChange(toolName, input, gate)
+  return { refused: "That isn't one of Tinkr's tools." }
+}

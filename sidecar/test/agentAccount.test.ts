@@ -86,8 +86,8 @@ describe('usage', () => {
   test('codex windows', async () => {
     const { value } = deps({ 'account/rateLimits/read': { rateLimits: { planType: 'plus', primary: { usedPercent: 5, windowDurationMins: 300, resetsAt: 0 }, secondary: { usedPercent: 1, windowDurationMins: 10080 } } } })
     expect((await readAgentUsage('codex', value)).limits).toEqual([
-      { label: '5 hours', used: 5, resetsAt: '1970-01-01T00:00:00.000Z' },
-      { label: 'Week', used: 1, resetsAt: null },
+      { label: '5 hours', used: 5, resetsAt: '1970-01-01T00:00:00.000Z', windowMinutes: 300 },
+      { label: 'Week', used: 1, resetsAt: null, windowMinutes: 10080 },
     ])
   })
 

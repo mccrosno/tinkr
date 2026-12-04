@@ -2,7 +2,7 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
@@ -13,7 +13,7 @@ export type { AgentId, AgentInfo }
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
 export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
 
-export type { BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage,
+export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch,
@@ -71,7 +71,9 @@ export type AgentEvent =
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[] }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string } }
+  /** What is allowed for a chat now (see `revokeGrant`). */
+  | { type: 'grants'; sessionId: string; grants: ChatGrant[] }
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
@@ -109,6 +111,8 @@ export interface AgentProvider {
   setMode(turnId: string, mode: ChatMode): Promise<void>
   /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */
   respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers): Promise<void>
+  /** Take back what was allowed for a chat: one grant, or all of them. */
+  revokeGrant(sessionId: string, grantId?: string): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
   respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).

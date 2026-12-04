@@ -210,7 +210,7 @@ describe('plugins', () => {
     for (const call of [() => api.ui.overlay(), () => api.ui.findAll('chat'), () => api.ui.watch('chat', () => {}), () => api.ui.mount('chat.aboveComposer', () => {})]) {
       expect(call).toThrow('needs "ui" in the "permissions" list of pet/plugin.json')
     }
-    expect(api.app.activity()).toEqual({ kind: 'idle' })
+    expect(api.app.activity()).toMatchObject({ kind: 'idle', agent: 'claude' })
   })
 
   test('a slot holds the content until the plugin is unloaded; its errors are logged', () => {
@@ -258,7 +258,10 @@ describe('plugins', () => {
     await nextTick()
     emit({ type: 'turnFinished', turnId: 't1', sessionId: 's', outcome: 'success', durationMs: 1 })
     await nextTick()
-    expect(seen).toEqual([{ kind: 'thinking' }, { kind: 'tool', tool: 'Bash' }, { kind: 'replying' }, { outcome: 'success', onScreen: true }, { kind: 'idle' }])
+    const chatId = api.app.chat().id
+    const activity = (kind: string, more = {}) => ({ kind, ...more, chatId, agent: 'claude' })
+    expect(seen).toEqual([activity('thinking'), activity('tool', { tool: 'Bash' }), activity('replying'), { outcome: 'success', onScreen: true, turnId: 't1', chatId, agent: 'claude', sessionId: 's' }, activity('idle')])
+    expect(JSON.stringify(seen) + JSON.stringify(api.app.chat())).not.toContain('secret')
 
     disposeAll()
     await chat.send('again')

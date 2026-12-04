@@ -658,23 +658,73 @@ export interface UiApi {
 export interface Activity {
   kind: 'idle' | 'thinking' | 'replying' | 'tool' | 'waiting'
   tool?: string
+  /** The chat on screen, which this is about. Since 1.2.0. */
+  chatId?: string
+  agent?: AgentName
 }
+
+/** The agent a chat talks to. Since 1.2.0. */
+export type AgentName = 'claude' | 'codex' | 'gemini' | 'grok' | 'opencode'
+
+/** A chat: who it is, and what it can do. Nothing said in it is included. Since 1.2.0. */
+export interface ChatContext {
+  /** Tinkr's id for the chat. Stable while Tinkr runs; remember `sessionId` across restarts. */
+  id: string
+  agent: AgentName
+  /** The agent's own id for the conversation; null until a new chat's first turn starts. */
+  sessionId: string | null
+  /** The folder it works in; null for a chat without one. */
+  folder: string | null
+  /** The model picked for it, or null for the agent's default. */
+  model: string | null
+  /** null: the model's own default. */
+  effort: string | null
+  /** 'default' is Manual. */
+  mode: 'default' | 'plan' | 'auto' | 'bypass'
+  capabilities: {
+    modes: ('default' | 'plan' | 'auto' | 'bypass')[]
+    attachments: boolean
+    /** A running turn can be handed a message; without it, `agent.send` waits for the turn to end. */
+    steering: boolean
+    branching: boolean
+    sideQuestions: boolean
+    /** `agent.registerTool` tools reach this chat's agent. */
+    pluginTools: boolean
+    /** The user can allow some requests for the rest of the chat. */
+    reusableApprovals: boolean
+  }
+}
+
+/** Which chat and turn an event is about. Since 1.2.0; absent if the chat is already gone. */
+export interface TurnSource {
+  turnId: string
+  chatId?: string
+  agent?: AgentName
+  sessionId?: string | null
+}
+
+/** What `agent.onDidReceive` reports, in any chat. */
+export type AgentReply = Partial<TurnSource> & ({ type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' })
 
 /** What's going on in the app. Nothing here includes what was said in the chat. */
 export interface AppApi {
   /** What Claude is doing now. "waiting" means it needs the user's answer. */
   activity(): Activity
   onDidChangeActivity(listener: (activity: Activity) => void): Disposable
+  /** The chat on screen. Since 1.2.0. */
+  chat(): ChatContext
+  /** Another chat is on screen, or this one's agent, session, model, effort or mode changed. Since 1.2.0. */
+  onDidChangeChat(listener: (chat: ChatContext) => void): Disposable
   /**
    * A reply ended, in any chat. `onScreen` (since 0.10.0) is false for a chat running
    * behind the one shown.
    */
-  onDidFinishTurn(listener: (turn: { outcome: 'success' | 'aborted' | 'error'; onScreen: boolean }) => void): Disposable
+  onDidFinishTurn(listener: (turn: Partial<TurnSource> & { outcome: 'success' | 'aborted' | 'error'; onScreen: boolean }) => void): Disposable
   /**
    * Claude is waiting for the user, in any chat: a question card, a plan to approve, or
    * permission for something. What's asked isn't included. Since 0.10.0.
    */
-  onDidNeedAttention(listener: (request: { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
+  onDidNeedAttention(listener: (request: Partial<TurnSource> & { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
   /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
   reducedMotion(): boolean
   onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
@@ -836,7 +886,7 @@ export interface AgentApi {
   /** True while Claude is replying. */
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
-  onDidReceive(listener: (event: { type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' }) => void): Disposable
+  onDidReceive(listener: (event: AgentReply) => void): Disposable
 }
 
 /** Why a hold ended. */
@@ -894,14 +944,20 @@ export interface PointerApi {
   moveTo(target: { x: number; y: number } | Target): Promise<void>
 }
 
-/** The Claude plan's limits, as "/usage" shows them. Since 0.5.0. */
+/** An agent's plan limits, as "/usage" shows them. Since 0.5.0. */
 export interface UsageReport {
+  /** Whose limits these are. Since 1.2.0. */
+  agent?: AgentName
+  /** Why `limitsAvailable` is false. Since 1.2.0. */
+  unavailable?: string
+  /** What the agent says besides its limits. Since 1.2.0. */
+  notes?: string[]
   /** "pro", "max", ...; null when signed in with an API key. */
   plan: string | null
   /** False for an API key or a cloud provider: there are no plan limits to show. */
   limitsAvailable: boolean
   /** One per limit, e.g. "Current session (5 hours)". `used` is a percentage, 0 to 100; `resetsAt` an ISO time. */
-  windows: { label: string; used: number | null; resetsAt: string | null }[]
+  windows: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
   /**
    * Set when Claude Code gave no limits on request and `windows` are the ones it reported
    * during the last chat turn: the ISO time of that reading. They don't change until
@@ -915,11 +971,12 @@ export interface UsageReport {
 
 export interface UsageApi {
   /**
-   * The plan's limits now. Reading them starts a Claude Code process, so a report up to
-   * `maxAgeMs` old is given back instead (default 60000, at least 15000). Rejects while
-   * Claude Code isn't available.
+   * The plan limits of the agent of the chat on screen (before 1.2.0: always Claude's),
+   * or of `agent`. Reading them starts the agent's program, so a report up to `maxAgeMs`
+   * old is given back instead (default 60000, at least 15000). Rejects while that agent
+   * can't be asked.
    */
-  get(options?: { maxAgeMs?: number }): Promise<UsageReport>
+  get(options?: { maxAgeMs?: number; agent?: AgentName }): Promise<UsageReport>
 }
 
 /** One terminal tab. */

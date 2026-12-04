@@ -355,7 +355,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         verb: 'take a picture of the Tinkr window',
         once: false,
         askInAuto: true,
-        note: 'The picture goes to Claude and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr while it is taken.',
+        note: 'The picture goes to the agent and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr while it is taken.',
         allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
       },
     }
@@ -367,7 +367,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
         verb: 'record the Tinkr window',
         once: false,
         askInAuto: true,
-        note: 'The recording is shown in the chat, and Claude sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done.',
+        note: 'The recording is shown in the chat, and the agent sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done.',
         allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },
     }
@@ -390,7 +390,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     return ask(`change a setting of the plugin ${i.plugin}`, commands ? 'This plugin can run commands, and may use its settings in them.' : undefined)
   }
   const guarded = typeof i.key === 'string' && GUARDED_SETTINGS.includes(i.key)
-  return ask('change a Tinkr setting', guarded ? 'This setting controls what Claude or plugins may do.' : undefined)
+  return ask('change a Tinkr setting', guarded ? 'This setting controls what the agent or plugins may do.' : undefined)
 }
 
 /** Where `path` really leads once links are followed; the end of it needn't exist yet. */

@@ -41,7 +41,10 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'permissionCancelled':
     case 'pluginRequest':
     case 'modeChanged':
+    case 'grants':
       return e
+    case 'allowedByGrant':
+      return { type: 'log', message: `allowed by an earlier answer in this chat: ${e.label}` }
     case 'error':
       return { type: 'log', message: `sidecar error: ${e.message}` }
     case 'chatList':
@@ -243,6 +246,10 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     return this.request({ type: 'permissionResponse', requestId, decision, answers })
+  }
+
+  revokeGrant(sessionId: string, grantId?: string) {
+    return this.request({ type: 'revokeGrant', sessionId, grantId })
   }
 
   respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }) {

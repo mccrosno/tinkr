@@ -61,7 +61,14 @@ class FakeProvider implements AgentProvider {
     this.historyCalls.push(`load ${sessionId} ${cwd ?? '-'}`)
     const items = this.transcripts.get(sessionId)
     if (!items) throw new Error('no such chat')
-    return items
+    return { items, agent: this.agentOfChat.get(sessionId) }
+  }
+  agentOfChat = new Map<string, 'codex' | 'grok'>()
+  async listAgentModels() {
+    return [
+      { value: 'default', displayName: 'Default', description: '', efforts: ['low' as const, 'high' as const] },
+      { value: 'gpt-x', displayName: 'GPT X', description: '', efforts: ['low' as const, 'high' as const] },
+    ]
   }
   async renameChat(sessionId: string, title: string, cwd?: string) {
     this.historyCalls.push(`rename ${sessionId} ${title} ${cwd ?? '-'}`)
@@ -1364,11 +1371,10 @@ describe('choosing an agent', () => {
 
   test('another agent is sent only the folder, and the chat keeps it', async () => {
     chat.setAgent('codex')
-    chat.setModel('opus')
     await chat.setMode('auto')
     expect(chat.mode).toBe('default')
     await chat.send('go')
-    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined })
+    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined })
     finish('turn1', 'x1')
     chat.setAgent('claude') // too late
     chat.setDefaultAgent('grok')
@@ -1389,17 +1395,37 @@ describe('choosing an agent', () => {
     expect(fake.sent[1]).toMatchObject({ text: 'and this', agent: 'codex' })
   })
 
-  test("its chat survives looking at another, and is deleted without asking Claude Code", async () => {
+  test("another agent has its own models, not Claude's defaults", async () => {
+    chat.setDefaultModel('opus')
+    chat.setDefaultEffort('max')
     chat.setAgent('codex')
+    await Bun.sleep(0)
+    expect(chat.chatModels.map((m) => m.value)).toEqual(['default', 'gpt-x'])
+    chat.setModel('gpt-x')
+    chat.setEffort('high')
     await chat.send('go')
+    expect(fake.sent[0]).toMatchObject({ agent: 'codex', model: 'gpt-x', effort: 'high' })
     finish('turn1', 'x1')
-    chat.newChat()
-    expect(chat.agentId).toBe('claude')
-    expect(await chat.openChat('x1')).toBe(true)
+    expect(chat.model).toBe('gpt-x')
+    expect(chat.models.map((m) => m.value)).toContain('opus') // still Claude's
+  })
+
+  test("Claude Code's slash commands aren't offered to another agent", () => {
+    const slash = useSlash()
+    slash.setClaudeCommands([{ name: 'my-skill', description: '', argumentHint: '', aliases: [] }])
+    expect(slash.resolve('my-skill')?.kind).toBe('claude')
+    chat.setAgent('codex')
+    expect(slash.resolve('my-skill')).toBeNull()
+    expect(slash.entries.some((e) => e.name === 'my-skill')).toBe(false)
+  })
+
+  test('a saved chat comes back with its agent', async () => {
+    fake.transcripts.set('x9', [{ kind: 'user', text: 'q', attachments: [] }])
+    fake.agentOfChat.set('x9', 'codex')
+    expect(await chat.openChat('x9')).toBe(true)
     expect(chat.agentId).toBe('codex')
-    await chat.deleteChat('x1')
-    expect(chat.messages).toEqual([])
-    expect(fake.historyCalls.some((c) => c.startsWith('delete'))).toBe(false)
+    await chat.send('more')
+    expect(fake.sent[0]).toMatchObject({ sessionId: 'x9', agent: 'codex' })
   })
 
   test('new chats start with the default, and a missing agent blocks sending', async () => {

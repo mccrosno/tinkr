@@ -10,6 +10,7 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 import type { SlashCommandInfo } from '../agent/types'
 import { isCommandName, visibleClaudeCommands, type SlashEntry } from '../chat/slash'
+import { useChat } from './chat'
 import { usePlugins } from './plugins'
 
 /** What a command's `run` can do besides its own work. */
@@ -68,6 +69,9 @@ export const useSlash = defineStore('slash', () => {
     claude.value = visibleClaudeCommands(list)
   }
 
+  /** Claude Code's commands mean nothing in another agent's chat. */
+  const offered = () => (useChat().agentId === 'claude' ? claude.value : [])
+
   /** Every command, for the list. Earlier sources hide later ones with the same name. */
   const entries = computed<SlashEntry[]>(() => {
     const out: SlashEntry[] = []
@@ -82,7 +86,7 @@ export const useSlash = defineStore('slash', () => {
     for (const p of usePlugins().panels.values()) {
       if (isCommandName(p.id)) add({ name: p.id, description: `Open the ${p.title} panel`, argumentHint: '', aliases: [], source: 'panel' })
     }
-    for (const c of claude.value) add({ name: c.name, description: c.description, argumentHint: c.argumentHint, aliases: c.aliases, source: 'claude' })
+    for (const c of offered()) add({ name: c.name, description: c.description, argumentHint: c.argumentHint, aliases: c.aliases, source: 'claude' })
     return out
   })
 
@@ -93,7 +97,7 @@ export const useSlash = defineStore('slash', () => {
     if (command) return { kind: 'local', command }
     const panel = [...usePlugins().panels.keys()].find((id) => id.toLowerCase() === n)
     if (panel) return { kind: 'panel', id: panel }
-    const info = claude.value.find((c) => namesOf(c).includes(n))
+    const info = offered().find((c) => namesOf(c).includes(n))
     return info ? { kind: 'claude', info } : null
   }
 

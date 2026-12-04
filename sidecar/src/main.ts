@@ -51,9 +51,14 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         emit({ type: 'agents', requestId: req.requestId, agents: listAgents() })
       })
+    case 'agentModels':
+      return answer(req.requestId, async () => {
+        const models = req.agent === 'claude' ? [] : await others.listModels(req.agent, req.localServer)
+        emit({ type: 'agentModels', requestId: req.requestId, models })
+      })
     case 'send':
       if (req.agent && req.agent !== 'claude')
-        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd })
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -88,20 +93,27 @@ async function handle(line: string) {
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)
-        emit({ type: 'chatList', requestId: req.requestId, chats: await listChats(dir, homedir()) })
+        // The other agents' chats are Tinkr's own copies; Claude Code keeps Claude's.
+        const mine = await others.chats.list(req.allFolders ? null : (req.cwd ?? null), req.allFolders)
+        const chats = [...(await listChats(dir, homedir())), ...mine].sort((a, b) => b.lastModified - a.lastModified)
+        emit({ type: 'chatList', requestId: req.requestId, chats })
       })
     case 'loadChat':
       return answer(req.requestId, async () => {
-        emit({ type: 'chatHistory', requestId: req.requestId, items: await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd) })
+        const other = await others.chats.read(req.sessionId)
+        const items = other ? other.items : await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd)
+        emit({ type: 'chatHistory', requestId: req.requestId, items, ...(other ? { agent: other.agent } : {}) })
       })
     case 'renameChat':
       return answer(req.requestId, async () => {
-        await renameChat(req.sessionId, req.title, chatFolder(req.cwd))
+        if (await others.chats.read(req.sessionId)) await others.chats.rename(req.sessionId, req.title)
+        else await renameChat(req.sessionId, req.title, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'deleteChat':
       return answer(req.requestId, async () => {
-        await deleteChat(req.sessionId, chatFolder(req.cwd))
+        if (await others.chats.read(req.sessionId)) await others.chats.remove(req.sessionId)
+        else await deleteChat(req.sessionId, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'branchChat':

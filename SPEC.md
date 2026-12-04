@@ -38,14 +38,14 @@ Rust core modules (keep to these):
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
 
 ## Agent layer
-- `AgentProvider` interface (start session, send message, stream events, abort, permission requests). Claude is the only implementation in v1.
+- `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
 - Auth: Tinkr has NO login UI. The sidecar uses whatever Claude Code is already signed in with (subscription) or `ANTHROPIC_API_KEY` if set. Tinkr only shows which is active. Anthropic disallows third-party claude.ai login flows unless approved, so verify this approach first.
-- Several agents: see "Several agents" below, which replaces the rules above where they differ once each part is built.
+- Several agents: see "Several agents" below, which replaces the rules above where they differ.
 
-## Several agents (decided 2026-12-04, being built)
+## Several agents (decided 2026-12-04, built for 1.1.0)
 A set list: **Claude, Codex, Gemini, Grok and OpenCode** (Gemini added 2026-12-04). Plugins can't add agents.
 
-- **Shared interface.** Each agent implements `AgentProvider` and declares what it supports (modes, steering, forking, usage limits and so on); the UI hides what an agent doesn't have.
+- **Shared interface.** The app has one `AgentProvider`; `send` names the agent. What a chat can do is a table (`agentFeatures` in `shared/agents.ts`) and the UI hides the rest.
 - **Connection.** Claude stays on the Agent SDK with its hooks. The others speak the Agent Client Protocol: one shared ACP client in the sidecar, with a small file per agent. Tinkr uses the user's installed CLIs and bundles none.
 - **Choosing.** Settings has a default agent, and a new chat has a picker. The agent is fixed once a chat has its first message, since another wouldn't have the conversation.
 - **Every agent knows Tinkr.** The same system prompt text and Tinkr's own tools (`tinkr_help` among them), offered to ACP agents as an MCP server. How the prompt is delivered may differ by agent.
@@ -63,7 +63,7 @@ A set list: **Claude, Codex, Gemini, Grok and OpenCode** (Gemini added 2026-12-0
 
 Gemini means Google's Antigravity CLI (`agy`, 1.5.24 here), since Gemini CLI stopped serving personal accounts on 2026-06-18. Signed in and tried with the file write: in its "default" mode with no settings it **wrote without asking**; with `toolPermission: "strict"` it asked and the refusal held. Tinkr passes `--gemini-dir ~/.config/tinkr/agents/gemini` with that setting in it, leaving the user's `~/.gemini` alone (so chats aren't shared with `agy` in a terminal). Modes: default, accept-edits, auto, plan. Capabilities: load, list, resume, fork, and a system prompt to append (`_meta.antigravity.systemPrompt`). 
 
-Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100): all installed and report a version. No ACP session has been tried.
+Versions tried (2026-12-04): Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100, Antigravity CLI 1.5.24. A link to each vendor's page isn't in the app yet.
 
 ### ACP probe (2026-12-04)
 `initialize` and `session/new` with no prompt, against codex-acp 2.13.0, OpenCode 2.4.4 and Grok 1.0.100. All three speak protocol 1, accepted the user's sign-in and opened a session.
@@ -79,29 +79,27 @@ Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0
 | Pickers (`configOptions`) | model, effort, fast, mode, plan | model, mode | model, effort |
 
 What follows from it:
-- Pickers are built from `configOptions`, and capabilities from `initialize`, not from a table per agent.
+- Pickers are built from `configOptions`.
 - **Tinkr sets the mode itself.** Codex starts a session in "auto review", not in a mode that asks about every edit.
 - **Asking before changes (tried with a file write, a refusal for every request).** Codex asked, and the refusal held. OpenCode wrote the file **without asking** until Tinkr started it with `OPENCODE_CONFIG_CONTENT={"permission":{"*":"ask"}}`; then it asked and the refusal held. **Grok wrote the file without asking in every setup tried**: it announces a pending permission and resolves it at once, and never sends ACP's `session/request_permission`. `ui.permission_mode` isn't one of the settings its `GROK_CONFIG` overlay may set, `features.support_permission` and `_meta.yoloMode: false` changed nothing, and `grok agent stdio` has no permission flag, and `grok --permission-mode default agent stdio` changed nothing either. 
-- **Grok, solved with app-registered hooks** (same day). `session/new` and resume carry `_meta["x.ai/hooks"] = { PreToolUse: [{ hookCallbackIds: ["tinkr"], timeout: 600 }] }`; Grok then sends `_x.ai/hooks/run` before each tool and waits. Tinkr asks the user itself and answers exactly `continue` or `deny`, except for `read_file`, `list_dir` and `grep`. A file write and a shell command were both refused and held, including Grok's attempts to get the same write done with other tools. **Grok "fails open"** (from its source, `session/acp_session/hooks.rs`): a timeout, an error, a malformed answer or `ask` all let the tool run. So Tinkr denies after 9.5 minutes, and a change to the answers needs the live check run again. Not tried: sub-agents' tools, MCP tools, a resumed session, and what happens if the sidecar dies while Grok waits.
+- **Grok, solved with app-registered hooks** (same day). `session/new` and resume carry `_meta["x.ai/hooks"] = { PreToolUse: [{ hookCallbackIds: ["tinkr"], timeout: 600 }] }`; Grok then sends `_x.ai/hooks/run` before each tool and waits. Tinkr asks the user itself and answers exactly `continue` or `deny`, except for `read_file`, `list_dir` and `grep`. A file write and a shell command were both refused and held, including Grok's attempts to get the same write done with other tools. **Grok "fails open"** (from its source, `session/acp_session/hooks.rs`): a timeout, an error, a malformed answer or `ask` all let the tool run. So Tinkr denies after 9.5 minutes, and a change to the answers needs the live check run again. Checked later that day: a resumed session still asks, an MCP tool is asked about, and killing the sidecar while Grok (or any of the others) waits leaves nothing written and no process behind. Not tried: sub-agents' tools.
 - **Shell command check:** with the settings above, Codex, OpenCode, Gemini and Grok all asked before `echo hi > hello.txt` and the refusal held. Network access and other tools are untested.
 - OpenCode's default model was `opencode/big-pickle`, a free model that may keep and train on what it's sent. Tinkr must show which model is in use and say so for such models, not take the default silently.
-- Grok reports hooks that can deny a tool before it runs (`x.ai/hooks`), which may let Tinkr's refusals hold there. Not tried.
-- No prompt was sent, so streaming, tool calls, permission requests and edits are all untested.
 
 ### Account page (built, protocol 20)
 Settings, Account, also reached from the agent status dot, the signed-out notice and a "Sign in again" button under a turn the API refused (`authentication_failed`, sent as `turnFinished.signInNeeded`). The sidecar runs `claude auth status`, `login` and `logout`; the page shows the sign-in link and takes a pasted code. Changes wait until no turn is running, and the agent is restarted after one. Unit tests with a pretend CLI pass; **no real sign-in or logout has been run through it**, and how `claude auth login` behaves without a terminal is untested.
 
-### Several agents notes (shared parts built 2026-12-04)
+### Several agents notes (protocol 22)
 
-- **Where things are:** `shared/agents.ts` (ids, names, what each chat can do), `sidecar/src/acp/` (`agents.ts` how each is installed and started, `connection.ts` the wire format, `turn.ts` one turn, `runner.ts` what `main.ts` calls, `tinkrServer.ts` Tinkr's tools), `components/settings/AgentSettings.vue`. Protocol 21: `send.agent` and `listAgents`.
-- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat".
-- **Not covered for them:** Tinkr's own refusals (`decide`: sensitive paths, plugin edits' warning), review diffs, plugin authoring and the other Tinkr tools, attachments, model and effort, steering, saved history (a chat stays open until Tinkr closes), fork and rewind, `/btw`.
+- **Where things are:** `shared/agents.ts` (ids, names, what each chat can do), `sidecar/src/acp/` (`agents.ts` how each is installed and started, `connection.ts` the wire format, `turn.ts` one turn, `runner.ts` what `main.ts` calls, `chatStore.ts` saved chats, `models.ts` model lists and the local server, `tinkrServer.ts` Tinkr's tools), `components/settings/AgentSettings.vue`.
+- **Manual only.** The sidecar runs the other agents in manual mode whatever the app sends, and refuses one whose `asksBeforeChanging` is false. Their permission cards offer no "for this chat", and show the input, else the diff, else the files named, so nothing is approved unseen.
+- **Saved chats** are Tinkr's own copy (`~/.config/tinkr/agents/chats/<hash of the session id>.json`): agents differ in what they list and return. It holds the messages and tool lines, not Tinkr's instructions. Continuing one resumes the agent's session, which was checked to remember and to still ask. Written before the turn is reported finished. Delete removes Tinkr's copy only.
+- **Models and effort** come from a session's `configOptions`, asked once per sidecar run by starting a session in an empty folder (it may show up in the agent's own history). A picked model that can't be set fails the turn; an effort is set only if offered for that model. OpenCode's list shows effort only if its default model has one.
+- **Local models:** OpenCode only. `agents.localServer` (set on the Agents page; Claude can't change it) is asked for `/models`, and they're added to `OPENCODE_CONFIG_CONTENT` as the provider `local`, beside the permission settings. Tried with a stand-in server, including a refused write; **not with Ollama or LM Studio**.
+- **Not covered for the other agents:** Tinkr's own refusals (`decide`: sensitive paths, plugin edits' warning), review diffs, plugin authoring and the other Tinkr tools, attachments, steering, fork and rewind, `/btw`.
 - **`tinkr_help`** reaches them through a small MCP server on 127.0.0.1, one per turn, with a random token. Each of the four called it in a live run; each asks the user first.
 - **Default agent** (`chat.defaultAgent`) is a guarded setting: changing it changes which company gets the user's files.
 - **Tried:** unit tests, typecheck, and the real sidecar over stdio with all four. **Not tried:** any of it in the running app.
-
-### Local models (planned)
-A "Local model" setup run through OpenCode, which can talk to an OpenAI-compatible server such as Ollama or LM Studio: where the server is, and its models in the picker. After OpenCode.
 
 ### `tinkr_help` (built, protocol 19)
 A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.

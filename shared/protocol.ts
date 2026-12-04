@@ -7,7 +7,7 @@
 import type { AgentId, AgentInfo } from './agents'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 21
+export const PROTOCOL_VERSION = 22
 
 // ---------------------------------------------------------------------------
 // Webview -> sidecar
@@ -18,6 +18,8 @@ export type SidecarRequest =
   | { type: 'status' }
   /** Which of the other agents are installed. Answered with `agents`. */
   | { type: 'listAgents'; requestId: string }
+  /** The models an agent other than Claude offers. Answered with `agentModels`. */
+  | { type: 'agentModels'; requestId: string; agent: AgentId; localServer?: string }
   /**
    * Run one agent turn. `resumeSessionId` continues an earlier conversation
    * (Claude Code stores sessions itself, per working directory); null starts a new one.
@@ -31,12 +33,14 @@ export type SidecarRequest =
    * `autoPluginEdits` is the user's setting that lets auto mode change plugin files
    * without asking; omitted = every plugin edit is asked about.
    * `agent` omitted = Claude. Any other agent (shared/agents.ts) takes only the text,
-   * `cwd` and `resumeSessionId`, and always runs in manual mode.
+   * `cwd`, `resumeSessionId`, `model`, `effort` and `localServer`, and always runs in
+   * manual mode. `localServer` is a model server OpenCode may offer as "local".
    */
   | {
       type: 'send'
       turnId: string
       agent?: AgentId
+      localServer?: string
       resumeSessionId: string | null
       text: string
       cwd?: string
@@ -491,6 +495,8 @@ export interface ChatSummary {
   folder: string | null
   /** Milliseconds since the epoch. */
   lastModified: number
+  /** Omitted = Claude. */
+  agent?: AgentId
 }
 
 /** A file shown on a message from history. `data` (base64) is included for images only. */
@@ -586,8 +592,10 @@ export type SidecarEvent =
     }
   /** Answers to the history requests (see `listChats` and friends). */
   | { type: 'agents'; requestId: string; agents: AgentInfo[] }
+  | { type: 'agentModels'; requestId: string; models: ModelOption[] }
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }
-  | { type: 'chatHistory'; requestId: string; items: HistoryItem[] }
+  /** `agent` omitted = Claude. */
+  | { type: 'chatHistory'; requestId: string; items: HistoryItem[]; agent?: AgentId }
   | { type: 'chatBranch'; requestId: string; branch: ChatBranch }
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
   | { type: 'usageReport'; requestId: string; report: UsageReport }

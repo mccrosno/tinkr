@@ -9,14 +9,16 @@
 
 Tinkr is chat first. You talk to Claude, and the editor opens beside the conversation when there is something to look at: Claude's changes as diffs, or a file you want to edit by hand. The core is small, and everything in the window is a plugin, including the built-in panels. Ask for a new panel or command and Claude can write it, load it and fix it without a restart.
 
-Tinkr runs on your own Claude Code installation and login. It is an independent project, not affiliated with or endorsed by Anthropic.
+Tinkr runs on your own Claude Code installation and login, and on your own installations of the other agents. It is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Google, xAI or the OpenCode project.
 
 ## Features
 
 **Chat**
-- Past chats in a list that you can reopen, continue, rename and delete, shared with the Claude Code CLI and Claude Desktop's Code tab.
+- Past chats in a list that you can reopen, continue, rename and delete. Claude's are shared with the Claude Code CLI and Claude Desktop's Code tab.
+- Other agents: start a chat with Codex, Gemini, Grok or OpenCode instead of Claude, or a local model through OpenCode. See [Other agents](#other-agents).
 - Chats with or without a project folder. Paste, drop or attach images, PDFs and text files.
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
+- See who is signed in to Claude, sign in again or switch account from Settings.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
 
@@ -49,6 +51,28 @@ Tinkr runs on your own Claude Code installation and login. It is an independent 
 **Unsigned installer.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether.
 
 Tinkr tells you when a newer release is out. It doesn't download or install anything itself, and the check can be turned off in Settings.
+
+## Other agents
+
+Claude is the agent Tinkr is built around. A new chat can use another one instead; Settings, Agents sets the default, shows which are installed and gives each one's install and sign-in commands (the ones below are for Windows). Each is a separate program with its own account and limits, and what you send goes to its maker.
+
+| Agent | Install | Sign in |
+|---|---|---|
+| Codex (OpenAI) | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
+| Gemini (Google's Antigravity CLI) | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy acp --login` |
+| Grok (xAI) | `irm https://x.ai/cli/install.ps1 \| iex` | `grok login` |
+| OpenCode | `npm install -g @opencode/cli` | `opencode auth login` |
+
+Their chats do less than Claude's:
+
+- **Manual mode only.** The agent asks before it changes files or runs commands, and may read without asking.
+- Their changes aren't shown as review diffs, and Tinkr's extra protections for sensitive files and plugin code don't apply.
+- No attachments, forking, rewinding, `/btw` or messages added to a running turn. Of Tinkr's own tools they only have the help.
+- Tinkr keeps its own copy of these chats in its config folder. Deleting one there may leave the agent's copy.
+
+OpenCode's free models may keep what you send and train on it ([OpenCode Zen](https://opencode.ai/docs/zen)).
+
+**Local models.** In Settings, Agents, give the address of a server with OpenAI's API (Ollama: `http://localhost:11434/v1`, LM Studio: `http://localhost:1234/v1`). Its models then appear in an OpenCode chat's model picker, marked "(local)".
 
 ## Shortcuts
 

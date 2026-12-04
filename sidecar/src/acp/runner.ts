@@ -2,8 +2,10 @@
 
 import { homedir } from 'node:os'
 import { AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
-import type { PermissionDecision, SidecarEvent } from '../../../shared/protocol'
+import type { HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
 import { ACP_AGENTS, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
+import { ChatStore, titleFrom } from './chatStore'
+import { agentEnv, readModels } from './models'
 import { startTinkrServer } from './tinkrServer'
 import { startAcpTurn } from './turn'
 
@@ -24,6 +26,10 @@ export interface SendToAgent {
   sessionId: string | null
   text: string
   cwd?: string
+  model?: string
+  effort?: string
+  /** For OpenCode: a model server to offer as "local". */
+  localServer?: string
 }
 
 export class AcpRunner {
@@ -37,9 +43,33 @@ export class AcpRunner {
     private emit: (e: SidecarEvent) => void,
     private env: Env = realEnv(),
     private spawn = spawnAgent,
+    readonly chats = new ChatStore(),
   ) {}
 
-  send({ turnId, agent: id, sessionId, text, cwd = homedir() }: SendToAgent) {
+  private models = new Map<string, Promise<ModelOption[]>>()
+  /** Saves a finished turn is still waiting on. */
+  private finishing = new Set<Promise<void>>()
+  /** Turns being set up, which an abort must still reach. */
+  private starting = new Map<string, boolean>()
+
+  /** An agent's models, asked once while the sidecar runs (a failure is asked again). */
+  listModels(id: AcpAgentId, localServer?: string) {
+    const key = `${id} ${localServer ?? ''}`
+    let list = this.models.get(key)
+    if (!list) {
+      list = readModels(ACP_AGENTS[id], this.env, this.spawn, localServer)
+      this.models.set(key, list)
+      // Nothing offered may mean not signed in yet, so it's asked again next time.
+      list.then(
+        (found) => found.length || this.models.delete(key),
+        () => this.models.delete(key),
+      )
+    }
+    return list
+  }
+
+  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer }: SendToAgent) {
+    const cwd = folder ?? homedir()
     const agent = ACP_AGENTS[id]
     const fail = (message: string) => this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'error', durationMs: 0, message })
     const label = AGENT_LABELS[id]
@@ -51,16 +81,30 @@ export class AcpRunner {
       const command = agent.command(this.env)
       if (!command) return fail(`${label} isn't installed. Install it with: ${agent.install}`)
       agent.prepare?.(this.env)
+      this.starting.set(turnId, false)
+      const env = await agentEnv(agent, localServer)
+      if (this.starting.get(turnId)) return this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'aborted', durationMs: 0 })
       server = startTinkrServer((topic) => this.askApp(turnId, topic))
+      const record = this.recorder(id, folder ?? null, text)
       const turn = startAcpTurn(
         // Manual, whatever the app says: the other modes haven't been checked for these agents.
-        { turnId, sessionId, text, cwd, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks },
-        this.spawn(command, cwd, agent.askFirst),
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', instructions: INSTRUCTIONS, mcpServers: [server.entry], grokHooks: agent.grokHooks },
+        this.spawn(command, cwd, env),
         (e) => {
+          const saved = record(e)
           if (e.type === 'permissionRequest') this.asking.set(e.requestId, turnId)
           if (e.type === 'turnFinished' && e.outcome === 'error' && /auth|sign.?in|log.?in|credential|401/i.test(e.message ?? ''))
             e = { ...e, message: `${e.message}\nSign in with: ${agent.signIn}` }
-          this.emit(e)
+          // The end is reported once the chat is written: reopening or quitting right
+          // after must find the whole turn.
+          if (e.type === 'turnFinished' && saved) {
+            const finished = e
+            this.finishing.add(saved)
+            void saved.then(() => {
+              this.emit(finished)
+              this.finishing.delete(saved)
+            })
+          } else this.emit(e)
         },
       )
       this.turns.set(turnId, turn)
@@ -73,10 +117,45 @@ export class AcpRunner {
     } catch (e) {
       server?.stop()
       fail(`${label} couldn't be started: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      this.starting.delete(turnId)
+    }
+  }
+
+  /** Keep a turn in the chat's saved copy: on its start (so it's listed) and its end. */
+  private recorder(agent: AcpAgentId, folder: string | null, prompt: string) {
+    const items: HistoryItem[] = [{ kind: 'user', text: prompt, attachments: [] }]
+    let sessionId: string | null = null
+    let before: HistoryItem[] | null = null
+    const save = () => {
+      const id = sessionId
+      if (!id) return // it never got a session, so there is nothing to continue
+      return this.chats
+        .update(id, (c) => {
+          before ??= c?.items ?? []
+          return { sessionId: id, agent, folder: c ? c.folder : folder, title: c?.title ?? titleFrom(prompt), lastModified: Date.now(), items: [...before, ...items] }
+        })
+        .catch((e) => this.emit({ type: 'error', message: `couldn't save the chat: ${e instanceof Error ? e.message : String(e)}` }))
+    }
+    return (e: SidecarEvent): Promise<void> | undefined => {
+      if (e.type === 'turnStarted') {
+        sessionId = e.sessionId
+        save()
+      } else if (e.type === 'textDelta') {
+        const last = items.at(-1)
+        if (last?.kind === 'assistant') last.text += e.text
+        else items.push({ kind: 'assistant', text: e.text })
+      } else if (e.type === 'toolUse') items.push({ kind: 'tool', toolUseId: e.toolUseId, name: e.name, summary: e.summary, isError: false })
+      else if (e.type === 'toolResult') {
+        const tool = items.find((i) => i.kind === 'tool' && i.toolUseId === e.toolUseId)
+        if (tool?.kind === 'tool') tool.isError = e.isError
+      } else if (e.type === 'turnFinished') return save()
+      return undefined
     }
   }
 
   abort(turnId: string) {
+    if (this.starting.has(turnId)) this.starting.set(turnId, true)
     this.turns.get(turnId)?.abort()
   }
 
@@ -95,6 +174,7 @@ export class AcpRunner {
     const all = [...this.turns.values()]
     for (const turn of all) turn.abort()
     await Promise.allSettled(all.map((t) => t.done))
+    await Promise.allSettled([...this.finishing])
   }
 
   private askApp(turnId: string, topic?: string) {

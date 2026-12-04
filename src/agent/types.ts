@@ -21,8 +21,9 @@ export type { BackgroundOutcome, AccountDetails,
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
 export interface SendOptions {
-  /** Omitted = Claude. Others take only `cwd` besides the text (see `agentFeatures`). */
+  /** Omitted = Claude. Others take only `cwd`, `model`, `effort` and `localServer`. */
   agent?: AgentId
+  localServer?: string
   cwd?: string
   /** A `ModelOption.value`; omitted = Claude Code's default. */
   model?: string
@@ -91,6 +92,8 @@ export interface AgentProvider {
   onEvent(listener: (event: AgentEvent) => void): () => void
   /** The agents other than Claude, and whether each is installed. */
   listAgents(): Promise<AgentInfo[]>
+  /** The models one of them offers; `localServer` is for OpenCode. */
+  listAgentModels(agent: AgentId, localServer?: string): Promise<ModelOption[]>
   /** Re-check installation and login; answered with a `status` event. */
   refreshStatus(): Promise<void>
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */
@@ -110,7 +113,8 @@ export interface AgentProvider {
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>
   /** A past chat's messages, to show it again before continuing it. */
-  loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]>
+  /** `agent` omitted = Claude. */
+  loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
   /** Fork or rewind a chat to just before one of the user's messages. */

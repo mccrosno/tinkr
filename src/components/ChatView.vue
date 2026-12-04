@@ -121,9 +121,9 @@ const modeOptions = computed(() =>
 // choice, are picked directly.
 const modelOptions = computed(() => {
   const picked = chat.modelOption
-  const listed = !picked || chat.models.some((m) => m.value === picked.value)
-  const option = (m: (typeof chat.models)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
-  return groupModels(listed ? chat.models : [...chat.models, picked]).map(({ family, models }) =>
+  const listed = !picked || chat.chatModels.some((m) => m.value === picked.value)
+  const option = (m: (typeof chat.chatModels)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
+  return groupModels(listed ? chat.chatModels : [...chat.chatModels, picked]).map(({ family, models }) =>
     family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
   )
 })
@@ -343,7 +343,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <h1>What are we building?</h1>
           <p v-if="chat.agentId !== 'claude'">
             {{ chat.agentLabel }} <template v-if="ws.root">works in <strong>{{ ws.name }}</strong></template><template v-else>chats without a folder</template>.
-            It asks before changing files or running commands. Its changes aren't shown as diffs, and this chat isn't kept after Tinkr closes.
+            It asks before changing files or running commands. Its changes aren't shown as diffs.
           </p>
           <p v-else-if="ws.root">
             Claude works in <strong>{{ ws.name }}</strong>. Its edits show up as diffs you accept or reject. Select code in
@@ -533,7 +533,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             @pick="chat.setMode($event as ChatMode)"
           />
           <PickerMenu
-            v-if="chat.features.models && chat.models.length"
+            v-if="chat.chatModels.length"
             label="Model"
             :title="chat.modelOption?.description"
             :value="chat.modelOption?.value ?? ''"
@@ -541,7 +541,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             @pick="chat.setModel($event)"
           />
           <PickerMenu
-            v-if="chat.features.models && chat.effortLevels.length"
+            v-if="chat.effortLevels.length"
             label="Effort"
             fixed
             title="How much Claude thinks before answering"

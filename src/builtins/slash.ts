@@ -39,10 +39,10 @@ export function registerSlashCommands(api: TinkrApi) {
     run(args, { reply }) {
       // A hand-typed model isn't in the list; show it there while it's the pick.
       const picked = chat.modelOption
-      const shown = picked && !chat.models.some((m) => m.value === picked.value) ? [...chat.models, picked] : chat.models
+      const shown = picked && !chat.chatModels.some((m) => m.value === picked.value) ? [...chat.chatModels, picked] : chat.chatModels
       const list = () => formatModels(shown, chat.model)
       if (!args) return reply(list())
-      const match = matchModel(chat.models, args)
+      const match = matchModel(chat.chatModels, args)
       if (!match.found) {
         const problem = match.ambiguous ? `More than one model matches "${args}". Be more specific.` : `No model matches "${args}".`
         return reply(`${problem}\n\n${list()}`)

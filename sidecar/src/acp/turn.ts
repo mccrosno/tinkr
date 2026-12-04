@@ -16,6 +16,8 @@ export interface AcpTurnInput {
   /** Given to the agent ahead of the first message of a new session. */
   instructions?: string
   model?: string
+  /** A thinking level, used if the session offers it for its model. */
+  effort?: string
   mode?: ChatMode
   /** Tool servers for the session (tinkrServer.ts). */
   mcpServers?: object[]
@@ -163,7 +165,17 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const mode = modeValue(options, input.mode ?? 'default')
     if (mode) await connection.request('session/set_config_option', { sessionId, configId: mode.id, value: mode.value })
     const model = options.find((o) => o.category === 'model')
-    if (model && input.model && input.model !== 'default') await connection.request('session/set_config_option', { sessionId, configId: model.id, value: input.model })
+    // Picking a model can change what else is offered, so the answer is read.
+    let after = options
+    if (input.model && input.model !== 'default') {
+      // Better to fail than to use another model than the one picked.
+      if (!model) throw new Error("This agent didn't offer a choice of model.")
+      const answer = await connection.request('session/set_config_option', { sessionId, configId: model.id, value: input.model })
+      after = answer?.configOptions ?? options
+    }
+    const thought = after.find((o) => o.category === 'thought_level')
+    if (thought && input.effort && thought.options?.some((o) => o.value === input.effort))
+      await connection.request('session/set_config_option', { sessionId, configId: thought.id, value: input.effort })
     if (aborted) return null
     const using = input.model && input.model !== 'default' ? input.model : (model?.currentValue ?? 'default')
     emit({ type: 'turnStarted', turnId, sessionId: sessionId!, model: using, mode: input.mode ?? 'default' })

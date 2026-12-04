@@ -3,6 +3,7 @@
 // with "All folders" every chat Claude Code has stored: from Tinkr, the CLI and
 // Desktop's Code tab alike. Click one to show it and continue it (a chat of another
 // folder asks the app to open that folder first); rename or delete it from its row.
+import { AGENT_LABELS } from '@shared/agents'
 import { computed, nextTick, ref } from 'vue'
 import { ask } from '@tauri-apps/plugin-dialog'
 import type { ChatSummary } from '../agent/types'
@@ -65,7 +66,10 @@ async function finishRename(save: boolean) {
 }
 
 async function remove(id: string, title: string) {
-  const from = chat.isUnsaved(id) ? '' : ' This removes the conversation from Claude Code too.'
+  const agent = everything.value.find((c) => c.sessionId === id)?.agent
+  const from = agent
+    ? ` This removes it from Tinkr; ${AGENT_LABELS[agent]} may keep its own copy.`
+    : ' This removes the conversation from Claude Code too.'
   const ok = await ask(`Delete “${title}”?${from} It can't be undone.`, {
     title: 'Delete chat',
     kind: 'warning',
@@ -141,6 +145,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
                 <template v-if="showsFolder(c)"><span class="folder">{{ folderLabel(c) }}</span><span aria-hidden="true">·</span></template>
                 <span v-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
                 <span v-else class="ago">{{ timeAgo(c.lastModified) }}</span>
+                <template v-if="c.agent"><span aria-hidden="true">·</span><span>{{ AGENT_LABELS[c.agent] }}</span></template>
               </span>
             </button>
             <span v-if="renaming !== c.sessionId" class="actions">

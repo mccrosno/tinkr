@@ -4,11 +4,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
-import type { AgentEvent, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
+import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -55,6 +55,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'backgroundFileResult':
     case 'account':
     case 'agents':
+    case 'agentModels':
     case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
@@ -114,6 +115,11 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async listAgents() {
     const r = await this.ask({ type: 'listAgents' })
     return r.type === 'agents' ? r.agents : []
+  }
+
+  async listAgentModels(agent: AgentId, localServer?: string) {
+    const r = await this.ask({ type: 'agentModels', agent, localServer })
+    return r.type === 'agentModels' ? r.models : []
   }
 
   refreshStatus() {
@@ -178,9 +184,9 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return r.type === 'chatList' ? r.chats : []
   }
 
-  async loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]> {
+  async loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }> {
     const r = await this.ask({ type: 'loadChat', sessionId, cwd })
-    return r.type === 'chatHistory' ? r.items : []
+    return r.type === 'chatHistory' ? { items: r.items, agent: r.agent } : { items: [] }
   }
 
   async renameChat(sessionId: string, title: string, cwd?: string) {

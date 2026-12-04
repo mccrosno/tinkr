@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import type { SidecarEvent } from '../../shared/protocol'
 import { ACP_AGENTS, type Env } from '../src/acp/agents'
 import type { Transport } from '../src/acp/connection'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ChatStore } from '../src/acp/chatStore'
+import { localModelIds, toModels, withLocalProvider } from '../src/acp/models'
 import { AcpRunner, listAgents } from '../src/acp/runner'
 import { startTinkrServer } from '../src/acp/tinkrServer'
 import { modeValue, startAcpTurn } from '../src/acp/turn'
@@ -168,6 +173,8 @@ describe('the runner', () => {
     const events: SidecarEvent[] = []
     let finished = () => {}
     const done = new Promise<void>((resolve) => (finished = resolve))
+    const dir = await mkdtemp(join(tmpdir(), 'tinkr-store-'))
+    const store = new ChatStore(dir)
     const runner = new AcpRunner(
       (e) => {
         events.push(e)
@@ -176,20 +183,66 @@ describe('the runner', () => {
       },
       env,
       () => transport,
+      store,
     )
     runner.send({ turnId: 't1', agent: 'grok', sessionId: null, text: 'hi', cwd: '/p' })
     await done
+    // Already written when the end is reported.
+    expect((await store.read('s1'))!.items.map((i) => i.kind)).toEqual(['user', 'assistant', 'tool'])
     expect(sent.find((m) => m.id === 99).result.outcome).toEqual({ outcome: 'selected', optionId: 'no' })
     expect(sent.find((m) => m.method === 'session/new').params.mcpServers[0]).toMatchObject({ type: 'http', name: 'tinkr' })
     expect(events.at(-1)).toMatchObject({ outcome: 'success' })
+    // The chat is saved without Tinkr's instructions, under a name that isn't the agent's.
+    await store.rename('s1', 'Renamed') // waits its turn behind the save
+    expect(await store.list('/p')).toMatchObject([{ sessionId: 's1', agent: 'grok', title: 'Renamed', folder: '/p' }])
+    expect(await store.list(null)).toEqual([])
+    expect((await store.read('s1'))!.items).toMatchObject([{ kind: 'user', text: 'hi' }, { kind: 'assistant', text: 'Hello' }, { kind: 'tool', summary: 'Write a.txt' }])
+    expect((await readdir(dir)).every((n) => /^[0-9a-f]{40}[.]json$/.test(n))).toBe(true)
+    await store.remove('s1')
+    expect(await store.list(null, true)).toEqual([])
+    await rm(dir, { recursive: true, force: true })
   })
 
-  test('says how to install an agent that is missing', () => {
+  test('says how to install an agent that is missing', async () => {
     const events: SidecarEvent[] = []
-    new AcpRunner((e) => events.push(e), { ...env, which: () => null, exists: () => false }).send({ turnId: 't1', agent: 'codex', sessionId: null, text: 'hi' })
+    void new AcpRunner((e) => events.push(e), { ...env, which: () => null, exists: () => false }).send({ turnId: 't1', agent: 'codex', sessionId: null, text: 'hi' })
+    await Bun.sleep(0)
     expect(events).toMatchObject([{ type: 'turnFinished', outcome: 'error' }])
     expect((events[0] as { message: string }).message).toContain('npm install -g')
     expect(listAgents({ ...env, which: () => null, exists: () => false }).map((a) => a.installed)).toEqual([false, false, false, false])
+  })
+})
+
+describe('models', () => {
+  const options = [
+    { id: 'model', category: 'model', currentValue: 'a', options: [{ value: 'a', name: 'Model A' }, { value: 'b' }] },
+    { id: 'effort', category: 'thought_level', options: [{ value: 'low' }, { value: 'ultra' }, { value: 'high' }] },
+  ]
+
+  test("turns a session's options into a list, keeping only efforts Tinkr knows", () => {
+    expect(toModels(options).map((m) => [m.value, m.displayName, m.efforts])).toEqual([
+      ['default', 'Default', ['low', 'high']],
+      ['a', 'Model A', ['low', 'high']],
+      ['b', 'b', ['low', 'high']],
+    ])
+    expect(toModels([])).toEqual([])
+  })
+
+  test('a local server is added without losing what makes OpenCode ask', async () => {
+    const config = JSON.parse(withLocalProvider(ACP_AGENTS.opencode.askFirst!, 'http://localhost:11434/v1/', ['llama']).OPENCODE_CONFIG_CONTENT!)
+    expect(config.permission).toEqual({ '*': 'ask' })
+    expect(config.provider.local.options.baseURL).toBe('http://localhost:11434/v1')
+    expect(Object.keys(config.provider.local.models)).toEqual(['llama'])
+    await expect(localModelIds('file:///etc/passwd')).rejects.toThrow('http')
+  })
+
+  test('the picked model and effort are set on the session', async () => {
+    const { transport, sent } = fakeAgent((m, send) => {
+      if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1', configOptions: options } })
+      else send({ id: m.id, result: m.method === 'session/prompt' ? { stopReason: 'end_turn' } : {} })
+    })
+    await startAcpTurn({ ...input, model: 'b', effort: 'high' }, transport, () => {}).done
+    expect(sent.filter((m) => m.method === 'session/set_config_option').map((m) => [m.params.configId, m.params.value])).toEqual([['model', 'b'], ['effort', 'high']])
   })
 })
 

@@ -19,19 +19,17 @@ export const isAgentId = (value: unknown): value is AgentId => AGENT_IDS.include
 export interface AgentFeatures {
   /** Plan and auto modes, besides manual. */
   allModes: boolean
-  /** Model and effort pickers. */
-  models: boolean
   attachments: boolean
   /** Messages handed to a running turn. */
   steering: boolean
-  /** Saved chats: listed, reopened, renamed, forked and rewound. */
-  history: boolean
+  /** Forking and rewinding a chat. */
+  branching: boolean
   /** `/btw` and `/usage`. */
   sideQuestions: boolean
 }
 
-const ALL: AgentFeatures = { allModes: true, models: true, attachments: true, steering: true, history: true, sideQuestions: true }
-const NONE: AgentFeatures = { allModes: false, models: false, attachments: false, steering: false, history: false, sideQuestions: false }
+const ALL: AgentFeatures = { allModes: true, attachments: true, steering: true, branching: true, sideQuestions: true }
+const NONE: AgentFeatures = { allModes: false, attachments: false, steering: false, branching: false, sideQuestions: false }
 
 export const agentFeatures = (id: AgentId): AgentFeatures => (id === 'claude' ? ALL : NONE)
 

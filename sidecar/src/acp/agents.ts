@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { agentsDir } from './chatStore'
 import type { Transport } from './connection'
 
 export type AcpAgentId = 'codex' | 'opencode' | 'grok' | 'gemini'
@@ -59,7 +60,7 @@ function npmFile(env: Env, command: string, file: string): string | null {
  * "strict", and takes that from a settings file. So Tinkr gives it a folder of its own,
  * leaving the user's `~/.gemini` alone. (The sign-in carries over; chats don't.)
  */
-const geminiDir = (env: Env) => join(env.home, '.config', 'tinkr', 'agents', 'gemini')
+const geminiDir = (env: Env) => join(agentsDir(env.home), 'gemini')
 
 export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
   codex: {

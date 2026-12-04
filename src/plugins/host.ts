@@ -8,6 +8,7 @@ import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
+import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -27,7 +28,7 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
-import type { ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { BrowserState, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -75,6 +76,12 @@ function safeJson(v: unknown) {
 /** Is `path` the folder `root` or inside it? Either slash, any case on Windows (like `samePath`). */
 function isInside(path: string, root: string) {
   return samePath(path, root) || relativeTo(root, path) !== path
+}
+
+/** The part of the Browser panel's state plugins see. */
+function browserState(): BrowserState {
+  const { url, title, loading } = useBrowser()
+  return { url, title, loading }
 }
 
 export function createApi(
@@ -337,6 +344,25 @@ export function createApi(
 
     actions: {
       register: (def) => register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
+    },
+
+    browser: {
+      // Not behind the permission check: it's how a plugin finds out what it can do.
+      supported: () => !!useBrowser().supported,
+      ...needs('browser', 'browser', {
+        async open(url: string) {
+          if (disposed) return
+          if (!useBrowser().supported) throw new Error("the browser isn't available on this system")
+          await useBrowser().show(url)
+        },
+        back: () => useBrowser().action('back'),
+        forward: () => useBrowser().action('forward'),
+        reload: () => useBrowser().action('reload'),
+        state: () => browserState(),
+        onDidChange(listener: (state: BrowserState) => void) {
+          return listen(() => watch(() => JSON.stringify(browserState()), guard('a browser.onDidChange listener', () => listener(browserState()))))
+        },
+      }),
     },
 
     layout: {

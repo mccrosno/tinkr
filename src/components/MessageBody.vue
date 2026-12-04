@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // Renders an assistant reply as Markdown. Raw HTML in the reply is escaped (html: false),
-// so model output can't inject markup. Web links open in the system browser and links to
-// the folder's files open in the editor; every code block has a button that copies it.
+// so model output can't inject markup. Web links open in the Browser panel or the system
+// browser (Ctrl or middle click) and links to the folder's files open in the editor; every code block has a button that copies it.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import { UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { linkRemoteImages } from '../chat/images'
 import { linkFullAddressesOnly, replyLink } from '../chat/links'
 import { openInEditor, openOutsideFile } from '../app/openFile'
+import { openWebLink } from '../app/openLink'
 import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
 
@@ -62,10 +62,10 @@ async function copyBlock(button: HTMLButtonElement) {
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
-async function followLink(href: string) {
+async function followLink(href: string, outside = false) {
   const link = replyLink(href, useWorkspace().root)
   const say = (text: string) => useNotifications().show({ level: 'warn', text })
-  if (link.kind === 'web') return openUrl(link.url).catch(() => say(`Couldn't open ${link.url}`))
+  if (link.kind === 'web') return openWebLink(link.url, { outside }).catch(() => say(`Couldn't open ${link.url}`))
   if (link.kind === 'outside') return openOutsideFile(link.path, link.line)
   if (link.kind === 'file') return openInEditor(link.path, link.line)
 }
@@ -93,12 +93,16 @@ function onClick(e: MouseEvent) {
   if (!a) return
   e.preventDefault()
   // The address as written: `a.href` puts the app's own address before a relative path.
-  void followLink(a.getAttribute('href') ?? '')
+  void followLink(a.getAttribute('href') ?? '', e.ctrlKey || e.metaKey)
 }
 const linkAt = (e: Event) => (e.target as Element).closest('a')
 // A middle click would otherwise open the address in a window of its own.
 function onAuxClick(e: MouseEvent) {
-  if (linkAt(e)) e.preventDefault()
+  const a = linkAt(e)
+  if (!a) return
+  e.preventDefault()
+  // Middle click: the system browser.
+  if (e.button === 1) void followLink(a.getAttribute('href') ?? '', true)
 }
 </script>
 

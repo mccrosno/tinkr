@@ -5,6 +5,7 @@
 
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
+import BrowserPanel from '../components/BrowserPanel.vue'
 import ChatList from '../components/ChatList.vue'
 import ChatView from '../components/ChatView.vue'
 import ConsolePanel from '../components/ConsolePanel.vue'
@@ -18,6 +19,7 @@ import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
+import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
@@ -81,6 +83,18 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('terminal', 'Terminal', (api) => {
     const isEnabled = () => !!useWorkspace().root
     api.panels.register({ id: 'terminal', title: 'Terminal', location: 'bottom', icon: icon.terminal, isEnabled, mount: vueMount(TerminalPanel) })
+  }),
+  builtIn('browser', 'Browser', (api) => {
+    api.panels.register({
+      id: 'browser',
+      title: 'Browser',
+      location: 'right',
+      icon: icon.browser,
+      // A dot when the page on screen has logged an error.
+      badge: () => useBrowser().errorCount > 0,
+      mount: (el, ctx) => vueMount(BrowserPanel, { ctx })(el, ctx),
+    })
+    api.commands.register({ id: 'view.browser', title: 'View: Browser', keybinding: 'Ctrl+Alt+B', run: () => api.layout.show('browser') })
   }),
   builtIn('console', 'Console', (api) => {
     const badge = () => usePlugins().log.some((l) => l.level === 'error')

@@ -23,6 +23,7 @@ export function permissionsOf(manifest: PluginManifest): string[] {
 
 const MEANS: Record<string, string> = {
   'agent:tools': "offer tools to Claude. Claude reads their descriptions and results, and you're asked before one runs",
+  browser: "open web pages in the Browser panel, with any address, and see which page it's on",
   fs: 'read and write files in the open folder',
   pty: "run commands in Tinkr's terminal",
   'pty:startup': 'run a script of its own in every terminal you open, before you type anything, and set environment variables there',

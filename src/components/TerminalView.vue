@@ -6,8 +6,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import '@xterm/xterm/css/xterm.css'
+import { openWebLink } from '../app/openLink'
 import { prefs } from '../app/preferences'
 import { useAppearance } from '../stores/appearance'
 import { useKeybindings } from '../stores/keybindings'
@@ -72,8 +72,8 @@ onMounted(async () => {
   term = t
   fit = new FitAddon()
   t.loadAddon(fit)
-  // Ctrl/Cmd+click a URL to open it in the system browser.
-  t.loadAddon(new WebLinksAddon((_event, uri) => openUrl(uri).catch(() => {})))
+  // Ctrl/Cmd+click a URL to open it where Settings says links open.
+  t.loadAddon(new WebLinksAddon((_event, uri) => openWebLink(uri).catch(() => {})))
   t.attachCustomKeyEventHandler(onKey)
   t.open(host.value!)
 

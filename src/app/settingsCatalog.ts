@@ -18,7 +18,7 @@ import { useSettings } from '../stores/settings'
 import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
+import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
 
 export type Accepts =
   | { kind: 'boolean' }
@@ -225,6 +225,8 @@ function fixedSettings(): CatalogSetting[] {
       set: (v) => chat.setDefaultEffort(v as never),
       reset: () => chat.setDefaultEffort(null),
     },
+    choice(prefs.openLinks, 'Where web links in the chat and terminal open', LINK_TARGETS),
+    choice(prefs.browserSearch, "The Browser panel's search engine", SEARCH_ENGINES),
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
     number(prefs.chatFontSize, 'Chat text size'),
     flag(prefs.showCost, 'Show cost estimates'),

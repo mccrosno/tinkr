@@ -7,12 +7,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, OPEN_ON_CHANGE, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { TINKR_VERSION } from '../plugins/version'
 import { useAppearance } from '../stores/appearance'
+import { useBrowser } from '../stores/browser'
 import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -30,6 +31,7 @@ import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
+const browser = useBrowser()
 const chat = useChat()
 const editor = useEditor()
 const layout = useLayout()
@@ -43,7 +45,14 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Browser', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+/** What the "Clear browsing data" button last did. */
+const cleared = ref('')
+async function clearBrowsingData() {
+  cleared.value = 'Clearing…'
+  cleared.value = await browser.clearData().then(() => 'Cleared.', (e) => `Couldn't clear it: ${e}`)
+}
+
 const scroller = ref<HTMLElement>()
 const currentSection = ref<string>(SECTIONS[0])
 const query = ref('')
@@ -347,6 +356,37 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
 
+        </section>
+
+        <section data-section="Browser">
+        <h2>Browser</h2>
+        <div class="group">
+          <SettingRow
+            v-slot="{ bind }"
+            label="Web links open"
+            description="Links in the chat and terminal. Ctrl or middle click on a chat link always uses the system browser."
+            :changed="!prefs.openLinks.isDefault()"
+            @reset="prefs.openLinks.reset()"
+          >
+            <select v-bind="bind" :value="prefs.openLinks.get()" @change="pick(prefs.openLinks, LINK_TARGETS, $event)">
+              <option v-for="o in LINK_TARGETS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Search engine"
+            description="Where words typed in the address bar go."
+            :changed="!prefs.browserSearch.isDefault()"
+            @reset="prefs.browserSearch.reset()"
+          >
+            <select v-bind="bind" :value="prefs.browserSearch.get()" @change="pick(prefs.browserSearch, SEARCH_ENGINES, $event)">
+              <option v-for="o in SEARCH_ENGINES" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Browsing data" :description="cleared || 'Cookies, cache and sign-ins of the Browser panel.'" :changed="false">
+            <button v-bind="bind" class="tk-button" :disabled="!browser.supported" @click="clearBrowsingData">Clear browsing data</button>
+          </SettingRow>
+        </div>
         </section>
 
         <section data-section="Sound">

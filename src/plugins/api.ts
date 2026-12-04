@@ -49,6 +49,8 @@ export type Permission =
   | 'agent:tools'
   /** Read where things are on screen, including the text shown, draw over Tinkr, and move or restyle its elements (`api.ui`). */
   | 'ui'
+  /** Open web pages in the Browser panel and see its address (`api.browser`). Since 1.2.0. */
+  | 'browser'
   /**
    * Run one program, e.g. "run:gh" (`api.programs`). One entry per program, by bare
    * name. The user is asked to approve each program, with any arguments.
@@ -348,6 +350,10 @@ export type PartName =
   | 'chat.queue'
   | 'viewer'
   | 'viewer.content'
+  | 'browser'
+  | 'browser.toolbar'
+  | 'browser.address'
+  | 'browser.view'
   | 'chat.artifact'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
@@ -1332,6 +1338,30 @@ export interface LogApi {
   error(...parts: unknown[]): void
 }
 
+/** What the Browser panel is showing. */
+export interface BrowserState {
+  /** The page's address; "" while no page is open. */
+  url: string
+  title: string
+  loading: boolean
+}
+
+/**
+ * The Browser panel (`"permissions": ["browser"]`). A plugin can send it places, but
+ * can't read what a page holds. Since 1.2.0.
+ */
+export interface BrowserApi {
+  /** False where there is no browser (Linux); `open` then rejects. */
+  supported(): boolean
+  /** Show the panel and load a web (http or https) address. */
+  open(url: string): Promise<void>
+  back(): Promise<void>
+  forward(): Promise<void>
+  reload(): Promise<void>
+  state(): BrowserState
+  onDidChange(listener: (state: BrowserState) => void): Disposable
+}
+
 export interface TinkrApi {
   /** The API's version; bumped when something changes incompatibly. */
   readonly version: 1
@@ -1371,6 +1401,8 @@ export interface TinkrApi {
   }
   actions: { register(action: ActionDefinition): Disposable }
   layout: LayoutApi
+  /** Throws unless plugin.json lists "browser" in `permissions`. Since 1.2.0. */
+  browser: BrowserApi
   themes: ThemesApi
   styles: StylesApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */

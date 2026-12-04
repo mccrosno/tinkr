@@ -7,6 +7,7 @@
 // effort (stores/chat.ts), the theme (stores/appearance.ts) and the keyboard
 // shortcuts (stores/keybindings.ts).
 
+import type { SearchEngine } from '../browser/address'
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
 
@@ -82,7 +83,23 @@ export const SEND_KEYS: Option<SendKey>[] = [
   { value: 'ctrlEnter', label: 'Ctrl+Enter' },
 ]
 
+/** Where a web link in the chat or the terminal opens. */
+export type LinkTarget = 'tinkr' | 'system'
+
+export const LINK_TARGETS: Option<LinkTarget>[] = [
+  { value: 'tinkr', label: 'In the Browser panel' },
+  { value: 'system', label: 'In the system browser' },
+]
+
+export const SEARCH_ENGINES: Option<SearchEngine>[] = [
+  { value: 'duckduckgo', label: 'DuckDuckGo' },
+  { value: 'google', label: 'Google' },
+  { value: 'bing', label: 'Bing' },
+]
+
 export const prefs = {
+  openLinks: oneOf<LinkTarget>('browser.openLinks', LINK_TARGETS, 'tinkr'),
+  browserSearch: oneOf<SearchEngine>('browser.searchEngine', SEARCH_ENGINES, 'duckduckgo'),
   reopenFolder: flag('app.reopenLastFolder', true),
   /** Ask GitHub at startup whether a newer Tinkr has been released (app/updates.ts). */
   checkForUpdates: flag('app.checkForUpdates', true),

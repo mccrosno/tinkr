@@ -54,6 +54,7 @@ function onKeydown(e: KeyboardEvent) {
     v-if="viewer.current"
     class="viewer"
     data-tk-part="viewer"
+    data-tk-floating
     role="dialog"
     aria-modal="true"
     :aria-label="viewer.current.title"

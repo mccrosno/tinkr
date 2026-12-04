@@ -75,6 +75,17 @@ const ARTICLES: Record<string, Article> = {
       '- Layout presets are in the menu in the title bar.',
     ],
   },
+  browser: {
+    title: 'The Browser panel: previewing apps and browsing',
+    body: (key) => [
+      `- Show it: ${key('view.browser')}, or "+" on the side bar. It has one page, with back, forward, reload and an address bar (words that aren't an address are searched for).`,
+      '- Web links in chats and the terminal open there; Ctrl or middle click on a chat link uses the system browser. Settings, Browser changes this and the search engine, and clears cookies and sign-ins.',
+      '- "Console" shows the page\'s errors and failed requests. It is on for pages on this computer; for other sites there is a switch.',
+      '- The "…" menu has Developer tools, Open in system browser and Clear browsing data.',
+      '- Downloads are not saved, and pages are refused the camera, microphone, location and notifications.',
+      '- Windows is supported. macOS is untested; Linux has no Browser panel.',
+    ],
+  },
   files: {
     title: 'Files, the editor, search and the terminal',
     body: (key) => [

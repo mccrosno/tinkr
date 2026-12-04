@@ -52,7 +52,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Unsigned installer.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether.
 
-Tinkr tells you when a newer release is out. It doesn't download or install anything itself, and the check can be turned off in Settings.
+Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
 
 ## Other agents
 

@@ -61,7 +61,7 @@ const chrome = EditorView.theme({
   '.cm-ask-claude button:hover': { background: 'var(--tk-surface-2)', color: 'var(--tk-accent)' },
 })
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword, t.definitionKeyword], color: 'var(--tk-syntax-keyword)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.attributeValue], color: 'var(--tk-syntax-string)' },
   { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--tk-syntax-number)' },

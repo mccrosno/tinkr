@@ -4,7 +4,7 @@ import { randomUUID, type UUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, PluginToolCheck, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, PluginToolCheck, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { InputStream } from './inputStream'
 import { Steering } from './steering'
@@ -14,6 +14,7 @@ import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
+import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
@@ -125,6 +126,8 @@ export interface TurnInput {
   mode?: ChatMode
   /** The user lets auto mode change plugin files without asking. */
   autoPluginEdits?: boolean
+  /** Reply blocks plugins added. */
+  blocks?: BlockNote[]
   /** The app's UUID for the message, stored with it in the transcript. */
   messageId?: string
   /** Resume the chat from this entry, dropping what came after (a rewind). */
@@ -184,7 +187,7 @@ export class Agent {
   ) {}
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, messageId, resumeAt } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, messageId, resumeAt, blocks } = input
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
@@ -196,6 +199,8 @@ export class Agent {
       if (state === 'taken') anyText = false
       this.emit({ type: 'steered', turnId, messageId, state })
     })
+    /** The API refused the login: the app offers to sign in again. */
+    let signInNeeded = false
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) => {
       this.pendingShows.delete(turnId)
       steering.close() // before `turnFinished`: events after it are dropped
@@ -210,6 +215,7 @@ export class Agent {
         durationMs: Date.now() - started,
         costUsd: extra.costUsd,
         message: extra.message,
+        ...(signInNeeded && outcome === 'error' ? { signInNeeded } : {}),
         contextPercent: context.percent,
       })
     }
@@ -238,7 +244,7 @@ export class Agent {
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits, blocks),
         includePartialMessages: true,
         // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
         agentProgressSummaries: true,
@@ -277,6 +283,7 @@ export class Agent {
         steering.take(m)
         noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
         context.take(m)
+        if (m.type === 'assistant' && m.error === 'authentication_failed') signInNeeded = true
         if (m.type === 'system' && m.subtype === 'init') {
           // A resumed chat can come back under a new id: its cards move with it.
           if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})
@@ -526,6 +533,7 @@ ${ev.delta.text}` : ev.delta.text
     sessionId: () => string | null = () => null,
     mode: ChatMode = 'default',
     autoPluginEdits = false,
+    blocks?: BlockNote[],
   ): Options {
     const cwd = chatFolder(project)
     this.modes.set(turnId, mode)
@@ -743,7 +751,7 @@ ${ev.delta.text}` : ev.delta.text
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: pluginsDir ? `${TINKR_PROMPT}\n${pluginPrompt(pluginsDir)}` : TINKR_PROMPT,
+        append: [TINKR_PROMPT, CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt(blocks), pluginsDir ? pluginPrompt(pluginsDir) : ''].filter(Boolean).join('\n'),
       },
       ...(pluginsDir
         ? {

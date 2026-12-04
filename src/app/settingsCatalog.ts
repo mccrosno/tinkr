@@ -8,7 +8,9 @@
 
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { useAppearance } from '../stores/appearance'
-import { CHAT_MODES, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
+import { AGENT_IDS } from '@shared/agents'
+import type { AgentId } from '../agent/types'
+import { CHAT_MODES, KEY_DEFAULT_AGENT, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -195,6 +197,15 @@ function fixedSettings(): CatalogSetting[] {
       changed: () => saved(KEY_DEFAULT_MODE),
       set: (v) => useSettings().setAppValue(KEY_DEFAULT_MODE, v),
       reset: () => forget(KEY_DEFAULT_MODE),
+    },
+    {
+      key: KEY_DEFAULT_AGENT,
+      label: 'The agent new chats start with',
+      accepts: { kind: 'choice', options: [...AGENT_IDS] },
+      value: () => chat.defaultAgent,
+      changed: () => chat.defaultAgent !== 'claude',
+      set: (v) => chat.setDefaultAgent(v as AgentId),
+      reset: () => chat.setDefaultAgent('claude'),
     },
     {
       key: 'chat.model',

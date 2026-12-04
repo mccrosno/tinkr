@@ -7,8 +7,11 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { AGENT_LABELS, agentFeatures, isAgentId } from '@shared/agents'
 import type {
   AgentEvent,
+  AgentId,
+  AgentInfo,
   AgentProvider,
   Artifact,
   ReportImage,
@@ -37,6 +40,7 @@ import type {
 } from '../agent/types'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
+import { blockNotes } from '../chat/blocks/registry'
 import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
@@ -58,6 +62,10 @@ export const CHAT_MODES: { value: ChatMode; label: string; description: string }
 ]
 const modeLabel = (mode: ChatMode) => CHAT_MODES.find((m) => m.value === mode)!.label
 const isMode = (value: unknown): value is ChatMode => CHAT_MODES.some((m) => m.value === value)
+/** The settings.json key for the agent new chats start with. */
+export const KEY_DEFAULT_AGENT = 'chat.defaultAgent'
+/** A model server on this computer or network, offered to OpenCode (UI only: see AgentSettings). */
+export const KEY_LOCAL_SERVER = 'agents.localServer'
 /** settings.json keys: the mode new chats start in, and each chat's own mode by session id. */
 export const KEY_DEFAULT_MODE = 'chat.defaultMode'
 const KEY_MODES = 'chat.modes'
@@ -76,6 +84,8 @@ export interface ChatMessage {
   text: string
   /** artifact: a picture or page Claude showed (a screenshot, an image file, an HTML preview). */
   artifact?: Artifact
+  /** error: the login stopped working, so offer to sign in again. */
+  signIn?: boolean
   /** local: the slash command this is the output of (shown above it). `pending`: still being worked out. */
   command?: string
   pending?: boolean
@@ -166,6 +176,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__inspect_ui: 'Looking at the window',
   mcp__tinkr__list_plugins: 'Looking at the plugins',
   mcp__tinkr__list_settings: 'Looking at the settings',
+  mcp__tinkr__tinkr_help: 'Looking up Tinkr help',
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',
@@ -173,6 +184,12 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__move_pointer: 'Moving your pointer',
   mcp__tinkr__list_plugin_tools: "Looking at the plugins' tools",
   mcp__tinkr__call_plugin_tool: "Using a plugin's tool",
+  // What the other agents call their tools (ACP's kinds).
+  execute: 'Running a command',
+  edit: 'Editing a file',
+  read: 'Reading',
+  search: 'Searching files',
+  fetch: 'Reading a web page',
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
@@ -185,6 +202,8 @@ export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; i
  */
 interface Conversation {
   messages: ChatMessage[]
+  /** The agent picked for it; null = the default, until the first message fixes it. */
+  agent: AgentId | null
   /** Agent-side conversation id; null until the first turn of a chat starts. */
   sessionId: string | null
   /** Set by a rewind: where the next message resumes the chat, until its turn starts. */
@@ -228,6 +247,7 @@ interface Conversation {
 
 const blankConversation = (folder: string | null): Conversation => ({
   messages: [],
+  agent: null,
   sessionId: null,
   resumeAt: null,
   activeTurnId: null,
@@ -311,25 +331,59 @@ export const useChat = defineStore('chat', () => {
   })
   const modelOf = (conv: Conversation): string => {
     const saved = conv.sessionId ? savedChoices(KEY_MODELS)[conv.sessionId] : conv.draftModel
-    return typeof saved === 'string' ? saved : defaultModel.value
+    if (typeof saved === 'string') return saved
+    // The default picked in Settings is a Claude model.
+    return agentOf(conv) === 'claude' ? defaultModel.value : 'default'
   }
   const effortOf = (conv: Conversation): EffortLevel | null => {
     const saved = conv.sessionId ? savedChoices(KEY_EFFORTS)[conv.sessionId] : conv.draftEffort
     if (saved === 'default') return null
-    return EFFORTS.find((e) => e === saved) ?? defaultEffort.value
+    return EFFORTS.find((e) => e === saved) ?? (agentOf(conv) === 'claude' ? defaultEffort.value : null)
   }
   /** This chat's model and effort. */
   const model = computed(() => modelOf(current.value))
   const effort = computed(() => effortOf(current.value))
+  // The other agents' models, asked for when a chat first needs them. `models` stays Claude's.
+  const agentModels = ref<Partial<Record<AgentId, ModelOption[]>>>({})
+  const modelsOf = (id: AgentId) => (id === 'claude' ? models.value : (agentModels.value[id] ?? []))
+  /** The models offered for the chat on screen. */
+  const chatModels = computed(() => modelsOf(agentOf(current.value)))
+  const localServer = computed(() => {
+    const saved = settings.appValue<unknown>(KEY_LOCAL_SERVER, '')
+    return typeof saved === 'string' ? saved.trim() : ''
+  })
+  function setLocalServer(value: string) {
+    settings.setAppValue(KEY_LOCAL_SERVER, value.trim() || undefined)
+  }
+  const askedModels = new Set<AgentId>()
+  async function loadModels(id: AgentId) {
+    if (id === 'claude' || askedModels.has(id) || !provider.value || connection.value !== 'connected') return
+    if (agents.value?.find((a) => a.id === id)?.installed === false) return
+    askedModels.add(id)
+    try {
+      const list = await provider.value.listAgentModels(id, id === 'opencode' ? localServer.value || undefined : undefined)
+      if (list.length) agentModels.value = { ...agentModels.value, [id]: list }
+      else askedModels.delete(id)
+    } catch (e) {
+      askedModels.delete(id) // asked again next time
+      addLog(`couldn't list ${AGENT_LABELS[id]}'s models: ${errorText(e)}`)
+    }
+  }
+  /** After a change of account, which may be offered other models. */
+  function forgetModels(id: AgentId) {
+    askedModels.delete(id)
+    const { [id]: _old, ...rest } = agentModels.value
+    agentModels.value = rest
+  }
   /** The picked model (see `pickedModel` for a pick that isn't in the list). */
-  const modelOption = computed(() => pickedModel(models.value, model.value))
+  const modelOption = computed(() => pickedModel(chatModels.value, model.value))
   const effortLevels = computed(() => modelOption.value?.efforts ?? [])
   const defaultModelOption = computed(() => pickedModel(models.value, defaultModel.value))
   const defaultEffortLevels = computed(() => defaultModelOption.value?.efforts ?? [])
   /** The effort sent with a message: null (the model's default) if the picked level isn't offered. */
   const effortFor = (conv: Conversation) => {
     const picked = effortOf(conv)
-    return picked && pickedModel(models.value, modelOf(conv))?.efforts.includes(picked) ? picked : null
+    return picked && pickedModel(modelsOf(agentOf(conv)), modelOf(conv))?.efforts.includes(picked) ? picked : null
   }
   const effectiveEffort = computed(() => effortFor(current.value))
 
@@ -353,18 +407,58 @@ export const useChat = defineStore('chat', () => {
   }
   const chosenMode = computed<ChatMode>(() => modeOf(current.value))
   const autoAvailable = computed(() => modelOption.value?.supportsAutoMode !== false)
-  /** The mode a message is sent with: manual stands in for auto on a model without it. */
-  const mode = computed<ChatMode>(() => (chosenMode.value === 'auto' && !autoAvailable.value ? 'default' : chosenMode.value))
+  /** The mode a message is sent with: manual stands in for auto on a model without it, and for other agents. */
+  const mode = computed<ChatMode>(() => (!features.value.allModes || (chosenMode.value === 'auto' && !autoAvailable.value) ? 'default' : chosenMode.value))
 
   const saveMode = (id: string, value: ChatMode | undefined) => saveChoice(KEY_MODES, id, value)
 
   /** Change this chat's mode, including that of a turn that's running. */
   async function setMode(value: ChatMode) {
     const conv = current.value
+    if (!featuresOf(conv).allModes) return
     if (conv.sessionId) saveMode(conv.sessionId, value)
     else conv.draftMode = value
     const turn = conv.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.setMode(turn, value)
+  }
+
+  // Agent: which one a chat talks to. It can change until the chat has a session.
+  const defaultAgent = computed<AgentId>(() => {
+    const saved = settings.appValue<unknown>(KEY_DEFAULT_AGENT, 'claude')
+    return isAgentId(saved) ? saved : 'claude'
+  })
+  const agentOf = (conv: Conversation): AgentId => conv.agent ?? defaultAgent.value
+  const featuresOf = (conv: Conversation) => agentFeatures(agentOf(conv))
+  const agentId = computed(() => agentOf(current.value))
+  const agentLabel = computed(() => AGENT_LABELS[agentId.value])
+  const features = computed(() => featuresOf(current.value))
+  /** The other agents as found on this machine; null until asked. */
+  const agents = ref<AgentInfo[] | null>(null)
+  // `agentOf` and `connection` decide when a list is wanted; a new server address
+  // means OpenCode's has to be asked again.
+  watch(
+    () => [agentOf(current.value), connection.value, agents.value] as const,
+    ([id]) => void loadModels(id),
+  )
+  watch(localServer, () => {
+    askedModels.delete('opencode')
+    const { opencode: _old, ...others } = agentModels.value
+    agentModels.value = others
+    void loadModels(agentOf(current.value))
+  })
+  async function loadAgents() {
+    try {
+      agents.value = (await provider.value?.listAgents()) ?? null
+    } catch (e) {
+      addLog(`couldn't look for the other agents: ${errorText(e)}`)
+    }
+  }
+  const canChangeAgent = computed(() => current.value.sessionId === null && current.value.activeTurnId === null)
+  function setAgent(value: AgentId) {
+    if (canChangeAgent.value) current.value.agent = value
+  }
+  function setDefaultAgent(value: AgentId) {
+    settings.setAppValue(KEY_DEFAULT_AGENT, value === 'claude' ? undefined : value)
   }
 
   // History: past chats in the current folder (or the chats without one), or with
@@ -385,15 +479,19 @@ export const useChat = defineStore('chat', () => {
     chats.value.filter((c) => isHere(c.folder)).reduce<ChatSummary | null>((a, b) => (a && a.lastModified >= b.lastModified ? a : b), null),
   )
 
-  /** Why sending is blocked right now, or null if it isn't. */
-  const blocker = computed<string | null>(() => {
+  /** Why `conv` can't be sent to right now, or null if it can. */
+  const blockerOf = (conv: Conversation): string | null => {
     if (connection.value === 'connecting') return 'Starting the agent…'
     if (connection.value === 'disconnected') return 'The agent process stopped.'
+    const id = agentOf(conv)
+    if (id !== 'claude') return agents.value?.find((a) => a.id === id)?.installed === false ? `${AGENT_LABELS[id]} isn't installed. See Settings, Agents.` : null
     if (!cli.value) return 'Checking for Claude Code…'
     if (cli.value.state !== 'ok') return 'Claude Code needs attention.'
     if (auth.value?.state === 'signedOut') return 'Not signed in to Claude Code.'
     return null
-  })
+  }
+  /** Why sending is blocked right now, or null if it isn't. */
+  const blocker = computed(() => blockerOf(current.value))
   const busy = computed(() => activeTurnId.value !== null)
   const canSend = computed(() => !blocker.value && !busy.value && !openingChat.value)
   /**
@@ -558,7 +656,7 @@ export const useChat = defineStore('chat', () => {
   const liveChats = computed<ChatSummary[]>(() =>
     everyConversation()
       .filter((c) => c.sessionId)
-      .map((c) => ({ sessionId: c.sessionId!, title: titleOf(c), folder: c.folder, lastModified: Date.now() })),
+      .map((c) => ({ sessionId: c.sessionId!, title: titleOf(c), folder: c.folder, lastModified: Date.now(), ...(agentOf(c) === 'claude' ? {} : { agent: agentOf(c) }) })),
   )
 
   /** What each chat that has a session id is doing, for the Chats list (the one on screen too). */
@@ -604,7 +702,8 @@ export const useChat = defineStore('chat', () => {
         cli.value = e.cli
         auth.value = e.auth
         models.value = e.models
-        if (e.cli.state === 'ok' && e.auth.state !== 'signedOut') void refreshChats()
+        void refreshChats() // the other agents' chats don't need Claude Code
+        void loadAgents()
         break
       case 'turnStarted': {
         if (!conv) break
@@ -616,7 +715,9 @@ export const useChat = defineStore('chat', () => {
         conv.sessionId = e.sessionId
         conv.resumeAt = null // the rewind has happened
         // A new chat keeps the mode, model and effort it started with, even if the defaults change later.
-        if (!isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
+        // (Another agent's chat has no mode to keep.)
+        const claude = agentOf(conv) === 'claude'
+        if (claude && !isMode(savedModes()[e.sessionId])) saveMode(e.sessionId, chosen)
         if (isNew) {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
@@ -624,7 +725,7 @@ export const useChat = defineStore('chat', () => {
         conv.draftMode = null
         conv.draftModel = null
         conv.draftEffort = null
-        turnModels.set(e.turnId, e.model)
+        turnModels.set(e.turnId, !claude && e.model === 'default' ? AGENT_LABELS[agentOf(conv)] : e.model)
         addLog(`turn ${e.turnId} started on ${e.model}`)
         if (e.mode && conv.sentMode && e.mode !== conv.sentMode) {
           const text = `${modeLabel(conv.sentMode)} mode isn't available here, so Claude Code is running this turn in ${modeLabel(e.mode)} mode.`
@@ -733,7 +834,7 @@ export const useChat = defineStore('chat', () => {
         const target = lastText && conv.messages[conv.messages.length - 1] === lastText ? lastText : push(conv, { role: 'assistant', text: '', turnId: e.turnId })
         target.done = { outcome: e.outcome, durationMs: e.durationMs, costUsd: e.costUsd, model: turnModels.get(e.turnId) }
         turnModels.delete(e.turnId)
-        if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId })
+        if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId, ...(e.signInNeeded ? { signIn: true } : {}) })
         addLog(`turn ${e.turnId} ${e.outcome} in ${e.durationMs} ms`)
         if (conv !== current.value && e.outcome !== 'aborted') {
           conv.unseen = true
@@ -808,6 +909,10 @@ export const useChat = defineStore('chat', () => {
     const refs = draftRefs.value
     const files = draftAttachments.value
     if ((!trimmed && !refs.length && !files.length) || blocker.value || openingChat.value || !provider.value) return false
+    if (files.length && !featuresOf(conv).attachments) {
+      attachError.value = `${AGENT_LABELS[agentOf(conv)]} chats can't take attachments yet. Remove them, or start a Claude chat.`
+      return false
+    }
     draftRefs.value = []
     draftAttachments.value = []
     attachError.value = ''
@@ -823,6 +928,7 @@ export const useChat = defineStore('chat', () => {
 
   /** The mode a message to `conv` is sent with: manual stands in for auto on a model without it. */
   const modeFor = (conv: Conversation): ChatMode => {
+    if (!featuresOf(conv).allModes) return 'default'
     const chosen = modeOf(conv)
     return chosen === 'auto' && pickedModel(models.value, modelOf(conv))?.supportsAutoMode === false ? 'default' : chosen
   }
@@ -846,7 +952,10 @@ export const useChat = defineStore('chat', () => {
   async function dispatch(conv: Conversation, item: QueuedMessage) {
     if (!provider.value) return
     const { text, refs, files } = item
-    const messageId = crypto.randomUUID()
+    // The first message fixes the chat's agent, whatever the default becomes later.
+    const id = (conv.agent ??= agentOf(conv))
+    // An id to fork or rewind at, which only saved history can do.
+    const messageId = agentFeatures(id).branching ? crypto.randomUUID() : undefined
     showSent(conv, item, messageId)
     // The chat's own model: a queued message may belong to a chat that isn't on screen.
     const picked = pickedModel(models.value, modelOf(conv))
@@ -854,12 +963,22 @@ export const useChat = defineStore('chat', () => {
       // Mark busy before awaiting so a double Enter can't send twice.
       conv.activeTurnId = 'pending'
       conv.sentMode = modeFor(conv)
-      const turnId = await provider.value.send(conv.sessionId, formatPrompt(text, refs), {
+      const prompt = formatPrompt(text, refs)
+      const own = modelOf(conv)
+      const turnId = id !== 'claude' ? await provider.value.send(conv.sessionId, prompt, {
+        agent: id,
+        cwd: conv.folder ?? undefined,
+        // As saved: if it's no longer offered the agent says so, rather than another being used.
+        model: own !== 'default' ? own : undefined,
+        effort: effortOf(conv) ?? undefined,
+        localServer: id === 'opencode' ? localServer.value || undefined : undefined,
+      }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
         effort: effortFor(conv) ?? undefined,
         attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
+        blocks: blockNotes(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
         messageId,
@@ -875,7 +994,7 @@ export const useChat = defineStore('chat', () => {
   /** Hand queued messages to the running turn, in order. */
   function handOver(conv: Conversation) {
     const turnId = conv.startedTurnId
-    if (!turnId || turnId !== conv.activeTurnId || !provider.value) return
+    if (!turnId || turnId !== conv.activeTurnId || !provider.value || !featuresOf(conv).steering) return
     for (const item of conv.queue) {
       if (item.sent) continue
       // A slash command runs as a turn of its own, and nothing jumps ahead of it.
@@ -939,7 +1058,7 @@ export const useChat = defineStore('chat', () => {
 
   /** Send the oldest queued message of `conv`, if it's idle. */
   async function sendNextQueued(conv: Conversation) {
-    if (conv.activeTurnId || blocker.value || !provider.value) return
+    if (conv.activeTurnId || blockerOf(conv) || !provider.value) return
     const next = conv.queue.shift()
     if (next) await dispatch(conv, next)
   }
@@ -1014,6 +1133,7 @@ export const useChat = defineStore('chat', () => {
       if (!branch.sessionId) {
         // It was the first message: there's nothing to carry over.
         const fresh = blankConversation(conv.folder)
+        fresh.agent = conv.agent
         fresh.draftMode = chosen
         fresh.draftModel = chosenModel
         fresh.draftEffort = chosenEffort
@@ -1057,6 +1177,7 @@ export const useChat = defineStore('chat', () => {
   async function askSide(question: string) {
     if (!provider.value) throw new Error('the agent is not connected')
     const conv = current.value
+    if (!featuresOf(conv).sideQuestions) throw new Error('/btw only works in Claude chats.')
     const picked = modelOption.value
     return provider.value.sideQuestion(question, conv.sessionId, {
       cwd: conv.folder ?? undefined,
@@ -1245,11 +1366,12 @@ export const useChat = defineStore('chat', () => {
     const generation = chatsGeneration
     loadingChat.value = true
     try {
-      const items = await provider.value.loadChat(id, cwdArg())
+      const { items, agent } = await provider.value.loadChat(id, cwdArg())
       if (generation !== chatsGeneration) return false // the folder changed meanwhile
       const conv = blankConversation(projectRoot.value)
       conv.messages = historyMessages(items)
       conv.sessionId = id
+      conv.agent = agent ?? 'claude'
       showConversation(conv)
       chatsError.value = ''
       return true
@@ -1364,7 +1486,14 @@ export const useChat = defineStore('chat', () => {
     await provider.value?.refreshStatus()
   }
 
+  /** The agent, for the account page. */
+  const agentProvider = () => provider.value
+  /** Some chat, on screen or not, has a turn running. */
+  const anyRunning = computed(() => [current.value, ...parked.value].some((c) => c.activeTurnId !== null))
+
   return {
+    agentProvider, anyRunning,
+    agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,

@@ -5,6 +5,7 @@
 import { ref } from 'vue'
 import { useAgentStatus } from '../app/agentStatus'
 import { useChat } from '../stores/chat'
+import { usePlugins } from '../stores/plugins'
 import PopupBox from './PopupBox.vue'
 
 /** Which side of the dot the menu opens on. */
@@ -21,6 +22,11 @@ function toggle() {
   const r = button.value!.getBoundingClientRect()
   // Beside the rail the popup would run off the bottom; PopupBox moves it up to fit.
   at.value = props.side === 'right' ? { x: r.right + 8, y: r.top } : { x: r.left, y: r.bottom + 4 }
+}
+
+function account() {
+  at.value = null
+  void usePlugins().executeCommand('view.account')
 }
 
 function restart() {
@@ -53,6 +59,7 @@ function restart() {
     <button type="button" class="tk-menu-item" role="menuitem" :aria-expanded="showLog" data-testid="show-log" @click="showLog = !showLog">
       {{ showLog ? 'Hide agent log' : 'Show agent log' }}
     </button>
+    <button type="button" class="tk-menu-item" role="menuitem" data-testid="open-account" @click="account">Account…</button>
     <button type="button" class="tk-menu-item" role="menuitem" data-testid="restart-agent" @click="restart">Restart agent</button>
     <pre v-if="showLog" class="log" data-testid="log">{{ chat.log.join('\n') || 'Nothing yet.' }}</pre>
   </PopupBox>

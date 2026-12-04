@@ -1,0 +1,72 @@
+/* What's inside reply blocks (src/chat/blocks/). Colors are theme tokens only, so a theme
+   or plugin restyles them with everything else. The card around a block is in
+   components/ReplyBlock.vue. */
+.tkb { min-width: 0; overflow-wrap: normal; word-break: normal; white-space: normal; }
+.tkb svg text { fill: var(--tk-text-muted); font-size: 11px; }
+.tkb-plot { min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.tkb-plot > svg { display: block; }
+.tkb-grid { stroke: var(--tk-border); }
+.tkb-axis { stroke: var(--tk-text-muted); }
+.tkb-mark:hover { filter: brightness(1.15); }
+.tkb-dot { stroke: var(--tk-surface); stroke-width: 2; }
+.tkb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 12px; color: var(--tk-text-muted); }
+.tkb-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+.tkb-legend.tkb-column { flex-direction: column; margin: 0; }
+.tkb-donut-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px 28px; }
+.tkb-donut { width: min(180px, 100%); }
+
+.tkb-node rect { fill: var(--tk-surface-2); stroke: var(--tk-border); rx: var(--tk-radius-sm); }
+.tkb .tkb-node text { fill: var(--tk-text); font-size: 12px; }
+.tkb-edge { fill: none; stroke: var(--tk-text-muted); }
+
+.tkb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; }
+.tkb-stat { min-width: 0; overflow-wrap: anywhere; }
+.tkb-stat small { display: block; color: var(--tk-text-muted); }
+.tkb-stat strong { font-size: 1.6em; line-height: 1.3; }
+.tkb-stat em { margin-left: 6px; font-style: normal; font-size: 0.85em; color: var(--tk-ok); }
+.tkb-meter { height: 4px; margin: 6px 0; border-radius: 4px; background: var(--tk-surface-2); }
+.tkb-meter i { display: block; height: 100%; border-radius: 4px; background: var(--tk-accent); }
+
+.tkb-count { margin-bottom: 4px; font-size: 12px; color: var(--tk-text-muted); }
+.tkb-check { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; cursor: pointer; }
+.tkb-check input { accent-color: var(--tk-accent); }
+.tkb-check input:checked + span { text-decoration: line-through; color: var(--tk-text-muted); }
+
+.tkb-steps { margin: 0; padding: 0; list-style: none; }
+.tkb-steps li { display: flex; gap: 10px; }
+.tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-accent); }
+.tkb-number::after { content: ''; flex: 1; width: 1px; background: var(--tk-border); }
+.tkb-steps li:last-child .tkb-number::after { display: none; }
+.tkb-steps li > div { min-width: 0; padding-bottom: 12px; }
+.tkb-steps li:last-child > div { padding-bottom: 0; }
+.tkb-steps small { margin-left: 8px; color: var(--tk-text-muted); }
+.tkb ol.tkb-steps li p { margin: 0; }
+
+.tkb-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
+.tkb-field span { flex: 0 1 160px; }
+.tkb-field input { flex: 1 1 120px; min-width: 0; accent-color: var(--tk-accent); }
+.tkb-field b { min-width: 48px; text-align: right; }
+.tkb-results { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tk-border); }
+
+.tkb .math-block { overflow-x: auto; overflow-y: hidden; }
+
+.tkb-media { container-type: inline-size; }
+.tkb-media-row { display: flex; align-items: center; gap: 20px; padding: 14px 0; }
+.tkb-media-row + .tkb-media-row { border-top: 1px solid var(--tk-border); }
+.tkb-media-picture { flex: none; width: 160px; }
+.tkb-media-picture img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--tk-radius); }
+.tkb-media-picture button.tkb-enlarge { display: block; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.tkb-media-picture button:not(.tkb-enlarge) { width: 100%; min-height: 90px; padding: 8px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text-muted); font: inherit; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
+.tkb-media-picture button:not(.tkb-enlarge):hover { color: var(--tk-text); }
+.tkb-media-picture button.tkb-enlarge { width: 100%; }
+.tkb-media-picture .tkb-missing { padding: 8px; font-size: 12px; color: var(--tk-text-muted); overflow-wrap: anywhere; }
+.tkb-media-text { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.tkb-media-text > :first-child { margin-top: 0; }
+.tkb-media-text > :last-child { margin-bottom: 0; }
+.tkb-media-text h1, .tkb-media-text h2, .tkb-media-text h3 { margin: 0 0 4px; font-size: 1.1em; }
+.tkb-media-text p { margin: 0.4em 0; }
+.tkb-media-text a { color: var(--tk-accent); }
+@container (max-width: 380px) {
+  .tkb-media-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .tkb-media-picture { width: 100%; }
+}

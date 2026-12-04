@@ -52,6 +52,16 @@ A set list: **Claude, Codex, Grok and OpenCode**. Plugins can't add agents.
 - **Safety.** What Tinkr can enforce (refusals, asking, review of edits) is checked for each agent and the UI says what isn't. Nothing is promised for an agent until it has been tried with it.
 - **Accounts** (replaces "no login UI"). Settings has an Account page: who is signed in, sign in again, switch account and log out. Tinkr only runs the agent's own CLI commands (`claude auth login`, `logout`, `status`) and never sees a password or token. It builds no OAuth flow of its own. Logging out signs out every use of that CLI on the computer, so it's confirmed first.
 
+- **Missing agents** (added 2026-12-04). An agent that isn't installed is still listed, with how to get it: the vendor's own command, which the user can run from Tinkr (in a terminal tab, where they see what it does) or copy, and a link to the vendor's page. Nothing is installed without the user asking.
+
+| Agent | Install on Windows | Sign in | ACP server |
+|---|---|---|---|
+| Codex | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` | `codex-acp` |
+| OpenCode | `npm install -g @opencode/cli` | `opencode auth login` | `opencode acp` |
+| Grok | `irm https://x.ai/cli/install.ps1 \| iex` | `grok login` | `grok agent stdio` |
+
+Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100): all installed and report a version. No ACP session has been tried.
+
 ### `tinkr_help` (built, protocol 19)
 A tool that answers how to use Tinkr, from short articles in `src/app/help.ts` with the user's current shortcuts. The prompt says to call it instead of guessing. An interface change updates its article. Not yet tried with a real turn. Like Tinkr's other tools, it's only there when the turn has a plugins folder.
 

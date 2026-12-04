@@ -62,6 +62,26 @@ A set list: **Claude, Codex, Grok and OpenCode**. Plugins can't add agents.
 
 Checked on 2026-12-04 (Codex 0.174.0, codex-acp 2.13.0, OpenCode 2.4.4, Grok 1.0.100): all installed and report a version. No ACP session has been tried.
 
+### ACP probe (2026-12-04)
+`initialize` and `session/new` with no prompt, against codex-acp 2.13.0, OpenCode 2.4.4 and Grok 1.0.100. All three speak protocol 1, accepted the user's sign-in and opened a session.
+
+| | Codex | OpenCode | Grok |
+|---|---|---|---|
+| Load, list, resume chats | yes | yes | yes |
+| Fork, delete | yes | yes | not offered |
+| Steering (`_meta.steering`) | yes | yes | not offered |
+| MCP over HTTP | yes | yes | yes |
+| System prompt | `sessionCapabilities.systemPrompt` | not offered | not offered |
+| Modes | read-only, workspace, auto review, full access | build, plan | none listed (has an `always-approve` command) |
+| Pickers (`configOptions`) | model, effort, fast, mode, plan | model, mode | model, effort |
+
+What follows from it:
+- Pickers are built from `configOptions`, and capabilities from `initialize`, not from a table per agent.
+- **Tinkr sets the mode itself.** Codex starts a session in "auto review", not in a mode that asks about every edit.
+- OpenCode's default model was `opencode/big-pickle`, a free model that may keep and train on what it's sent. Tinkr must show which model is in use and say so for such models, not take the default silently.
+- Grok reports hooks that can deny a tool before it runs (`x.ai/hooks`), which may let Tinkr's refusals hold there. Not tried.
+- No prompt was sent, so streaming, tool calls, permission requests and edits are all untested.
+
 ### Account page (built, protocol 20)
 Settings, Account, also reached from the agent status dot, the signed-out notice and a "Sign in again" button under a turn the API refused (`authentication_failed`, sent as `turnFinished.signInNeeded`). The sidecar runs `claude auth status`, `login` and `logout`; the page shows the sign-in link and takes a pasted code. Changes wait until no turn is running, and the agent is restarted after one. Unit tests with a pretend CLI pass; **no real sign-in or logout has been run through it**, and how `claude auth login` behaves without a terminal is untested.
 

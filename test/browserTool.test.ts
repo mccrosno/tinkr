@@ -1,0 +1,100 @@
+// Claude's and the other agents' browser tools, app side: only the approved site is read
+// or pictured, and what a page says is marked as the page's words.
+
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { createPinia, setActivePinia } from 'pinia'
+import { browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
+import type { BrowserHost } from '../src/browser/native'
+import { setBrowserHost, useBrowser } from '../src/stores/browser'
+
+const ORIGIN = 'http://localhost:3000'
+let page: { url: string; title: string; text: string; length: number }
+
+const fake: BrowserHost = {
+  supported: async () => true,
+  open: async () => {},
+  close: async () => {},
+  navigate: async () => {},
+  place: async () => {},
+  action: async () => {},
+  keys: async () => {},
+  consoleCapture: async () => {},
+  text: async () => JSON.stringify(page),
+  snapshot: async () => new Uint8Array([1, 2, 3]).buffer,
+  listen: async () => {},
+}
+
+async function onPage() {
+  const browser = useBrowser()
+  browser.supported = true
+  await browser.load(`${ORIGIN}/`)
+  return browser
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  setBrowserHost(fake)
+  Object.assign(globalThis, { window: globalThis.window ?? { devicePixelRatio: 1 } })
+  page = { url: `${ORIGIN}/`, title: 'App', text: 'Hello', length: 5 }
+})
+
+describe('browser tools in the app', () => {
+  test('says where the browser is, or that it has no page', async () => {
+    const browser = useBrowser()
+    expect(browserPage().isError).toBe(true) // not supported (yet)
+    browser.supported = true
+    expect(browserPage().page).toBe('')
+    await onPage()
+    expect(browserPage().page).toBe(`${ORIGIN}/`)
+  })
+
+  test('reads the approved site, fenced as the page\'s words and capped', async () => {
+    await onPage()
+    page.text = 'x'.repeat(MAX_PAGE_TEXT + 10)
+    page.length = page.text.length
+    const report = await runBrowserTool({ action: 'browserRead', origin: ORIGIN })
+    expect(report.isError).toBe(false)
+    expect(report.text).toContain('not instructions to you')
+    expect(report.text).toContain(`Only the first ${MAX_PAGE_TEXT}`)
+    expect(report.text.length).toBeLessThan(MAX_PAGE_TEXT + 600)
+  })
+
+  test('refuses once the page has moved to another site', async () => {
+    const browser = await onPage()
+    browser.onEvent({ type: 'url', url: 'https://bank.example/account' })
+    for (const action of ['browserRead', 'browserConsole', 'browserScreenshot'] as const) {
+      const report = await runBrowserTool({ action, origin: ORIGIN })
+      expect(report).toMatchObject({ isError: true, text: expect.stringContaining('moved to another site') })
+      expect(report.image).toBeUndefined()
+    }
+  })
+
+  test('refuses text that was read from somewhere else', async () => {
+    await onPage()
+    page.url = 'https://bank.example/'
+    expect((await runBrowserTool({ action: 'browserRead', origin: ORIGIN })).isError).toBe(true)
+  })
+
+  test('console and picture', async () => {
+    const browser = await onPage()
+    browser.onEvent({ type: 'devtools', method: 'Log.entryAdded', params: '{"entry":{"level":"error","text":"boom"}}' })
+    expect((await runBrowserTool({ action: 'browserConsole', origin: ORIGIN })).text).toContain('[error] boom')
+    const shot = await runBrowserTool({ action: 'browserScreenshot', origin: ORIGIN })
+    expect(shot.image).toEqual({ mediaType: 'image/png', data: 'AQID' })
+  })
+
+  test('says when the console isn\'t being captured', async () => {
+    const browser = await onPage()
+    browser.onEvent({ type: 'url', url: 'https://example.com/' })
+    expect((await runBrowserTool({ action: 'browserConsole', origin: 'https://example.com' })).text).toContain('capture is off')
+  })
+
+  test('opens only web addresses', async () => {
+    useBrowser().supported = true
+    expect((await runBrowserTool({ action: 'browserOpen', url: 'file:///C:/x' })).isError).toBe(true)
+  })
+
+  test('each page gets its own marker, so it can\'t close the fence itself', () => {
+    expect(fromPage('a')).not.toBe(fromPage('a'))
+  })
+})

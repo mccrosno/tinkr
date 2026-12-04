@@ -17,6 +17,7 @@ import { carryArtifacts, saveArtifact } from './artifactStore'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describePluginCall, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, permissionDetail, readBaseline, toQuestions } from './tools'
+import { BROWSER_TOOLS, browserToolName, gateBrowser, type BrowserAsk, type BrowserToolName } from './browserTools'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -164,6 +165,8 @@ export class Agent {
    * "<session id>:project" for the project's files.
    */
   private editGrants = new Set<string>()
+  /** Browser calls the permission check has let through, each usable once. */
+  private approvedPages = new Map<string, { turnId: string; tool: BrowserToolName; ask: BrowserAsk }>()
   /** Calls to plugin tools that were allowed and haven't run yet, by their one-time approval. */
   private approvedCalls = new Map<string, { turnId: string; check: PluginToolCheck }>()
   /** Calls to plugin tools running now, to cancel when their turn is stopped. */
@@ -457,6 +460,7 @@ ${ev.delta.text}` : ev.delta.text
       this.emit({ type: 'pluginRequest', turnId, requestId: `${turnId}-g${++this.nextPluginRequest}`, action: 'cancelPluginTool', callId })
     }
     for (const [approval, call] of this.approvedCalls) if (call.turnId === turnId) this.approvedCalls.delete(approval)
+    for (const [approval, page] of this.approvedPages) if (page.turnId === turnId) this.approvedPages.delete(approval)
   }
 
   /** Pass a call to one of Tinkr's tools to the app and wait for its report. */
@@ -495,6 +499,14 @@ ${ev.delta.text}` : ev.delta.text
     this.permissions.delete(requestId)
     if (reply.decision === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
     return reply
+  }
+
+  /** Use up the approval of a browser call, for the tool it was given for. (Public for tests.) */
+  takePage(turnId: string, approval: string, tool: BrowserToolName) {
+    const page = this.approvedPages.get(approval)
+    if (!page || page.turnId !== turnId || page.tool !== tool) return undefined
+    this.approvedPages.delete(approval)
+    return page.ask
   }
 
   /** Use up an approval from the permission check. (Public for tests.) */
@@ -609,6 +621,24 @@ ${ev.delta.text}` : ev.delta.text
       return { behavior: 'allow', updatedInput: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }
     }
 
+    // One of the browser tools: the same question every agent gets (browserTools.ts),
+    // and a one-time approval so the tool can't run without it.
+    const askBrowser = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+      const name = browserToolName(toolName)
+      if (!name) return { behavior: 'deny', message: 'Unknown browser tool.' }
+      const gated = await gateBrowser(name, input, {
+        askApp: (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
+        askUser: async (card) => (await this.askUser(turnId, signal, card)).decision,
+        grants: this.editGrants,
+        session: sessionId,
+      })
+      if ('stopped' in gated) return stopped
+      if ('refused' in gated) return { behavior: 'deny', message: gated.refused }
+      const approval = randomUUID()
+      this.approvedPages.set(approval, { turnId, tool: name, ask: gated.ask })
+      return { behavior: 'allow', updatedInput: { ...(gated.ask.action === 'browserOpen' ? { url: gated.ask.url } : {}), approval } }
+    }
+
     // An edit outside the project and plugins folders. "For this chat" covers one folder,
     // and never the places `isSensitivePath` names.
     const askOutside = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
@@ -640,6 +670,7 @@ ${ev.delta.text}` : ev.delta.text
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
+      if ('browser' in policy) return askBrowser(toolName, input, signal)
       if ('pluginCall' in policy) return askPluginCall(input, signal)
       if (policy.appChange) return askChange(toolName, input, signal)
       if (policy.outside) return askOutside(toolName, input, signal)
@@ -732,6 +763,13 @@ ${ev.delta.text}` : ev.delta.text
         : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
     }
 
+    // Every browser tool goes to the permission check, in every mode and whatever allow
+    // rules the user's Claude Code settings have.
+    const beforeBrowser: HookCallback = async (input) =>
+      input.hook_event_name === 'PreToolUse' && BROWSER_TOOLS.has(input.tool_name)
+        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+        : {}
+
     // Tinkr's tools that only look never need an answer, whatever the mode (auto mode
     // would otherwise have its classifier judge them).
     const allowPluginTool: HookCallback = async (input) =>
@@ -759,6 +797,7 @@ ${ev.delta.text}` : ev.delta.text
                 (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
                 { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
                 { take: (approval) => this.takeApproval(turnId, approval) },
+                { take: (approval, tool) => this.takePage(turnId, approval, tool) },
               ),
             },
           }
@@ -773,6 +812,7 @@ ${ev.delta.text}` : ev.delta.text
                 { matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] },
                 { matcher: [...CHANGE_TOOLS].join('|'), hooks: [beforeChange] },
                 { matcher: CALL_PLUGIN_TOOL, hooks: [beforePluginCall] },
+                { matcher: [...BROWSER_TOOLS].join('|'), hooks: [beforeBrowser] },
               ]
             : []),
         ],

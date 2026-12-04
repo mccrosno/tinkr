@@ -121,7 +121,7 @@ const subject = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
-        v-if="chat.features.allModes && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
+        v-if="(chat.features.allModes || request.appChange?.kept) && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"

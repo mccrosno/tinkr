@@ -41,8 +41,7 @@ function cancelEdit() {
 
 // The last page comes back the first time the panel is seen, not before.
 function restore(visible: boolean) {
-  const last = browser.lastUrl()
-  if (visible && browser.supported && !browser.open && last) void browser.load(last).catch(() => {})
+  if (visible) browser.restore()
 }
 watch(() => browser.supported, () => restore(props.ctx.visible))
 

@@ -105,16 +105,23 @@ export const useBrowser = defineStore('browser', () => {
   }
 
   // --- Doing things ----------------------------------------------------------
+  /** A page has been asked for. Known at once, while `open` waits for the view. */
+  let asked = false
+
   /** Load a web address, creating the view if need be. Rejects with why it couldn't. */
   function load(target: string): Promise<void> {
     const address = target === 'about:blank' ? target : webUrl(target)
     if (!address) return Promise.reject(new Error('Only web addresses can be opened.'))
     notice.value = null
     crashed.value = false
+    asked = true
     return inTurn(async () => {
       if (open.value) return host.navigate(address)
       url.value = address
-      await host.open(address, wanted().bounds)
+      await host.open(address, wanted().bounds).catch((e) => {
+        asked = false
+        throw e
+      })
       open.value = true
       sent = ''
       sync()
@@ -144,7 +151,14 @@ export const useBrowser = defineStore('browser', () => {
     await host.action(what).catch((e) => usePlugins().addLog('browser', 'warn', `${what}: ${e}`))
   }
 
+  /** Bring back the last page, unless one has been asked for already. */
+  function restore() {
+    const last = lastUrl()
+    if (supported.value && !asked && last) void load(last).catch(() => {})
+  }
+
   async function close() {
+    asked = false
     await inTurn(async () => {
       await host.close()
       reset()
@@ -164,6 +178,14 @@ export const useBrowser = defineStore('browser', () => {
   async function clearData() {
     if (!open.value) await load('about:blank')
     await host.action('clear')
+  }
+
+  /** The page's address, title and text as JSON, for Claude's `browser_read`. */
+  const readText = () => host.text()
+  /** A PNG of the page, for `browser_screenshot`. */
+  async function picture() {
+    sync()
+    return host.snapshot()
   }
 
   /** Open this page in the system's own browser. */
@@ -271,6 +293,6 @@ export const useBrowser = defineStore('browser', () => {
   return {
     supported, open, url, title, loading, canBack, canForward, crashed, notice, entries,
     errorCount, capturing, captureAnyway, addressFocus,
-    attach, sync, load, show, go, action, close, clearData, openOutside, lastUrl, init, onEvent,
+    attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture,
   }
 })

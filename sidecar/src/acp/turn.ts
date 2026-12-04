@@ -4,7 +4,8 @@
 // Not covered yet: edit review, attachments, steering and Tinkr's own
 // refusals. What an agent does without asking is up to the agent and its mode.
 
-import type { ChatMode, PermissionDecision, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
+import type { AppChange, Artifact, ChatMode, PermissionDecision, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
+import { BROWSER_TOOL_NAMES } from '../browserTools'
 import { Connection, type Transport } from './connection'
 
 export interface AcpTurnInput {
@@ -35,6 +36,8 @@ export interface AcpTurnInput {
  * Tinkr doesn't know must not pass unasked.
  */
 const GROK_READ_TOOLS = new Set(['read_file', 'list_dir', 'grep', 'search_tool', 'tinkr__tinkr_help'])
+/** Tinkr's own tools that ask the user from Tinkr's server (browserTools.ts), so Grok's hook doesn't ask too. */
+const GROK_SELF_ASKING = new Set(BROWSER_TOOL_NAMES.map((n) => `tinkr__${n}`))
 /**
  * Grok goes ahead when a hook isn't answered in time (it "fails open"), so it is given
  * the longest wait it allows and Tinkr says no well before that.
@@ -111,12 +114,17 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   }
 
   /** Put a permission card up; null = no answer is coming (stopped). */
-  function askUser(toolName: string, summary: string, detail: string) {
+  function askUser(toolName: string, summary: string, detail: string, appChange?: AppChange, withdrawn?: AbortSignal) {
     const requestId = `${turnId}-p${++nextRequest}`
     return new Promise<PermissionDecision | null>((resolve) => {
-      if (aborted) return resolve(null)
+      if (aborted || withdrawn?.aborted) return resolve(null)
       asking.set(requestId, resolve)
-      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}) })
+      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}), ...(appChange ? { appChange } : {}) })
+      withdrawn?.addEventListener('abort', () => {
+        if (!asking.delete(requestId)) return // already answered
+        emit({ type: 'permissionCancelled', requestId })
+        resolve(null)
+      }, { once: true })
     })
   }
 
@@ -139,7 +147,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
    */
   async function grokHook(params: any) {
     const name = String(params?.toolName ?? 'tool')
-    if (GROK_READ_TOOLS.has(name)) return { decision: 'continue' }
+    if (GROK_READ_TOOLS.has(name) || GROK_SELF_ASKING.has(name)) return { decision: 'continue' }
     const input = params?.toolInput
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HOOK_DENY_AFTER_MS)))
@@ -228,6 +236,11 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   return {
     done,
+    /** A question of Tinkr's own in this turn (a browser tool); null = no answer is coming. */
+    ask: (card: { toolName: string; summary: string; detail: string; appChange: AppChange }, withdrawn: AbortSignal) =>
+      askUser(card.toolName, card.summary, card.detail, card.appChange, withdrawn),
+    /** A card for the chat. */
+    show: (artifact: Artifact) => emit({ type: 'artifact', turnId, artifact }),
     respond(requestId: string, decision: PermissionDecision) {
       asking.get(requestId)?.(decision)
       asking.delete(requestId)

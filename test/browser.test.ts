@@ -10,6 +10,7 @@ import type { BrowserHost } from '../src/browser/native'
 import { placementOf } from '../src/browser/placement'
 import { keybindingOf } from '../src/app/keys'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
+import { useSettings } from '../src/stores/settings'
 
 describe('addresses', () => {
   const go = (text: string) => addressToUrl(text, 'duckduckgo')
@@ -141,6 +142,22 @@ describe('the store', () => {
     await Promise.all([browser.load('https://a.com'), browser.close()])
     expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://a.com/', 'close'])
     expect(browser.open).toBe(false)
+  })
+
+  test('the last page is not brought back over one just asked for', async () => {
+    const browser = useBrowser()
+    browser.supported = true
+    useSettings().setAppValue('browser.lastUrl', 'https://old.com/')
+    const asked = browser.load('https://new.com')
+    browser.restore() // the panel appearing for it
+    await asked
+    expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://new.com/'])
+    // After a close, the panel coming back does restore.
+    await browser.close()
+    useSettings().setAppValue('browser.lastUrl', 'https://old.com/')
+    browser.restore()
+    await browser.close()
+    expect(calls).toContain('open https://old.com/')
   })
 
   test('refuses what is not a web address', async () => {

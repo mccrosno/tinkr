@@ -1,5 +1,9 @@
 // What the address bar and links mean. Plain functions (test/browser.test.ts).
 
+import { isLocalUrl, originOf, webUrl } from '@shared/webAddress'
+
+export { isLocalUrl, originOf, webUrl }
+
 export type SearchEngine = 'duckduckgo' | 'google' | 'bing'
 
 const SEARCH_URLS: Record<SearchEngine, string> = {
@@ -7,26 +11,6 @@ const SEARCH_URLS: Record<SearchEngine, string> = {
   google: 'https://www.google.com/search?q=',
   bing: 'https://www.bing.com/search?q=',
 }
-
-/** `url` as a normalized web address, or null if it isn't an http(s) one. */
-export function webUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
-  } catch {
-    return null
-  }
-}
-
-/** Is this a page on this computer (a dev server)? */
-export function isLocalUrl(url: string): boolean {
-  if (!webUrl(url)) return false
-  const host = new URL(url).hostname
-  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host)
-}
-
-/** "http://localhost:3000", or "" for something that isn't a web address. */
-export const originOf = (url: string): string => (webUrl(url) ? new URL(url).origin : '')
 
 /**
  * Where typing `text` in the address bar goes: a web address as written, a host name

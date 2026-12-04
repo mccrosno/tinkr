@@ -99,6 +99,14 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   builtIn('settings', 'Settings', (api) => {
     api.panels.register({ id: 'settings', title: 'Settings', location: 'right', icon: icon.settings, mount: vueMount(SettingsPanel) })
     api.commands.register({ id: 'view.settings', title: 'View: Settings', keybinding: 'Ctrl+,', run: () => api.layout.show('settings') })
+    api.commands.register({
+      id: 'view.account',
+      title: 'View: Account (sign in, switch or log out)',
+      run() {
+        useSettingsView().showSection('Account')
+        api.layout.show('settings')
+      },
+    })
     // With a plugin's name, opens at that plugin's settings. A theme's are in the Appearance panel.
     api.commands.register({
       id: 'view.pluginSettings',

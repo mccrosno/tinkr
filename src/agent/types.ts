@@ -1,16 +1,19 @@
 // The AgentProvider interface (SPEC.md "Agent layer"). UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
-import type { BlockNote,
-  Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+import type {
+  AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
+import type { AgentId, AgentInfo } from '@shared/agents'
+
+export type { AgentId, AgentInfo }
 
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
 export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
 
-export type { BackgroundOutcome,
+export type { BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch,
@@ -18,6 +21,9 @@ export type { BackgroundOutcome,
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
 export interface SendOptions {
+  /** Omitted = Claude. Others take only `cwd`, `model`, `effort` and `localServer`. */
+  agent?: AgentId
+  localServer?: string
   cwd?: string
   /** A `ModelOption.value`; omitted = Claude Code's default. */
   model?: string
@@ -69,8 +75,16 @@ export type AgentEvent =
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
-  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; contextPercent?: number | null }
+  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null }
   | { type: 'log'; message: string }
+
+/** A sign-in in progress. `done` rejects if it fails or is cancelled. */
+export interface SignIn {
+  done: Promise<void>
+  /** Hand over the code the browser showed. */
+  sendCode(code: string): void
+  cancel(): void
+}
 
 export interface AgentProvider {
   readonly id: string
@@ -78,6 +92,10 @@ export interface AgentProvider {
   /** Start listening for events. Resolves once the provider can take requests. */
   connect(): Promise<void>
   onEvent(listener: (event: AgentEvent) => void): () => void
+  /** The agents other than Claude, and whether each is installed. */
+  listAgents(): Promise<AgentInfo[]>
+  /** The models one of them offers; `localServer` is for OpenCode. */
+  listAgentModels(agent: AgentId, localServer?: string): Promise<ModelOption[]>
   /** Re-check installation and login; answered with a `status` event. */
   refreshStatus(): Promise<void>
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */
@@ -97,7 +115,8 @@ export interface AgentProvider {
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>
   /** A past chat's messages, to show it again before continuing it. */
-  loadChat(sessionId: string, cwd?: string): Promise<HistoryItem[]>
+  /** `agent` omitted = Claude. */
+  loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
   /** Fork or rewind a chat to just before one of the user's messages. */
@@ -114,6 +133,15 @@ export interface AgentProvider {
   runBackground(run: BackgroundRun): { done: Promise<BackgroundOutcome>; cancel(): void }
   /** Read (null = no such file) or, with `content`, write a file for a background task. */
   backgroundFile(access: BackgroundFileAccess): Promise<string | null>
+  /** Who is signed in. */
+  /** The same for another agent: who is signed in, its usage, and signing it out. */
+  getAgentAccount(agent: AgentId): Promise<AgentAccount>
+  getAgentUsage(agent: AgentId): Promise<AgentUsage>
+  logOutAgent(agent: AgentId): Promise<void>
+  getAccount(): Promise<AccountDetails>
+  /** The agent's own browser sign-in. `onUrl` gets the link in case no browser opened. */
+  signIn(email: string | undefined, onUrl: (url: string) => void): SignIn
+  logOut(): Promise<void>
   /** Restart the agent process (e.g. after installing or signing in to the CLI). */
   restart(): Promise<void>
 }

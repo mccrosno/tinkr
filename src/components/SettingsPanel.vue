@@ -20,6 +20,9 @@ import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
 import { useSettingsView, type SettingsPage } from '../stores/settingsView'
+import AgentAccounts from './settings/AgentAccounts.vue'
+import AccountSettings from './settings/AccountSettings.vue'
+import AgentSettings from './settings/AgentSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
@@ -40,7 +43,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 const scroller = ref<HTMLElement>()
 const currentSection = ref<string>(SECTIONS[0])
 const query = ref('')
@@ -71,6 +74,16 @@ function showSections() {
   scroller.value?.scrollTo({ top: 0 })
 }
 
+// Asked for from elsewhere (the account menu item, a "Sign in again" button).
+watch(
+  () => view.section,
+  (wanted) => {
+    if (!wanted) return
+    goTo(wanted)
+    view.section = null
+  },
+  { immediate: true },
+)
 onMounted(showSections)
 watch([query, currentSection], showSections, { flush: 'post' })
 
@@ -181,6 +194,19 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="checkbox" class="tk-switch" :checked="!rail.collapsed" @change="rail.toggleCollapsed()" />
           </SettingRow>
         </div>
+
+        </section>
+
+        <section data-section="Account">
+        <h2>Account</h2>
+        <AccountSettings />
+        <AgentAccounts />
+
+        </section>
+
+        <section data-section="Agents">
+        <h2>Agents</h2>
+        <AgentSettings />
 
         </section>
 

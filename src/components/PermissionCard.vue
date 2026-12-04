@@ -29,7 +29,18 @@ const verb = computed(() => {
   if (isEdit.value) return `edit ${props.request.summary}`
   switch (props.request.toolName) {
     case 'Bash':
+    // The other agents' names for it (ACP's kinds, and Grok's own tool names).
+    case 'execute':
+    case 'run_terminal_command':
       return 'run a command'
+    case 'edit':
+    case 'write':
+    case 'search_replace':
+      return 'change a file'
+    case 'read':
+      return 'read a file'
+    case 'other':
+      return 'use a tool'
     case 'WebFetch':
       return 'fetch a web page'
     case 'WebSearch':
@@ -77,7 +88,7 @@ const subject = computed(() => {
   <div v-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
     <!-- Pending card: full detail with actions -->
     <div class="head">
-      <span>Claude wants to <strong>{{ verb }}</strong></span>
+      <span>{{ chat.agentLabel }} wants to <strong>{{ verb }}</strong></span>
     </div>
     <div v-if="request.outsideEdit" class="path">{{ request.outsideEdit.path }}</div>
     <div v-if="isPlan" class="plan">
@@ -110,7 +121,7 @@ const subject = computed(() => {
     <div v-else-if="request.state === 'pending'" class="actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
-        v-if="!request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
+        v-if="chat.features.allModes && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
         class="tk-button"
         :title="allowForChatHint"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"

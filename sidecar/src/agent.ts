@@ -199,6 +199,8 @@ export class Agent {
       if (state === 'taken') anyText = false
       this.emit({ type: 'steered', turnId, messageId, state })
     })
+    /** The API refused the login: the app offers to sign in again. */
+    let signInNeeded = false
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) => {
       this.pendingShows.delete(turnId)
       steering.close() // before `turnFinished`: events after it are dropped
@@ -213,6 +215,7 @@ export class Agent {
         durationMs: Date.now() - started,
         costUsd: extra.costUsd,
         message: extra.message,
+        ...(signInNeeded && outcome === 'error' ? { signInNeeded } : {}),
         contextPercent: context.percent,
       })
     }
@@ -280,6 +283,7 @@ export class Agent {
         steering.take(m)
         noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
         context.take(m)
+        if (m.type === 'assistant' && m.error === 'authentication_failed') signInNeeded = true
         if (m.type === 'system' && m.subtype === 'init') {
           // A resumed chat can come back under a new id: its cards move with it.
           if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})

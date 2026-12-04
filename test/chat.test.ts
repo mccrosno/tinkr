@@ -14,6 +14,8 @@ import { usePlugins } from '../src/stores/plugins'
 import { useSlash } from '../src/stores/slash'
 import { submitComposer } from '../src/app/composer'
 import { registerSlashCommands } from '../src/builtins/slash'
+import { useAgentStatus } from '../src/app/agentStatus'
+import { useAgentAccounts } from '../src/stores/agentAccounts'
 
 /** A provider the test drives by hand. */
 class FakeProvider implements AgentProvider {
@@ -40,6 +42,19 @@ class FakeProvider implements AgentProvider {
     this.emit({ type: 'connected' })
     this.emit({ type: 'status', cli: { state: 'ok', path: '/claude', version: '2.1.331' }, auth: { state: 'subscription', plan: 'Claude Pro' }, models: MODELS })
   }
+  async listAgents() {
+    return [{ id: 'codex' as const, installed: true, install: 'npm i', signIn: 'codex login' }, { id: 'grok' as const, installed: false, install: 'irm', signIn: 'grok login' }]
+  }
+  loggedOut: string[] = []
+  async getAgentAccount(agent: string) {
+    return this.loggedOut.includes(agent) ? { loggedIn: false } : { loggedIn: true, plan: 'ChatGPT Plus' }
+  }
+  async getAgentUsage() {
+    return { limits: [{ label: 'Week', used: 40, resetsAt: null }], notes: [] }
+  }
+  async logOutAgent(agent: string) {
+    this.loggedOut.push(agent)
+  }
   async refreshStatus() {}
   modeCalls: [string, ChatMode][] = []
   async setMode(turnId: string, mode: ChatMode) {
@@ -58,7 +73,14 @@ class FakeProvider implements AgentProvider {
     this.historyCalls.push(`load ${sessionId} ${cwd ?? '-'}`)
     const items = this.transcripts.get(sessionId)
     if (!items) throw new Error('no such chat')
-    return items
+    return { items, agent: this.agentOfChat.get(sessionId) }
+  }
+  agentOfChat = new Map<string, 'codex' | 'grok'>()
+  async listAgentModels() {
+    return [
+      { value: 'default', displayName: 'Default', description: '', efforts: ['low' as const, 'high' as const] },
+      { value: 'gpt-x', displayName: 'GPT X', description: '', efforts: ['low' as const, 'high' as const] },
+    ]
   }
   async renameChat(sessionId: string, title: string, cwd?: string) {
     this.historyCalls.push(`rename ${sessionId} ${title} ${cwd ?? '-'}`)
@@ -96,6 +118,13 @@ class FakeProvider implements AgentProvider {
   async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: { mediaType: string; data: string } }) {
     this.pluginAnswers.push([requestId, report])
   }
+  async getAccount() {
+    return { loggedIn: true, apiKeyInEnv: false }
+  }
+  signIn() {
+    return { done: Promise.resolve(), sendCode: () => {}, cancel: () => {} }
+  }
+  async logOut() {}
   async restart() {}
   stopped: [string, string][] = []
   async stopTask(turnId: string, taskId: string) {
@@ -1210,6 +1239,31 @@ describe('slash commands', () => {
     expect(outputs().at(-1)?.text).toContain('Current session (5 hours):** 12% used')
   })
 
+  test("in another agent's chat, Claude-only commands say so and send nothing", async () => {
+    chat.setAgent('codex')
+    for (const command of ['/plan delete the tests', '/mode auto']) {
+      await run(command)
+      expect(outputs().at(-1)?.text).toContain('This chat uses Codex.')
+    }
+    await run('/usage')
+    expect(outputs().at(-1)?.text).toContain('Week:** 40% used')
+    expect(outputs().at(-1)?.text).not.toContain('Claude')
+    await run('/status')
+    expect(outputs().at(-1)?.text).toContain('**Agent:** Codex')
+    expect(outputs().at(-1)?.text).not.toContain('Claude')
+    expect(fake.sent).toEqual([])
+  })
+
+  test("the status dot names the chat's agent, not Claude's login", async () => {
+    const { agent, auth, tone } = useAgentStatus()
+    expect(auth.value).toBe('Claude Pro')
+    chat.setAgent('codex')
+    await new Promise((r) => setTimeout(r))
+    expect([agent.value, auth.value, tone.value]).toEqual(['Codex', 'ChatGPT Plus', 'ok'])
+    chat.setAgent('grok')
+    expect([agent.value, tone.value]).toEqual(['Grok not found', 'bad'])
+  })
+
   test("Claude Code's skills go to Claude as typed", async () => {
     useSlash().setClaudeCommands([{ name: 'review', description: 'Review', argumentHint: '', aliases: [] }])
     expect(await run('/review the diff')).toBe(true)
@@ -1343,5 +1397,94 @@ describe('fork and rewind', () => {
     expect(chat.sessionId).toBeNull()
     expect(chat.messages).toEqual([])
     expect(chat.draft).toBe('one')
+  })
+})
+
+describe('choosing an agent', () => {
+  const finish = (turnId: string, sessionId: string) => {
+    fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'gpt' })
+    fake.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'success', durationMs: 1 })
+  }
+
+  test('another agent is sent only the folder, and the chat keeps it', async () => {
+    chat.setAgent('codex')
+    await chat.setMode('auto')
+    expect(chat.mode).toBe('default')
+    await chat.send('go')
+    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined })
+    finish('turn1', 'x1')
+    chat.setAgent('claude') // too late
+    chat.setDefaultAgent('grok')
+    expect(chat.agentId).toBe('codex')
+    expect(chat.messages[0]!.messageId).toBeUndefined() // nothing to fork or rewind at
+    await chat.send('more')
+    expect(fake.sent[1]).toMatchObject({ sessionId: 'x1', agent: 'codex' })
+  })
+
+  test('a message written while it works waits for the reply to finish', async () => {
+    chat.setAgent('codex')
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
+    await chat.send('and this')
+    expect(fake.steered).toEqual([])
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 'x1', outcome: 'success', durationMs: 1 })
+    await Bun.sleep(0)
+    expect(fake.sent[1]).toMatchObject({ text: 'and this', agent: 'codex' })
+  })
+
+  test("another agent has its own models, not Claude's defaults", async () => {
+    chat.setDefaultModel('opus')
+    chat.setDefaultEffort('max')
+    chat.setAgent('codex')
+    await Bun.sleep(0)
+    expect(chat.chatModels.map((m) => m.value)).toEqual(['default', 'gpt-x'])
+    chat.setModel('gpt-x')
+    chat.setEffort('high')
+    await chat.send('go')
+    expect(fake.sent[0]).toMatchObject({ agent: 'codex', model: 'gpt-x', effort: 'high' })
+    finish('turn1', 'x1')
+    expect(chat.model).toBe('gpt-x')
+    expect(chat.models.map((m) => m.value)).toContain('opus') // still Claude's
+  })
+
+  test("another agent's listed commands are offered and sent as typed", async () => {
+    chat.setAgent('codex')
+    expect(useSlash().entries.find((e) => e.name === 'compact')?.source).toBe('agent')
+    expect(useSlash().resolve('logout')).toBeNull()
+  })
+
+  test('logging an agent out reads its account again', async () => {
+    const accounts = useAgentAccounts()
+    await accounts.load('codex')
+    expect(accounts.states.codex?.account?.loggedIn).toBe(true)
+    await accounts.logOut('codex')
+    expect(fake.loggedOut).toEqual(['codex'])
+    expect(accounts.states.codex?.account?.loggedIn).toBe(false)
+  })
+
+  test("Claude Code's slash commands aren't offered to another agent", () => {
+    const slash = useSlash()
+    slash.setClaudeCommands([{ name: 'my-skill', description: '', argumentHint: '', aliases: [] }])
+    expect(slash.resolve('my-skill')?.kind).toBe('claude')
+    chat.setAgent('codex')
+    expect(slash.resolve('my-skill')).toBeNull()
+    expect(slash.entries.some((e) => e.name === 'my-skill')).toBe(false)
+  })
+
+  test('a saved chat comes back with its agent', async () => {
+    fake.transcripts.set('x9', [{ kind: 'user', text: 'q', attachments: [] }])
+    fake.agentOfChat.set('x9', 'codex')
+    expect(await chat.openChat('x9')).toBe(true)
+    expect(chat.agentId).toBe('codex')
+    await chat.send('more')
+    expect(fake.sent[0]).toMatchObject({ sessionId: 'x9', agent: 'codex' })
+  })
+
+  test('new chats start with the default, and a missing agent blocks sending', async () => {
+    chat.setDefaultAgent('grok')
+    chat.newChat()
+    expect(chat.agentId).toBe('grok')
+    expect(chat.blocker).toContain("Grok isn't installed")
+    expect(await chat.send('go')).toBe(false)
   })
 })

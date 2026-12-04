@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import { listFiles } from '../app/paletteSearch'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
@@ -8,11 +9,14 @@ import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../c
 import { groupModels, modelLabel, turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
+import { useAccount } from '../stores/account'
 import { CHAT_MODES, useChat, type ChatMessage } from '../stores/chat'
+import { usePlugins } from '../stores/plugins'
 import { useKeybindings } from '../stores/keybindings'
+import { useSettingsView } from '../stores/settingsView'
 import { useSlash } from '../stores/slash'
 import { useWorkspace } from '../stores/workspace'
-import type { ChatMode, EffortLevel } from '../agent/types'
+import type { AgentId, ChatMode, EffortLevel } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
 import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
@@ -33,6 +37,11 @@ import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 
 const chat = useChat()
+/** Opens the Account page and starts the sign-in there. */
+function signInAgain() {
+  void usePlugins().executeCommand('view.account')
+  void useAccount().signInAgain()
+}
 const slash = useSlash()
 const ws = useWorkspace()
 const keys = useKeybindings()
@@ -78,23 +87,43 @@ function onPicked() {
 /** Finished replies, by the row that gets their Copy button. */
 const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
 
-const modeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.mode)?.description)
+const modeDescription = computed(() =>
+  chat.features.allModes
+    ? CHAT_MODES.find((m) => m.value === chat.mode)?.description
+    : `${chat.agentLabel} asks before changing files or running commands, and may read without asking. Changes aren't shown for review.`,
+)
+
+/** Not a value an agent has: opens Settings, Agents. */
+const SET_UP = 'setup'
+const agentOptions = computed(() => [
+  ...AGENT_IDS.map((id) => {
+    const missing = chat.agents?.find((a) => a.id === id)?.installed === false
+    return { value: id as string, label: missing ? `${AGENT_LABELS[id]} (not installed)` : AGENT_LABELS[id] }
+  }),
+  { value: SET_UP, label: 'Set up agents…' },
+])
+function setUpAgents() {
+  void usePlugins().executeCommand('view.account')
+  useSettingsView().showSection('Agents')
+}
+const pickAgent = (value: string) => (value === SET_UP ? setUpAgents() : chat.setAgent(value as AgentId))
 
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 const modeOptions = computed(() =>
-  CHAT_MODES.map((m) => {
+  CHAT_MODES.filter((m) => chat.features.allModes || m.value === 'default').map((m) => {
     const unavailable = m.value === 'auto' && !chat.autoAvailable
-    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description: m.description, disabled: unavailable }
+    const description = chat.features.allModes ? m.description : modeDescription.value
+    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable }
   }),
 )
 // Two steps: a family, then one of its versions. "Default", and a family with a single
 // choice, are picked directly.
 const modelOptions = computed(() => {
   const picked = chat.modelOption
-  const listed = !picked || chat.models.some((m) => m.value === picked.value)
-  const option = (m: (typeof chat.models)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
-  return groupModels(listed ? chat.models : [...chat.models, picked]).map(({ family, models }) =>
+  const listed = !picked || chat.chatModels.some((m) => m.value === picked.value)
+  const option = (m: (typeof chat.chatModels)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
+  return groupModels(listed ? chat.chatModels : [...chat.chatModels, picked]).map(({ family, models }) =>
     family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
   )
 })
@@ -257,9 +286,12 @@ const placeholder = computed(() => {
   if (last?.purpose === 'change') return `Describe the change you want (${sendKey.value} to send)`
   if (last) return `Ask about the selected code (${sendKey.value} to send)`
   if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
-  if (chat.busy) return `Claude is working: ${sendKey.value} adds this at its next step, or type / for a command`
+  if (chat.busy)
+    return chat.features.steering
+      ? `Claude is working: ${sendKey.value} adds this at its next step, or type / for a command`
+      : `${chat.agentLabel} is working: ${sendKey.value} queues this for after its reply`
   const files = ws.root ? ', @ for files' : ''
-  return `Message Claude (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands${files})`
+  return `Message ${chat.agentLabel} (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands${files})`
 })
 
 // With step-by-step progress on, two or more tool calls in a row fold into one line.
@@ -309,7 +341,11 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
         <div v-if="chat.openingChat" class="thinking">Opening chat…</div>
         <div v-else-if="!chat.messages.length && !chat.blocker" class="empty">
           <h1>What are we building?</h1>
-          <p v-if="ws.root">
+          <p v-if="chat.agentId !== 'claude'">
+            {{ chat.agentLabel }} <template v-if="ws.root">works in <strong>{{ ws.name }}</strong></template><template v-else>chats without a folder</template>.
+            It asks before changing files or running commands. Its changes aren't shown as diffs.
+          </p>
+          <p v-else-if="ws.root">
             Claude works in <strong>{{ ws.name }}</strong>. Its edits show up as diffs you accept or reject. Select code in
             the editor to ask about it<template v-if="keys.label('editor.askClaude')"> ({{ keys.label('editor.askClaude') }})</template>.
           </p>
@@ -397,7 +433,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <MessageBody v-if="m.text" :text="m.text" :streaming="false" />
             <div v-else-if="m.pending" class="meta">Thinking…</div>
           </div>
-          <div v-else class="error-box">{{ m.text }}</div>
+          <div v-else class="error-box">
+            {{ m.text }}
+            <div v-if="m.signIn"><button type="button" class="tk-button" data-testid="sign-in-again" @click="signInAgain">Sign in again…</button></div>
+          </div>
           </article>
           </template>
         </template>
@@ -476,6 +515,16 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <AppIcon :icon="{ path: UI_ICONS.attach }" />
           </button>
           <PickerMenu
+            v-if="chat.canChangeAgent"
+            label="Agent"
+            fixed
+            title="Which agent this chat talks to. It can't change after the first message."
+            :value="chat.agentId"
+            :options="agentOptions"
+            @pick="pickAgent"
+          />
+          <span v-else-if="chat.agentId !== 'claude'" class="agent-name" data-testid="agent-name">{{ chat.agentLabel }}</span>
+          <PickerMenu
             label="Mode"
             fixed
             :title="modeDescription"
@@ -484,7 +533,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             @pick="chat.setMode($event as ChatMode)"
           />
           <PickerMenu
-            v-if="chat.models.length"
+            v-if="chat.chatModels.length"
             label="Model"
             :title="chat.modelOption?.description"
             :value="chat.modelOption?.value ?? ''"
@@ -515,7 +564,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             type="submit"
             class="round queue-button"
             aria-label="Queue message"
-            :title="`Add at Claude's next step (${sendKey})`"
+            :title="chat.features.steering ? `Add at Claude's next step (${sendKey})` : `Send after this reply (${sendKey})`"
             data-testid="queue-add"
           >
             <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
@@ -533,6 +582,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 </template>
 
 <style scoped>
+.agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: 12.5px; }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }
 .attach-error { margin: 0; color: var(--tk-danger); font-size: 12.5px; }

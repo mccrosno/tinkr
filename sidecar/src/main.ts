@@ -2,7 +2,10 @@
 // one JSON object per line (see shared/protocol.ts). Human-readable logs go to stderr.
 
 import { homedir } from 'node:os'
+import { isAgentId, type AgentId } from '../../shared/agents'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
+import { Login, logOut, readDetails } from './account'
+import { AcpRunner, listAgents } from './acp/runner'
 import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
@@ -34,13 +37,29 @@ function status() {
 /** Background runs going now, to stop them by request id. */
 const runs = new Map<string, AbortController>()
 
+const login = new Login()
+
+/** Turns of the agents other than Claude. */
+const others = new AcpRunner(emit)
+
 async function handle(line: string) {
   const req = parseLine<SidecarRequest>(line)
   if (!req) return emit({ type: 'error', message: `not a protocol message: ${line.slice(0, 200)}` })
   switch (req.type) {
     case 'status':
       return status()
+    case 'listAgents':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agents', requestId: req.requestId, agents: listAgents() })
+      })
+    case 'agentModels':
+      return answer(req.requestId, async () => {
+        const models = req.agent === 'claude' ? [] : await others.listModels(req.agent, req.localServer)
+        emit({ type: 'agentModels', requestId: req.requestId, models })
+      })
     case 'send':
+      if (req.agent && req.agent !== 'claude')
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -63,29 +82,40 @@ async function handle(line: string) {
       return agent.stopTask(req.turnId, req.taskId)
     case 'setMode':
       return agent.setMode(req.turnId, req.mode)
+    // These name a turn or a request, which only one of the two knows.
     case 'abort':
+      others.abort(req.turnId)
       return agent.abort(req.turnId)
     case 'permissionResponse':
+      others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
+      others.answerApp(req.requestId, { text: req.text, isError: req.isError })
       return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check })
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)
-        emit({ type: 'chatList', requestId: req.requestId, chats: await listChats(dir, homedir()) })
+        // The other agents' chats are Tinkr's own copies; Claude Code keeps Claude's.
+        const mine = await others.chats.list(req.allFolders ? null : (req.cwd ?? null), req.allFolders)
+        const chats = [...(await listChats(dir, homedir())), ...mine].sort((a, b) => b.lastModified - a.lastModified)
+        emit({ type: 'chatList', requestId: req.requestId, chats })
       })
     case 'loadChat':
       return answer(req.requestId, async () => {
-        emit({ type: 'chatHistory', requestId: req.requestId, items: await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd) })
+        const other = await others.chats.read(req.sessionId)
+        const items = other ? other.items : await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd)
+        emit({ type: 'chatHistory', requestId: req.requestId, items, ...(other ? { agent: other.agent } : {}) })
       })
     case 'renameChat':
       return answer(req.requestId, async () => {
-        await renameChat(req.sessionId, req.title, chatFolder(req.cwd))
+        if (await others.chats.read(req.sessionId)) await others.chats.rename(req.sessionId, req.title)
+        else await renameChat(req.sessionId, req.title, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'deleteChat':
       return answer(req.requestId, async () => {
-        await deleteChat(req.sessionId, chatFolder(req.cwd))
+        if (await others.chats.read(req.sessionId)) await others.chats.remove(req.sessionId)
+        else await deleteChat(req.sessionId, chatFolder(req.cwd))
         emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'branchChat':
@@ -104,6 +134,39 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         const text = await askSideQuestion(usableCli(), req)
         emit({ type: 'sideAnswer', requestId: req.requestId, text })
+      })
+    case 'agentAccount':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentAccount', requestId: req.requestId, account: await others.account(otherAgent(req.agent)) })
+      })
+    case 'agentUsage':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentUsage', requestId: req.requestId, usage: await others.usage(otherAgent(req.agent)) })
+      })
+    case 'agentLogout':
+      return answer(req.requestId, async () => {
+        await others.logOut(otherAgent(req.agent))
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
+    case 'account':
+      return answer(req.requestId, async () => {
+        if (cli.state !== 'ok') await status()
+        emit({ type: 'account', requestId: req.requestId, details: await readDetails(usableCli()) })
+      })
+    case 'login':
+      return answer(req.requestId, async () => {
+        if (cli.state !== 'ok') await status()
+        await login.start(req.requestId, usableCli(), req.email, (url) => emit({ type: 'loginUrl', requestId: req.requestId, url }))
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
+    case 'loginCode':
+      return login.code(req.loginId, req.code)
+    case 'cancelLogin':
+      return login.cancel(req.loginId)
+    case 'logout':
+      return answer(req.requestId, async () => {
+        await logOut(usableCli())
+        emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'backgroundRun': {
       // Registered before the first await, so a cancel that follows at once is heard.
@@ -128,6 +191,12 @@ async function handle(line: string) {
     default:
       return emit({ type: 'error', message: `unknown request type: ${(req as { type: string }).type}` })
   }
+}
+
+/** One of the agents reached over ACP; Claude's account has its own requests. */
+function otherAgent(id: AgentId) {
+  if (id === 'claude' || !isAgentId(id)) throw new Error(`not one of the other agents: ${String(id)}`)
+  return id
 }
 
 /** The CLI's path, or an error that says why there is none. */
@@ -164,6 +233,8 @@ process.stdin.on('data', (chunk: string) => {
 // stdin closing means the app is gone: finish what's running, then exit.
 process.stdin.on('end', async () => {
   for (const abort of runs.values()) abort.abort()
+  login.cancel()
+  await others.closeAll()
   await Promise.allSettled([...inFlight])
   process.exit(0)
 })

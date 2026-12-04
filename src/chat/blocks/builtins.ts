@@ -7,7 +7,7 @@ import { drawChart } from './chart'
 import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
-import { compileFormula, formatNumber } from './formula'
+import { compileFormula, formatNumber, withUnit } from './formula'
 import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from './parse'
 
 export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
@@ -78,7 +78,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
       const values: Record<string, number> = {}
       const results = outputs.map((o) => ({ ...o, work: compileFormula(o.formula, names), shown: el('strong') }))
       const update = () => {
-        for (const r of results) r.shown.textContent = `${formatNumber(r.work(values))}${r.unit}`
+        for (const r of results) r.shown.textContent = withUnit(r.work(values), r.unit)
       }
       for (const s of sliders) {
         const saved = kept?.[s.id]

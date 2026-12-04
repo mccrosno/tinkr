@@ -338,13 +338,15 @@ Claude can show information as more than prose without making an HTML page. Deci
 - **Safety:** block text only ever goes into the page as text; `calc` formulas are parsed, never evaluated as code; pictures must be image files inside the open folder or `data:`, and a web picture loads only when pressed.
 - **State** (ticks, sliders) is kept in the webview's `localStorage`, keyed by the block's text, 200 at most. So two identical blocks share it.
 - **Not done:** blocks that read data from a project file (to avoid Claude retyping large sets), forms that send an answer back to Claude, and Mermaid (`flow` is Tinkr's own simple layout).
-- **Checked** with unit tests, the typecheck, a production build, and the real components in headless Edge with Tauri faked (dark, light, narrow; streaming, state, sorting, plugin override). Not tried in the running app or with a real Claude turn.
+- **Checked** with unit tests, the typecheck, a production build, and the real components in headless Edge with Tauri faked (dark, light, narrow; streaming, state, sorting, plugin override).
+- **Tried in the running app** (2026-12-04, one real Sonnet turn): the blocks drew, including the example plugin's `rating` block, and a `media` row showed a project picture. Table sorting, the picture viewer, the Source button, ticks and slider values after a reload, and the Dusk and Tinkr Light themes worked. Found and fixed: a `calc` unit of `$` was written after the number. Not tried: a narrow chat panel in the app.
 
 ### Reply blocks and the other agents (added 2026-12-04)
 - Every agent's reply is drawn by the same code, so blocks work for all of them. The ACP agents get the formats (and plugins' block notes) in the instructions ahead of a new chat's first message, so a chat started before a plugin was added doesn't hear of its block.
 - **Seen with Codex 0.174** (one real turn): it asks to read its own `imagegen` skill file, then the image tool's result is a `tool_call_update` holding the picture (base64 PNG, about 2 MB) and the file it saved under `~/.codex/generated_images/`.
 - A picture in an agent's message or tool result (not from a `read` tool) becomes a chat card, saved with the chat. A `media` row that names its file (path or file name) shows it as a thumbnail from the chat's own copy, without reading the file, and the card is then left out.
-- **Not tried:** the running app, whether Codex places its pictures in a `media` block when asked, and pictures from Grok, Gemini or OpenCode.
+- **Tried in the running app** (2026-12-04, Codex): asked for two pictures with text beside each, it put both in a `media` block as thumbnails, and they were still there after reopening the chat. Its only permission request was reading the skill file. Before that, a prompt that asked for the "saved file path" made Codex try to copy its pictures into the project, so the prompt now says no copying is needed.
+- **Not tried:** pictures from Grok, Gemini or OpenCode.
 
 ## Closing the window and pictures in replies (added 2026-12-03)
 - **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.

@@ -19,7 +19,7 @@ For these, don't make an HTML page with the show tool.`
 
 /** For agents that make pictures themselves. */
 export const AGENT_BLOCKS_PROMPT = `${REPLY_BLOCKS_PROMPT}
-A picture you generate is shown to the user by itself. To illustrate text with it instead, name its saved file path in a media row.`
+A picture you generate for the user to look at needs no copying or moving, even into the project: Tinkr already has it and shows it by itself. To put it beside text instead, write in a media row the full path your image tool saved it to.`
 
 /** The same for plugins' blocks, from what the app sent. Checked again: it ends up in the prompt. */
 export function pluginBlocksPrompt(blocks: unknown): string {

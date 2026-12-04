@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compileFormula, formatNumber } from '../src/chat/blocks/formula'
+import { compileFormula, formatNumber, withUnit } from '../src/chat/blocks/formula'
 import { ticks } from '../src/chat/blocks/chart'
 import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from '../src/chat/blocks/parse'
 import { pictureSource } from '../src/chat/blocks/picture'
@@ -112,6 +112,9 @@ describe('block formats', () => {
 })
 
 describe('formulas', () => {
+  test('a currency sign goes in front of the number', () => {
+    expect([withUnit(72, '$'), withUnit(-5, '€'), withUnit(50, '%'), withUnit(2, ' days')]).toEqual(['$72', '-€5', '50%', '2 days'])
+  })
   const value = (f: string) => compileFormula(f, ['a'])({ a: 3 })
   test('arithmetic in the usual order', () => {
     expect(value('1 + 2 * a')).toBe(7)

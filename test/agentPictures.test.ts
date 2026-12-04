@@ -45,5 +45,7 @@ describe('placing it in a reply', () => {
 test('only Claude is told about the show tool; the others about their own pictures', () => {
   expect(CLAUDE_BLOCKS_PROMPT).toContain('show tool')
   expect(AGENT_BLOCKS_PROMPT).not.toContain('show tool')
-  expect(AGENT_BLOCKS_PROMPT).toContain('saved file path')
+  // No copying: asked only for a path, Codex first wanted to copy its pictures into the project.
+  expect(AGENT_BLOCKS_PROMPT).toContain('needs no copying')
+  expect(AGENT_BLOCKS_PROMPT).toContain('full path your image tool saved it to')
 })

@@ -112,6 +112,7 @@ pub fn run() {
             config::close_project,
             config::allow_file,
             config::folder_exists,
+            config::start_window_drag,
             config::capture_window,
             config::capture_frame,
             capture::capture_native,

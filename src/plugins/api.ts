@@ -649,7 +649,8 @@ export interface UiApi {
    * `data:image/...;base64,` or `blob:` URL (png, jpeg, gif, webp or svg): files and web
    * addresses aren't loaded, so showing a picture can't send anything anywhere. Throws
    * for a source that isn't allowed. For a canvas: `{ src: canvas.toDataURL('image/png') }`.
-   * Since 0.4.0.
+   * Since 0.4.0. Since 1.2.1 the user can zoom in (wheel, double-click, + - 0) and drag
+   * the picture about.
    */
   showImage(image: { src: string; title?: string; note?: string }): Viewer
 }

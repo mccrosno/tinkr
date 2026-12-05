@@ -2,11 +2,78 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { createUiApi } from '../src/ui/uiApi'
 import { imageItem, safeImageSource, useViewer, type ViewerItem } from '../src/stores/viewer'
+import { MOST, canPan, clampView, fitScale, fitView, isFit, panBy, toggleZoom, wheelFactor, zoomAt } from '../src/app/pictureZoom'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
 const item = (over: Partial<ViewerItem> = {}): ViewerItem => ({ title: 'T', owner: 'a', size: 'fill', mount: () => {}, ...over })
 
 beforeEach(() => setActivePinia(createPinia()))
+
+describe('zooming and moving a picture', () => {
+  const area = { width: 1000, height: 500 }
+  const screenshot = { width: 2560, height: 1440 } // fits at 500 / 1440
+  const icon = { width: 64, height: 32 } // smaller than the area: shown at its own size
+
+  test('the whole picture is centered, and never blown up past its own size', () => {
+    expect(fitScale(screenshot, area)).toBeCloseTo(500 / 1440)
+    const fit = fitView(screenshot, area)
+    expect(fit.y).toBe(0)
+    expect(fit.x).toBeCloseTo((1000 - 2560 * fit.scale) / 2)
+    expect(fitView(icon, area)).toEqual({ scale: 1, x: 468, y: 234 })
+    expect(isFit(fit, screenshot, area)).toBe(true)
+  })
+
+  test('zooming keeps the point under the pointer still', () => {
+    const fit = fitView(screenshot, area)
+    const zoomed = zoomAt(fit, 2, 300, 200, screenshot, area)
+    expect(zoomed.scale).toBe(2)
+    // The picture's pixel that was under (300, 200) is still there.
+    const before = [(300 - fit.x) / fit.scale, (200 - fit.y) / fit.scale]
+    const after = [(300 - zoomed.x) / zoomed.scale, (200 - zoomed.y) / zoomed.scale]
+    expect(after[0]).toBeCloseTo(before[0])
+    expect(after[1]).toBeCloseTo(before[1])
+  })
+
+  test('zoom stops at the whole picture and at 32 times its pixels', () => {
+    const fit = fitView(screenshot, area)
+    expect(zoomAt(fit, 0.01, 0, 0, screenshot, area)).toEqual(fit)
+    expect(zoomAt(fit, 1000, 500, 250, screenshot, area).scale).toBe(MOST)
+  })
+
+  test('a zoomed picture can be moved, but not out of sight', () => {
+    const zoomed = zoomAt(fitView(screenshot, area), 1, 500, 250, screenshot, area)
+    expect(canPan(zoomed, screenshot, area)).toBe(true)
+    expect(panBy(zoomed, 10, 0, screenshot, area).x).toBe(zoomed.x + 10)
+    // Its edges stop at the area's.
+    expect(panBy(zoomed, 99999, 99999, screenshot, area)).toMatchObject({ x: 0, y: 0 })
+    expect(panBy(zoomed, -99999, -99999, screenshot, area)).toMatchObject({ x: 1000 - 2560, y: 500 - 1440 })
+    // A picture that fits stays centered.
+    expect(canPan(fitView(icon, area), icon, area)).toBe(false)
+    expect(panBy(fitView(icon, area), 50, 50, icon, area)).toEqual(fitView(icon, area))
+  })
+
+  test('only the long side moves while the short one still fits', () => {
+    const wide = { width: 4000, height: 100 }
+    const view = clampView({ scale: 1, x: -10, y: -40 }, wide, area)
+    expect(view).toEqual({ scale: 1, x: -10, y: 200 })
+  })
+
+  test('a double click goes to the picture’s own size there, and back to the whole', () => {
+    const fit = fitView(screenshot, area)
+    const close = toggleZoom(fit, 100, 100, screenshot, area)
+    expect(close.scale).toBe(1)
+    expect(toggleZoom(close, 100, 100, screenshot, area)).toEqual(fit)
+    // Already at its own size: twice that.
+    expect(toggleZoom(fitView(icon, area), 500, 250, icon, area).scale).toBe(2)
+  })
+
+  test('a wheel notch zooms a little, the same in lines or pixels', () => {
+    expect(wheelFactor(-100, 0, 500)).toBeGreaterThan(1.1)
+    expect(wheelFactor(100, 0, 500)).toBeLessThan(0.9)
+    expect(wheelFactor(-3, 1, 500)).toBeCloseTo(wheelFactor(-48, 0, 500))
+    expect(wheelFactor(100, 0, 500) * wheelFactor(-100, 0, 500)).toBeCloseTo(1)
+  })
+})
 
 describe('what a picture may be loaded from', () => {
   test('only what is already in memory', () => {

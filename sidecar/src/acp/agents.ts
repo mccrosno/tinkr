@@ -53,6 +53,12 @@ export interface AcpAgent {
    * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
    */
   asksBeforeChanging: boolean
+  /**
+   * Whether every tool call that reads something is known to reach Tinkr (as a tool call
+   * update or a permission request). While false, Tinkr can't tell what a chat has read,
+   * so every new memory it saves is asked about. Set after checking the real program.
+   */
+  reportsAllTools: boolean
   /** Tinkr asks through the agent's app-registered hooks instead of ACP (see turn.ts). */
   grokHooks?: boolean
   /** Write whatever has to be on disk before it's started. */
@@ -109,6 +115,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     installUnix: 'npm install -g @openai/codex @agentclientprotocol/codex-acp',
     signIn: 'codex login',
     asksBeforeChanging: true,
+    reportsAllTools: false,
     command(env) {
       const script = npmFile(env, 'codex-acp', '@agentclientprotocol/codex-acp/dist/index.js')
       const node = env.which('node')
@@ -124,6 +131,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     askFirst: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { '*': 'ask' } }) },
     apart: { OPENCODE_DISABLE_CLAUDE_CODE: '1' },
     asksBeforeChanging: true,
+    reportsAllTools: false,
     command(env) {
       const binary = npmFile(env, 'opencode', '@opencode/cli/bin/opencode.exe')
       return binary ? [binary, 'acp'] : null
@@ -142,6 +150,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
       ['CLAUDE', 'CURSOR'].flatMap((tool) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SESSIONS', 'SKILLS'].map((what) => [`GROK_${tool}_${what}_ENABLED`, 'false'])),
     ),
     asksBeforeChanging: true,
+    reportsAllTools: false,
     command(env) {
       const exe = env.platform === 'win32' ? 'grok.exe' : 'grok'
       // The installer adds its folder to PATH, which an app already running hasn't seen.
@@ -157,6 +166,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     installUnix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     signIn: 'agy acp --login',
     asksBeforeChanging: true,
+    reportsAllTools: false,
     prepare(env) {
       const dir = join(geminiDir(env), 'antigravity-cli')
       mkdirSync(dir, { recursive: true })

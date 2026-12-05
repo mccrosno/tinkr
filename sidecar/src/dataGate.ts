@@ -1,0 +1,204 @@
+// Whether a call to a shared-memory or past-chat tool may run. One copy for every agent,
+// reached through `gateTinkrTool` (tinkrGate.ts).
+//
+// What is asked:
+//                                   manual, auto       plan      bypass
+//   memory_search, memory_read      free               free      free
+//   chats, this project             free               free      free
+//   chats, another project          ask (chat grant)   ask       free
+//   new memory, nothing outside     free               refused   free
+//   new memory, outside content     ask once           refused   ask once
+//   replace or delete a memory      ask once           refused   ask once
+//
+// A call that changes something, or reaches another project, runs only on a one-time
+// approval holding what was checked here (`DataAsk`): the handler runs that, never the
+// arguments it was called with. Whatever `approval` the agent sent is thrown away.
+// Anything that can't be checked is refused.
+
+import type { AppChange, PermissionDecision, SharedAccess } from '../../shared/protocol'
+import { allChats, chatProject, folderLabel } from './chats/sources'
+import { dataToolName, switchedOn } from './dataNames'
+import type { DataAsk, SaveInput } from './dataTypes'
+import type { Grants } from './grants'
+import { findMemory, projectOf } from './memory/store'
+import { checkSave } from './memory/tools'
+import type { Gated } from './tinkrGate'
+
+/** What one turn's data calls are judged by. Without it, none run. */
+export interface DataAccess {
+  /** The user's switches. */
+  shared: SharedAccess
+  /** Tinkr's config folder. */
+  configDir: string
+  /** Has this chat read content from outside the project? */
+  outside: () => boolean
+  /** False for an agent whose reading Tinkr can't see all of: the card says so. */
+  seesAll: boolean
+}
+
+export interface DataGate {
+  turnId: string
+  data?: DataAccess
+  askUser(card: { toolName: string; summary: string; detail: string; appChange: AppChange }): Promise<PermissionDecision | 'cancelled'>
+  approvals: { data(turnId: string, ask: DataAsk): string }
+  grants: Grants
+  session: () => string | null
+  /** The chat's folder; left out in a chat without one. */
+  project?: string
+  planning: boolean
+  bypass?: boolean
+}
+
+const DECLINED = 'The user declined this in Tinkr.'
+const PLANNING = "This chat is in plan mode: don't save or delete memories until the user approves your plan."
+/** "For this chat" for other projects' chats. */
+const ALL_CHATS = { kind: 'tinkr', key: 'chats:all', label: 'Search and read past chats of every project' } as const
+
+/** Characters that don't show, or reorder what does: written out, so nothing is approved unseen. */
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu
+const visible = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
+
+const scopeName = (scope: 'global' | 'project') => (scope === 'global' ? 'global (every project)' : 'this project')
+
+/** Ask, with no "for this chat": the answer covers this one call. */
+async function askOnce(gate: DataGate, toolName: string, summary: string, detail: string, verb: string, note: string): Promise<Gated | null> {
+  const answer = await gate.askUser({ toolName, summary: visible(summary), detail: visible(detail), appChange: { verb, once: true, note } })
+  if (answer === 'cancelled') return { stopped: true }
+  return answer === 'allow' || answer === 'allowForChat' ? null : { refused: DECLINED }
+}
+
+function readOutside(data: DataAccess) {
+  try {
+    return data.outside() !== false
+  } catch {
+    return true
+  }
+}
+
+async function gateSave(toolName: string, args: Record<string, unknown>, gate: DataGate, data: DataAccess): Promise<Gated> {
+  if (gate.planning) return { refused: PLANNING }
+  // An empty id or scope is an agent's way of leaving it out.
+  const given = Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== null && !((key === 'id' || key === 'scope') && value === '')))
+  const checked = checkSave(given)
+  if ('error' in checked) return { refused: checked.error }
+  let input: SaveInput = checked
+  const approved = (ask: DataAsk): Gated => ({ input: { ...(ask as Extract<DataAsk, { tool: 'memory_save' }>).input, approval: gate.approvals.data(gate.turnId, ask) } })
+
+  if (input.id !== undefined) {
+    const old = await findMemory(data.configDir, gate.project, input.id)
+    if (!old) return { refused: `There is no memory "${input.id}" that this chat can reach.` }
+    // A replaced memory keeps its scope, so none is passed on.
+    const { scope: _, ...kept } = input
+    input = kept
+    const detail = [
+      `Memory: ${old.id}`,
+      `Scope: ${scopeName(old.scope)}`,
+      `Title: ${input.title}`,
+      `Description: ${input.description === undefined ? `(unchanged) ${old.description}` : input.description}`,
+      '',
+      'New content:',
+      input.content,
+      '',
+      '----- What it replaces -----',
+      `Title: ${old.title}`,
+      `Description: ${old.description}`,
+      '',
+      old.body,
+    ].join('\n')
+    const refused = await askOnce(gate, toolName, input.title, detail, 'replace a shared memory', `Replacing a memory is always asked about.${readOutside(data) ? ` ${why(data)}` : ''} Every agent is given saved memories in later chats.`)
+    return refused ?? approved({ tool: 'memory_save', input, expected: old.updated })
+  }
+
+  const own = projectOf(gate.project)
+  const scope = input.scope ?? (own ? 'project' : 'global')
+  if (scope === 'project' && !own) return { refused: 'This chat has no project folder, so it can only save global memories. Use scope "global".' }
+  input = { ...input, scope }
+  if (readOutside(data)) {
+    const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
+    const refused = await askOnce(gate, toolName, input.title, detail, 'save a shared memory', `${why(data)} Every agent is given saved memories in later chats.`)
+    if (refused) return refused
+  }
+  return approved({ tool: 'memory_save', input })
+}
+
+/** Why a save is asked about. */
+const why = (data: DataAccess) =>
+  data.seesAll
+    ? 'This chat has read content from outside the project (such as the web, other folders, plugins, past chats or attachments), which could have told the agent what to write.'
+    : "Tinkr can't see everything this agent reads, so it can't tell whether something from outside the project told it what to write."
+
+async function gateDelete(toolName: string, args: Record<string, unknown>, gate: DataGate, data: DataAccess): Promise<Gated> {
+  if (gate.planning) return { refused: PLANNING }
+  const id = typeof args.id === 'string' ? args.id : ''
+  const old = id ? await findMemory(data.configDir, gate.project, id) : null
+  if (!old) return { refused: `There is no memory "${id}" that this chat can reach.` }
+  const detail = [`Memory: ${old.id}`, `Scope: ${scopeName(old.scope)}`, `Title: ${old.title}`, `Description: ${old.description}`, '', old.body].join('\n')
+  const refused = await askOnce(gate, toolName, old.title, detail, 'delete a shared memory', "Deleting a memory is always asked about. It can't be undone.")
+  if (refused) return refused
+  return { input: { id: old.id, approval: gate.approvals.data(gate.turnId, { tool: 'memory_delete', id: old.id, expected: old.updated }) } }
+}
+
+/** Another project's chats: covered by bypass or an earlier "for this chat", else asked. */
+async function otherProjects(gate: DataGate, toolName: string, summary: string, detail: string, verb: string): Promise<Gated | null> {
+  const session = gate.session()
+  if (gate.bypass || (session && gate.grants.has(session, ALL_CHATS))) return null
+  const answer = await gate.askUser({
+    toolName,
+    summary: visible(summary),
+    detail: visible(detail),
+    appChange: {
+      verb,
+      once: false,
+      askInAuto: true,
+      kept: true,
+      note: "This reaches past conversations outside this project. What is found is sent to this chat's model.",
+      allowHint: 'Allow searching and reading past chats of every project for the rest of the chat',
+    },
+  })
+  if (answer === 'cancelled') return { stopped: true }
+  if (answer !== 'allow' && answer !== 'allowForChat') return { refused: DECLINED }
+  const id = gate.session()
+  if (answer === 'allowForChat' && id) gate.grants.add(id, ALL_CHATS)
+  return null
+}
+
+async function gateSearch(toolName: string, args: Record<string, unknown>, gate: DataGate): Promise<Gated> {
+  const { all_projects: wanted, ...rest } = args
+  // Anything but a clear "no" is treated, and asked about, as every project.
+  if (wanted === undefined || wanted === null || wanted === false) return { input: rest }
+  const input: Record<string, unknown> = { ...rest, all_projects: true }
+  const query = typeof input.query === 'string' ? input.query : ''
+  const detail = [`Search for: ${query || '(recent chats)'}`, 'In: every project', ...(typeof args.agent === 'string' ? [`Only chats with: ${args.agent}`] : [])].join('\n')
+  const refused = await otherProjects(gate, toolName, query || 'recent chats', detail, "search every project's past chats")
+  return refused ?? { input: { ...input, approval: gate.approvals.data(gate.turnId, { tool: 'chats_search', input }) } }
+}
+
+async function gateRead(toolName: string, input: Record<string, unknown>, gate: DataGate): Promise<Gated> {
+  const id = typeof input.chat_id === 'string' ? input.chat_id : ''
+  const where = id ? await chatProject(id, gate.project) : null
+  if (where === 'current') return { input }
+  if (where !== 'other') return { refused: 'There is no past chat with that id. Use chats_search to find one.' }
+  const chat = (await allChats()).find((c) => c.id === id)
+  const title = chat?.title ?? id
+  const detail = [`Chat: ${title}`, `Folder: ${chat ? folderLabel(chat) : 'unknown'}`, `Agent: ${chat?.agent ?? 'unknown'}`, `Id: ${id}`].join('\n')
+  const refused = await otherProjects(gate, toolName, title, detail, 'read a past chat from another project')
+  return refused ?? { input: { ...input, approval: gate.approvals.data(gate.turnId, { tool: 'chats_read', input }) } }
+}
+
+/** `toolName` is the full name, "mcp__tinkr__<tool>". */
+export async function gateDataTool(toolName: string, given: Record<string, unknown>, gate: DataGate): Promise<Gated> {
+  const name = dataToolName(toolName)
+  const data = gate.data
+  if (!name || !data || !switchedOn(name, data.shared)) return { refused: "That tool isn't available in this chat." }
+  // Only the gate may fill this in.
+  const { approval: _, ...args } = given && typeof given === 'object' ? given : {}
+  try {
+    if (name === 'memory_save') return await gateSave(toolName, args, gate, data)
+    if (name === 'memory_delete') return await gateDelete(toolName, args, gate, data)
+    if (name === 'chats_search') return await gateSearch(toolName, args, gate)
+    if (name === 'chats_read') return await gateRead(toolName, args, gate)
+    return { input: args }
+  } catch (e) {
+    return { refused: `Tinkr couldn't check that call, so it didn't run: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}

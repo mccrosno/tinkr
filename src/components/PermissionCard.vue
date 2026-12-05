@@ -14,7 +14,8 @@ const chat = useChat()
 const SHORT = 2000
 const showAll = ref(false)
 const full = computed(() => props.request.detail ?? props.request.summary)
-const isLong = computed(() => full.value.length > SHORT)
+// A memory is shown whole: it is short, and every agent reads it afterwards.
+const isLong = computed(() => full.value.length > SHORT && !props.request.toolName.startsWith('mcp__tinkr__memory_'))
 const shownDetail = computed(() => (isLong.value && !showAll.value ? `${full.value.slice(0, SHORT)}…` : full.value))
 
 const isPlan = computed(() => props.request.plan !== undefined)

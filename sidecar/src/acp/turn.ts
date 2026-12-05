@@ -5,6 +5,9 @@
 // and plugin-folder warning (tools.ts), the user's earlier "for this chat" (grants.ts) and a
 // baseline for review. What an agent does without asking is up to the agent and its mode.
 //
+// Every tool call is also noted if it reads from outside the chat's folder
+// (outsideContent.ts), for what shared memory asks about.
+//
 // Not covered yet: attachments and steering.
 
 import { resolve } from 'node:path'
@@ -12,6 +15,7 @@ import type { AgentId } from '../../../shared/agents'
 import type { AppChange, Artifact, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
 import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants, anywhereGrant, editsCandidate, openCodeTarget } from '../grants'
 import { decide, isInside, isOrdinaryPluginFile, readBaseline, coveredAnywhere, isSensitivePath } from '../tools'
+import { acpReadsOutside, grokReadsOutside, type OutsideFlag } from '../outsideContent'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
 
@@ -50,6 +54,8 @@ export interface AcpTurnInput {
   nativeAuto?: boolean
   /** The names of Tinkr's tools this turn's server offers. Tinkr asks about those itself. */
   tinkrTools?: readonly string[]
+  /** The chat's flag for having read outside content; marked as calls are seen. */
+  outside?: OutsideFlag
 }
 
 /**
@@ -126,6 +132,19 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   /** Edits a baseline was sent for, by tool call id. */
   const editing = new Map<string, string[]>()
 
+  /** Would this call, as described so far, have read from outside the folder? */
+  function readsOutside(call: unknown) {
+    try {
+      return acpReadsOutside(call, input.agent, input.folder ?? null)
+    } catch {
+      return true
+    }
+  }
+
+  function note(call: unknown) {
+    if (input.outside && !input.outside.value && readsOutside(call)) input.outside.mark()
+  }
+
   /** Pictures already shown: a later update about the same call can send one again. */
   const pictures = new Set<string>()
   function picture(content: unknown) {
@@ -150,7 +169,11 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       }
       // A picture the agent only looked at isn't something it made.
       if (tools.get(id).kind !== 'read' && Array.isArray(u.content)) for (const c of u.content) if (c?.type === 'content') picture(c.content)
-      if (u.status === 'completed' || u.status === 'failed') finished(id, u.status === 'failed')
+      if (u.status === 'completed' || u.status === 'failed') {
+        // Judged once all is said about it: a call is often announced without its files.
+        note(tools.get(id))
+        finished(id, u.status === 'failed')
+      }
     }
   }
 
@@ -313,6 +336,11 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
    */
   async function grokHook(params: any) {
     const name = String(params?.toolName ?? 'tool')
+    try {
+      if (grokReadsOutside(name, params?.toolInput, input.folder ?? null, params?.cwd)) input.outside?.mark()
+    } catch {
+      input.outside?.mark()
+    }
     if (selfAsking.has(name)) {
       // Tinkr's server asks about it, so a permission request of Grok's own mustn't too.
       if (params?.toolUseId) hooked.add(String(params.toolUseId))
@@ -358,6 +386,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const asked = params?.toolCall ?? {}
     const id = String(asked.toolCallId)
     const call = { ...tools.get(id), ...asked }
+    note(call)
     const options: any[] = params?.options ?? []
     const answer = (kind: 'allow_once' | 'reject_once') => {
       const option = options.find((o) => o.kind === kind)
@@ -462,6 +491,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       ;[outcome, message] = ['error', e instanceof Error ? e.message : String(e)]
     }
     if (aborted) [outcome, message] = ['aborted', undefined]
+    for (const call of tools.values()) note(call) // those it never reported the end of
     // Some commands answer with nothing at all, which looks like a failure.
     if (command && !said && outcome === 'success') emit({ type: 'textDelta', turnId, text: `The agent accepted ${command} and replied with nothing.` })
     for (const resolve of asking.values()) resolve(null)
@@ -472,6 +502,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   return {
     done,
+    /** Has the chat read outside content, counting calls still running? */
+    outsideNow: () => input.outside?.value === true || [...tools.values()].some(readsOutside),
     /** A question of Tinkr's own in this turn (a browser tool); null = no answer is coming. */
     ask: (card: { toolName: string; summary: string; detail: string; appChange: AppChange }, withdrawn: AbortSignal) =>
       // Tinkr remembers "for this chat" for these itself, so it's offered for any agent.

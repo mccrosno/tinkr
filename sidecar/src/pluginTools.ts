@@ -10,7 +10,7 @@
 // here in the sidecar. Plugins run in the app's webview, though, so each call is passed
 // on to the app (a `pluginRequest` event) and answered with what the app reports.
 
-import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { RECORD_FORMATS, type Artifact, type PluginAsk, type PluginToolCheck, type RecordFormat, type ReportImage, type ReportStill } from '../../shared/protocol'
 import { browserTools, type PageApprovals } from './browserTools'
@@ -404,11 +404,6 @@ export function pluginTools(
     ),
     ...browserTools(ask, env.show, pages),
   ]
-}
-
-/** A fresh server for one turn (a server can only be connected once). */
-export function pluginToolServer(ask: AskApp, env?: ShowEnv, approvals?: Approvals, pages?: PageApprovals): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: SERVER, tools: pluginTools(ask, env, approvals, pages) })
 }
 
 /** What an agent is told about Tinkr's tools when there is no plugins folder to work with. */

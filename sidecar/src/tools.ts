@@ -2,6 +2,7 @@
 // project or the plugins folder, short labels for the UI, and the permission policy.
 // Pure functions (plus one file read), so they're unit-tested without running Claude.
 
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
@@ -9,6 +10,8 @@ import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
 import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
+import { configDir, memoryDir } from './configDir'
+import { FREE_DATA_TOOLS, GATED_DATA_TOOLS, dataToolName } from './dataNames'
 
 /** Tools that write files. Their edits are allowed inside the project and reviewed afterwards. */
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -35,6 +38,63 @@ export function isInside(path: string, root: string, windows = process.platform 
   const norm = (p: string) => (windows ? resolve(p).toLowerCase() : resolve(p))
   const rel = relative(norm(root), norm(path))
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+/** "~" and "~/x" as the home folder, the way Claude Code reads them. */
+export const expandHome = (path: string) => (path === '~' || /^~[\\/]/.test(path) ? join(homedir(), path.slice(1)) : path)
+
+/**
+ * Where an absolute path really leads, links followed one part at a time (so ".." after a
+ * link climbs from where the link goes, as the system does). The end needn't exist.
+ */
+export function followLinks(path: string): string {
+  const { root } = parse(path)
+  const split = (p: string) => p.split(process.platform === 'win32' ? /[\\/]+/ : /\/+/).filter(Boolean)
+  const rest = split(path.slice(root.length))
+  let at = root || sep
+  let hops = 0
+  while (rest.length) {
+    const part = rest.shift()!
+    if (part === '.') continue
+    if (part === '..') {
+      at = dirname(at)
+      continue
+    }
+    const next = join(at, part)
+    try {
+      if (lstatSync(next).isSymbolicLink() && ++hops <= 40) {
+        // Windows can give a link's target in its long form, which wouldn't compare.
+        const to = readlinkSync(next).replace(/^\\\\\?\\(?=[a-z]:)/i, '')
+        const start = parse(to).root
+        if (start) at = start
+        rest.unshift(...split(to.slice(start.length)))
+        continue
+      }
+    } catch {
+      // not there (yet)
+    }
+    at = next
+  }
+  try {
+    return realpathSync.native(at) // the system's own spelling (case, short names)
+  } catch {
+    return at
+  }
+}
+
+/** Is an edit of `target` one of Tinkr's shared memory files? `base` is the chat's folder. */
+export function inSharedMemory(target: string, base: string, pluginsDir?: string, platform: NodeJS.Platform = process.platform) {
+  const anyCase = platform === 'win32' || platform === 'darwin'
+  // Windows drops trailing dots and spaces from a name, and ":" names a stream of a file.
+  const tidy = (p: string) =>
+    platform === 'win32' ? p.split(sep).map((part, i) => (i === 0 || part === '..' || part === '.' ? part : part.split(':')[0]!.replace(/[. ]+$/, ''))).join(sep) : p
+  const memory = memoryDir(configDir(pluginsDir))
+  const expanded = expandHome(target)
+  const written = isAbsolute(expanded) ? expanded : `${base}${sep}${expanded}`
+  const named = tidy(resolve(written))
+  const targets = [named, followLinks(named), followLinks(tidy(written))]
+  const roots = [resolve(memory), followLinks(resolve(memory))]
+  return targets.some((path) => roots.some((root) => isInside(path, root, anyCase)))
 }
 
 /** Theme plugins live in folders beside the plugins folder. */
@@ -93,10 +153,20 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
     case CALL_PLUGIN_TOOL:
       return clip(`${str('plugin')}: ${str('tool')}`)
     default:
+      if (dataToolName(name)) return clip(describeData(dataToolName(name)!, str, i))
       if (CHANGE_TOOLS.has(name)) return clip(changeLine(name, i))
       // A tool that looks: the plugin it's about, and for inspect_ui the part looked at.
       return PLUGIN_TOOLS.has(name) ? clip([str('name'), str('plugin'), str('part'), str('panel')].filter(Boolean).join(' ')) : ''
   }
+}
+
+/** The line for a shared-memory or past-chat tool. */
+function describeData(name: string, str: (k: string) => string, i: Record<string, unknown>) {
+  if (name === 'memory_save') return str('title')
+  if (name === 'memory_read' || name === 'memory_delete') return str('id')
+  if (name === 'chats_read') return str('chat_id')
+  if (name === 'chats_search') return `${str('query')}${i.all_projects === true ? ' (every project)' : ''}`.trim()
+  return str('query')
 }
 
 const MAX_DETAIL = 4000
@@ -167,6 +237,8 @@ export type PolicyDecision =
   | { kind: 'deny'; message: string }
   /** Ask about one of the browser tools. */
   | { kind: 'ask'; browser: true; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
+  /** A shared-memory or past-chat call that the data gate judges (dataGate.ts). */
+  | { kind: 'ask'; data: true; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** Ask about a call to a plugin's tool. */
   | { kind: 'ask'; pluginCall: true; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /**
@@ -246,6 +318,8 @@ export async function coveredAnywhere(files: string[], pluginsDir?: string): Pro
  * - Tinkr's tools that change settings, turn plugins on and off or arrange the
  *   panels: deny while planning, otherwise ask. The `PreToolUse` hook lets ordinary changes through in
  *   auto mode; guarded ones (see `describeChange`) are asked about in every mode.
+ * - The shared-memory and past-chat tools: the free ones allow, the rest go to the data gate.
+ * - Edits to Tinkr's shared memory files: deny, whoever asks.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
  * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
@@ -256,7 +330,8 @@ export async function coveredAnywhere(files: string[], pluginsDir?: string): Pro
  * - Everything else: ask the user.
  */
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
-  if (PLUGIN_TOOLS.has(toolName)) return { kind: 'allow' }
+  if (PLUGIN_TOOLS.has(toolName) || FREE_DATA_TOOLS.has(toolName)) return { kind: 'allow' }
+  if (GATED_DATA_TOOLS.has(toolName)) return { kind: 'ask', data: true }
   // Even while planning, since none of them changes the user's files; always asked.
   if (BROWSER_TOOLS.has(toolName)) return { kind: 'ask', browser: true }
   if (toolName === CALL_PLUGIN_TOOL) {
@@ -277,6 +352,10 @@ export function decide(toolName: string, input: unknown, project: string | undef
   if (target !== null) {
     // A relative path means relative to the chat's folder.
     const path = resolve(project ?? homedir(), target)
+    // Only the memory tools write there: they ask, and keep who wrote what.
+    if (inSharedMemory(target, project ?? homedir(), pluginsDir)) {
+      return { kind: 'deny', message: "That's Tinkr's shared memory, which Claude can't edit directly. Use memory_save or memory_delete." }
+    }
     if (isClaudeOwnFile(path)) return { kind: 'allow' }
     if (pluginsDir && isInside(path, settingsFile(pluginsDir))) {
       return { kind: 'deny', message: "Tinkr manages its settings file itself; Claude can't edit it." }

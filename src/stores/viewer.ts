@@ -5,6 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { markRaw, ref } from 'vue'
+import { mountPicture } from '../app/pictureView'
 
 export interface ViewerItem {
   title: string
@@ -34,7 +35,10 @@ export function safeImageSource(src: unknown): src is string {
   return typeof src === 'string' && (DATA_IMAGE.test(src) || /^blob:\S+$/.test(src))
 }
 
-/** A viewer item that shows one picture, as large as fits with its proportions kept. Throws if the source isn't allowed. */
+/**
+ * A viewer item that shows one picture, as large as fits with its proportions kept, to be
+ * zoomed and moved (`app/pictureView.ts`). Throws if the source isn't allowed.
+ */
 export function imageItem(image: { src: string; title?: string; note?: string }, owner: string): ViewerItem {
   if (!image || !safeImageSource(image.src)) {
     throw new Error('A picture needs a data:image/...;base64 or blob: source. Files and web addresses are not loaded.')
@@ -46,16 +50,8 @@ export function imageItem(image: { src: string; title?: string; note?: string },
     owner,
     size: 'fit',
     ...(typeof image.note === 'string' && image.note ? { note: image.note } : {}),
-    mount(el) {
-      // The element steps aside, so the picture is sized by the area itself.
-      el.style.display = 'contents'
-      const img = document.createElement('img')
-      img.src = src
-      img.alt = title
-      img.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:var(--tk-radius);box-shadow:var(--tk-shadow)'
-      el.append(img)
-      return () => el.replaceChildren()
-    },
+    // A click on the space around the picture closes the viewer, as around other content.
+    mount: (el) => mountPicture(el, src, title, () => useViewer().close(owner)),
   }
 }
 

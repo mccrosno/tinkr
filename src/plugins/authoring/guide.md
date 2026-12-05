@@ -589,7 +589,7 @@ space around the content or the button; `viewer.close()` does it from code and
 another closes the first. It's closed when the plugin unloads. Needs the "ui" permission.
 
 `api.ui.showImage({ src, title?, note? })` is the same for one picture, as large as fits
-with its proportions kept. `src` must be a `data:image/...;base64,` or `blob:` URL; files
+with its proportions kept; since 1.2.1 the user can zoom in and move it about. `src` must be a `data:image/...;base64,` or `blob:` URL; files
 and web addresses aren't loaded. For a canvas: `showImage({ src: canvas.toDataURL('image/png') })`.
 
 ## Slash commands

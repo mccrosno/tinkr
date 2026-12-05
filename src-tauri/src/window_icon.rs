@@ -1,7 +1,9 @@
 //! The window's icon, drawn by the page in the theme's colors (src/theme/windowIcon.ts).
 //!
 //! Tauri's own `set_icon` only sets Windows' *small* window icon, and the taskbar and
-//! Alt+Tab use the *big* one, so both are set here. Elsewhere the command does nothing.
+//! Alt+Tab use the *big* one, so both are set here. On Linux Tauri's `set_icon` is enough
+//! (GTK's window icon, which X11 desktops show; Wayland ones mostly take the icon from the
+//! app's .desktop file instead). macOS has no window icons, so there it does nothing.
 
 use tauri::WebviewWindow;
 
@@ -22,8 +24,14 @@ pub fn set_window_icon(window: WebviewWindow, small: Vec<u8>, big: Vec<u8>) -> R
     let (small_side, big_side) = (side(&small)?, side(&big)?);
     #[cfg(windows)]
     win::set(&window, (small, small_side), (big, big_side))?;
-    #[cfg(not(windows))]
-    let _ = (window, small_side, big_side);
+    // `Image::new_owned` takes the bytes over (no copy); GTK scales the one size it's given.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (small, small_side);
+        window.set_icon(tauri::image::Image::new_owned(big, big_side, big_side)).map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = (window, small, small_side, big, big_side);
     Ok(())
 }
 

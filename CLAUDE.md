@@ -50,6 +50,8 @@ Version 1.0.0 is the first public release.
 
 Version 1.1.0 (2026-12-04, protocol 25) added: chats with Codex, Gemini, Grok and OpenCode (saved chats, model pickers, local models through OpenCode), an Account page and the `tinkr_help` tool ("Several agents" in `SPEC.md`); reply blocks and `api.chat.registerBlock` ("Reply blocks"); the Browser panel with tools for every agent, and `api.browser` ("Browser panel"); an icon that follows the theme ("App icon notes"); the version on the title bar's logo; questions one at a time; and opening sent pictures. Unit tests, the typecheck, clippy and the Rust tests pass on the merged code. The parts were tried separately or not at all (each SPEC section says which), and the merged build hasn't been tried in the running app.
 
+Version 1.2.0 (2026-12-04) brought Linux up to Windows: window pictures and recordings, the Browser panel, programs started from an AppImage getting a clean environment, plugins' terminal startup scripts for other shells (`sh`), agents' install commands, and installers for Linux and macOS built by CI; macOS got the login shell's PATH. What was checked and what's left is in "Linux and macOS" in `SPEC.md`. The author uses Linux (Arch, Hyprland); the running app was checked under Xvfb, not on Wayland. macOS is built but untried.
+
 Milestone 12 (a UI API for plugins) is done, which again completes the roadmap: step 1 (named parts, the CSS layer, style APIs, safe mode), step 2 (`api.ui` overlays, `api.app` events, the `ui` permission, `minTinkr`, version 0.2.0) step 3 (the `inspect_ui` tool, and plugin reports listing what a plugin has on screen; protocol 8) and step 4 (`ui.modify` and `overlay.grab`, version 0.3.0); the design is in `SPEC.md` "UI API for plugins". All four were checked in headless Edge with Tauri faked; the author tried step 1 in the app, and has run the pet and ball from step 2 there without noticing lag. The author has also tried step 3 in the app with a real Claude turn, and it worked. The milestone's acceptance test, a real turn writing a restyle, a pet and a ball from the plugins folder alone, passed on 2026-12-01 and the author is happy with how they look; `ui.modify` hasn't been tried in the app.
 
 Still open from Milestone 9 (details in "Milestone 9 notes"): the title bar's window behaviour and dragging a tab onto the rail need a check by hand, macOS and Linux are untested, and the paid chat, history and review checks haven't been run against the new interface.
@@ -64,7 +66,7 @@ Windows dev notes:
 
 The README is the public front page: no progress notes there. Keep its features, install steps and shortcuts true; plugin documentation is in `docs/plugins.md`.
 
-Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, run `bun run release` on `main`, tag it `v<version>`, and publish a GitHub release (not a draft or pre-release, or the update check ignores it) with both installers.
+Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, run the Build workflow on `main` (`gh workflow run build.yml --ref main`), tag it `v<version>`, and publish a GitHub release (not a draft or pre-release, or the update check ignores it) with the installers from that run (`gh run download`): Windows `.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`.
 
 ## About the author (affects how to write code)
 
@@ -113,7 +115,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 - However many branches or sessions go into a release, they share that one number. Never raise it for a branch, a feature or a test build.
 - The number changes once per release, in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` together. If a fixes-only release gains a feature before it is published, raise it then.
 - "Since x.y.z" notes and `minTinkr` use the number being worked on. `test/version.test.ts` fails if the four files disagree or a note names a later version.
-- A release is tagged `vx.y.z`, with both installers from `bun run release` attached. Publish only when the author says so.
+- A release is tagged `vx.y.z`, with the installers from the Build workflow's run on `main` attached (`bun run release` builds the same for the machine it runs on). Publish only when the author says so.
 
 ## Commands
 

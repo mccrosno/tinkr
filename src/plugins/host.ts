@@ -496,13 +496,15 @@ export function createApi(
       // Apart from the rest: it has its own permission, which the user is asked about.
       ...needs('pty:startup', 'terminal', {
         registerStartup(startup: TerminalStartup) {
-          if (!startup || typeof startup !== 'object') throw new Error('registerStartup takes { powershell?, env? }')
-          const script = startup.powershell === undefined ? null : startupScript(plugin.dir, startup.powershell)
+          if (!startup || typeof startup !== 'object') throw new Error('registerStartup takes { powershell?, sh?, env? }')
+          const ps1 = startup.powershell === undefined ? null : startupScript(plugin.dir, startup.powershell, 'powershell')
+          const sh = startup.sh === undefined ? null : startupScript(plugin.dir, startup.sh, 'sh')
           const env = startupEnv(startup.env)
           return register(() => {
-            const added = useTerminal().addStartup(plugin.name, { scripts: script ? [script] : [], env })
+            const added = useTerminal().addStartup(plugin.name, { scripts: [ps1, sh].filter((s) => s !== null), env })
             // A script holds up the prompt: the Console says whose it is.
-            if (script) log('info')(`runs ${startup.powershell} in new PowerShell terminals`)
+            if (ps1) log('info')(`runs ${startup.powershell} in new PowerShell terminals`)
+            if (sh) log('info')(`runs ${startup.sh} in new terminals on Linux and macOS`)
             return added
           })
         },

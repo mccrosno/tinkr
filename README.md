@@ -44,20 +44,22 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 ## Install
 
 1. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) and sign in (run `claude`, then `/login`), or set `ANTHROPIC_API_KEY`.
-2. Download the installer from the [latest release](https://github.com/mccrosno/tinkr/releases/latest): `Tinkr_<version>_x64-setup.exe`, or the `.msi`.
-3. Run it.
+2. Download the installer for your system from the [latest release](https://github.com/mccrosno/tinkr/releases/latest):
+   - **Windows** (64-bit): `Tinkr_<version>_x64-setup.exe`, or the `.msi`. Run it.
+   - **Linux** (x86-64): the `.AppImage` (make it executable and run it), or the `.deb` or `.rpm` for your package manager.
+   - **macOS** (Apple silicon): the `.dmg`. Drag Tinkr to Applications.
 
 [Git](https://git-scm.com) is also needed for project search and for installing plugins from a repository.
 
-**Platforms.** Releases are built for 64-bit Windows. The code is written to run on macOS and Linux too, but neither has been tested and there are no installers for them.
+**Platforms.** Tinkr was made on Windows. Since 1.2.0 Linux has installers and the same features, except holding the mouse pointer and blurring the desktop behind the window. The macOS build is new and untested: it lacks those two and a see-through window.
 
-**Unsigned installer.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether.
+**Unsigned installers.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether. On macOS, the first time you open Tinkr it's refused: go to System Settings, Privacy & Security, and choose "Open Anyway".
 
 Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
 
 ## Other agents
 
-Claude is the agent Tinkr is built around. A new chat can use another one instead; Settings, Agents sets the default, shows which are installed and gives each one's install and sign-in commands (the ones below are for Windows). Each is a separate program with its own account and limits, and what you send goes to its maker.
+Claude is the agent Tinkr is built around. A new chat can use another one instead; Settings, Agents sets the default, shows which are installed and gives each one's install and sign-in commands for your system (the ones below are for Windows; on Linux and macOS, Gemini and Grok install with `curl -fsSL <the same address, ending install.sh> | bash`). Each is a separate program with its own account and limits, and what you send goes to its maker.
 
 | Agent | Install | Sign in |
 |---|---|---|

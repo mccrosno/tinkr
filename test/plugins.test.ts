@@ -718,6 +718,24 @@ describe('the terminal for plugins', () => {
     expect(() => startupScript(null, 'a.ps1')).toThrow(/folder/)
   })
 
+  test('a startup script for other shells has to be a .sh file inside the plugin’s folder', () => {
+    expect(startupScript('/p/fetch', 'scripts/hello.sh', 'sh')).toBe('/p/fetch/scripts/hello.sh')
+    for (const bad of ['../x.sh', '/x.sh', 'x.ps1', '.sh', 'a\nb.sh', 7]) {
+      expect(() => startupScript('/p/fetch', bad, 'sh')).toThrow(/registerStartup: "sh"/)
+    }
+  })
+
+  test('both kinds of script can be registered together', async () => {
+    const term = terminals()
+    apiFor(['pty:startup']).api.terminal.registerStartup({ powershell: 'hello.ps1', sh: 'hello.sh' })
+    expect(registry.log.map((l) => l.text)).toContain('runs hello.sh in new terminals on Linux and macOS')
+    term.create('/p')
+    await startActive()
+    expect(spawned[0]).toMatchObject({
+      startup: ['/home/me/.config/tinkr/plugins/fetch/hello.ps1', '/home/me/.config/tinkr/plugins/fetch/hello.sh'],
+    })
+  })
+
   test('variables need a usable name and a text value, and are copied', () => {
     const env = { A: '1', B: '' }
     const copy = startupEnv(env)

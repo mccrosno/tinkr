@@ -649,7 +649,7 @@ Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 browser places. It can't read what a page holds.
 
 ```js
-// `browser` is missing on an older Tinkr; `supported()` is false on Linux.
+// `browser` is missing on an older Tinkr; `supported()` was false on Linux before 1.2.0.
 if (api.browser?.supported()) {
   await api.browser.open('http://localhost:3000') // http and https only
   api.browser.onDidChange(({ url, title, loading }) => { /* update your button */ })
@@ -809,16 +809,23 @@ It needs its own permission, `"pty:startup"`.
 ```js
 api.terminal.registerStartup({
   powershell: 'startup.ps1', // a file in this plugin's folder
+  sh: 'startup.sh', // the same for Linux and macOS ("minTinkr": "1.2.0")
   env: { MYPLUGIN_COLOR: 'lavender' },
 })
 ```
 
-- The script runs in PowerShell (`pwsh` or Windows PowerShell), after the user's profile
-  and before the first prompt, so what it prints stays at the top. Other shells ignore it
-  (they still get `env`). On a machine whose execution policy blocks scripts, the terminal
-  shows a warning; never suggest bypassing the policy in your plugin.
-- It runs in a scope of its own: use `function global:name` to define something that stays.
-  Keep it quick, because the prompt waits for it, and don't have it ask for input.
+- The `powershell` script runs in PowerShell (`pwsh` or Windows PowerShell), after the
+  user's profile and before the first prompt, so what it prints stays at the top. On a
+  machine whose execution policy blocks scripts, the terminal shows a warning; never
+  suggest bypassing the policy in your plugin. It runs in a scope of its own: use
+  `function global:name` to define something that stays.
+- The `sh` script is for the user's own shell on Linux and macOS (bash, zsh, fish...).
+  `/bin/sh` runs it just before that shell starts, so before the user's startup files. It
+  is a program of its own: it can print, but can't leave variables, functions or aliases
+  behind (use `env` for variables). Write plain POSIX sh, not bash. It doesn't need to be
+  executable. If it fails, the terminal shows a warning naming it.
+- Each shell runs only its own kind, and every shell gets `env`. Keep scripts quick, because
+  the prompt waits for them, and don't have them ask for input.
 - Registering affects terminals opened afterwards. To change what it does, either have the
   script read a file or an environment variable, or dispose and register again.
 - Shells in Tinkr have `TERM_PROGRAM=tinkr` set, so a script the user runs from their own

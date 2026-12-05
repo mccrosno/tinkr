@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{WebviewWindow, ipc::Channel};
 
 /// A rectangle in the page, in CSS pixels from the top left of the window's contents.
+/// Only Windows reads its fields; elsewhere the commands refuse before looking.
 #[derive(Deserialize, Clone, Copy)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct Area {
     x: f64,
     y: f64,

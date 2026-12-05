@@ -146,6 +146,7 @@ pub fn close_project(app: AppHandle) -> Result<(), String> {
 /// Where the page (the window's inside, without the frame) is on the screen, in physical
 /// pixels. The numbers can be negative: a monitor to the left of or above the main one
 /// has an origin below zero.
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Copy)]
 struct ScreenRect {
     x: i32,
@@ -155,6 +156,7 @@ struct ScreenRect {
 }
 
 /// Where the page is on the screen, or why there's nothing to capture.
+#[cfg(any(windows, target_os = "macos"))]
 fn page_rect(window: &tauri::WebviewWindow) -> Result<ScreenRect, String> {
     if window.is_minimized().map_err(|e| e.to_string())? || !window.is_visible().map_err(|e| e.to_string())? {
         return Err("Tinkr's window is minimized or hidden, so there is nothing to capture.".into());
@@ -167,28 +169,18 @@ fn page_rect(window: &tauri::WebviewWindow) -> Result<ScreenRect, String> {
 }
 
 /// A picture of Tinkr's own window, as PNG bytes, for Claude's `screenshot` tool and the
-/// chat's image cards. It captures the real pixels (blur, see-through panels and the
-/// theme's background included), which the webview can't draw itself.
+/// chat's image cards. On Windows and macOS it captures the real pixels (blur, see-through
+/// panels and the theme's background included), which the webview can't draw itself; on
+/// Linux the webview draws it (see the WebKitGTK `grab` below for what that leaves out).
 ///
 /// The `window` parameter is filled in by Tauri with the window that called the command
-/// (no JavaScript argument). Its position is read here, on the command's own thread,
-/// because the blocking thread below shouldn't talk to the window.
-///
-/// `async` + `spawn_blocking`: capturing takes a second or more, and a command that
-/// blocks would freeze the window. `spawn_blocking` runs the closure on a thread meant
-/// for slow work, and `.await` waits for it without holding up anything else.
+/// (no JavaScript argument).
 ///
 /// `tauri::ipc::Response` sends the bytes to JavaScript as they are (an `ArrayBuffer`),
 /// instead of as a JSON list of numbers, which would be several times bigger.
 #[tauri::command]
 pub async fn capture_window(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
-    let rect = page_rect(&window)?;
-    // The second `?` passes on an error from the capture itself; the first turns a failed
-    // thread (`JoinError`) into our `String` error.
-    let png = tauri::async_runtime::spawn_blocking(move || capture_screen_rect(rect))
-        .await
-        .map_err(|e| e.to_string())??;
-    Ok(tauri::ipc::Response::new(png))
+    Ok(tauri::ipc::Response::new(grab(&window, Encoding::Png).await?))
 }
 
 /// One frame of a recording (Claude's `record` tool): the same picture as `capture_window`,
@@ -197,11 +189,180 @@ pub async fn capture_window(window: tauri::WebviewWindow) -> Result<tauri::ipc::
 /// pixels, 4 bytes each (red, green, blue, alpha). The webview makes the animation.
 #[tauri::command]
 pub async fn capture_frame(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
-    let rect = page_rect(&window)?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || raw_screen_rect(rect))
-        .await
-        .map_err(|e| e.to_string())??;
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(tauri::ipc::Response::new(grab(&window, Encoding::Raw).await?))
+}
+
+/// What `grab` hands back: a PNG file, or the raw frame described at `capture_frame`.
+#[derive(Clone, Copy, PartialEq)]
+enum Encoding {
+    Png,
+    Raw,
+}
+
+/// Windows and macOS: capture the screen where the page is.
+///
+/// The page's position is read here, on the command's own thread, because the blocking
+/// thread below shouldn't talk to the window.
+///
+/// `spawn_blocking`: capturing takes a second or more, and blocking a command's thread
+/// would freeze the window. It runs the closure on a thread meant for slow work, and
+/// `.await` waits for it without holding up anything else.
+#[cfg(any(windows, target_os = "macos"))]
+async fn grab(window: &tauri::WebviewWindow, encoding: Encoding) -> Result<Vec<u8>, String> {
+    let rect = page_rect(window)?;
+    tauri::async_runtime::spawn_blocking(move || match encoding {
+        Encoding::Png => capture_screen_rect(rect),
+        Encoding::Raw => raw_screen_rect(rect),
+    })
+    .await
+    // This turns a failed thread (`JoinError`) into our `String` error; what's left is
+    // the capture's own Result, which is returned as it is.
+    .map_err(|e| e.to_string())?
+}
+
+/// Linux and the BSDs (WebKitGTK): the webview draws the page into a picture itself.
+///
+/// The screen can't be used: on Wayland a program isn't told where its window is, and
+/// reading the screen needs the desktop's permission each time. The cost is that what
+/// shows behind a see-through window (the desktop, the compositor's blur) isn't in the
+/// picture: see-through parts stay see-through in it (PNG keeps alpha).
+#[cfg(not(any(windows, target_os = "macos")))]
+async fn grab(window: &tauri::WebviewWindow, encoding: Encoding) -> Result<Vec<u8>, String> {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    if window.is_minimized().map_err(|e| e.to_string())? || !window.is_visible().map_err(|e| e.to_string())? {
+        return Err("Tinkr's window is minimized or hidden, so there is nothing to capture.".into());
+    }
+    // A one-use pipe from the main thread back to this function.
+    let (send, receive) = mpsc::channel();
+    // `with_webview` runs the closure on the main thread (the only one GTK may be used
+    // from) with the window's WebKitGTK view. `move` hands `send` over to the closure.
+    window
+        // `inner()` is the window's webkit2gtk::WebView.
+        .with_webview(move |webview| webkit_snapshot(&webview.inner(), send))
+        .map_err(|e| e.to_string())?;
+    // Waiting blocks a thread, so it happens on one meant for that, as does the encoding.
+    tauri::async_runtime::spawn_blocking(move || {
+        // The first `?` is for a picture that never came, the second for WebKit's error.
+        let pixels = receive
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| "The page didn't draw a picture in time.".to_string())??;
+        match encoding {
+            Encoding::Png => cairo_png(&pixels),
+            Encoding::Raw => {
+                let rgba = cairo_to_rgba(&pixels.data, pixels.width as usize, pixels.height as usize, pixels.stride, pixels.opaque);
+                let mut bytes = Vec::with_capacity(8 + rgba.len());
+                bytes.extend_from_slice(&pixels.width.to_le_bytes());
+                bytes.extend_from_slice(&pixels.height.to_le_bytes());
+                bytes.extend_from_slice(&rgba);
+                Ok(bytes)
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Ask WebKitGTK for a picture of what `view` shows, and send its pixels down `send`.
+/// Main thread only. The callback runs later, also on the main thread, once WebKit has
+/// drawn the picture; only the pixels are copied there, because encoding them takes long
+/// enough to make the window stutter. Also used for the Browser panel's view (browser.rs).
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn webkit_snapshot(view: &webkit2gtk::WebView, send: std::sync::mpsc::Sender<Result<CairoPixels, String>>) {
+    use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+    view.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&webkit2gtk::gio::Cancellable>, move |result| {
+        let _ = send.send(result.map_err(|e| e.to_string()).and_then(CairoPixels::copy));
+    });
+}
+
+/// The pixels as a PNG file. Not on the main thread: it takes a while.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn cairo_png(pixels: &CairoPixels) -> Result<Vec<u8>, String> {
+    let rgba = cairo_to_rgba(&pixels.data, pixels.width as usize, pixels.height as usize, pixels.stride, pixels.opaque);
+    encode_rgba_png(&rgba, pixels.width, pixels.height)
+}
+
+/// A copy of a picture WebKitGTK drew, in cairo's own format: 4 bytes a pixel holding the
+/// number 0xAARRGGBB in the machine's byte order, colors already multiplied by alpha, and
+/// `stride` bytes from the start of one row to the next (it can be more than width × 4).
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) struct CairoPixels {
+    width: u32,
+    height: u32,
+    stride: usize,
+    /// Cairo's RGB24: the alpha byte is unused, and every pixel is solid.
+    opaque: bool,
+    data: Vec<u8>,
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl CairoPixels {
+    /// Copy the pixels out of WebKit's picture. Takes the surface by value: it's dropped
+    /// (and its memory given back) when this returns, on the main thread that owns it.
+    fn copy(surface: cairo::Surface) -> Result<CairoPixels, String> {
+        let image = cairo::ImageSurface::try_from(surface).map_err(|_| "WebKit's picture isn't an image.".to_string())?;
+        let opaque = match image.format() {
+            cairo::Format::ARgb32 => false,
+            cairo::Format::Rgb24 => true,
+            other => return Err(format!("WebKit's picture has a format Tinkr can't read ({other:?}).")),
+        };
+        let (width, height, stride) = (image.width(), image.height(), image.stride());
+        // Cairo uses `i32` for sizes; anything negative or too small would be a broken picture.
+        if width <= 0 || height <= 0 || stride < width * 4 {
+            return Err("WebKit's picture is empty.".into());
+        }
+        let mut data = Vec::new();
+        // `with_data` lends the pixels to the closure; `to_vec` copies them into `data`.
+        image.with_data(|pixels| data = pixels.to_vec()).map_err(|e| e.to_string())?;
+        Ok(CairoPixels { width: width as u32, height: height as u32, stride: stride as usize, opaque, data })
+    }
+}
+
+/// Cairo's pixels (see `CairoPixels`) as plain RGBA: 4 bytes a pixel, no gap between rows,
+/// and colors no longer multiplied by alpha, which is what PNG and the recorder want.
+/// Compiled for tests everywhere, so the arithmetic is checked on every system.
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
+fn cairo_to_rgba(data: &[u8], width: usize, height: usize, stride: usize, opaque: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(width * height * 4);
+    // `chunks(stride)` steps through the rows; `take(height)` ignores anything after them.
+    for row in data.chunks(stride).take(height) {
+        // `as_chunks::<4>()` splits the row into arrays of exactly 4 bytes (`.0`; `.1` would
+        // be a shorter leftover, and there's none here).
+        for px in row[..width * 4].as_chunks::<4>().0 {
+            // The four bytes as the number 0xAARRGGBB, in the machine's own byte order.
+            let value = u32::from_ne_bytes(*px);
+            let alpha = if opaque { 255 } else { (value >> 24) as u8 };
+            // Undo "multiplied by alpha", rounding to the nearest value. A fully
+            // see-through pixel has no color left to recover.
+            let color = |shift: u32| {
+                let c = (value >> shift) & 0xff;
+                match alpha {
+                    0 => 0,
+                    255 => c as u8,
+                    a => ((c * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8,
+                }
+            };
+            out.extend_from_slice(&[color(16), color(8), color(0), alpha]);
+        }
+    }
+    out
+}
+
+/// RGBA pixels as a PNG file in memory.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    // The encoder borrows `png` (`&mut`) until `writer` is finished, at the end of this block.
+    {
+        let mut encoder = png::Encoder::new(&mut png, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| format!("couldn't encode the picture: {e}"))?;
+        writer.write_image_data(rgba).map_err(|e| format!("couldn't encode the picture: {e}"))?;
+        writer.finish().map_err(|e| format!("couldn't encode the picture: {e}"))?;
+    }
+    Ok(png)
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -285,16 +446,6 @@ fn grab_screen_rect(_rect: ScreenRect) -> Result<xcap::image::RgbaImage, String>
     window.capture_image().map_err(|e| format!("couldn't capture the window: {e}"))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-fn capture_screen_rect(_rect: ScreenRect) -> Result<Vec<u8>, String> {
-    Err("Taking a picture of the window isn't supported on this system yet (Windows and macOS only).".into())
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn raw_screen_rect(rect: ScreenRect) -> Result<Vec<u8>, String> {
-    capture_screen_rect(rect)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,5 +458,38 @@ mod tests {
         dedup_paths(&mut paths);
         // Windows ignores case and slash style; other systems tell "App" from "app".
         assert_eq!(paths, [r"C:\Code\Tinkr", "/home/me/App", "/home/me/app"]);
+    }
+
+    /// One cairo pixel: the number 0xAARRGGBB as the machine stores it.
+    fn cairo_pixel(a: u8, r: u8, g: u8, b: u8) -> [u8; 4] {
+        u32::from_be_bytes([a, r, g, b]).to_ne_bytes()
+    }
+
+    #[test]
+    fn cairo_pixels_become_plain_rgba() {
+        // Two pixels a row, and a stride of 12 bytes: 4 bytes of padding after each row.
+        let mut data = Vec::new();
+        for row in [[cairo_pixel(255, 10, 20, 30), cairo_pixel(0, 0, 0, 0)], [cairo_pixel(128, 64, 32, 0), cairo_pixel(255, 255, 255, 255)]] {
+            for px in row {
+                data.extend_from_slice(&px);
+            }
+            data.extend_from_slice(&[9, 9, 9, 9]); // padding, to be skipped
+        }
+        let rgba = cairo_to_rgba(&data, 2, 2, 12, false);
+        assert_eq!(
+            rgba,
+            [
+                10, 20, 30, 255, // solid: unchanged
+                0, 0, 0, 0, // see-through: no color left
+                128, 64, 0, 128, // half see-through: colors were halved, so doubled back
+                255, 255, 255, 255,
+            ]
+        );
+    }
+
+    #[test]
+    fn opaque_cairo_pixels_ignore_the_alpha_byte() {
+        let data = cairo_pixel(0, 1, 2, 3); // RGB24 leaves the top byte unused
+        assert_eq!(cairo_to_rgba(&data, 1, 1, 4, true), [1, 2, 3, 255]);
     }
 }

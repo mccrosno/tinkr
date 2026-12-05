@@ -1,7 +1,7 @@
 // The agents reached over ACP: how each is installed, signed in to and started. All of
 // them are the user's own installations; Tinkr bundles none.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { agentsDir } from './chatStore'
@@ -14,15 +14,27 @@ export interface Env {
   home: string
   which: (cmd: string) => string | null
   exists: (path: string) => boolean
+  /** Where a link really leads (null if it can't be followed). */
+  real?: (path: string) => string | null
 }
 
-export const realEnv = (): Env => ({ platform: process.platform, home: homedir(), which: (c) => Bun.which(c), exists: existsSync })
+const followLink = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return null
+  }
+}
+
+export const realEnv = (): Env => ({ platform: process.platform, home: homedir(), which: (c) => Bun.which(c), exists: existsSync, real: followLink })
 
 export interface AcpAgent {
   id: AcpAgentId
   label: string
-  /** The vendor's own install command (Windows). */
+  /** The vendor's own install command on Windows. */
   install: string
+  /** The same on Linux and macOS. */
+  installUnix: string
   signIn: string
   /**
    * Settings for the agent's process that make it ask before changing anything. Neither
@@ -49,6 +61,9 @@ export interface AcpAgent {
   command(env: Env): string[] | null
 }
 
+/** The command that installs `agent` on this system. */
+export const installCommand = (agent: AcpAgent, platform: NodeJS.Platform) => (platform === 'win32' ? agent.install : agent.installUnix)
+
 /**
  * The script an npm-installed command runs. On Windows `which` finds a `.cmd` shim,
  * which can't be started without a shell, so the file inside the package is used.
@@ -58,6 +73,24 @@ export function npmFile(env: Env, command: string, file: string): string | null 
   if (!shim) return null
   const dir = dirname(shim)
   const path = env.platform === 'win32' ? join(dir, 'node_modules', file) : join(dir, '..', 'lib', 'node_modules', file)
+  if (env.exists(path)) return path
+  return env.platform === 'win32' ? null : npmFileFromLink(env, shim, file)
+}
+
+/**
+ * Linux and macOS, where the command isn't next to npm's own lib folder (bun's global
+ * folder, for one): the command is a link into the package, so follow it and find the
+ * package's node_modules folder from where it leads.
+ */
+function npmFileFromLink(env: Env, shim: string, file: string): string | null {
+  const target = env.real?.(shim)
+  if (!target) return null
+  // `file` starts with the package's name: "name", or "@scope/name" for a scoped one.
+  const parts = file.split('/')
+  const pkg = parts.slice(0, parts[0].startsWith('@') ? 2 : 1).join('/')
+  const at = target.lastIndexOf(`/node_modules/${pkg}/`)
+  if (at < 0) return null
+  const path = join(target.slice(0, at), 'node_modules', file)
   return env.exists(path) ? path : null
 }
 
@@ -73,6 +106,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     id: 'codex',
     label: 'Codex',
     install: 'npm install -g @openai/codex @agentclientprotocol/codex-acp',
+    installUnix: 'npm install -g @openai/codex @agentclientprotocol/codex-acp',
     signIn: 'codex login',
     asksBeforeChanging: true,
     command(env) {
@@ -85,6 +119,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     id: 'opencode',
     label: 'OpenCode',
     install: 'npm install -g @opencode/cli',
+    installUnix: 'npm install -g @opencode/cli',
     signIn: 'opencode auth login',
     askFirst: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { '*': 'ask' } }) },
     apart: { OPENCODE_DISABLE_CLAUDE_CODE: '1' },
@@ -98,6 +133,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     id: 'grok',
     label: 'Grok',
     install: 'irm https://x.ai/cli/install.ps1 | iex',
+    installUnix: 'curl -fsSL https://x.ai/cli/install.sh | bash',
     signIn: 'grok login',
     // Grok resolves its own permission prompts without sending ACP's request. Tinkr
     // holds its tool calls with hooks instead (`grokHooks` in turn.ts).
@@ -118,6 +154,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgent> = {
     id: 'gemini',
     label: 'Gemini',
     install: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    installUnix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     signIn: 'agy acp --login',
     asksBeforeChanging: true,
     prepare(env) {

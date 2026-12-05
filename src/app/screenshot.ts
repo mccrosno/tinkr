@@ -14,8 +14,8 @@ export interface Box {
 
 /**
  * Where a part of the page is in the captured picture. The picture is in device pixels.
- * On Windows it is exactly the page (Rust cuts out the window's inside), so the offset is
- * zero; on macOS it is the whole window and may be a few pixels bigger than the page (a
+ * On Windows it is exactly the page (Rust cuts out the window's inside), and on Linux
+ * WebKitGTK draws exactly the page, so the offset is zero; on macOS it is the whole window and may be a few pixels bigger than the page (a
  * thin border, equally left, right and below the page); `css*` is the page's size and `rect`
  * the part's place on it, both in CSS pixels. The result is cut to the picture's edges.
  * Returns null if nothing of the part is inside the picture.

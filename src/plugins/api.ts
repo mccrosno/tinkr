@@ -1002,6 +1002,16 @@ export interface TerminalStartup {
    */
   powershell?: string
   /**
+   * A .sh file in the plugin's folder, for Linux and macOS, where the shell is the
+   * user's own (bash, zsh, fish...). `/bin/sh` runs it in the new terminal just before
+   * that shell starts, so before the user's startup files, and the shell then starts
+   * as usual. It runs as a program of its own: it can print (a banner, say) but can't
+   * leave variables, functions or aliases in the shell (use `env` for variables). It
+   * delays the prompt, so keep it quick; Ctrl+C stops it. A script that fails shows a
+   * warning naming it. PowerShell and Windows ignore it. Since 1.2.0.
+   */
+  sh?: string
+  /**
    * Environment variables for new shells, of every kind. Tinkr's own (`TERM`,
    * `COLORTERM`, `TERM_PROGRAM`) can't be replaced. Where two plugins set one name, the
    * later plugin name wins.

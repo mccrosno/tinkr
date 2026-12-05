@@ -6,8 +6,10 @@
 //! That matters: **a web page in this view must never be able to call into Tinkr.** So
 //! never give it an IPC handler, a custom protocol or a script that comes from the page.
 //!
-//! Windows has everything. macOS shows pages but can't take pictures of them or read the
-//! console, and Linux isn't supported (see `unsupported` at the bottom).
+//! Windows has everything (`windows_extras`, through WebView2's own calls). Linux has it
+//! too (`gtk_extras`, through WebKitGTK's): there the view sits in a GTK layer over the
+//! page instead of a child window. macOS shows pages and follows their address, but can't
+//! take pictures of them, read the console, cut holes for menus or keep Tinkr's shortcuts.
 //!
 //! **Threads.** A webview may only be touched from the main thread, and `wry::WebView`
 //! can't be sent to another one. So it lives in a `thread_local` (one value per thread,
@@ -71,13 +73,11 @@ fn allowed(url: &str) -> bool {
 
 #[tauri::command]
 pub fn browser_supported() -> bool {
-    cfg!(any(windows, target_os = "macos"))
+    true
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub use supported::*;
 
-#[cfg(any(windows, target_os = "macos"))]
 mod supported {
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -90,9 +90,9 @@ mod supported {
 
     use super::{Bounds, BrowserEvent, Chord, allowed};
 
-    struct Browser {
+    pub(super) struct Browser {
         // Fields are dropped in this order: the view first, then the context it was made with.
-        view: wry::WebView,
+        pub(super) view: wry::WebView,
         _context: WebContext,
     }
 
@@ -114,7 +114,7 @@ mod supported {
 
     /// The open view, if any. `Rc` is a counted pointer: cloning it is cheap and lets the
     /// borrow of `SLOT` end before the view is used.
-    fn current() -> Option<Rc<Browser>> {
+    pub(super) fn current() -> Option<Rc<Browser>> {
         SLOT.with(|slot| match &*slot.borrow() {
             Slot::Open(browser) => Some(browser.clone()),
             _ => None,
@@ -263,7 +263,11 @@ mod supported {
                 NewWindowResponse::Deny
             })
             .with_document_title_changed_handler(move |title| emit(&on_title, BrowserEvent::Title { title }))
-            .with_on_page_load_handler(move |event, _url| {
+            .with_on_page_load_handler(move |event, url| {
+                // The address as each page starts and finishes loading: on macOS that's the
+                // only way the address bar learns of a followed link (Windows and Linux are
+                // also told of addresses changed by the page's script; see their extras).
+                emit(&on_load, BrowserEvent::Url { url });
                 if let PageLoadEvent::Finished = event {
                     emit(&on_load, BrowserEvent::Loading { loading: false });
                 }
@@ -282,10 +286,23 @@ mod supported {
             builder.with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI")
         };
 
+        #[cfg(any(windows, target_os = "macos"))]
         let view = builder.build_as_child(&window).map_err(|e| format!("couldn't start the browser: {e}"))?;
+        // Linux: wry's child windows only work on X11, so the view goes into a GTK layer
+        // over Tinkr's page instead (`gtk_extras::layer`), which works on Wayland too.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let view = {
+            use wry::WebViewBuilderExtUnix;
+            let layer = super::gtk_extras::layer(&window)?;
+            let view = builder.build_gtk(&layer).map_err(|e| format!("couldn't start the browser: {e}"))?;
+            super::gtk_extras::place(&view, bounds, true);
+            view
+        };
 
         #[cfg(windows)]
         super::windows_extras::attach(app, &view).map_err(|e| format!("couldn't set up the browser: {e}"))?;
+        #[cfg(not(any(windows, target_os = "macos")))]
+        super::gtk_extras::attach(app, &view);
 
         Ok(Browser { view, _context: context })
     }
@@ -299,11 +316,14 @@ mod supported {
     #[tauri::command]
     pub fn browser_place(bounds: Bounds, holes: Vec<Bounds>, visible: bool) -> Result<(), String> {
         let Some(browser) = current() else { return Ok(()) };
+        #[cfg(any(windows, target_os = "macos"))]
         browser.view.set_bounds(rect(bounds)).map_err(text)?;
         #[cfg(windows)]
         super::windows_extras::clip(&browser.view, bounds, &holes).map_err(text)?;
         // Elsewhere there's no clipping, so anything in the way hides the whole view.
         let visible = visible && (cfg!(windows) || holes.is_empty());
+        #[cfg(not(any(windows, target_os = "macos")))]
+        super::gtk_extras::place(&browser.view, bounds, visible);
         browser.view.set_visible(visible).map_err(text)
     }
 
@@ -333,7 +353,9 @@ mod supported {
             "stop" | "devtools" => {
                 #[cfg(windows)]
                 return super::windows_extras::action(&browser.view, &action).map_err(text);
-                #[cfg(not(windows))]
+                #[cfg(not(any(windows, target_os = "macos")))]
+                return super::gtk_extras::action(&browser.view, &action);
+                #[cfg(target_os = "macos")]
                 return Err("Not supported on this system yet.".into());
             }
             _ => return Err(format!("unknown browser action: {action}")),
@@ -360,6 +382,8 @@ mod supported {
         // Take the view out first, so it's destroyed after the borrow has ended.
         let old = SLOT.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), Slot::Empty));
         drop(old);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        super::gtk_extras::hide();
     }
 
     /// The window moved: WebView2 needs telling, or its menus open in the wrong place.
@@ -404,7 +428,22 @@ mod supported {
             let png = wait(receive, Duration::from_secs(5)).await??;
             Ok(tauri::ipc::Response::new(png))
         }
-        #[cfg(not(windows))]
+        // WebKitGTK draws the picture (the same code as the window's, in config.rs). The
+        // pixels come back from the main thread and are encoded on a thread of their own.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            use wry::WebViewExtUnix;
+            let (send, receive) = mpsc::channel();
+            on_main(&app, move |_| {
+                crate::config::webkit_snapshot(&require()?.view.webview(), send);
+                Ok(())
+            })
+            .await?;
+            let pixels = wait(receive, Duration::from_secs(5)).await??;
+            let png = tauri::async_runtime::spawn_blocking(move || crate::config::cairo_png(&pixels)).await.map_err(text)??;
+            Ok(tauri::ipc::Response::new(png))
+        }
+        #[cfg(target_os = "macos")]
         {
             let _ = app;
             Err("Taking a picture of the page isn't supported on this system yet.".into())
@@ -413,12 +452,17 @@ mod supported {
 
     /// Start or stop passing on the page's console and network errors.
     #[tauri::command]
-    pub fn browser_console_capture(enabled: bool) -> Result<(), String> {
+    pub fn browser_console_capture(app: AppHandle, enabled: bool) -> Result<(), String> {
         #[cfg(windows)]
-        return super::windows_extras::console(&require()?.view, enabled).map_err(text);
-        #[cfg(not(windows))]
         {
-            let _ = enabled;
+            let _ = app;
+            super::windows_extras::console(&require()?.view, enabled).map_err(text)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        return super::gtk_extras::console(&app, &require()?.view, enabled);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (app, enabled);
             Err("Reading the console isn't supported on this system yet.".into())
         }
     }
@@ -670,70 +714,325 @@ mod windows_extras {
     }
 }
 
-/// Linux: the same commands, each saying it isn't supported.
+/// Linux and the BSDs: what WebKitGTK offers beyond wry, through the `webkit2gtk` and
+/// `gtk` crates (the same ones wry and Tauri use). Everything here runs on the main thread.
 #[cfg(not(any(windows, target_os = "macos")))]
-pub use unsupported::*;
+mod gtk_extras {
+    use std::cell::RefCell;
+    use std::time::Duration;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod unsupported {
-    use tauri::AppHandle;
+    use gtk::glib::{ControlFlow, Propagation, SourceId};
+    use gtk::prelude::*;
+    use tauri::{AppHandle, Manager};
+    use webkit2gtk::{
+        LoadEvent, UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebInspectorExt,
+        WebViewExt,
+    };
+    use wry::WebViewExtUnix;
 
-    use super::{Bounds, Chord};
+    use super::supported::{claims, current, emit};
+    use super::{Bounds, BrowserEvent, Chord, console_events, key_code};
 
-    fn no<T>() -> Result<T, String> {
-        Err("The browser isn't supported on this system yet.".into())
+    thread_local! {
+        /// The box over Tinkr's page that holds the view, made the first time it opens.
+        static LAYER: RefCell<Option<gtk::Box>> = const { RefCell::new(None) };
+        /// While the console is being read: the recorder script and the timer reading it.
+        static CONSOLE: RefCell<Option<(UserScript, SourceId)>> = const { RefCell::new(None) };
     }
 
-    #[tauri::command]
-    pub async fn browser_open(url: String, bounds: Bounds) -> Result<(), String> {
-        let _ = (super::allowed(&url), bounds.x, bounds.y, bounds.width, bounds.height);
-        no()
+    /// The box over Tinkr's page that the view goes in, made the first time.
+    ///
+    /// Tauri puts the page's webview in a `gtk::Box` that fills the window. It's moved into
+    /// a `gtk::Overlay`, which draws more children on top of its main one. The child added
+    /// is a box the view fills, kept to the view's rectangle (`place`) and hidden with it:
+    /// the Overlay gives each such child a window of its own, and one over the whole page
+    /// (the first version) left the page black where it hadn't been drawn again since.
+    pub fn layer(window: &tauri::WebviewWindow) -> Result<gtk::Box, String> {
+        if let Some(holder) = LAYER.with(|layer| layer.borrow().clone()) {
+            return Ok(holder);
+        }
+        let vbox = window.default_vbox().map_err(|e| e.to_string())?;
+        // GTK objects are counted references: `page` keeps the page's webview alive while
+        // it is out of the box, between `remove` and `add`.
+        let page = vbox
+            .children()
+            .into_iter()
+            .find(|child| child.is::<webkit2gtk::WebView>())
+            .ok_or("couldn't find Tinkr's page in its window")?;
+        let had_focus = page.has_focus();
+        vbox.remove(&page);
+        let overlay = gtk::Overlay::new();
+        overlay.add(&page);
+        // Placed by its margins from the top left (`place`). The Overlay keeps margins
+        // outside the child's window, so that window covers only the view.
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        holder.set_halign(gtk::Align::Start);
+        holder.set_valign(gtk::Align::Start);
+        // Hidden until `place` shows it, even by `show_all` below.
+        holder.set_no_show_all(true);
+        overlay.add_overlay(&holder);
+        vbox.pack_start(&overlay, true, true, 0);
+        overlay.show_all();
+        if had_focus {
+            page.grab_focus();
+        }
+        LAYER.with(|layer| *layer.borrow_mut() = Some(holder.clone()));
+        Ok(holder)
     }
 
-    #[tauri::command]
-    pub fn browser_place(_bounds: Bounds, _holes: Vec<Bounds>, _visible: bool) -> Result<(), String> {
+    /// Put the view at `bounds` (physical pixels from the page's top left) and show or
+    /// hide it. GTK counts in logical pixels, so they're divided by the screen's scale (2
+    /// on a "200%" screen).
+    pub fn place(view: &wry::WebView, bounds: Bounds, visible: bool) {
+        let Some(holder) = LAYER.with(|layer| layer.borrow().clone()) else { return };
+        let scale = f64::from(view.webview().scale_factor().max(1));
+        let logical = |n: f64| (n / scale).round() as i32;
+        // Shown first: a size given while hidden was ignored when it came back.
+        holder.set_visible(visible);
+        holder.set_margin_start(logical(f64::from(bounds.x)).max(0));
+        holder.set_margin_top(logical(f64::from(bounds.y)).max(0));
+        holder.set_size_request(logical(f64::from(bounds.width)).max(1), logical(f64::from(bounds.height)).max(1));
+    }
+
+    /// The view is gone: hide its box, so nothing is left over the page.
+    pub fn hide() {
+        if let Some(holder) = LAYER.with(|layer| layer.borrow().clone()) {
+            holder.set_visible(false);
+        }
+    }
+
+    /// Report what the view does that wry doesn't pass on, and keep Tinkr's shortcuts.
+    /// Each closure keeps its own clone of the app handle (`move`).
+    pub fn attach(app: &AppHandle, view: &wry::WebView) {
+        let webview = view.webview();
+
+        // The address, also when the page's script changes it (`history.pushState`).
+        let handle = app.clone();
+        webview.connect_uri_notify(move |webview| {
+            if let Some(url) = webview.uri() {
+                emit(&handle, BrowserEvent::Url { url: url.to_string() });
+            }
+            history(&handle, webview);
+        });
+        let handle = app.clone();
+        webview.connect_load_changed(move |webview, event| {
+            if event == LoadEvent::Committed {
+                history(&handle, webview);
+            }
+        });
+
+        let handle = app.clone();
+        webview.connect_web_process_terminated(move |_, _| emit(&handle, BrowserEvent::Crashed));
+
+        let handle = app.clone();
+        webview.connect_focus_in_event(move |_, _| {
+            emit(&handle, BrowserEvent::Focus { focused: true });
+            Propagation::Proceed
+        });
+        let handle = app.clone();
+        webview.connect_focus_out_event(move |_, _| {
+            emit(&handle, BrowserEvent::Focus { focused: false });
+            Propagation::Proceed
+        });
+
+        // A page's scripts can't cause this signal: it's the real keyboard.
+        let handle = app.clone();
+        webview.connect_key_press_event(move |_, event| {
+            let Some(chord) = chord_of(event) else { return Propagation::Proceed };
+            if !claims(chord) {
+                return Propagation::Proceed;
+            }
+            // So that what the shortcut opens gets the keyboard.
+            if let Some(window) = handle.get_webview_window("main") {
+                let _ = window.as_ref().set_focus();
+            }
+            let Chord { key, ctrl, shift, alt } = chord;
+            emit(&handle, BrowserEvent::Key { key, ctrl, shift, alt });
+            Propagation::Stop
+        });
+    }
+
+    fn history(app: &AppHandle, webview: &webkit2gtk::WebView) {
+        emit(app, BrowserEvent::History { can_back: webview.can_go_back(), can_forward: webview.can_go_forward() });
+    }
+
+    /// The pressed key as a chord, with Windows' code for the key (what the page's list of
+    /// shortcuts uses, see src/browser/chords.ts). The key's meaning without modifiers is
+    /// used, so Ctrl+Shift+1 is "1" with Shift, not "!".
+    fn chord_of(event: &gtk::gdk::EventKey) -> Option<Chord> {
+        use gtk::gdk::ModifierType;
+        let display = gtk::gdk::Display::default()?;
+        let keymap = gtk::gdk::Keymap::for_display(&display)?;
+        let (base, ..) = keymap.translate_keyboard_state(
+            u32::from(event.hardware_keycode()),
+            ModifierType::empty(),
+            i32::from(event.group()),
+        )?;
+        let state = event.state();
+        Some(Chord {
+            key: key_code(&gtk::gdk::keys::Key::from(base).name()?)?,
+            ctrl: state.contains(ModifierType::CONTROL_MASK),
+            shift: state.contains(ModifierType::SHIFT_MASK),
+            alt: state.contains(ModifierType::MOD1_MASK),
+        })
+    }
+
+    /// "stop" or "devtools" (WebKit's own inspector, in a window of its own; wry turned it
+    /// on with `with_devtools`).
+    pub fn action(view: &wry::WebView, action: &str) -> Result<(), String> {
+        let webview = view.webview();
+        if action == "stop" {
+            webview.stop_loading();
+        } else {
+            webview.inspector().ok_or("The page inspector isn't available.")?.show();
+        }
         Ok(())
     }
 
-    #[tauri::command]
-    pub fn browser_navigate(_url: String) -> Result<(), String> {
-        no()
+    /// Tinkr's console recorder, a fixed script (never one from the page). It keeps what
+    /// the page logs, its uncaught errors and the files it failed to load, already shaped
+    /// as the DevTools events Windows sends (src/browser/console.ts reads both), in a list
+    /// that `READ_CONSOLE` empties. Nothing goes from the page to Tinkr by itself: Tinkr
+    /// reads the list, as it reads the page's text. The page can see and change the list,
+    /// but what's in it is the page's own text either way.
+    const CONSOLE_HOOK: &str = r#"(() => {
+        if (window.__tinkrConsole) return;
+        const list = [];
+        Object.defineProperty(window, '__tinkrConsole', { value: list });
+        const add = (method, params) => { if (list.length < 500) list.push({ method, params }); };
+        const show = (value) => {
+            if (typeof value === 'string') return value;
+            // WebKit's stack is only the places, without "Error: message" first.
+            if (value instanceof Error) return value.stack ? String(value) + '\n' + value.stack : String(value);
+            try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
+        };
+        for (const type of ['log', 'info', 'warn', 'error', 'debug']) {
+            const original = console[type];
+            console[type] = function (...args) {
+                add('Runtime.consoleAPICalled', { type, args: args.map((a) => ({ type: 'string', value: show(a).slice(0, 2000) })) });
+                return original.apply(this, args);
+            };
+        }
+        addEventListener('error', (e) => {
+            if (e.target && e.target !== window) {
+                const url = String(e.target.src || e.target.href || '');
+                add('Log.entryAdded', { entry: { level: 'error', text: 'Failed to load ' + url, url } });
+            } else {
+                const text = String(e.message || 'Error');
+                add('Runtime.exceptionThrown', { exceptionDetails: { text, url: String(e.filename || ''), lineNumber: (e.lineno || 1) - 1, exception: { description: e.error ? show(e.error) : text } } });
+            }
+        }, true);
+        addEventListener('unhandledrejection', (e) => {
+            add('Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught (in promise)', exception: { description: 'Uncaught (in promise) ' + show(e.reason) } } });
+        });
+    })()"#;
+
+    const READ_CONSOLE: &str = "(window.__tinkrConsole || []).splice(0)";
+
+    /// Start or stop reading the page's console: the recorder goes into every page loaded
+    /// from now on and the one showing, and a timer reads its list twice a second.
+    pub fn console(app: &AppHandle, view: &wry::WebView, enabled: bool) -> Result<(), String> {
+        let manager = view.webview().user_content_manager().ok_or("The page's scripts can't be reached.")?;
+        // Whatever was running stops first. `take` leaves None behind.
+        if let Some((script, timer)) = CONSOLE.with(|console| console.borrow_mut().take()) {
+            manager.remove_script(&script);
+            timer.remove();
+        }
+        if !enabled {
+            return Ok(());
+        }
+        let script = UserScript::new(CONSOLE_HOOK, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]);
+        manager.add_script(&script);
+        view.evaluate_script(CONSOLE_HOOK).map_err(|e| e.to_string())?;
+        let handle = app.clone();
+        let timer = gtk::glib::timeout_add_local(Duration::from_millis(500), move || {
+            if let Some(browser) = current() {
+                let handle = handle.clone();
+                // The callback gets the list as JSON text.
+                let _ = browser.view.evaluate_script_with_callback(READ_CONSOLE, move |json| {
+                    for (method, params) in console_events(&json) {
+                        emit(&handle, BrowserEvent::Devtools { method, params });
+                    }
+                });
+            }
+            ControlFlow::Continue
+        });
+        CONSOLE.with(|console| *console.borrow_mut() = Some((script, timer)));
+        Ok(())
     }
+}
 
-    #[tauri::command]
-    pub fn browser_action(_app: AppHandle, _action: String) -> Result<(), String> {
-        no()
+/// Linux: a key's GDK name (`gdk_keyval_name`) as Windows' key code, the way the page's
+/// list of shortcuts names keys (src/browser/chords.ts), or None for a key it can't hold.
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
+fn key_code(name: &str) -> Option<u32> {
+    // A letter or a digit: its capital letter's character code ("a" and "A" are 0x41).
+    if let [c] = name.as_bytes()
+        && c.is_ascii_alphanumeric()
+    {
+        return Some(u32::from(c.to_ascii_uppercase()));
     }
-
-    #[tauri::command]
-    pub fn browser_keys(chords: Vec<Chord>) {
-        let _ = chords.iter().map(|c| (c.key, c.ctrl, c.shift, c.alt)).count();
+    // F1 is 0x70, F24 is 0x87.
+    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok())
+        && (1..=24).contains(&n)
+    {
+        return Some(0x6f + n);
     }
+    Some(match name {
+        "BackSpace" => 0x08,
+        "Tab" | "ISO_Left_Tab" => 0x09,
+        "Return" | "KP_Enter" => 0x0d,
+        "Escape" => 0x1b,
+        "space" => 0x20,
+        "Page_Up" | "Prior" => 0x21,
+        "Page_Down" | "Next" => 0x22,
+        "End" => 0x23,
+        "Home" => 0x24,
+        "Left" => 0x25,
+        "Up" => 0x26,
+        "Right" => 0x27,
+        "Down" => 0x28,
+        "Insert" => 0x2d,
+        "Delete" => 0x2e,
+        "semicolon" => 0xba,
+        "equal" | "plus" => 0xbb,
+        "comma" => 0xbc,
+        "minus" => 0xbd,
+        "period" => 0xbe,
+        "slash" => 0xbf,
+        "grave" => 0xc0,
+        "bracketleft" => 0xdb,
+        "backslash" => 0xdc,
+        "bracketright" => 0xdd,
+        "apostrophe" => 0xde,
+        _ => return None,
+    })
+}
 
-    #[tauri::command]
-    pub fn browser_close() {}
-
-    pub fn window_moved() {}
-
-    #[tauri::command]
-    pub async fn browser_text() -> Result<String, String> {
-        no()
-    }
-
-    #[tauri::command]
-    pub async fn browser_snapshot() -> Result<(), String> {
-        no()
-    }
-
-    #[tauri::command]
-    pub fn browser_console_capture(_enabled: bool) -> Result<(), String> {
-        no()
-    }
+/// Linux: the entries the console recorder kept (see `gtk_extras::CONSOLE_HOOK`), as
+/// (method, params as JSON text) for `BrowserEvent::Devtools`. The page can put anything
+/// in the list, so only the three methods the page's reader knows are passed on, each no
+/// longer than Windows allows.
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
+fn console_events(json: &str) -> Vec<(String, String)> {
+    const METHODS: [&str; 3] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"];
+    const LONGEST_MESSAGE: usize = 64 * 1024;
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str(json) else { return Vec::new() };
+    items
+        .iter()
+        .filter_map(|item| {
+            let method = item.get("method")?.as_str()?;
+            let params = item.get("params").filter(|p| p.is_object())?;
+            let method = *METHODS.iter().find(|m| **m == method)?;
+            let params = params.to_string();
+            (params.len() <= LONGEST_MESSAGE).then(|| (method.to_string(), params))
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, console_events, key_code};
 
     #[test]
     fn web_addresses_are_allowed() {
@@ -759,5 +1058,44 @@ mod tests {
         ] {
             assert!(!allowed(url), "{url}");
         }
+    }
+
+    #[test]
+    fn gdk_key_names_become_the_codes_the_page_uses() {
+        // The same codes as src/browser/chords.ts gives the shortcuts.
+        assert_eq!(key_code("a"), Some(0x41));
+        assert_eq!(key_code("P"), Some(0x50));
+        assert_eq!(key_code("7"), Some(0x37));
+        assert_eq!(key_code("F1"), Some(0x70));
+        assert_eq!(key_code("F24"), Some(0x87));
+        assert_eq!(key_code("Return"), Some(0x0d));
+        assert_eq!(key_code("ISO_Left_Tab"), Some(0x09));
+        assert_eq!(key_code("grave"), Some(0xc0));
+        assert_eq!(key_code("bracketright"), Some(0xdd));
+        for name in ["F0", "F25", "Shift_L", "dead_acute", "", "ab"] {
+            assert_eq!(key_code(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_console_messages_the_page_reads_are_passed_on() {
+        let json = r#"[
+            {"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[]}},
+            {"method":"Runtime.exceptionThrown","params":{"exceptionDetails":{}}},
+            {"method":"Log.entryAdded","params":{"entry":{}}},
+            {"method":"Page.navigate","params":{"url":"file:///etc/passwd"}},
+            {"method":"Runtime.consoleAPICalled","params":"not an object"},
+            {"method":42,"params":{}},
+            "text"
+        ]"#;
+        let events = console_events(json);
+        let methods: Vec<&str> = events.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(methods, ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"]);
+        assert_eq!(events[0].1, r#"{"args":[],"type":"log"}"#);
+        assert!(console_events("not json").is_empty());
+        assert!(console_events(r#"{"method":"Log.entryAdded"}"#).is_empty());
+
+        let long = format!(r#"[{{"method":"Log.entryAdded","params":{{"text":"{}"}}}}]"#, "x".repeat(70_000));
+        assert!(console_events(&long).is_empty());
     }
 }

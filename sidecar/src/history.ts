@@ -8,7 +8,7 @@ import type { AttachmentPreview, BranchKind, ChatBranch, ChatSummary, HistoryIte
 import { copyArtifacts, defaultArtifactsDir, dropArtifacts, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { describeTool } from './tools'
 
 /** Longest title shown in the list; longer first prompts are cut. */
@@ -38,7 +38,8 @@ export function toSummary(info: SDKSessionInfo, folder: string | null): ChatSumm
 /** Is `a` the same folder as `b`? Case-insensitive on Windows; trailing slashes don't count. */
 export function sameFolder(a: string, b: string, windows = process.platform === 'win32') {
   const norm = (p: string) => {
-    const r = resolve(p)
+    // The path rules of the system named, not the one running (so tests agree everywhere).
+    const r = (windows ? win32 : posix).resolve(p)
     return windows ? r.toLowerCase() : r
   }
   return norm(a) === norm(b)

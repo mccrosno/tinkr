@@ -43,6 +43,14 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     prefer_working_webkit_renderer();
 
+    // Work out what programs Tinkr starts should inherit (on macOS that means asking the
+    // login shell, which takes a moment) while the window opens. Whoever needs it first
+    // waits for this to finish. After the line above: that one changes the environment,
+    // which mustn't happen while another thread could be reading it.
+    std::thread::spawn(|| {
+        programs::host_env_fixes();
+    });
+
     // Each `.plugin(...)` takes the builder and hands back a new one, so it's declared
     // `mut` and assigned again to add one conditionally.
     let mut builder = tauri::Builder::default();

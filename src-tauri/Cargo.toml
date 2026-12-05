@@ -1,6 +1,6 @@
 [package]
 name = "tinkr"
-version = "1.1.0"
+version = "1.2.0"
 description = "Modular agentic code editor"
 authors = ["Matthew Crosno"]
 license = "MIT"
@@ -29,7 +29,7 @@ tauri-plugin-window-state = "2"
 # The Browser panel's native view (`browser.rs`). `wry` is the webview library under
 # Tauri, used directly so that web pages never get Tauri's bridge. `=` pins the exact
 # version Tauri uses: upgrade the two together.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies.wry]
+[dependencies.wry]
 version = "=0.57.3"
 default-features = false
 features = ["os-webview"]
@@ -52,6 +52,16 @@ windows-sys = { version = "0.61", features = [
 # it needs system libraries (X11/PipeWire) that a plain Tauri build doesn't.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 xcap = "0.9"
+
+# Linux and the BSDs take that picture with WebKitGTK instead (`config::grab`), and put
+# the Browser panel's view in a GTK layer over the page (`browser::gtk_extras`). These are
+# the versions Tauri already uses (see Cargo.lock), so nothing new is compiled for them
+# except `png`, which writes the file.
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+webkit2gtk = "2.0"
+gtk = "0.18"
+cairo-rs = "0.18"
+png = "0.18"
 
 # Copying a picture of the window pixel by pixel is many times slower unoptimized, which
 # would make recordings in development builds jerky.

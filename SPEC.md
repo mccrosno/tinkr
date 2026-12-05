@@ -453,9 +453,15 @@ One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.
 - **Other agents:** `reportsAllTools` in `acp/agents.ts` is false for all four, since it hasn't been checked that every read reaches Tinkr. So every new memory of theirs is asked about.
 - **Memory files** can't be changed with Claude's edit tools, or by an ACP edit that names them: `decide` refuses.
 - **Weaknesses.** This is not a sandbox. A shell command is judged by its text only, so a script in the project that fetches something isn't seen. The project's own files don't count as outside. Shell commands, and ACP edits that don't name their files or aren't put to Tinkr, can write memory files around the gate. An agent switched off can still read the files.
-- **Tried:** unit tests and the typecheck pass, and the gate was run with real Claude Code against a stand-in model.
+- **Tried:** unit tests and the typecheck pass, and the gate was run with real Claude Code against a stand-in model. See below for the live checks.
 
-<!-- LIVE-CHECKS -->
+**Live checks for 1.4.0** (2026-12-05, debug build on Linux under Xvfb):
+
+- **Markup:** opening a project picture, pen, arrow, box, pin, area, text and crop, numbered notes, undo and redo, Copy, Save as and Save mask (the files checked), Add to message, reopening the attachment with its marks and updating it.
+- **Memory page:** editing, deleting and a switch, and the "Memory saved" line after reopening a chat.
+- **Claude (Haiku):** a save in a clean chat went through with its line; saves after an attachment (also in the resumed chat) and after a search were asked; a delete in Bypass was asked; searching this project's chats was free and every project's was asked; a new chat got the list; with memory off there were no memory tools and no list.
+- **Codex (codex-cli 0.174.0):** got the list once, searched memory, and was asked once before saving.
+- **Not tried live:** refusal in plan mode, replacing a memory, reading another project's chat after allowing it, Gemini, Grok and OpenCode, and the Windows and macOS interfaces.
 
 ## Closing the window and pictures in replies (added 2026-12-03)
 - **Closing** asks first if it would lose something: unsaved editor tabs, running shells, or a chat with a turn still running (on screen or behind it). `src/app/closeGuard.ts` decides, and `main.ts` attaches it with `onCloseRequested`, which needs the `core:window:allow-destroy` capability. If the question itself fails, the window closes. Not covered: a plugin reloading the page (the keys for it are turned off, below), and quitting on macOS with Cmd+Q, which doesn't ask the window.

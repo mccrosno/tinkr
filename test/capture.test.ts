@@ -3,7 +3,8 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
-import { captureSupported, pickWindow, type DisplayMedia } from '../src/capture/capture'
+import { captureSupported, pickNative, pickWindow, type DisplayMedia } from '../src/capture/capture'
+import type { FrameSink, NativeCapture, NativeMessage } from '../src/capture/native'
 import { createApi } from '../src/plugins/host'
 import { FakeFs } from './fakeFs'
 
@@ -56,6 +57,52 @@ describe('picking a window', () => {
   test('without screen sharing', () => {
     expect(captureSupported({} as DisplayMedia)).toBe(false)
     expect(pickWindow({} as DisplayMedia)).rejects.toThrow("isn't supported")
+  })
+})
+
+describe('the native way (Linux)', () => {
+  function fake(id: number | null) {
+    const calls: string[] = []
+    let send: (message: NativeMessage) => void = () => {}
+    const host: NativeCapture = {
+      async start(onMessage) {
+        send = onMessage
+        // A frame before the id is known.
+        if (id !== null) send([1, 2, 3])
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return id
+      },
+      ack: (n) => void calls.push(`ack ${n}`),
+      stop: (n) => void calls.push(`stop ${n}`),
+    }
+    const drawn: number[] = []
+    const sink: FrameSink = { stream: fakeStream().stream, draw: async (frame) => void drawn.push(frame.length) }
+    return { host, sink, calls, drawn, send: (m: NativeMessage) => send(m) }
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+  test('every frame is drawn and acknowledged, and stopping tells Rust once', async () => {
+    const f = fake(7)
+    const session = (await pickNative(f.host, f.sink))!
+    f.send(new ArrayBuffer(10))
+    await settle()
+    expect(f.drawn).toEqual([3, 10])
+    expect(f.calls).toEqual(['ack 7', 'ack 7'])
+    session.stop()
+    session.stop()
+    expect(f.calls.slice(2)).toEqual(['stop 7'])
+  })
+
+  test('ending by itself says why', async () => {
+    const f = fake(7)
+    const session = (await pickNative(f.host, f.sink))!
+    f.send('the window is no longer shared')
+    expect([session.active, session.reason]).toEqual([false, 'the window is no longer shared'])
+  })
+
+  test('a closed picker is not a session', async () => {
+    const f = fake(null)
+    expect(await pickNative(f.host, f.sink)).toBeNull()
   })
 })
 

@@ -1500,6 +1500,8 @@ export interface CaptureSession {
   readonly surface: CaptureSurface | undefined
   /** False once it has stopped, for any reason. */
   readonly active: boolean
+  /** Why it stopped by itself, where the system says (a message to show); otherwise undefined. */
+  readonly reason: string | undefined
   stop(): void
   /** Called once when it stops: by `stop`, by the system, or because the watched window closed. */
   onDidStop(listener: () => void): Disposable
@@ -1513,7 +1515,10 @@ export interface CaptureSession {
 export interface CaptureApi {
   /** False where the webview has no screen sharing; `pickWindow` then rejects. */
   supported(): boolean
-  /** Call it from a click or a key press. Null if the user closed the picker. */
+  /**
+   * Call it from a click or a key press (some systems refuse otherwise). Null if the user
+   * closed the picker.
+   */
   pickWindow(): Promise<CaptureSession | null>
 }
 

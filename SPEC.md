@@ -37,7 +37,7 @@ Rust core modules (keep to these):
 4. PTY
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
 6. Browser view: the native webview of the Browser panel (`browser.rs`; see "Browser panel")
-7. Screen sharing: lets WebKitGTK watch another window (`capture.rs`, Linux only; see "Window view notes")
+7. Watching another window (`capture.rs`, Linux only: portal and GStreamer; see "Window view notes")
 
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
@@ -822,17 +822,16 @@ Built 2026-12-01 (protocol 9; Rust change in `pty.rs`; no capability change).
 
 ## Window view notes (added 2026-12-05, 1.3.0)
 
-A panel (and `api.capture`, permission `capture`) that shows another window live. It uses the webview's screen sharing (`getDisplayMedia` into a `<video>`), so the system's picker is both the window list and the consent, and no frames pass through Rust or the IPC bridge. Rejected: screenshots on a timer (a few frames a second, one system at a time) and native capture in Rust (a pipeline per system). The cost is that the window is picked afresh each time: the web API can't reattach to one.
+A panel (and `api.capture`, permission `capture`) that shows another window live. The system's picker is both the window list and the consent, so it is picked afresh each time. Either way the caller gets a `MediaStream`.
 
-- **Linux** needs `capture.rs`: WebKitGTK ships with media streams off and refuses the requests. It allows screen sharing only; camera and microphone stay refused. The Browser panel's view is a separate `wry` webview and is not touched.
-- **Windows** (WebView2) and **macOS** (WKWebView) get no code of their own.
-- Code: `src/capture/capture.ts` (the session; tested with a fake), `components/CapturePanel.vue`, `host.ts` (permission, stopped on unload).
+- **Windows** (WebView2) and **macOS** (WKWebView): the webview's screen sharing (`getDisplayMedia`), no code of their own.
+- **Linux: native** (`capture.rs`, `src/capture/native.ts`). The ScreenCast portal, then a GStreamer pipeline into ordinary memory, at most 30 fps and 1600 px a side, as JPEG over a `Channel` (at most 2 undrawn frames), drawn on a canvas whose `captureStream` is what plugins get.
+- **Why not `getDisplayMedia` on Linux** (tried first, on the author's NVIDIA + Hyprland): WebKitGTK 2.54 asks `pipewiresrc` for a linear DMA-BUF only (`DMA_DRM`, `AR24`), the driver can't give one, and PipeWire fails with "no more input formats": a live track and no picture. `WEBKIT_DISABLE_DMABUF_RENDERER`, `WEBKIT_GST_DMABUF_SINK_DISABLED` and `WEBKIT_DMABUF_RENDERER_FORCE_SHM` don't change it. A fake screen (`enable-mock-capture-devices`) passes, so it can't test this.
+- Hyprland's portal reports a pixel shape of 1/2147483647, which overflows scaling: the pipeline sets square pixels.
+- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it. It now bundles GStreamer's plugins (`bundleMediaFramework`). PipeWire's library is not bundled, so the distribution's is used with its own modules; bundling Ubuntu's modules beside it crashed on Arch. The deb and rpm depend on the GStreamer plugins used.
 - Closing a panel only parks its element, so the panel watches the layout and stops when closed.
-- Claude's `screenshot` and `record` tools were not checked against a playing video.
-
-- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it, so WebKit had no media plugins. It now bundles GStreamer's (`bundleMediaFramework`). PipeWire's library is not bundled, so the distribution's is used with its own modules; bundling Ubuntu's modules beside it crashed on Arch. The deb and rpm depend on the distribution's PipeWire plugin for GStreamer.
-
-- Checked: unit tests; a Linux build under Xvfb with WebKit's fake screen (real click, the panel moved and closed, camera and microphone refused). Not checked at release: a real capture on any system, Windows, macOS.
+- A debug build with `TINKR_CAPTURE_TEST` set captures a moving test picture instead of asking the portal.
+- Checked: unit tests; the Linux path under Xvfb with the test picture (30 fps, stop). Native capture of a real window was proved with a script of the same steps, not yet in Tinkr. Not checked: Windows, macOS, Claude's `screenshot` of the video.
 
 ## Milestone 12 notes
 Step 4: moving Tinkr's things (version 0.3.0; no protocol, Rust or capability change).

@@ -96,7 +96,7 @@ Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-
 Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 
-- **Rust core is limited to six modules:** window/config (including `window_icon.rs`), sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer), browser view (`browser.rs`), screen sharing for WebKitGTK (`capture.rs`). Don't add new Rust modules without updating `SPEC.md` first.
+- **Rust core is limited to six modules:** window/config (including `window_icon.rs`), sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer), browser view (`browser.rs`), watching another window on Linux (`capture.rs`). Don't add new Rust modules without updating `SPEC.md` first.
 - **Agent access goes through the `AgentProvider` interface** (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks Claude's SDK or an ACP agent. Never call the SDK directly from UI code.
 - **No sign-in of Tinkr's own.** The sidecar uses the existing Claude Code login or `ANTHROPIC_API_KEY`. The Account page only runs the CLI's own `claude auth` commands. Do not build a claude.ai OAuth flow.
 - **Built-ins use the public plugin API.** If a built-in needs something the API doesn't offer, extend `TinkrApi` rather than reaching into core internals.

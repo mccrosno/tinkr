@@ -6,8 +6,8 @@
       "appimage": {
         "bundleMediaFramework": true
       },
-      "deb": { "depends": ["gstreamer1.0-pipewire"] },
-      "rpm": { "depends": ["pipewire-gstreamer"] }
+      "deb": { "depends": ["gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good"] },
+      "rpm": { "depends": ["pipewire-gstreamer", "gstreamer1-plugins-base", "gstreamer1-plugins-good"] }
     }
   }
 }

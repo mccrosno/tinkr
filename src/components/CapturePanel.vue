@@ -15,6 +15,9 @@ const session = shallowRef<CaptureSession | null>(null)
 const video = ref<HTMLVideoElement | null>(null)
 const picking = ref(false)
 const error = ref('')
+/** No picture yet, a while after picking: say so rather than staying blank. */
+const silent = ref(false)
+let waiting: ReturnType<typeof setTimeout> | undefined
 
 async function pick() {
   error.value = ''
@@ -25,8 +28,13 @@ async function pick() {
     session.value?.stop()
     session.value = next
     viewSharing.value = true
+    silent.value = false
+    clearTimeout(waiting)
+    waiting = setTimeout(() => (silent.value = !video.value?.videoWidth), 5000)
     next.onDidStop(() => {
       if (session.value !== next) return
+      clearTimeout(waiting)
+      error.value = next.reason && next.reason !== 'stopped' ? next.reason : ''
       session.value = null
       viewSharing.value = false
     })
@@ -60,7 +68,10 @@ watch(
     if (state === 'closed') stop()
   },
 )
-onBeforeUnmount(stop)
+onBeforeUnmount(() => {
+  clearTimeout(waiting)
+  stop()
+})
 </script>
 
 <template>
@@ -70,9 +81,10 @@ onBeforeUnmount(stop)
         <button class="tk-button" data-testid="capture-change" :disabled="picking" @click="pick">Change window</button>
         <button class="tk-button" data-testid="capture-stop" @click="stop">Stop</button>
         <span v-if="error" class="error">{{ error }}</span>
+        <span v-else-if="silent" class="error">No picture has arrived. Try choosing the window again.</span>
       </header>
       <div class="view" data-tk-part="capture.view">
-        <video ref="video" autoplay muted playsinline @pause="play" />
+        <video ref="video" autoplay muted playsinline @pause="play" @resize="silent = false" />
       </div>
     </template>
     <div v-else class="idle">

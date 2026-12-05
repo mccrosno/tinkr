@@ -86,6 +86,15 @@ describe('what a picture may be loaded from', () => {
   })
 })
 
+describe('what can be marked up', () => {
+  test('a picture, by its title; only Tinkr names an attachment to replace', () => {
+    expect(imageItem({ src: PNG, title: 'Chart' }, 'p').picture).toEqual({ src: PNG, name: 'Chart' })
+    // A plugin's own object can't.
+    expect(imageItem({ src: PNG, replace: 3 } as never, 'p').picture).toEqual({ src: PNG, name: 'Picture' })
+    expect(imageItem({ src: PNG }, 'tinkr', { replace: 3 }).picture?.replace).toBe(3)
+  })
+})
+
 describe('the viewer store', () => {
   test('opening replaces what was shown, and tells it', () => {
     const viewer = useViewer()

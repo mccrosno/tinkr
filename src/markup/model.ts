@@ -208,9 +208,19 @@ export function resize(s: Shape, index: number, to: Point): Shape {
   return s
 }
 
+/** How far a path strays from the straight line between its start and the point farthest from it. */
+function thickness(points: Point[]) {
+  const start = points[0]!
+  const reach = (p: Point) => Math.hypot(p.x - start.x, p.y - start.y)
+  const far = points.reduce((best, p) => (reach(p) > reach(best) ? p : best), start)
+  return Math.max(...points.map((p) => toSegment(p, start, far)))
+}
+
 /** Was a drag too small to mean anything (a stray click with a drawing tool)? */
 export function tooSmall(s: Shape, least: number): boolean {
   if (s.kind === 'pin' || s.kind === 'text' || s.kind === 'pen' || s.kind === 'highlight') return false
+  // A lasso that never leaves a straight line encloses nothing, so it'd be missing from the mask.
+  if (s.kind === 'area' && s.form === 'lasso' && thickness(s.points) < least) return true
   const r = bounds(s)
   return r.width < least && r.height < least
 }
@@ -253,9 +263,16 @@ export function notesText(doc: Doc, name: string): string {
   return lines.length ? `Marks on ${name}:\n${lines.join('\n')}` : ''
 }
 
-/** The draft with `block` added, replacing the block added for this picture before. */
+/**
+ * The draft with `block` added, replacing the block added for this picture before. With an
+ * empty `block` (every note was removed) the old one is only taken out.
+ */
 export function withNotes(draft: string, block: string, before: string): string {
-  if (before && draft.includes(before)) return draft.replace(before, () => block).trim()
+  if (before && draft.includes(before)) {
+    const replaced = draft.replace(before, () => block)
+    // Taking a block out of the middle would leave a gap of two blank lines.
+    return (block ? replaced : replaced.replace(/\n{3,}/g, '\n\n')).trim()
+  }
   if (!block || draft.includes(block)) return draft
   return draft.trim() ? `${draft.trimEnd()}\n\n${block}` : block
 }
@@ -277,6 +294,9 @@ export function commit(h: History, doc: Doc): History {
   if (doc === h.doc) return h
   return { past: [...h.past, h.doc].slice(-MOST_STEPS), doc, future: [] }
 }
+
+/** A change folded into the last step, so typing a note is one thing to undo, not one per letter. */
+export const amend = (h: History, doc: Doc): History => ({ past: h.past, doc, future: [] })
 
 export function undo(h: History): History {
   const doc = h.past.at(-1)

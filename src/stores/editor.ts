@@ -5,9 +5,12 @@
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { baseName, joinPath, samePath } from '../workspace/fs'
+import { baseName, joinPath, relativeTo, samePath } from '../workspace/fs'
 import { languageOf } from '../editor/languages'
+import { isPicturePath, MAX_PICTURE_BYTES, pictureDataUrl } from '../markup/files'
+import { useNotifications } from './notifications'
 import { useReview } from './review'
+import { imageItem, useViewer } from './viewer'
 import { useWorkspace } from './workspace'
 
 /** Files above this size open as a notice instead of in the editor. */
@@ -88,11 +91,41 @@ export const useEditor = defineStore('editor', () => {
     return { text, unsupported: null }
   }
 
-  /** Open a file in a tab (or bring its tab forward), at a line if one is given. */
+  /** Counts pictures asked for, so a slow one doesn't cover one asked for after it. */
+  let pictures = 0
+
+  /** A picture isn't edited as text: it opens in the viewer, where it can be marked up. */
+  async function showPicture(path: string) {
+    const asked = ++pictures
+    const name = baseName(path)
+    try {
+      const size = await fs().size(path)
+      if (size > MAX_PICTURE_BYTES) {
+        throw `it's ${(size / 1024 / 1024).toFixed(1)} MB, and Tinkr shows pictures up to ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`
+      }
+      const src = pictureDataUrl(path, await fs().readBytes(path))
+      if (asked !== pictures) return
+      const root = useWorkspace().root
+      useViewer().open(imageItem({ src, title: name, note: relativeTo(root, path) }, 'tinkr'))
+    } catch (e) {
+      lastError.value = `Couldn't open ${name}: ${e}`
+      // The editor panel, which shows `lastError`, may well be closed.
+      useNotifications().show({ level: 'warn', text: lastError.value })
+    }
+  }
+
+  /**
+   * Open a file in a tab (or bring its tab forward), at a line if one is given. A picture
+   * is shown in the viewer instead; then, as when opening fails, this returns null.
+   */
   async function open(path: string, line: number | null = null) {
     lastError.value = null
-    panelOpen.value = true
     const existing = find(path)
+    if (!existing && isPicturePath(path)) {
+      await showPicture(path)
+      return null
+    }
+    panelOpen.value = true
     if (existing) {
       activePath.value = existing.path
       if (line) reveal.value = { path: existing.path, line }

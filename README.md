@@ -27,7 +27,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.
 - Select code and press Ctrl+L to ask about it or request a change.
-- A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, and take pictures, asking you first each time. Windows (macOS untested).
+- A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, and take pictures, asking you first each time. Windows and Linux (macOS untested).
 - A file tree, a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 
 **Make it yours**

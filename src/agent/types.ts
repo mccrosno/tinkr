@@ -2,7 +2,7 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
@@ -37,6 +37,8 @@ export interface SendOptions {
   mode?: ChatMode
   /** In auto mode, change plugin files without asking (the user's setting). */
   autoPluginEdits?: boolean
+  /** Shared memory and past-chat search, as the user's switches allow this agent. */
+  shared?: SharedAccess
   /** A UUID for the message, to fork or rewind at it later. */
   messageId?: string
   /** Continue the chat from here (a `ChatBranch.resumeAt`). */

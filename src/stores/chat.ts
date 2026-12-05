@@ -1021,6 +1021,9 @@ export const useChat = defineStore('chat', () => {
 
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
 
+  /** What of Tinkr's shared data `agent` gets, as Settings has it. */
+  const sharedAccess = (agent: AgentId) => ({ memory: !prefs.memoryOffFor.get().includes(agent), chatSearch: !prefs.chatSearchOffFor.get().includes(agent) })
+
   /** Show a message of the user's in its chat. */
   function showSent(conv: Conversation, { text, refs, files }: QueuedMessage, messageId?: string) {
     push(conv, {
@@ -1061,6 +1064,7 @@ export const useChat = defineStore('chat', () => {
         blocks: blockNotes(),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
+        shared: sharedAccess(id),
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1070,6 +1074,7 @@ export const useChat = defineStore('chat', () => {
         blocks: blockNotes(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
+        shared: sharedAccess(id),
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
       })
@@ -1387,6 +1392,29 @@ export const useChat = defineStore('chat', () => {
     focusRequests.value++
   }
 
+  /**
+   * Put a made picture (a marked-up one) in the composer, in the place of attachment `replace`
+   * if that is still there. Returns what was added, or null after saying why it couldn't be.
+   */
+  async function putAttachment(file: Blob & { name?: string }, replace?: number): Promise<DraftAttachment | null> {
+    try {
+      const a = await readAttachment(file)
+      const others = draftAttachments.value.filter((d) => d.id !== replace)
+      if (isMedia(a) && mediaBase64([...others, a]) > LIMITS.media) {
+        throw new Error(`${a.name} doesn't fit: Claude Code sends at most ${formatSize((LIMITS.media / 4) * 3)} of pictures and PDFs with a message.`)
+      }
+      const at = draftAttachments.value.findIndex((d) => d.id === replace)
+      if (at < 0) draftAttachments.value.push(a)
+      else draftAttachments.value.splice(at, 1, a)
+      attachError.value = ''
+      focusRequests.value++
+      return a
+    } catch (e) {
+      attachError.value = errorText(e)
+      return null
+    }
+  }
+
   function removeAttachment(id: number) {
     draftAttachments.value = draftAttachments.value.filter((a) => a.id !== id)
     attachError.value = ''
@@ -1609,7 +1637,7 @@ export const useChat = defineStore('chat', () => {
     blocker, busy, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
-    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
+    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
     branching, branchAt, agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,

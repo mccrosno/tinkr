@@ -12,7 +12,7 @@ import { imageItem, useViewer } from '../stores/viewer'
 import AppIcon from './AppIcon.vue'
 import { UI_ICONS } from '../builtins/icons'
 
-const props = defineProps<{ artifact: Artifact }>()
+const props = defineProps<{ artifact: Exclude<Artifact, { kind: 'memory' }> }>()
 
 const tall = ref(false)
 /** The picture's width over its height, known once it has loaded. The card is sized from it so it hugs the picture. */

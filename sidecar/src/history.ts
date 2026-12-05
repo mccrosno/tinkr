@@ -49,7 +49,7 @@ export function sameFolder(a: string, b: string, windows = process.platform === 
  * User messages Claude Code writes itself rather than the user typing them: notes about
  * an interrupted turn, and the CLI's slash-command bookkeeping (in chats started there).
  */
-function isBookkeeping(text: string) {
+export function isBookkeeping(text: string) {
   const t = text.trimStart()
   return (
     t.startsWith('[Request interrupted by user') ||
@@ -205,7 +205,7 @@ export async function beforeCompaction(sessionId: string, entries: SessionStoreE
 }
 
 /** A chat's transcript file, parsed; null if it can't be found. */
-async function readTranscript(sessionId: string): Promise<SessionStoreEntry[] | null> {
+export async function readTranscript(sessionId: string): Promise<SessionStoreEntry[] | null> {
   if (!/^[\w-]+$/.test(sessionId)) return null // it becomes a file name
   const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')
   for (const folder of await readdir(projects).catch(() => [])) {

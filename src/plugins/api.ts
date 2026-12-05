@@ -819,7 +819,10 @@ export interface WorkspaceApi {
 }
 
 export interface EditorApi {
-  /** Open a file in Tinkr's editor (shows the editor panel). */
+  /**
+   * Open a file in Tinkr's editor (shows the editor panel). Since 1.4.0 a PNG, JPEG, GIF or
+   * WebP picture opens in the floating viewer instead.
+   */
   open(path: string): Promise<void>
   /** Path of the file in front, or null. */
   activePath(): string | null

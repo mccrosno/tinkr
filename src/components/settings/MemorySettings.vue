@@ -260,6 +260,7 @@ pre { max-height: 320px; overflow: auto; margin: 0 0 8px; padding: 8px; backgrou
 form { display: flex; flex-direction: column; gap: 8px; }
 form label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
 form .tk-input { width: 100%; min-width: 0; }
-textarea { resize: vertical; font-family: var(--tk-font-mono); font-size: 12px; }
+/* A tall box can't be a pill: the corners would cut into the text. */
+textarea.tk-input { resize: vertical; padding: 8px 10px; border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>

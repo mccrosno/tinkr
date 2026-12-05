@@ -87,9 +87,10 @@ export interface Approvals {
 
 const DESCRIPTIONS: Record<ToolName, string> = {
   tinkr_help:
-    'How to use Tinkr, the app you are running in: the agent status dot and restarting, signing in, chats, review, ' +
-    'panels, files, settings and plugins. Call it whenever the user asks how to do something in Tinkr or what ' +
-    'something on screen is, instead of guessing. Without `topic` it lists the topics.',
+    'How to use Tinkr, the app you are running in: any of its features, panels, settings and tools. Call it ' +
+    'whenever the user asks how to do something in Tinkr, whether it can do something, or what something on ' +
+    'screen is, instead of guessing. Without `topic` it lists the current topics: check them, since Tinkr ' +
+    'gains features you may not know of.',
   list_plugin_tools:
     "List the tools that the user's Tinkr plugins offer you right now, with their inputs. They are not in your own tool " +
     'list, and they come and go as plugins load, so look here when the user names a plugin or asks for something you ' +

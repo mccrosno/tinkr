@@ -1,7 +1,7 @@
 # Checks every pull request, and builds Tinkr's installers on Windows, Linux and macOS.
 #
-# A pull request runs the checks on Linux and builds on all three, so code for one system
-# can't break another unnoticed. To release, run this workflow on `main` (Actions > Build >
+# A pull request runs the checks on Linux, the unit tests on Windows and macOS too, and
+# builds on all three, so code for one system can't break another unnoticed. To release, run this workflow on `main` (Actions > Build >
 # Run workflow), then attach its installers to the release: see "Versions and releases" in
 # CLAUDE.md.
 
@@ -45,6 +45,27 @@ jobs:
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
+
+  # The same unit tests where paths, file names and renames behave differently. No Rust
+  # and no window: the installers job covers compiling there.
+  test:
+    name: Tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun test
 
   build:
     name: Installers (${{ matrix.name }})

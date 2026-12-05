@@ -61,6 +61,8 @@ export const PARTS: Record<PartName, PartInfo> = {
   'browser.toolbar': { element: "The browser's row of buttons and the address bar" },
   'browser.address': { element: 'The address bar' },
   'browser.view': { element: 'The area the web page covers. The page is drawn above Tinkr, so styles here show only while there is no page' },
+  capture: { element: 'The Window view panel: another window, watched live' },
+  'capture.view': { element: 'The area the watched window is shown in (only while watching)' },
   viewer: { element: 'The viewer: something shown large over the panels, a picture from the chat or what a plugin draws there (ui.showViewer, ui.showImage)' },
   'viewer.content': { element: 'The area inside the viewer that its content is drawn in' },
   'chat.queue': { element: 'Messages written while Claude works that are not read yet, above the message box (only while there are some)' },

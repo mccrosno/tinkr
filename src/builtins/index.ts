@@ -1,11 +1,12 @@
 // Tinkr's built-in plugins: the Chat, Chats, Files, Search, Editor and Terminal panels, the
-// Console, Plugins and Settings panels, and "core" (the app's commands and shortcuts). They use
+// Console, Window view, Plugins and Settings panels, and "core" (the app's commands and shortcuts). They use
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import BrowserPanel from '../components/BrowserPanel.vue'
+import CapturePanel from '../components/CapturePanel.vue'
 import ChatList from '../components/ChatList.vue'
 import ChatView from '../components/ChatView.vue'
 import ConsolePanel from '../components/ConsolePanel.vue'
@@ -17,6 +18,7 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
+import { viewSharing } from '../capture/sharing'
 import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
@@ -97,6 +99,18 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
       mount: (el, ctx) => vueMount(BrowserPanel, { ctx })(el, ctx),
     })
     api.commands.register({ id: 'view.browser', title: 'View: Browser', keybinding: 'Ctrl+Alt+B', run: () => api.layout.show('browser') })
+  }),
+  builtIn('capture', 'Window view', (api) => {
+    api.panels.register({
+      id: 'capture',
+      title: 'Window view',
+      location: 'right',
+      icon: icon.capture,
+      // A dot while a window is being watched, which carries on while the panel is hidden.
+      badge: () => viewSharing.value,
+      mount: vueMount(CapturePanel, { capture: api.capture }),
+    })
+    api.commands.register({ id: 'view.capture', title: 'View: Window view', run: () => api.layout.show('capture') })
   }),
   builtIn('console', 'Console', (api) => {
     const badge = () => usePlugins().log.some((l) => l.level === 'error')

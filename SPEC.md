@@ -37,6 +37,7 @@ Rust core modules (keep to these):
 4. PTY
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
 6. Browser view: the native webview of the Browser panel (`browser.rs`; see "Browser panel")
+7. Screen sharing: lets WebKitGTK watch another window (`capture.rs`, Linux only; see "Window view notes")
 
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
@@ -818,6 +819,20 @@ Built 2026-12-01 (protocol 9; Rust change in `pty.rs`; no capability change).
 - **Code:** `stores/terminal.ts` (waiting text, start events, startups), `plugins/terminalStartup.ts` (checking a startup), `terminal/pty.ts` and `pty.rs`; `plugins/host.ts`; `app/settingsCatalog.ts` and `app/manage.ts` (what the tools can reach, and their answers); `sidecar/src/pluginTools.ts`, `tools.ts`, `agent.ts`; `PermissionCard.vue`.
 - **Checked** with unit tests, a build and clippy on Windows. The PowerShell startup command was tried on its own with a PTY harness (Windows PowerShell 5.1): a folder name full of quotes and symbols, a failing and a missing script, a function left behind, a resize, and a `Restricted` execution policy.
 - **Not checked:** any of it in the running app, a real Claude turn using the new tools (including that the hook's "ask" holds for these tools against allow rules, as it does for plugin edits), `pwsh`, and Linux and macOS.
+
+## Window view notes (added 2026-12-05, 1.3.0)
+
+A panel (and `api.capture`, permission `capture`) that shows another window live. It uses the webview's screen sharing (`getDisplayMedia` into a `<video>`), so the system's picker is both the window list and the consent, and no frames pass through Rust or the IPC bridge. Rejected: screenshots on a timer (a few frames a second, one system at a time) and native capture in Rust (a pipeline per system). The cost is that the window is picked afresh each time: the web API can't reattach to one.
+
+- **Linux** needs `capture.rs`: WebKitGTK ships with media streams off and refuses the requests. It allows screen sharing only; camera and microphone stay refused. The Browser panel's view is a separate `wry` webview and is not touched.
+- **Windows** (WebView2) and **macOS** (WKWebView) get no code of their own.
+- Code: `src/capture/capture.ts` (the session; tested with a fake), `components/CapturePanel.vue`, `host.ts` (permission, stopped on unload).
+- Closing a panel only parks its element, so the panel watches the layout and stops when closed.
+- Claude's `screenshot` and `record` tools were not checked against a playing video.
+
+- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it, so WebKit had no media plugins. It now bundles GStreamer's (`bundleMediaFramework`) and PipeWire's plugins and modules, which `capture.rs` points PipeWire at. The deb and rpm depend on the distribution's PipeWire plugin for GStreamer.
+
+- Checked: unit tests; a Linux build under Xvfb with WebKit's fake screen (real click, the panel moved and closed, camera and microphone refused). Not checked at release: a real capture on any system, Windows, macOS.
 
 ## Milestone 12 notes
 Step 4: moving Tinkr's things (version 0.3.0; no protocol, Rust or capability change).

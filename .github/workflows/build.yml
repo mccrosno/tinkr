@@ -70,6 +70,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
+          # Bundled into the AppImage for watching a window (tauri.release.conf.json).
+          sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-pipewire libspa-0.2-modules libpipewire-0.3-modules
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri

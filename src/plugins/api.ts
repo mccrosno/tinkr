@@ -51,6 +51,8 @@ export type Permission =
   | 'ui'
   /** Open web pages in the Browser panel and see its address (`api.browser`). Since 1.1.0. */
   | 'browser'
+  /** Show another window live, one the user picks in the system's picker (`api.capture`). Since 1.3.0. */
+  | 'capture'
   /**
    * Run one program, e.g. "run:gh" (`api.programs`). One entry per program, by bare
    * name. The user is asked to approve each program, with any arguments.
@@ -78,7 +80,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"). An older
+   * needs "1.1.0"; `api.capture` needs "1.3.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -355,6 +357,8 @@ export type PartName =
   | 'browser.toolbar'
   | 'browser.address'
   | 'browser.view'
+  | 'capture'
+  | 'capture.view'
   | 'chat.artifact'
   | 'chat.block'
   | 'chat.slashMenu'
@@ -1486,6 +1490,33 @@ export interface BrowserApi {
   onDidChange(listener: (state: BrowserState) => void): Disposable
 }
 
+/** What kind of thing is being watched, where the system says. */
+export type CaptureSurface = 'window' | 'monitor' | 'browser'
+
+/** Something the user picked to be watched, until it's stopped. Since 1.3.0. */
+export interface CaptureSession {
+  /** Live video: set it as a `<video>`'s `srcObject` (with `autoplay`, `muted` and `playsInline`). */
+  readonly stream: MediaStream
+  readonly surface: CaptureSurface | undefined
+  /** False once it has stopped, for any reason. */
+  readonly active: boolean
+  stop(): void
+  /** Called once when it stops: by `stop`, by the system, or because the watched window closed. */
+  onDidStop(listener: () => void): Disposable
+}
+
+/**
+ * Watching another window live (`"permissions": ["capture"]`). The user picks what in the
+ * system's own picker each time; a plugin can't choose for them. Unloading the plugin
+ * stops what it was watching. Since 1.3.0.
+ */
+export interface CaptureApi {
+  /** False where the webview has no screen sharing; `pickWindow` then rejects. */
+  supported(): boolean
+  /** Call it from a click or a key press. Null if the user closed the picker. */
+  pickWindow(): Promise<CaptureSession | null>
+}
+
 export interface TinkrApi {
   /** The API's version; bumped when something changes incompatibly. */
   readonly version: 1
@@ -1527,6 +1558,8 @@ export interface TinkrApi {
   layout: LayoutApi
   /** Throws unless plugin.json lists "browser" in `permissions`. Since 1.1.0. */
   browser: BrowserApi
+  /** `pickWindow` throws unless plugin.json lists "capture" in `permissions`. Since 1.3.0. */
+  capture: CaptureApi
   themes: ThemesApi
   styles: StylesApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */

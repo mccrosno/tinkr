@@ -96,6 +96,16 @@ const ARTICLES: Record<string, Article> = {
       '- Windows is supported. macOS is untested; Linux has no Browser panel.',
     ],
   },
+  windowView: {
+    title: 'The Window view panel: watching another window live',
+    body: (key) => [
+      `- Show it from "+" on the side bar, or "View: Window view" in the command palette (${key('commands.palette')}).`,
+      "- Press \"Choose window\" and pick a window (or screen) in the system's picker. The picture is live and view only: clicks in it do nothing.",
+      '- It is picked afresh each time. Hiding the panel keeps watching (a dot shows on its icon); closing the panel or "Stop" ends it.',
+      '- A minimized window may stop updating.',
+      "- Claude can't see what it shows, and can't choose a window.",
+    ],
+  },
   files: {
     title: 'Files, the editor, search and the terminal',
     body: (key) => [

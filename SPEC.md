@@ -831,7 +831,7 @@ A panel (and `api.capture`, permission `capture`) that shows another window live
 - **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it. It now bundles GStreamer's plugins (`bundleMediaFramework`). PipeWire's library is not bundled, so the distribution's is used with its own modules; bundling Ubuntu's modules beside it crashed on Arch. The deb and rpm depend on the GStreamer plugins used.
 - Closing a panel only parks its element, so the panel watches the layout and stops when closed.
 - A debug build with `TINKR_CAPTURE_TEST` set captures a moving test picture instead of asking the portal.
-- Checked: unit tests; the Linux path under Xvfb with the test picture (30 fps, stop). Native capture of a real window was proved with a script of the same steps, not yet in Tinkr. Not checked: Windows, macOS, Claude's `screenshot` of the video.
+- Checked: unit tests; the Linux path under Xvfb with the test picture (30 fps, stop). The author tried real windows (Blender among them) in a dev build on Hyprland and the picture came through; one first pick showed no picture and later ones worked (cause unknown). Not checked: the AppImage with native capture, Windows, macOS, Claude's `screenshot` of the video.
 
 ## Milestone 12 notes
 Step 4: moving Tinkr's things (version 0.3.0; no protocol, Rust or capability change).

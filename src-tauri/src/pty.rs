@@ -164,6 +164,14 @@ pub fn pty_spawn(
 
     let mut cmd = default_shell();
     cmd.cwd(&cwd);
+    // Undo an AppImage's own variables first (see `programs::host_env_fixes`). This is
+    // portable-pty's CommandBuilder, not std's Command, so it gets its own loop.
+    for (name, value) in crate::programs::host_env_fixes() {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        }
+    }
     // Plugins' variables go on first, so Tinkr's own below win. `&startup.env` only
     // lends the map, so each name and value is borrowed rather than taken out of it.
     for (name, value) in &startup.env {

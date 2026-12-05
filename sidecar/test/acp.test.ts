@@ -350,4 +350,28 @@ describe('modes and installation', () => {
     const env: Env = { platform: 'win32', home: '/home', which: () => null, exists: () => false }
     for (const agent of Object.values(ACP_AGENTS)) expect(agent.command(env)).toBeNull()
   })
+
+  test('Linux and macOS are told a command their shell can run', () => {
+    const missing = { home: '/home/me', which: () => null, exists: () => false }
+    const unix = listAgents({ ...missing, platform: 'linux' }).map((a) => a.install)
+    const windows = listAgents({ ...missing, platform: 'win32' }).map((a) => a.install)
+    expect(unix.filter((c) => c.includes('irm ') || c.includes('| iex'))).toEqual([])
+    expect(unix).toContain('curl -fsSL https://x.ai/cli/install.sh | bash')
+    expect(windows).toContain('irm https://x.ai/cli/install.ps1 | iex')
+  })
+
+  test("an npm package installed outside npm's own lib folder is found through its link", () => {
+    // bun puts the command in ~/.bun/bin, linked into its own global node_modules.
+    const pkg = '/home/me/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe'
+    const env: Env = {
+      platform: 'linux',
+      home: '/home/me',
+      which: (c) => (c === 'opencode' ? '/home/me/.bun/bin/opencode' : null),
+      exists: (p) => p === pkg,
+      real: (p) => (p === '/home/me/.bun/bin/opencode' ? pkg : null),
+    }
+    expect(ACP_AGENTS.opencode.command(env)).toEqual([pkg, 'acp'])
+    // Windows doesn't follow links: its shims are .cmd files.
+    expect(ACP_AGENTS.opencode.command({ ...env, platform: 'win32' })).toBeNull()
+  })
 })

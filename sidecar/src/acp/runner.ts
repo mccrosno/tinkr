@@ -10,7 +10,7 @@ import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from
 import { AppRequests, gateTinkrTool } from '../tinkrGate'
 import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
 import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
-import { ACP_AGENTS, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
+import { ACP_AGENTS, installCommand, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom } from './chatStore'
 import { agentEnv, readModels } from './models'
 import { startTinkrServer } from './tinkrServer'
@@ -29,7 +29,7 @@ export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNot
 }
 
 export const listAgents = (env: Env = realEnv()): AgentInfo[] =>
-  Object.values(ACP_AGENTS).map((a) => ({ id: a.id, installed: a.command(env) !== null, install: a.install, signIn: a.signIn }))
+  Object.values(ACP_AGENTS).map((a) => ({ id: a.id, installed: a.command(env) !== null, install: installCommand(a, env.platform), signIn: a.signIn }))
 
 export interface SendToAgent {
   turnId: string
@@ -122,7 +122,7 @@ export class AcpRunner {
     const nativeAuto = id === 'grok' || (id === 'codex' && !!grantableFolder(folder ?? null))
     try {
       const command = agent.command(this.env)
-      if (!command) return fail(`${label} isn't installed. Install it with: ${agent.install}`)
+      if (!command) return fail(`${label} isn't installed. Install it with: ${installCommand(agent, this.env.platform)}`)
       agent.prepare?.(this.env)
       this.starting.set(turnId, false)
       const env = await agentEnv(agent, localServer)

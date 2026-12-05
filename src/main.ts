@@ -11,6 +11,7 @@ import { guardWindow } from './app/windowGuards'
 import { findNewVersion, newVersion } from './app/updates'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
+import { loadNativeCapture } from './capture/native'
 import { answerPluginTool } from './plugins/report'
 import { useBrowser } from './stores/browser'
 import { watchSafeModeShortcut } from './plugins/safeMode'
@@ -103,7 +104,8 @@ watch(
 // The way out if a plugin breaks the window. Listening starts before any plugin loads.
 watchSafeModeShortcut()
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
-void bootPlugins(onDiskChange)
+// How windows are watched here is asked first, so `api.capture.supported()` is right from the start.
+void loadNativeCapture().then(() => bootPlugins(onDiskChange))
 // A newer release: say so once per start, in built copies, unless Settings says not to.
 // The toast stays until it's dismissed.
 void settingsReady().then(async () => {

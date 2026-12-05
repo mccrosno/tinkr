@@ -7,6 +7,7 @@ import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
 import { registerBlock } from '../chat/blocks/registry'
+import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
 import { useBrowser } from '../stores/browser'
@@ -31,7 +32,7 @@ import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../wor
 import { createAlerts } from './alerts'
 import { isAgentId } from '@shared/agents'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -171,6 +172,22 @@ export function createApi(
     const result = await command.run(args, { reply: (markdown) => void output.push(markdown) })
     if (typeof result === 'string' && result) output.push(result)
     return output.join('\n\n')
+  }
+
+  /** What this plugin is watching; unloading stops it. */
+  const captures = new Set<CaptureSession>()
+  async function pickCapture() {
+    if (disposed) return null
+    const session = await pickWindow()
+    if (!session) return null
+    // Unloaded while the picker was open: nothing would be left to stop it.
+    if (disposed) {
+      session.stop()
+      return null
+    }
+    captures.add(session)
+    session.onDidStop(() => captures.delete(session))
+    return session
   }
 
   const usage: UsageApi = {
@@ -373,6 +390,12 @@ export function createApi(
           return listen(() => watch(() => JSON.stringify(browserState()), guard('a browser.onDidChange listener', () => listener(browserState()))))
         },
       }),
+    },
+
+    capture: {
+      // Not behind the permission check: it's how a plugin finds out what it can do.
+      supported: () => captureSupported(),
+      ...needs('capture', 'capture', { pickWindow: pickCapture }),
     },
 
     layout: {
@@ -587,6 +610,7 @@ export function createApi(
     disposed = true
     pointerControl()?.releasePlugin(plugin.name, 'unloaded')
     removeClaudeTools(plugin.name)
+    for (const session of [...captures]) session.stop()
     cancelRuns(plugin.name)
     sounds.stopAll()
     notifications.close()

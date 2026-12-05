@@ -659,6 +659,31 @@ if (api.browser?.supported()) {
 Also `back()`, `forward()`, `reload()` and `state()`. A web page is drawn above Tinkr, so
 overlays don't show over it.
 
+## Watching another window
+
+`api.capture` (`"permissions": ["capture"]`, `"minTinkr": "1.3.0"`) shows another window
+live. The user picks it in the system's own picker; a plugin can't choose.
+
+```js
+const button = el.appendChild(document.createElement('button'))
+button.textContent = 'Choose window'
+const video = el.appendChild(document.createElement('video'))
+Object.assign(video, { autoplay: true, muted: true, playsInline: true })
+// Moving the panel pauses a video; start it again.
+video.onpause = () => video.srcObject && video.play().catch(() => {})
+
+button.onclick = async () => { // it must be a click or a key press
+  const session = await api.capture.pickWindow() // null if the picker was closed
+  if (!session) return
+  video.srcObject = session.stream
+  session.onDidStop(() => (video.srcObject = null))
+}
+```
+
+Check `api.capture?.supported()` first. Call `session.stop()` when you're done with it, e.g.
+before picking again; unloading the plugin stops it. For only watching a window, Tinkr's
+own Window view panel already does this.
+
 ## Reacting to what's happening
 
 `api.app` needs no permission: `activity()` (`{ kind: 'idle' | 'thinking' | 'replying' |

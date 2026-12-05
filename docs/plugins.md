@@ -43,6 +43,8 @@ Claude's replies can contain **blocks** that Tinkr draws in place: stats, charts
 
 `api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
 
+`api.capture` (permission "capture", `"minTinkr": "1.3.0"`) shows another window live, as the Window view panel does: `pickWindow()`, called from a click, opens the system's picker and gives a `MediaStream` for a `<video>`.
+
 With the `"ui"` permission, a plugin can lay a transparent overlay over the window or one part of it, draw and animate there, ask where parts and lines of text are in the overlay's own coordinates, and add content above the message box. Try [`examples/plugins/pet`](../examples/plugins/pet) (a pixel cat that walks along the message box) and [`examples/plugins/bouncing-ball`](../examples/plugins/bouncing-ball) (a ball that knocks the conversation's words loose, which then drift back).
 
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.

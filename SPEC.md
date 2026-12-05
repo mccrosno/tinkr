@@ -37,6 +37,7 @@ Rust core modules (keep to these):
 4. PTY
 5. Host API: permissions (Tauri capabilities), running programs for plugins (`programs.rs`), and holding and moving the mouse pointer (`pointer.rs`, Windows only)
 6. Browser view: the native webview of the Browser panel (`browser.rs`; see "Browser panel")
+7. Watching another window (`capture.rs`, Linux only: portal and GStreamer; see "Window view notes")
 
 ## Agent layer
 - `AgentProvider` interface (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks the agent.
@@ -818,6 +819,19 @@ Built 2026-12-01 (protocol 9; Rust change in `pty.rs`; no capability change).
 - **Code:** `stores/terminal.ts` (waiting text, start events, startups), `plugins/terminalStartup.ts` (checking a startup), `terminal/pty.ts` and `pty.rs`; `plugins/host.ts`; `app/settingsCatalog.ts` and `app/manage.ts` (what the tools can reach, and their answers); `sidecar/src/pluginTools.ts`, `tools.ts`, `agent.ts`; `PermissionCard.vue`.
 - **Checked** with unit tests, a build and clippy on Windows. The PowerShell startup command was tried on its own with a PTY harness (Windows PowerShell 5.1): a folder name full of quotes and symbols, a failing and a missing script, a function left behind, a resize, and a `Restricted` execution policy.
 - **Not checked:** any of it in the running app, a real Claude turn using the new tools (including that the hook's "ask" holds for these tools against allow rules, as it does for plugin edits), `pwsh`, and Linux and macOS.
+
+## Window view notes (added 2026-12-05, 1.3.0)
+
+A panel (and `api.capture`, permission `capture`) that shows another window live. The system's picker is both the window list and the consent, so it is picked afresh each time. Either way the caller gets a `MediaStream`.
+
+- **Windows** (WebView2) and **macOS** (WKWebView): the webview's screen sharing (`getDisplayMedia`), no code of their own.
+- **Linux: native** (`capture.rs`, `src/capture/native.ts`). The ScreenCast portal, then a GStreamer pipeline into ordinary memory, at most 30 fps and 1600 px a side, as JPEG over a `Channel` (at most 2 undrawn frames), drawn on a canvas whose `captureStream` is what plugins get.
+- **Why not `getDisplayMedia` on Linux** (tried first, on the author's NVIDIA + Hyprland): WebKitGTK 2.54 asks `pipewiresrc` for a linear DMA-BUF only (`DMA_DRM`, `AR24`), the driver can't give one, and PipeWire fails with "no more input formats": a live track and no picture. `WEBKIT_DISABLE_DMABUF_RENDERER`, `WEBKIT_GST_DMABUF_SINK_DISABLED` and `WEBKIT_DMABUF_RENDERER_FORCE_SHM` don't change it. A fake screen (`enable-mock-capture-devices`) passes, so it can't test this.
+- Hyprland's portal reports a pixel shape of 1/2147483647, which overflows scaling: the pipeline sets square pixels.
+- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it. It now bundles GStreamer's plugins (`bundleMediaFramework`). PipeWire's library is not bundled, so the distribution's is used with its own modules; bundling Ubuntu's modules beside it crashed on Arch. The deb and rpm depend on the GStreamer plugins used.
+- Closing a panel only parks its element, so the panel watches the layout and stops when closed.
+- A debug build with `TINKR_CAPTURE_TEST` set captures a moving test picture instead of asking the portal.
+- Checked: unit tests; the Linux path under Xvfb with the test picture (30 fps, stop). The author tried real windows (Blender among them) in a dev build on Hyprland and the picture came through; one first pick showed no picture and later ones worked (cause unknown). Not checked: the AppImage with native capture, Windows, macOS, Claude's `screenshot` of the video.
 
 ## Milestone 12 notes
 Step 4: moving Tinkr's things (version 0.3.0; no protocol, Rust or capability change).

@@ -92,6 +92,9 @@ guide.
 `api.browser` ("browser" permission, `"minTinkr": "1.1.0"`) opens web pages in the
 Browser panel and navigates it; it can't read them. See "The Browser panel" in the guide.
 
+`api.capture` ("capture" permission, `"minTinkr": "1.3.0"`) shows another window live:
+`pickWindow()` from a click. See "Watching another window" in the guide.
+
 ## Background tasks
 Declared in `plugin.json` as `backgroundTasks`, run with `api.agent.background`
 (`"minTinkr": "0.8.0"`): a Claude session apart from the chat that reads another plugin and

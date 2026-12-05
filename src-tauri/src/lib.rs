@@ -1,4 +1,5 @@
 mod browser;
+mod capture;
 mod config;
 mod plugins;
 mod pointer;
@@ -88,6 +89,7 @@ pub fn run() {
         // Register the shared state before anything can use it.
         .manage(sidecar::SidecarState::default())
         .manage(pty::PtyState::default())
+        .manage(capture::CaptureState::default())
         .setup(|app| {
             // Start the sidecar when the app launches. A failure is logged rather than
             // fatal, so the UI can still open and offer a restart.
@@ -111,6 +113,10 @@ pub fn run() {
             config::allow_file,
             config::capture_window,
             config::capture_frame,
+            capture::capture_native,
+            capture::capture_start,
+            capture::capture_ack,
+            capture::capture_stop,
             plugins::plugins_dir_path,
             programs::run_program,
             pointer::pointer_supported,

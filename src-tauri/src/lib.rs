@@ -44,9 +44,6 @@ fn prefer_working_webkit_renderer() {
 pub fn run() {
     #[cfg(target_os = "linux")]
     prefer_working_webkit_renderer();
-    // Also changes the environment, so also before any thread is started.
-    #[cfg(not(any(windows, target_os = "macos")))]
-    capture::use_bundled_media();
 
     // Work out what programs Tinkr starts should inherit (on macOS that means asking the
     // login shell, which takes a moment) while the window opens. Whoever needs it first

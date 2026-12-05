@@ -830,7 +830,7 @@ A panel (and `api.capture`, permission `capture`) that shows another window live
 - Closing a panel only parks its element, so the panel watches the layout and stops when closed.
 - Claude's `screenshot` and `record` tools were not checked against a playing video.
 
-- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it, so WebKit had no media plugins. It now bundles GStreamer's (`bundleMediaFramework`) and PipeWire's plugins and modules, which `capture.rs` points PipeWire at. The deb and rpm depend on the distribution's PipeWire plugin for GStreamer.
+- **AppImage:** it set `GST_PLUGIN_SYSTEM_PATH_1_0` to a folder with nothing in it, so WebKit had no media plugins. It now bundles GStreamer's (`bundleMediaFramework`). PipeWire's library is not bundled, so the distribution's is used with its own modules; bundling Ubuntu's modules beside it crashed on Arch. The deb and rpm depend on the distribution's PipeWire plugin for GStreamer.
 
 - Checked: unit tests; a Linux build under Xvfb with WebKit's fake screen (real click, the panel moved and closed, camera and microphone refused). Not checked at release: a real capture on any system, Windows, macOS.
 

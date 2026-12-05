@@ -4,11 +4,7 @@
     "externalBin": ["binaries/tinkr-sidecar"],
     "linux": {
       "appimage": {
-        "bundleMediaFramework": true,
-        "files": {
-          "/usr/lib/spa-0.2": "/usr/lib/x86_64-linux-gnu/spa-0.2",
-          "/usr/lib/pipewire-0.3": "/usr/lib/x86_64-linux-gnu/pipewire-0.3"
-        }
+        "bundleMediaFramework": true
       },
       "deb": { "depends": ["gstreamer1.0-pipewire"] },
       "rpm": { "depends": ["pipewire-gstreamer"] }

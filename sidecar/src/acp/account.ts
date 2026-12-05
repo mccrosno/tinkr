@@ -8,7 +8,7 @@
 //   OpenCode  `opencode auth list` and `opencode stats`; it has providers, not one account
 
 import { tmpdir } from 'node:os'
-import type { AgentAccount, AgentUsage } from '../../../shared/protocol'
+import { RESET_OUTCOMES, type AgentAccount, type AgentUsage, type ResetOutcome } from '../../../shared/protocol'
 import { spawnCli, type CliProcess } from '../account'
 import { ACP_AGENTS, npmFile, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { Connection, type Transport } from './connection'
@@ -165,6 +165,29 @@ function windowName(minutes: number | null) {
 
 const seconds = (v: unknown) => (num(v) === null ? null : new Date((v as number) * 1000).toISOString())
 
+/** Codex's bought credits and free resets, from the same answer as its limits. */
+function codexExtras(answer: any): Pick<AgentUsage, 'credits' | 'resets'> {
+  const credits = answer?.rateLimits?.credits
+  const balance = str(credits?.balance) ?? null
+  const resets = answer?.rateLimitResetCredits
+  // A 64-bit count: it may arrive as text.
+  const available = Number(resets?.availableCount ?? NaN)
+  return {
+    // An account with no credits at all says nothing worth showing.
+    ...(credits?.unlimited || credits?.hasCredits || balance !== null ? { credits: { unlimited: credits.unlimited === true, balance } } : {}),
+    ...(Number.isInteger(available) && available >= 0
+      ? {
+          resets: {
+            available,
+            items: (Array.isArray(resets.credits) ? resets.credits : [])
+              .filter((c: any) => c?.status === 'available')
+              .map((c: any) => ({ ...(str(c.title) ? { title: c.title as string } : {}), expiresAt: seconds(c.expiresAt) })),
+          },
+        }
+      : {}),
+  }
+}
+
 export async function readAgentUsage(id: AcpAgentId, deps: AccountDeps): Promise<AgentUsage> {
   switch (id) {
     case 'codex': {
@@ -179,6 +202,7 @@ export async function readAgentUsage(id: AcpAgentId, deps: AccountDeps): Promise
             return { label: windowName(minutes), used: num(w.usedPercent), resetsAt: seconds(w.resetsAt), ...(minutes === null ? {} : { windowMinutes: minutes }) }
           }),
         notes: [],
+        ...codexExtras(answer),
       }
     }
     case 'grok': {
@@ -222,6 +246,20 @@ export async function readAgentUsage(id: AcpAgentId, deps: AccountDeps): Promise
       }
     }
   }
+}
+
+/**
+ * Use one of the account's free limit resets. Only Codex offers its program a way to; the
+ * backend picks which one. With the same `key` again it answers `alreadyRedeemed` instead
+ * of using another.
+ */
+export async function resetAgentLimits(id: AcpAgentId, key: string, deps: AccountDeps): Promise<ResetOutcome> {
+  if (id !== 'codex') throw new Error(`${ACP_AGENTS[id].label} has no limit reset Tinkr can use.`)
+  if (typeof key !== 'string' || !key) throw new Error('The reset has no key.')
+  const answer = await codexServer(deps, (c) => c.request('account/rateLimitResetCredit/consume', { idempotencyKey: key }))
+  const outcome = RESET_OUTCOMES.find((o) => o === answer?.outcome)
+  if (!outcome) throw new Error("Codex didn't say whether the reset was used.")
+  return outcome
 }
 
 /**

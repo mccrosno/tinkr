@@ -28,6 +28,8 @@ const ARTICLES: Record<string, Article> = {
       '- Model and effort are picked under the message box, from the list the agent gives. Their chats are saved by Tinkr and listed with the others, where they can be reopened, renamed and deleted.',
       '- The status dot shows which agent the chat on screen uses. /plan and /mode are only for Claude. /usage shows that agent\'s limits, and the slash menu lists its own commands (such as /compact).',
       '- Settings, Account has a card for each installed agent: who is signed in, usage, sign in (types the command into a terminal) and log out.',
+      '- Each card also has a button for adding usage credits: it opens the vendor\'s page in your browser (for Gemini it types agy into a terminal, where /credits is). Tinkr buys nothing itself.',
+      '- Codex\'s card shows its credit balance and any free limit resets, with "Use a free reset…". It asks first, since a used reset can\'t be undone. Only you can do this: no command, plugin tool or agent has a way to.',
       '- Edits they ask about are shown for review; a file changed by a command is not. Not there for them: attachments, Plan mode, handing messages to a running turn (a message sent while one runs is sent after it), forking and rewinding, /btw, and background tasks.',
       '- A local model: set the server\'s address in Settings, Agents ("Local model server"), then pick a model marked (local) in an OpenCode chat.',
       '- "Claude" in the other help topics means the Claude chats.',
@@ -49,6 +51,7 @@ const ARTICLES: Record<string, Article> = {
       '- Settings, Account (also "Account…" in the agent status dot\'s menu) shows every sign-in. For Claude it has "Sign in again", "Switch account" and "Log out".',
       '- Signing in opens the browser. If it shows a code, paste it into the Account page.',
       '- Logging out or switching affects every use of Claude Code on this computer, not only Tinkr.',
+      '- "Free resets and usage credits" there opens claude.ai Settings, Usage in your browser. A free limit reset, if you have one, is used on that page: Tinkr can\'t see or use it. With an API key the button is "Add API credits".',
     ],
   },
   chats: {

@@ -38,6 +38,7 @@ export function formatUsage(report: UsageReport, chatCostUsd: number | null, now
       const limit = report.extra.limit === null ? 'no limit' : `${report.extra.limit}${unit} limit`
       lines.push(`- **Extra usage:** ${report.extra.used ?? 0}${unit} used, ${limit}`)
     }
+    lines.push('', 'To add usage credits or use a free limit reset: Settings, Account.')
   }
   if (chatCostUsd !== null) lines.push('', `This chat so far: about $${chatCostUsd.toFixed(4)} (an estimate; a subscription isn't charged it).`)
   return lines.join('\n')
@@ -51,7 +52,10 @@ export function formatAgentUsage(label: string, usage: AgentUsage, now = Date.no
     const reset = formatReset(l.resetsAt, now)
     lines.push(`- **${l.label}:** ${used}${reset ? `, resets ${reset}` : ''}`)
   }
+  if (usage.credits) lines.push(`- **Credits:** ${usage.credits.unlimited ? 'unlimited' : (usage.credits.balance ?? 'some')}`)
   if (usage.notes.length) lines.push('', ...usage.notes)
+  const resets = usage.resets?.available
+  lines.push('', resets ? `**${resets} free limit ${resets === 1 ? 'reset' : 'resets'}** waiting. Use ${resets === 1 ? 'it' : 'one'} in Settings, Account.` : 'To add usage credits: Settings, Account.')
   return lines.join('\n')
 }
 

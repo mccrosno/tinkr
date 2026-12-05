@@ -1332,6 +1332,9 @@ export const useChat = defineStore('chat', () => {
     return asked.usage
   }
 
+  /** After a limit reset, what was read before is wrong. */
+  const forgetAgentUsage = (id: AgentId) => void agentLimits.delete(id)
+
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
@@ -1629,7 +1632,7 @@ export const useChat = defineStore('chat', () => {
 
   return {
     agentProvider, anyRunning,
-    grants, revokeGrant, currentChat, turnChat, agentUsage,
+    grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,

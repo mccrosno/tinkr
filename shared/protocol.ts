@@ -149,6 +149,12 @@ export type SidecarRequest =
   | { type: 'agentAccount'; requestId: string; agent: AgentId }
   /** Its plan limits or recorded usage. Answered with `agentUsage`. */
   | { type: 'agentUsage'; requestId: string; agent: AgentId }
+  /**
+   * Use one of the account's free limit resets, which can't be undone: only ever sent for a
+   * click the user confirmed. `key` names this attempt, so asking again with it can't use a
+   * second one. Answered with `agentReset`.
+   */
+  | { type: 'agentReset'; requestId: string; agent: AgentId; key: string }
   /** Take back what was allowed for a chat: one grant, or all of them without `grantId`. */
   | { type: 'revokeGrant'; sessionId: string; grantId?: string }
   /** Sign it out. Answered with `requestDone`. */
@@ -355,7 +361,18 @@ export interface AgentUsage {
   /** `used` is a percentage; `resetsAt` an ISO time. */
   limits: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
   notes: string[]
+  /** Bought usage credits, if the agent says (Codex). `balance` is its own text. */
+  credits?: { unlimited: boolean; balance: string | null }
+  /**
+   * Free limit resets waiting to be used (Codex). `items` may list fewer than `available`;
+   * `expiresAt` is an ISO time, null for one that doesn't expire.
+   */
+  resets?: { available: number; items: { title?: string; expiresAt: string | null }[] }
 }
+
+/** How using a free limit reset went, in the agent's own terms. */
+export const RESET_OUTCOMES = ['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'] as const
+export type ResetOutcome = (typeof RESET_OUTCOMES)[number]
 
 /** Something the user allowed for the rest of a chat, as listed for revoking. */
 export interface ChatGrant {
@@ -681,6 +698,7 @@ export type SidecarEvent =
   | { type: 'account'; requestId: string; details: AccountDetails }
   | { type: 'agentAccount'; requestId: string; account: AgentAccount }
   | { type: 'agentUsage'; requestId: string; usage: AgentUsage }
+  | { type: 'agentReset'; requestId: string; outcome: ResetOutcome }
   /** Where to sign in, if no browser opened. Not the end of the `login`. */
   | { type: 'loginUrl'; requestId: string; url: string }
   /** A history request finished; `error` is set if it failed. */

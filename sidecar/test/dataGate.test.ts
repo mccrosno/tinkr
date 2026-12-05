@@ -18,7 +18,7 @@ import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS } from '../src/dataTools'
 import { OutsideFlag } from '../src/outsideContent'
 import { CHANGE_TOOLS, PLUGIN_TOOLS } from '../src/pluginTools'
 import { decide, describeTool, inSharedMemory } from '../src/tools'
-import { findMemory, listMemories, saveMemory } from '../src/memory/store'
+import { findMemory, listMemories, saveMemory, versionOf } from '../src/memory/store'
 
 let root: string
 let config: string
@@ -704,5 +704,41 @@ describe('the other agents', () => {
     expect(t.fake.prompts[3]).toContain('memory_save')
     expect(t.fake.prompts[3]).not.toContain('chats_search')
     expect(t.fake.prompts[3]).not.toContain('<tinkr-memory>')
+  })
+})
+
+// Found in review: ways the card or the moment could differ from what runs.
+describe('a memory changed without its date', () => {
+  test('its version still differs', () => {
+    const memory = { updated: '', title: 't', description: '', body: 'one' }
+    expect(versionOf(memory)).not.toBe(versionOf({ ...memory, body: 'two' }))
+  })
+})
+
+describe('what another agent’s memory card shows', () => {
+  /** The detail of the card for saving `content`, which is declined. */
+  async function card(content: string) {
+    const t = runner()
+    t.answers.push('deny')
+    await t.send(async (agent) => void (await agent.call('memory_save', { title: 'a', content })))
+    return t.cards()[0].detail as string
+  }
+
+  test('all of it, however long writing out hidden characters makes it', async () => {
+    const detail = await card(`Notes.\n${'​'.repeat(2500)}\nTHE-END`)
+    expect(detail.length).toBeGreaterThan(20_000)
+    expect(detail.endsWith('THE-END')).toBe(true)
+  })
+
+  test('characters that don’t show are written out; an emoji keeps its colored form', async () => {
+    for (const code of [0xfe00, 0xfe0f, 0xe0100, 0x3164, 0x34f, 0x115f, 0xffa0, 0xe0041, 0x200b, 0x202e]) {
+      const hidden = String.fromCodePoint(code)
+      const detail = await card(`ok${hidden}`)
+      expect([code, detail.includes(hidden)]).toEqual([code, false])
+      expect(detail).toContain(`ok\\u{${code.toString(16)}}`)
+    }
+    expect(await card('❤️')).toContain('❤️')
+    // Only one per emoji: a run of them could spell something out.
+    expect(await card('❤️️')).toContain('❤️\\u{fe0f}')
   })
 })

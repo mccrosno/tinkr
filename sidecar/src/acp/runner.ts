@@ -195,6 +195,11 @@ export class AcpRunner {
       const index = indexing ? await memoryIndex(config, folder).catch(() => '') : ''
       // What the chat is marked as when saved: as read, or, unseen, as outside.
       const record = this.recorder(id, folder ?? null, text, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools)
+      // Stopped while the chat and its memories were being read: don't start the agent.
+      if (this.starting.get(turnId)) {
+        server.stop()
+        return this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'aborted', durationMs: 0 })
+      }
       turn = startAcpTurn(
         // Never a mode of the agent's but manual, or its own auto (`nativeAuto`). Bypass,
         // and Auto for the others, are Tinkr answering.

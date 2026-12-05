@@ -21,7 +21,7 @@ export type DataToolName = 'memory_search' | 'memory_read' | 'memory_save' | 'me
 /**
  * A call as the gate checked it, kept under a one-time approval. A handler that needs one
  * runs exactly this, never the arguments it was called with. `expected` is the memory's
- * `updated` when the user was asked: refuse if the file has changed since.
+ * version (`versionOf` in memory/store.ts) when the user was asked: refuse if the file has changed since.
  */
 export type DataAsk =
   | { tool: 'memory_save'; input: SaveInput; expected?: string }

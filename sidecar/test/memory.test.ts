@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { MEMORY_LIMITS, formatMemory, isMemoryId, parseMemory } from '../../shared/memory'
 import type { Artifact } from '../../shared/protocol'
 import type { DataAsk, DataContext, DataToolName } from '../src/dataTypes'
-import { ensureProjectFolder, findMemory, memoryIndex, projectFolders, projectKey, replaceFile, saveMemory } from '../src/memory/store'
+import { ensureProjectFolder, findMemory, memoryIndex, projectFolders, projectKey, replaceFile, saveMemory, versionOf } from '../src/memory/store'
 import { checkSave, memoryTools } from '../src/memory/tools'
 
 let root: string
@@ -228,7 +228,7 @@ describe('limits', () => {
     for (let i = 0; i < MEMORY_LIMITS.perScope; i++) put(globalDir(), `m${i}`)
     const c = chat()
     expect((await c.save({ title: 'one more', content: 'x', scope: 'global' })).isError).toBe(true)
-    expect((await c.save({ title: 'm0', content: 'y', id: 'm0' }, '2026-01-01T00:00:00.000Z')).isError).toBe(false)
+    expect((await c.save({ title: 'm0', content: 'y', id: 'm0' }, versionOf((await findMemory(config, project, 'm0'))!))).isError).toBe(false)
     expect((await c.save({ title: 'one more', content: 'x', scope: 'project' })).isError).toBe(false)
   })
 
@@ -271,7 +271,7 @@ describe('approval', () => {
 
     const a = await c.save({ title: 'A', content: 'x' })
     const b = await c.save({ title: 'B', content: 'x' })
-    const expected = (await findMemory(config, project, a.id))!.updated
+    const expected = versionOf((await findMemory(config, project, a.id))!)
     await c.call('memory_delete', { id: b.id, approval: c.approve({ tool: 'memory_delete', id: a.id, expected }) })
     expect(await findMemory(config, project, a.id)).toBeNull()
     expect(await findMemory(config, project, b.id)).not.toBeNull()
@@ -281,18 +281,18 @@ describe('approval', () => {
     const c = chat()
     const { id } = await c.save({ title: 'T', content: 'one', description: 'd' })
     const before = (await findMemory(config, project, id))!
-    const updated = await c.save({ id, title: 'T2', content: 'two', scope: 'global' }, before.updated)
+    const updated = await c.save({ id, title: 'T2', content: 'two', scope: 'global' }, versionOf(before))
     expect(updated.isError).toBe(false)
     const after = (await findMemory(config, project, id))!
     expect(after).toMatchObject({ title: 'T2', body: 'two', description: 'd', scope: 'project', created: before.created })
     expect(after.updated > before.updated).toBe(true)
 
-    for (const expected of [before.updated, undefined]) expect((await c.save({ id, title: 'T3', content: 'three' }, expected)).isError).toBe(true)
-    const stale = c.approve({ tool: 'memory_delete', id, expected: before.updated })
+    for (const expected of [versionOf(before), undefined]) expect((await c.save({ id, title: 'T3', content: 'three' }, expected)).isError).toBe(true)
+    const stale = c.approve({ tool: 'memory_delete', id, expected: versionOf(before) })
     expect((await c.call('memory_delete', { id, approval: stale })).isError).toBe(true)
     expect((await findMemory(config, project, id))!.body).toBe('two')
 
-    const fresh = c.approve({ tool: 'memory_delete', id, expected: after.updated })
+    const fresh = c.approve({ tool: 'memory_delete', id, expected: versionOf(after) })
     expect((await c.call('memory_delete', { id, approval: fresh })).isError).toBe(false)
     expect(c.shown.map((a) => a.kind === 'memory' && a.action)).toEqual(['saved', 'updated', 'deleted'])
     expect(new Set(c.shown.map((a) => a.id)).size).toBe(3)

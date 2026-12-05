@@ -249,6 +249,13 @@ const sameTitle = (title: string) => title.normalize('NFC').toLowerCase()
 export type Writer = Pick<MemoryMeta, 'agent' | 'chat' | 'outside'>
 
 /**
+ * What a memory said when the user was asked about it. A file edited by hand may keep its
+ * date or have none, so the words count too.
+ */
+export const versionOf = (m: Pick<Memory, 'updated' | 'title' | 'description' | 'body'>) =>
+  createHash('sha256').update(JSON.stringify([m.updated, m.title, m.description, m.body])).digest('hex')
+
+/**
  * Save a memory. `input` has been through `checkSave`. With `input.id` it replaces that
  * memory, only if its `updated` is still `expected`. Throws with a message for the agent.
  */
@@ -265,7 +272,7 @@ export function saveMemory(
       const found = await locate(config, project, input.id)
       if (!found) throw new Error(missing(input.id))
       const old = found.memory
-      if (old.updated !== expected) throw new Error(CHANGED)
+      if (versionOf(old) !== expected) throw new Error(CHANGED)
       // Later than before even within one millisecond, so `expected` can tell them apart.
       const updated = new Date(Math.max(Date.now(), time(old) + 1)).toISOString()
       const memory: ScopedMemory = { ...old, ...writer, title, body, description: input.description ?? old.description, created: old.created || updated, updated }
@@ -299,12 +306,12 @@ export function saveMemory(
   })
 }
 
-/** Delete a memory, only if its `updated` is still `expected`. Returns what it was. */
+/** Delete a memory, only if its `versionOf` is still `expected`. Returns what it was. */
 export function deleteMemory(config: string, project: string | undefined, id: string, expected: string): Promise<ScopedMemory> {
   return inTurn(async () => {
     const found = await locate(config, project, id)
     if (!found) throw new Error(missing(id))
-    if (found.memory.updated !== expected) throw new Error(CHANGED)
+    if (versionOf(found.memory) !== expected) throw new Error(CHANGED)
     await unlink(found.file)
     return found.memory
   })

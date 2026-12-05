@@ -20,7 +20,7 @@ import { allChats, chatProject, folderLabel } from './chats/sources'
 import { dataToolName, switchedOn } from './dataNames'
 import type { DataAsk, SaveInput } from './dataTypes'
 import type { Grants } from './grants'
-import { findMemory, projectOf } from './memory/store'
+import { findMemory, projectOf, versionOf } from './memory/store'
 import { checkSave } from './memory/tools'
 import type { Gated } from './tinkrGate'
 
@@ -55,8 +55,10 @@ const PLANNING = "This chat is in plan mode: don't save or delete memories until
 const ALL_CHATS = { kind: 'tinkr', key: 'chats:all', label: 'Search and read past chats of every project' } as const
 
 /** Characters that don't show, or reorder what does: written out, so nothing is approved unseen. */
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu
-const visible = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
+// A lone U+FE0F after an emoji is left alone: it only picks the colored form.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e\p{Default_Ignorable_Code_Point}]/gu
+const visible = (text: string) =>
+  text.replace(HIDDEN, (c, at: number) => (c === '\ufe0f' && /\p{Extended_Pictographic}$/u.test(text.slice(0, at)) ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`))
 
 const scopeName = (scope: 'global' | 'project') => (scope === 'global' ? 'global (every project)' : 'this project')
 
@@ -106,7 +108,7 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
       old.body,
     ].join('\n')
     const refused = await askOnce(gate, toolName, input.title, detail, 'replace a shared memory', `Replacing a memory is always asked about.${readOutside(data) ? ` ${why(data)}` : ''} Every agent is given saved memories in later chats.`)
-    return refused ?? approved({ tool: 'memory_save', input, expected: old.updated })
+    return refused ?? approved({ tool: 'memory_save', input, expected: versionOf(old) })
   }
 
   const own = projectOf(gate.project)
@@ -135,7 +137,7 @@ async function gateDelete(toolName: string, args: Record<string, unknown>, gate:
   const detail = [`Memory: ${old.id}`, `Scope: ${scopeName(old.scope)}`, `Title: ${old.title}`, `Description: ${old.description}`, '', old.body].join('\n')
   const refused = await askOnce(gate, toolName, old.title, detail, 'delete a shared memory', "Deleting a memory is always asked about. It can't be undone.")
   if (refused) return refused
-  return { input: { id: old.id, approval: gate.approvals.data(gate.turnId, { tool: 'memory_delete', id: old.id, expected: old.updated }) } }
+  return { input: { id: old.id, approval: gate.approvals.data(gate.turnId, { tool: 'memory_delete', id: old.id, expected: versionOf(old) }) } }
 }
 
 /** Another project's chats: covered by bypass or an earlier "for this chat", else asked. */

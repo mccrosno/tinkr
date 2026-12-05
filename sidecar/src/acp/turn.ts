@@ -14,7 +14,7 @@ import { resolve } from 'node:path'
 import type { AgentId } from '../../../shared/agents'
 import type { AppChange, Artifact, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
 import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants, anywhereGrant, editsCandidate, openCodeTarget } from '../grants'
-import { decide, isInside, isOrdinaryPluginFile, readBaseline, coveredAnywhere, isSensitivePath } from '../tools'
+import { expandHome, decide, isInside, isOrdinaryPluginFile, readBaseline, coveredAnywhere, isSensitivePath } from '../tools'
 import { acpReadsOutside, grokReadsOutside, type OutsideFlag } from '../outsideContent'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
@@ -187,7 +187,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   async function baselines(toolUseId: string, files: string[]) {
     if (editing.has(toolUseId)) return // sent already, before the first check let it through
     for (const file of files) {
-      const path = resolve(input.cwd, file)
+      const path = resolve(input.cwd, expandHome(file))
       const reviewed = (input.folder && isInside(path, input.folder)) || (input.pluginsDir && isInside(path, input.pluginsDir))
       if (!reviewed) continue
       // undefined = it can't be diffed, so it isn't reviewed
@@ -211,7 +211,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     return new Promise<PermissionDecision | null>((resolve) => {
       if (aborted || withdrawn?.aborted) return resolve(null)
       asking.set(requestId, resolve)
-      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), ...(detail ? { detail: detail.slice(0, 20_000) } : {}), ...extras })
+      emit({ type: 'permissionRequest', turnId, requestId, toolName, summary: summary.slice(0, 200), // A memory card is never cut: all of it is saved, so all of it must be seen.
+      ...(detail ? { detail: toolName.startsWith('mcp__tinkr__memory_') ? detail : detail.slice(0, 20_000) } : {}), ...extras })
       withdrawn?.addEventListener('abort', () => {
         if (!asking.delete(requestId)) return // already answered
         emit({ type: 'permissionCancelled', requestId })
@@ -241,7 +242,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   function editPolicy(files: string[]): { refused: string } | { pluginEdit?: PluginEdit } {
     let pluginEdit: PluginEdit | undefined
     for (const file of files) {
-      const policy = decide('Write', { file_path: resolve(input.cwd, file) }, input.folder ?? undefined, input.pluginsDir)
+      const policy = decide('Write', { file_path: resolve(input.cwd, expandHome(file)) }, input.folder ?? undefined, input.pluginsDir)
       if (policy.kind === 'deny') return { refused: policy.message.replaceAll('Claude', 'The agent') }
       if (policy.kind === 'ask' && 'pluginEdit' in policy) pluginEdit ??= policy.pluginEdit
     }
@@ -256,7 +257,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const dir = input.pluginsDir
     if (!files?.length || !dir || !pluginEdit.plugin) return null
     for (const file of files) {
-      const path = resolve(input.cwd, file)
+      const path = resolve(input.cwd, expandHome(file))
       const policy = decide('Write', { file_path: path }, input.folder ?? undefined, dir)
       if (policy.kind !== 'ask' || !('pluginEdit' in policy) || policy.pluginEdit?.plugin !== pluginEdit.plugin) return null
       if (!(await isOrdinaryPluginFile(path, dir))) return null
@@ -299,7 +300,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       await baselines(call.id, call.files)
       return 'allow'
     }
-    const paths = call.files.map((file) => resolve(input.cwd, file))
+    const paths = call.files.map((file) => resolve(input.cwd, expandHome(file)))
     // "Files in any folder": only for a plain change whose every file is known.
     const anywhere = !!grants && !!call.plain?.length && !pluginEdit && (await coveredAnywhere(paths, input.pluginsDir))
     if (!aborted && anywhere && grants!.has(sessionId!, anywhereGrant)) {

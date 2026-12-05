@@ -193,6 +193,8 @@ export class Agent {
   private indexes = new Map<string, string>()
   /** Turns being set up, which an abort must still reach: whether one came. */
   private starting = new Map<string, boolean>()
+  /** A mode picked while a turn was being set up, to start it in. */
+  private switched = new Map<string, ChatMode>()
 
   /** The tool calls that show something and haven't shown it yet, per turn, oldest first: a card belongs to the first. */
   private pendingShows = new Map<string, string[]>()
@@ -274,14 +276,18 @@ export class Agent {
         : undefined
     const stoppedEarly = this.starting.get(turnId)
     this.starting.delete(turnId)
+    const picked = this.switched.get(turnId)
+    this.switched.delete(turnId)
     if (stoppedEarly) return finish('aborted')
 
     const abortController = new AbortController()
     let aborted = false
+    // A mode picked while the turn was being set up is the one it is asked to start in.
+    const asked = picked ?? mode
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits, blocks, data),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data),
         includePartialMessages: true,
         // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
         agentProgressSummaries: true,
@@ -334,8 +340,8 @@ export class Agent {
           if (!announced) {
             announced = true
             // Claude Code can start in another mode than asked for (no auto mode for this model).
-            const reported = toChatMode(m.permissionMode) ?? mode
-            const started = mode === 'bypass' && reported === 'default' ? 'bypass' : reported
+            const reported = toChatMode(m.permissionMode) ?? asked
+            const started = asked === 'bypass' && reported === 'default' ? 'bypass' : reported
             this.modes.set(turnId, started)
             this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model, mode: started })
           }
@@ -487,7 +493,14 @@ ${ev.delta.text}` : ev.delta.text
   /** The user switched modes while a turn was running. */
   async setMode(turnId: string, mode: ChatMode) {
     const turn = this.running.get(turnId)
-    if (!turn) return // it finished meanwhile; the next message is sent with the new mode
+    if (!turn) {
+      // Still being set up: it must start in this mode, not the one it was sent with.
+      if (this.starting.has(turnId)) {
+        this.switched.set(turnId, mode)
+        this.emit({ type: 'modeChanged', turnId, mode })
+      }
+      return // otherwise it finished meanwhile; the next message is sent with the new mode
+    }
     try {
       await turn.setMode(mode)
       this.noteMode(turnId, mode)

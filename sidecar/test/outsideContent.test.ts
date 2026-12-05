@@ -1,6 +1,7 @@
 // What counts as a chat having read content from outside its project.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -224,4 +225,11 @@ describe('the other agents’ calls', () => {
     expect(grok('tinkr__memory_read', {})).toBe(false)
     expect(grok('tinkr__chats_read', {})).toBe(true)
   })
+})
+
+test('variables used as paths, clipboards and other fetchers count', () => {
+  const project = mkdtempSync(join(tmpdir(), 'tinkr-reach-'))
+  for (const command of ['cat $TMPDIR/x', 'cat $OLDPWD/x', 'cat $PWD/../other', 'cat $SOMEWHERE/x', 'wl-paste', 'xclip -o', 'pbpaste', 'dig example.com', 'pip3.12 install x'])
+    expect([command, commandReachesOut(command, project)]).toEqual([command, true])
+  for (const command of ['ls', 'echo $?', 'bun test']) expect([command, commandReachesOut(command, project)]).toEqual([command, false])
 })

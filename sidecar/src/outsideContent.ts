@@ -55,7 +55,7 @@ function ownNotes(path: string, base: string) {
 /** Programs that fetch from somewhere else whatever they're asked. */
 const FETCHES = new Set(
   ('curl wget iwr irm invoke-webrequest invoke-restmethod start-bitstransfer bitsadmin certutil gh glab ssh scp sftp rsync ftp telnet nc ncat netcat socat ' +
-    'aria2c http https aws gcloud az kubectl docker podman npx bunx pipx uvx apt apt-get dnf yum pacman yay paru zypper apk brew winget choco scoop gem composer nuget').split(' '),
+    'aria2c http https wl-paste xclip xsel pbpaste dig nslookup ping whois openssl psql mysql redis-cli mongosh lynx links w3m httpie xh aws gcloud az kubectl docker podman npx bunx pipx uvx apt apt-get dnf yum pacman yay paru zypper apk brew winget choco scoop gem composer nuget').split(' '),
 )
 /** Programs that do with these subcommands. */
 const FETCHING: Record<string, string> = {
@@ -85,10 +85,11 @@ export function commandReachesOut(command: string, project: string | null | unde
   if (/:\/\/|\bwww\./i.test(command)) return true
   // Quotes come off first, so `c"u"rl` and `bash -c "curl x"` are both read.
   const plain = command.replace(/["']/g, '')
-  if (/\$\{?HOME\b|\$\{?XDG_|\$env:|%[A-Za-z_][A-Za-z0-9_()]*%/i.test(plain)) return true
+  // A variable that is, or starts, a path could lead anywhere.
+  if (/\$\{?(?:HOME|OLDPWD|PWD|TMPDIR|TEMP|TMP)\b|\$\{?XDG_|\$\{?[A-Za-z_]\w*\}?[\\/]|\$env:|%[A-Za-z_][A-Za-z0-9_()]*%/i.test(plain)) return true
   for (const segment of plain.split(/[;|&\n(){}`]+/)) {
     const words = segment.split(/[\s<>=,]+/).filter(Boolean)
-    const names = words.map((w) => basename(w.replaceAll('\\', '/')).toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, ''))
+    const names = words.map((w) => basename(w.replaceAll('\\', '/')).toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '').replace(/^pip3?\.\d+$/, 'pip3'))
     if (names.some((name) => FETCHES.has(name))) return true
     for (const [i, name] of names.entries()) {
       if (!Object.hasOwn(FETCHING, name)) continue

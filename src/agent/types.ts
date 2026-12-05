@@ -2,7 +2,7 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type {
-  SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
+  SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
 } from '@shared/protocol'
@@ -13,7 +13,7 @@ export type { AgentId, AgentInfo }
 export type BackgroundRun = Omit<BackgroundRunRequest, 'type' | 'requestId'>
 export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'requestId'>
 
-export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage,
+export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch,
@@ -143,6 +143,8 @@ export interface AgentProvider {
   /** The same for another agent: who is signed in, its usage, and signing it out. */
   getAgentAccount(agent: AgentId): Promise<AgentAccount>
   getAgentUsage(agent: AgentId): Promise<AgentUsage>
+  /** Use a free limit reset. Only for a click the user confirmed. */
+  resetAgentLimits(agent: AgentId, key: string): Promise<ResetOutcome>
   logOutAgent(agent: AgentId): Promise<void>
   getAccount(): Promise<AccountDetails>
   /** The agent's own browser sign-in. `onUrl` gets the link in case no browser opened. */

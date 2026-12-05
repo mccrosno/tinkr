@@ -57,6 +57,9 @@ class FakeProvider implements AgentProvider {
   async getAgentUsage() {
     return { limits: [{ label: 'Week', used: 40, resetsAt: null }], notes: [] }
   }
+  async resetAgentLimits() {
+    return 'reset' as const
+  }
   async logOutAgent(agent: string) {
     this.loggedOut.push(agent)
   }

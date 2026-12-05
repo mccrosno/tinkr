@@ -146,6 +146,10 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         emit({ type: 'agentUsage', requestId: req.requestId, usage: await others.usage(otherAgent(req.agent)) })
       })
+    case 'agentReset':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentReset', requestId: req.requestId, outcome: await others.reset(otherAgent(req.agent), req.key) })
+      })
     case 'revokeGrant':
       return others.revokeGrant(req.sessionId, req.grantId)
     case 'agentLogout':

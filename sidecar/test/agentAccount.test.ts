@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { AGENT_COMMANDS } from '../../shared/agents'
-import { logOutAgent, readAgentAccount, readAgentUsage, type AccountDeps } from '../src/acp/account'
+import { logOutAgent, readAgentAccount, readAgentUsage, resetAgentLimits, type AccountDeps } from '../src/acp/account'
 import type { Env } from '../src/acp/agents'
 import type { Transport } from '../src/acp/connection'
 import { promptText, startAcpTurn } from '../src/acp/turn'
@@ -11,7 +11,7 @@ import { promptText, startAcpTurn } from '../src/acp/turn'
 const env: Env = { platform: 'win32', home: '/home', which: (c) => `/bin/${c}`, exists: () => true }
 
 /** A program that answers each request with `answers[method]`. */
-function server(answers: Record<string, unknown>, asked: string[]): Transport {
+function server(answers: Record<string, unknown>, asked: string[], sent: unknown[] = []): Transport {
   const out: string[] = []
   let wake = () => {}
   let done = false
@@ -19,6 +19,7 @@ function server(answers: Record<string, unknown>, asked: string[]): Transport {
     write(line) {
       const m = JSON.parse(line)
       asked.push(m.method)
+      sent.push(m.params)
       if (m.id !== undefined) out.push(JSON.stringify({ id: m.id, result: answers[m.method] ?? {} }) + '\n')
       wake()
     },
@@ -35,9 +36,10 @@ function server(answers: Record<string, unknown>, asked: string[]): Transport {
 function deps(answers: Record<string, unknown> = {}, printed = '', code = 0) {
   const asked: string[] = []
   const ran: string[][] = []
+  const sent: unknown[] = []
   const value: AccountDeps = {
     env,
-    connect: () => server(answers, asked),
+    connect: () => server(answers, asked, sent),
     run: (command) => {
       ran.push(command)
       return {
@@ -50,7 +52,7 @@ function deps(answers: Record<string, unknown> = {}, printed = '', code = 0) {
       }
     },
   }
-  return { value, asked, ran }
+  return { value, asked, ran, sent }
 }
 
 const grokSignedIn = { initialize: { authMethods: [{ id: 'cached_token' }] }, authenticate: { _meta: { subscription_tier: 'Free' } } }
@@ -91,6 +93,30 @@ describe('usage', () => {
     ])
   })
 
+  test('codex credits and free resets', async () => {
+    const credit = (status: string, expiresAt: number | null) => ({ id: 'c', resetType: 'codexRateLimits', status, grantedAt: 0, expiresAt, title: null, description: null })
+    const { value } = deps({
+      'account/rateLimits/read': {
+        rateLimits: { credits: { hasCredits: true, unlimited: false, balance: '12.50' } },
+        rateLimitResetCredits: { availableCount: 3, credits: [credit('available', 60), { ...credit('available', null), title: 'Gift' }, credit('redeemed', 60)] },
+      },
+    })
+    const usage = await readAgentUsage('codex', value)
+    expect(usage.credits).toEqual({ unlimited: false, balance: '12.50' })
+    expect(usage.resets).toEqual({ available: 3, items: [{ expiresAt: '1970-01-01T00:01:00.000Z' }, { title: 'Gift', expiresAt: null }] })
+  })
+
+  test('codex saying nothing about them shows nothing', async () => {
+    for (const answer of [{ rateLimits: {} }, { rateLimits: { credits: { hasCredits: false, unlimited: false, balance: null } }, rateLimitResetCredits: null }]) {
+      const usage = await readAgentUsage('codex', deps({ 'account/rateLimits/read': answer }).value)
+      expect('credits' in usage).toBe(false)
+      expect('resets' in usage).toBe(false)
+    }
+    // A count with no details.
+    const counted = deps({ 'account/rateLimits/read': { rateLimitResetCredits: { availableCount: '1', credits: null } } })
+    expect((await readAgentUsage('codex', counted.value)).resets).toEqual({ available: 1, items: [] })
+  })
+
   test('grok without a percentage says so', async () => {
     const { value } = deps({ ...grokSignedIn, '_x.ai/billing': { config: { currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', end: '2026-12-08' } } } })
     const usage = await readAgentUsage('grok', value)
@@ -101,6 +127,31 @@ describe('usage', () => {
   test('gemini turns what is left into what is used', async () => {
     const printed = JSON.stringify({ status: 'SUCCESS', command: { data: { groups: [{ name: 'Gemini Models', buckets: [{ window: 'weekly', remaining_fraction: 0.75, reset_time: 'x' }] }] } } })
     expect((await readAgentUsage('gemini', deps({}, printed).value)).limits).toEqual([{ label: 'Gemini Models, week', used: 25, resetsAt: 'x' }])
+  })
+})
+
+describe('using a free limit reset', () => {
+  const consume = 'account/rateLimitResetCredit/consume'
+
+  test('asks codex with the attempt\'s key, and passes on how it went', async () => {
+    for (const outcome of ['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'] as const) {
+      const { value, asked, sent } = deps({ [consume]: { outcome } })
+      expect(await resetAgentLimits('codex', 'key-1', value)).toBe(outcome)
+      expect(asked.filter((m) => m === consume)).toHaveLength(1)
+      expect(sent[asked.indexOf(consume)]).toEqual({ idempotencyKey: 'key-1' })
+    }
+  })
+
+  test('an answer it does not know is not a success', async () => {
+    await expect(resetAgentLimits('codex', 'k', deps({ [consume]: { outcome: 'maybe' } }).value)).rejects.toThrow("didn't say")
+  })
+
+  test('nothing is asked without a key, or of another agent', async () => {
+    const none = deps()
+    await expect(resetAgentLimits('codex', '', none.value)).rejects.toThrow('key')
+    for (const id of ['gemini', 'grok', 'opencode'] as const) await expect(resetAgentLimits(id, 'k', none.value)).rejects.toThrow('no limit reset')
+    expect(none.asked).toEqual([])
+    expect(none.ran).toEqual([])
   })
 })
 

@@ -12,7 +12,7 @@ import { OutsideFlag, messageReadsOutside } from '../outsideContent'
 import { Grants, grantableFolder } from '../grants'
 import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from '../pluginTools'
 import { AppRequests, gateTinkrTool } from '../tinkrGate'
-import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
+import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage, resetAgentLimits } from './account'
 import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
 import { ACP_AGENTS, installCommand, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom } from './chatStore'
@@ -106,6 +106,10 @@ export class AcpRunner {
 
   usage(id: AcpAgentId) {
     return readAgentUsage(id, this.accounts())
+  }
+
+  reset(id: AcpAgentId, key: string) {
+    return resetAgentLimits(id, key, this.accounts())
   }
 
   async logOut(id: AcpAgentId) {

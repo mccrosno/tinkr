@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // The Account page's cards for the agents besides Claude. Signing in is the agent's own
 // command, typed into a terminal for the user to run. Logging out is confirmed, since it
-// reaches every use of that agent on this computer.
+// reaches every use of that agent on this computer, and so is using a free limit reset,
+// which can't be undone.
 import { computed, onMounted, ref, watch } from 'vue'
 import { homeDir } from '@tauri-apps/api/path'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { AGENT_LABELS } from '@shared/agents'
 import type { AgentId, AgentInfo } from '../../agent/types'
 import { formatReset } from '../../chat/slashOutput'
+import { agentUsageAction, type UsageAction } from '../../chat/usageLinks'
 import { useAgentAccounts } from '../../stores/agentAccounts'
 import { useChat } from '../../stores/chat'
 import { useLayout } from '../../stores/layout'
@@ -51,6 +54,27 @@ const limitText = (used: number | null, resetsAt: string | null) => {
 
 const signedIn = (id: AgentId) => accounts.states[id]?.account?.loggedIn !== false
 
+const more = (a: AgentInfo) => agentUsageAction(a.id, accounts.states[a.id]?.account?.plan)
+const getMore = (action: UsageAction) => void ('url' in action ? openUrl(action.url) : toTerminal(action.command))
+
+/** The agent whose free reset is waiting for a yes. */
+const resetting = ref<AgentId | null>(null)
+
+const resets = (id: AgentId) => accounts.states[id]?.usage?.resets
+const resetsText = (id: AgentId) => {
+  const { available, items } = resets(id)!
+  const first = items.map((i) => i.expiresAt).filter((at) => at !== null).sort()[0]
+  const date = first ? `, ${available > 1 ? 'the first ' : ''}expires ${new Date(first).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : ''
+  return `Free limit resets: ${available}${date}`
+}
+const usedNow = (id: AgentId) =>
+  (accounts.states[id]?.usage?.limits ?? []).map((l) => `${l.label} ${l.used === null ? 'unknown' : `${Math.round(l.used)}% used`}`).join(', ')
+
+function useReset(id: AgentId) {
+  resetting.value = null
+  void accounts.useReset(id)
+}
+
 function logOut(a: AgentInfo) {
   confirming.value = null
   // OpenCode asks which provider, so only the user can answer it.
@@ -73,8 +97,30 @@ function logOut(a: AgentInfo) {
           <span>{{ l.label }}:</span> {{ limitText(l.used, l.resetsAt) }}
         </li>
         <li v-for="note in accounts.states[a.id]!.usage!.notes" :key="note" class="muted">{{ note }}</li>
+        <li v-if="accounts.states[a.id]!.usage!.credits">
+          <span>Credits:</span> {{ accounts.states[a.id]!.usage!.credits!.unlimited ? 'unlimited' : (accounts.states[a.id]!.usage!.credits!.balance ?? 'some') }}
+        </li>
+        <li v-if="resets(a.id)?.available">{{ resetsText(a.id) }}</li>
       </ul>
       <p v-else-if="accounts.states[a.id]?.usageError" class="muted">Couldn't read the usage: {{ accounts.states[a.id]!.usageError }}</p>
+      <p v-if="accounts.states[a.id]?.resetNote" role="status">{{ accounts.states[a.id]!.resetNote }}</p>
+      <div v-if="resetting === a.id && resets(a.id)?.available" class="actions" role="alert">
+        <span>Use a free limit reset? It can't be undone. Now: {{ usedNow(a.id) || 'usage unknown' }}.</span>
+        <button type="button" class="tk-button" data-testid="reset-confirm" :disabled="chat.anyRunning" @click="useReset(a.id)">Use one reset</button>
+        <button type="button" class="tk-button" @click="resetting = null">Keep it</button>
+      </div>
+      <div v-else-if="resets(a.id)?.available || more(a)" class="actions">
+        <button
+          v-if="resets(a.id)?.available"
+          type="button"
+          class="tk-button"
+          :disabled="chat.anyRunning || accounts.states[a.id]?.resetting"
+          @click="resetting = a.id"
+        >
+          {{ accounts.states[a.id]?.resetting ? 'Resetting…' : 'Use a free reset…' }}
+        </button>
+        <button v-if="more(a)" type="button" class="tk-button" :title="more(a)!.hint" @click="getMore(more(a)!)">{{ more(a)!.label }}</button>
+      </div>
     </template>
     <div v-if="confirming === a.id" class="actions">
       <span>This signs {{ AGENT_LABELS[a.id] }} out everywhere on this computer, not only in Tinkr.</span>
@@ -97,6 +143,7 @@ function logOut(a: AgentInfo) {
 .agent { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
 .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
 .status { min-width: 0; overflow-wrap: anywhere; color: var(--tk-text-muted); }
+p { margin: 0; }
 .usage { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .muted { margin: 0; color: var(--tk-text-muted); }

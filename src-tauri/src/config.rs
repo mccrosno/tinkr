@@ -135,6 +135,15 @@ pub fn allow_file(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| format!("couldn't allow access to {path}: {e}"))
 }
 
+/// JS: `invoke('folder_exists', { path })`. Is there a folder at `path`? Settings > Memory asks,
+/// to say when a project's memories belong to a folder that has moved. Only a yes or no: it
+/// grants no access to the folder. `path: String` is owned by the function (Tauri hands each
+/// command its own copy), and `Path::new` just borrows it as a path.
+#[tauri::command]
+pub fn folder_exists(path: String) -> bool {
+    Path::new(&path).is_dir()
+}
+
 /// JS: `invoke('close_project')`. Forgets the last project (it stays in the recent list).
 #[tauri::command]
 pub fn close_project(app: AppHandle) -> Result<(), String> {

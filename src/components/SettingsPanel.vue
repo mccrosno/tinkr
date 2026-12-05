@@ -24,6 +24,7 @@ import { useSettingsView, type SettingsPage } from '../stores/settingsView'
 import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
+import MemorySettings from './settings/MemorySettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
@@ -45,7 +46,7 @@ const PAGES: { value: SettingsPage; label: string }[] = [
   { value: 'plugins', label: 'Plugin settings' },
 ]
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Chat', 'Editor', 'Terminal', 'Browser', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Chat', 'Editor', 'Terminal', 'Browser', 'Sound', 'Appearance', 'Shortcuts', 'Files', 'About'] as const
 /** What the "Clear browsing data" button last did. */
 const cleared = ref('')
 async function clearBrowsingData() {
@@ -216,6 +217,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Agents">
         <h2>Agents</h2>
         <AgentSettings />
+
+        </section>
+
+        <section data-section="Memory">
+        <h2>Memory</h2>
+        <MemorySettings :shown="view.page === 'tinkr' && (currentSection === 'Memory' || !!query.trim())" />
 
         </section>
 

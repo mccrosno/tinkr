@@ -111,6 +111,7 @@ pub fn run() {
             config::open_project,
             config::close_project,
             config::allow_file,
+            config::folder_exists,
             config::capture_window,
             config::capture_frame,
             capture::capture_native,

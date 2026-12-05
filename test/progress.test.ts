@@ -17,6 +17,28 @@ describe('progress labels', () => {
   })
 })
 
+describe('shared memory and past chats', () => {
+  test('are labelled with or without the Claude Code prefix', () => {
+    expect(progressLabel('mcp__tinkr__memory_search', 'build steps')).toBe('Searching memory for build steps')
+    expect(progressLabel('memory_save', 'Release checklist')).toBe('Saving memory Release checklist')
+    expect(progressLabel('mcp__tinkr__memory_read', 'release')).toBe('Reading memory release')
+    expect(progressLabel('mcp__tinkr__memory_delete', 'release')).toBe('Deleting memory release')
+    expect(progressLabel('mcp__tinkr__chats_search', 'dock')).toBe('Searching past chats for dock')
+    expect(progressLabel('mcp__tinkr__chats_read', 'abc')).toBe('Reading past chat abc')
+  })
+
+  test('still say what they are doing with nothing to name', () => {
+    expect(progressLabel('mcp__tinkr__memory_search', '')).toBe('Searching memory')
+    expect(progressLabel('mcp__tinkr__chats_read', ' ')).toBe('Reading a past chat')
+  })
+
+  test('are counted in a run of tool calls', () => {
+    expect(summarizeTools(['mcp__tinkr__memory_search', 'mcp__tinkr__memory_read', 'mcp__tinkr__chats_search', 'Read'])).toBe(
+      'Read 1 file, used memory 2 times, looked through past chats 1 time',
+    )
+  })
+})
+
 describe('summarizing a run of tool calls', () => {
   test('counts by kind, in a fixed order', () => {
     expect(summarizeTools(['Bash', 'Read', 'Read', 'Read', 'Grep', 'Edit'])).toBe('Read 3 files, searched 1 time, edited 1 file, ran 1 command')

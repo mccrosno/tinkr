@@ -738,6 +738,14 @@ describe('attachments', () => {
     chat.removeAttachment(chat.draftAttachments[0].id)
     expect(chat.draftAttachments.map((a) => a.name)).toEqual(['b.txt'])
   })
+
+  test('a message takes only as many pictures and PDFs as Claude Code passes on; text is apart', async () => {
+    const MB = 1024 * 1024
+    // 10 MB of PDF is 13.3 MB of base64: one fits in Claude Code's 24 MB, two don't.
+    await chat.addAttachments([file('a.pdf', 'application/pdf', new Uint8Array(10 * MB)), file('b.pdf', 'application/pdf', new Uint8Array(10 * MB)), file('notes.txt', '', 'x'.repeat(3 * MB))])
+    expect(chat.draftAttachments.map((a) => a.name)).toEqual(['a.pdf', 'notes.txt'])
+    expect(chat.attachError).toBe("b.pdf doesn't fit: Claude Code sends at most 18.0 MB of pictures and PDFs with a message.")
+  })
 })
 
 describe('history', () => {

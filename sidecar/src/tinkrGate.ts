@@ -6,6 +6,9 @@
 import { randomUUID } from 'node:crypto'
 import { GUARDED_SETTINGS, type AppChange, type PermissionDecision, type PluginAsk, type PluginToolCheck, type SidecarEvent } from '../../shared/protocol'
 import { browserToolName, gateBrowser, type BrowserAsk, type BrowserToolName } from './browserTools'
+import { gateDataTool, type DataAccess } from './dataGate'
+import { DATA_TOOLS } from './dataNames'
+import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
 import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, SCREENSHOT_TOOL, type PluginReport } from './pluginTools'
 import { CHANGE_TOOLS } from './pluginTools'
@@ -18,6 +21,7 @@ const CHECK_TIMEOUT_MS = 30_000
 export class ToolApprovals {
   private pages = new Map<string, { turnId: string; tool: BrowserToolName; ask: BrowserAsk }>()
   private calls = new Map<string, { turnId: string; check: PluginToolCheck }>()
+  private asks = new Map<string, { turnId: string; ask: DataAsk }>()
   /** Calls to plugin tools running now, to cancel when their turn is stopped. */
   private running = new Map<string, string>()
 
@@ -31,6 +35,21 @@ export class ToolApprovals {
     const approval = randomUUID()
     this.calls.set(approval, { turnId, check })
     return approval
+  }
+
+  /** A shared-memory or past-chat call as the data gate checked it. */
+  data(turnId: string, ask: DataAsk) {
+    const approval = randomUUID()
+    this.asks.set(approval, { turnId, ask })
+    return approval
+  }
+
+  /** Use up the approval of a data call, for the turn and tool it was given for. */
+  takeData(turnId: string, approval: string, tool: DataToolName) {
+    const held = this.asks.get(approval)
+    if (!held || held.turnId !== turnId || held.ask.tool !== tool) return undefined
+    this.asks.delete(approval)
+    return held.ask
   }
 
   /** Use up the approval of a browser call, for the tool it was given for. */
@@ -54,6 +73,7 @@ export class ToolApprovals {
   forget(turnId: string): string[] {
     for (const [approval, call] of this.calls) if (call.turnId === turnId) this.calls.delete(approval)
     for (const [approval, page] of this.pages) if (page.turnId === turnId) this.pages.delete(approval)
+    for (const [approval, held] of this.asks) if (held.turnId === turnId) this.asks.delete(approval)
     const running = [...this.running].filter(([, turn]) => turn === turnId).map(([callId]) => callId)
     for (const callId of running) this.running.delete(callId)
     return running
@@ -122,6 +142,8 @@ export interface ToolGate {
   bypass?: boolean
   /** The chat is in Auto: ordinary changes aren't asked about, as for Claude. */
   auto?: boolean
+  /** The shared-memory and past-chat tools: the user's switches and what they're judged by. */
+  data?: DataAccess
 }
 
 /**
@@ -186,6 +208,8 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
 
 /** `toolName` is the full name, "mcp__tinkr__<tool>". */
 export async function gateTinkrTool(toolName: string, input: Record<string, unknown>, asked: ToolGate): Promise<Gated> {
+  // Judged by their own table, which knows about bypass: some are asked about even then.
+  if (DATA_TOOLS.has(toolName)) return gateDataTool(toolName, input, asked)
   // "Allow once", so nothing is remembered from an answer the user didn't give.
   const gate: ToolGate = asked.bypass && !keepsAsking(toolName, input) ? { ...asked, askUser: async () => 'allow' } : asked
   const policy = decide(toolName, input, gate.project, gate.pluginsDir, gate.planning)

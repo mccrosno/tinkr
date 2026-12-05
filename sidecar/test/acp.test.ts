@@ -360,7 +360,8 @@ describe('modes and installation', () => {
     expect(windows).toContain('irm https://x.ai/cli/install.ps1 | iex')
   })
 
-  test("an npm package installed outside npm's own lib folder is found through its link", () => {
+  // Its made-up Linux paths don't survive Windows' own way of joining them.
+  test.skipIf(process.platform === 'win32')("an npm package installed outside npm's own lib folder is found through its link", () => {
     // bun puts the command in ~/.bun/bin, linked into its own global node_modules.
     const pkg = '/home/me/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe'
     const env: Env = {

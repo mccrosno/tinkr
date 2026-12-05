@@ -26,6 +26,7 @@ import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import CopyButton from './CopyButton.vue'
 import FileMenu from './FileMenu.vue'
+import MemoryLine from './MemoryLine.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import GrantsMenu from './GrantsMenu.vue'
@@ -441,7 +442,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
-          <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact" :artifact="m.artifact" />
+          <MemoryLine v-else-if="m.role === 'artifact' && m.artifact?.kind === 'memory'" :artifact="m.artifact" />
+          <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact && m.artifact.kind !== 'memory'" :artifact="m.artifact" />
           <div v-else-if="m.role === 'local'" class="local" data-tk-part="chat.local">
             <div v-if="m.command" class="command">{{ m.command }}</div>
             <MessageBody v-if="m.text" :text="m.text" :streaming="false" />

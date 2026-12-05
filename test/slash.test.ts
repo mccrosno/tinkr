@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { matchCommands, parseSlash, typedName, type SlashEntry } from '../src/chat/slash'
-import { formatHelp, formatModels, formatReset, formatUsage } from '../src/chat/slashOutput'
+import { formatAgentUsage, formatHelp, formatModels, formatReset, formatUsage } from '../src/chat/slashOutput'
 
 const entry = (name: string, description = '', over: Partial<SlashEntry> = {}): SlashEntry => ({ name, description, argumentHint: '', aliases: [], source: 'tinkr', ...over })
 
@@ -69,6 +69,14 @@ describe('command output', () => {
 
   test('usage says when there are no plan limits', () => {
     expect(formatUsage({ plan: null, limitsAvailable: false, windows: [] }, null)).toContain("aren't available")
+  })
+
+  test('usage says where to get more, and counts free resets', () => {
+    expect(formatUsage({ plan: 'max', limitsAvailable: true, windows: [] }, null)).toContain('Settings, Account')
+    expect(formatAgentUsage('Grok', { limits: [], notes: [] })).toContain('To add usage credits')
+    const codex = formatAgentUsage('Codex', { limits: [], notes: [], credits: { unlimited: false, balance: '5' }, resets: { available: 2, items: [] } })
+    expect(codex).toContain('- **Credits:** 5')
+    expect(codex).toContain('**2 free limit resets** waiting')
   })
 
   test('the model list marks the current one', () => {

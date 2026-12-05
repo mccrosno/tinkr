@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { ChatGrant, SidecarEvent } from '../../shared/protocol'
 import type { Transport } from '../src/acp/connection'
 import { candidateFor, claudeCandidate, Grants, grantableFolder, hookCandidate, type PathEnv, editedFiles, openCodeTarget } from '../src/grants'
@@ -235,4 +238,49 @@ describe('paths as OpenCode writes them', () => {
     expect(openCodeTarget({ ...request('C:/else/a.txt'), name: 'shell' })).toBeNull()
     expect(openCodeTarget({ ...request('C:/else/a.txt'), locations: [{ path: 'C:/else/b.txt' }] })).toBeNull()
   })
+})
+
+test("Auto doesn't let an agent edit a file in the home folder written as ~/ without asking", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'tinkr-auto-'))
+  const asked: string[] = []
+  const run = async (path: string) => {
+    const queue: string[] = []
+    let wake = () => {}
+    let dead = false
+    let prompt = 0
+    const send = (message: object) => (queue.push(JSON.stringify(message) + '\n'), wake())
+    const transport: Transport = {
+      write(line) {
+        const m = JSON.parse(line)
+        queueMicrotask(() => {
+          if (m.method === 'initialize') send({ id: m.id, result: {} })
+          else if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+          else if (m.method === 'session/prompt') {
+            prompt = m.id
+            send({ id: 100, method: 'session/request_permission', params: { sessionId: 's1', toolCall: edit([path])[1], options: editOptions } })
+          } else if (m.id === 100) send({ id: prompt, result: { stopReason: 'end_turn' } })
+        })
+      },
+      output: (async function* () {
+        while (!dead) {
+          if (queue.length) yield queue.shift()!
+          else await new Promise<void>((resolve) => (wake = resolve))
+        }
+      })(),
+      kill: () => ((dead = true), wake()),
+    }
+    const turn = startAcpTurn({ turnId: 't', sessionId: null, text: 'go', cwd, folder: cwd, agent: 'codex', auto: () => true }, transport, (e) => {
+      if (e.type !== 'permissionRequest') return
+      asked.push(path)
+      turn.respond(e.requestId, 'deny')
+    })
+    await turn.done
+  }
+  try {
+    await run(join(cwd, 'a.txt'))
+    await run('~/.bashrc')
+    expect(asked).toEqual(['~/.bashrc'])
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
 })

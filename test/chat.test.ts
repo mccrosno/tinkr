@@ -57,6 +57,9 @@ class FakeProvider implements AgentProvider {
   async getAgentUsage() {
     return { limits: [{ label: 'Week', used: 40, resetsAt: null }], notes: [] }
   }
+  async resetAgentLimits() {
+    return 'reset' as const
+  }
   async logOutAgent(agent: string) {
     this.loggedOut.push(agent)
   }
@@ -1514,7 +1517,7 @@ describe('choosing an agent', () => {
     await chat.setMode('plan') // only Claude's chats have it
     expect(chat.mode).toBe('default')
     await chat.send('go')
-    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined, blocks: [], pluginsDir: undefined, mode: 'default' })
+    expect(fake.sent[0]).toEqual({ sessionId: null, text: 'go', turnId: 'turn1', agent: 'codex', cwd: undefined, model: undefined, effort: undefined, localServer: undefined, blocks: [], pluginsDir: undefined, mode: 'default', shared: { memory: true, chatSearch: true } })
     finish('turn1', 'x1')
     chat.setAgent('claude') // too late
     chat.setDefaultAgent('grok')

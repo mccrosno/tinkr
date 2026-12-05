@@ -3,12 +3,16 @@
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { AGENT_COMMANDS, AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
-import type { BlockNote, ChatMode, HistoryItem, ModelOption, PermissionDecision, SidecarEvent } from '../../../shared/protocol'
+import type { Artifact, BlockNote, ChatMode, HistoryItem, ModelOption, PermissionDecision, SharedAccess, SidecarEvent } from '../../../shared/protocol'
 import { BROWSER_TOOL_NAMES } from '../browserTools'
+import { configDir } from '../configDir'
+import { dataPrompt, dataTools, sharedAccess } from '../dataTools'
+import { memoryIndex } from '../memory/store'
+import { OutsideFlag, messageReadsOutside } from '../outsideContent'
 import { Grants, grantableFolder } from '../grants'
 import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from '../pluginTools'
 import { AppRequests, gateTinkrTool } from '../tinkrGate'
-import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage } from './account'
+import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage, resetAgentLimits } from './account'
 import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
 import { ACP_AGENTS, installCommand, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom } from './chatStore'
@@ -24,8 +28,8 @@ The user is asked before you change a file or run a command. If they say no, don
 /** The tools offered when there's no plugins folder: help, showing things and the browser. */
 const BASIC_TOOLS = new Set<string>(['tinkr_help', 'show', ...BROWSER_TOOL_NAMES])
 
-export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined) {
-  return [INSTRUCTIONS, pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT, AGENT_BLOCKS_PROMPT, pluginBlocksPrompt(blocks)].filter(Boolean).join('\n')
+export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess) {
+  return [INSTRUCTIONS, pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT, dataPrompt(sharedAccess(shared)), AGENT_BLOCKS_PROMPT, pluginBlocksPrompt(blocks)].filter(Boolean).join('\n')
 }
 
 export const listAgents = (env: Env = realEnv()): AgentInfo[] =>
@@ -47,6 +51,8 @@ export interface SendToAgent {
   pluginsDir?: string
   /** "bypass" = ask about nothing; otherwise the agent's manual mode. */
   mode?: ChatMode
+  /** Which of Tinkr's shared data the agent may use; omitted = neither. */
+  shared?: SharedAccess
 }
 
 export class AcpRunner {
@@ -102,13 +108,19 @@ export class AcpRunner {
     return readAgentUsage(id, this.accounts())
   }
 
+  reset(id: AcpAgentId, key: string) {
+    return resetAgentLimits(id, key, this.accounts())
+  }
+
   async logOut(id: AcpAgentId) {
     await logOutAgent(id, this.accounts())
     this.models.clear() // the next account may be offered others
   }
 
-  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode }: SendToAgent) {
+  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches }: SendToAgent) {
     const cwd = folder ?? homedir()
+    const shared = sharedAccess(switches)
+    const config = configDir(pluginsDir)
     const agent = ACP_AGENTS[id]
     const fail = (message: string) => this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'error', durationMs: 0, message })
     const label = AGENT_LABELS[id]
@@ -131,12 +143,26 @@ export class AcpRunner {
       /** Set once the turn has started; Tinkr's tools show their cards through it. */
       let turn: ReturnType<typeof startAcpTurn> | undefined
       let shows = 0
-      const tools = pluginTools(
-        (ask, timeoutMs) => this.app.ask(turnId, ask, timeoutMs),
-        { roots: { project: folder, pluginsDir }, show: (artifact) => turn?.show({ ...artifact, id: `${turnId}-s${++shows}` }) },
-        { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
-        { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
-      ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name))
+      const show = (artifact: Artifact) => turn?.show({ ...artifact, id: `${turnId}-s${++shows}` })
+      const stored = sessionId ? await this.chats.read(sessionId) : null
+      // A new chat has read nothing yet; a resumed one needs a clear "false" on record.
+      const flag = new OutsideFlag(!!sessionId && stored?.outside !== false)
+      if (messageReadsOutside(text, 0, folder)) flag.mark()
+      /** True whenever Tinkr can't see everything this agent reads. */
+      const outside = () => !agent.reportsAllTools || (turn ? turn.outsideNow() : flag.value)
+      const tools = [
+        ...pluginTools(
+          (ask, timeoutMs) => this.app.ask(turnId, ask, timeoutMs),
+          { roots: { project: folder, pluginsDir }, show },
+          { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
+          { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
+        ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
+        // Not held to the basic set: they don't need a plugins folder.
+        ...dataTools(
+          { agent: id, ...(folder ? { project: folder } : {}), configDir: config, session: () => session, outside, show, approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) } },
+          shared,
+        ),
+      ]
       server = startTinkrServer(tools, async (name, toolInput, gaveUp) => {
         const running = this.turns.get(turnId)
         if (!running) return { refused: 'Not run: the turn is over.' }
@@ -152,21 +178,32 @@ export class AcpRunner {
           planning: false,
           bypass: this.bypassing.has(turnId),
           auto: this.autos.has(turnId),
+          data: { shared, configDir: config, outside, seesAll: agent.reportsAllTools },
         })
         // Stopped while the user was deciding: nothing runs.
         return this.turns.get(turnId) === running ? gated : { stopped: true as const }
       })
       // Instructions go with a new chat's first message, and again with the next one when
       // they've changed (a plugin added a reply block, say). Not ahead of a command.
-      const instructions = instructionsFor(pluginsDir, blocks)
+      const instructions = instructionsFor(pluginsDir, blocks, shared)
       const told = createHash('sha1').update(instructions).digest('hex')
-      const known = sessionId ? (await this.chats.read(sessionId))?.told : undefined
-      const telling = known === told || /^\s*\//.test(text) ? undefined : instructions
-      const record = this.recorder(id, folder ?? null, text, telling ? told : undefined)
+      const isCommand = /^\s*\//.test(text)
+      const telling = stored?.told === told || isCommand ? undefined : instructions
+      // The memory index goes once per chat, and isn't part of what's compared: saving a
+      // memory mustn't send everything again.
+      const indexing = shared.memory && !stored?.memoryTold && !isCommand
+      const index = indexing ? await memoryIndex(config, folder).catch(() => '') : ''
+      // What the chat is marked as when saved: as read, or, unseen, as outside.
+      const record = this.recorder(id, folder ?? null, text, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools)
+      // Stopped while the chat and its memories were being read: don't start the agent.
+      if (this.starting.get(turnId)) {
+        server.stop()
+        return this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'aborted', durationMs: 0 })
+      }
       turn = startAcpTurn(
         // Never a mode of the agent's but manual, or its own auto (`nativeAuto`). Bypass,
         // and Auto for the others, are Tinkr answering.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), instructions: telling, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), outside: flag, instructions: [telling, index].filter(Boolean).join('\n\n') || undefined, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
           prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
@@ -205,18 +242,30 @@ export class AcpRunner {
   }
 
   /** Keep a turn in the chat's saved copy: on its start (so it's listed) and its end. */
-  private recorder(agent: AcpAgentId, folder: string | null, prompt: string, told?: string) {
+  private recorder(agent: AcpAgentId, folder: string | null, prompt: string, told: string | undefined, memoryTold: boolean, outside: () => boolean) {
     const items: HistoryItem[] = [{ kind: 'user', text: prompt, attachments: [] }]
     let sessionId: string | null = null
     let before: HistoryItem[] | null = null
-    const save = () => {
+    /** Until the turn has ended the chat is saved as outside, in case it never does. */
+    const save = (ended = false) => {
       const id = sessionId
       if (!id) return // it never got a session, so there is nothing to continue
       return this.chats
         .update(id, (c) => {
           before ??= c?.items ?? []
           const instructed = told ?? c?.told
-          return { sessionId: id, agent, folder: c ? c.folder : folder, title: c?.title ?? titleFrom(prompt), lastModified: Date.now(), items: [...before, ...items], ...(instructed ? { told: instructed } : {}) }
+          return {
+            sessionId: id,
+            agent,
+            folder: c ? c.folder : folder,
+            title: c?.title ?? titleFrom(prompt),
+            lastModified: Date.now(),
+            items: [...before, ...items],
+            ...(instructed ? { told: instructed } : {}),
+            ...(memoryTold || c?.memoryTold ? { memoryTold: true } : {}),
+            // It started from what was stored, and only goes from false to true.
+            outside: ended ? outside() : true,
+          }
         })
         .catch((e) => this.emit({ type: 'error', message: `couldn't save the chat: ${e instanceof Error ? e.message : String(e)}` }))
     }
@@ -233,7 +282,7 @@ export class AcpRunner {
       else if (e.type === 'toolResult') {
         const tool = items.find((i) => i.kind === 'tool' && i.toolUseId === e.toolUseId)
         if (tool?.kind === 'tool') tool.isError = e.isError
-      } else if (e.type === 'turnFinished') return save()
+      } else if (e.type === 'turnFinished') return save(true)
       return undefined
     }
   }

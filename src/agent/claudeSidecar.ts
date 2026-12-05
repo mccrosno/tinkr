@@ -7,8 +7,8 @@ import { parseLine, type Attachment, type BranchKind, type ChatBranch, type Chat
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -61,6 +61,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'agentModels':
     case 'agentAccount':
     case 'agentUsage':
+    case 'agentReset':
     case 'loginUrl': // handled by `signIn`
       return null // answers to requests; the provider resolves them (see `ask`)
   }
@@ -266,6 +267,12 @@ export class ClaudeSidecarProvider implements AgentProvider {
     const r = await this.ask({ type: 'agentUsage', agent })
     if (r.type !== 'agentUsage') throw new Error('the agent sent no usage')
     return r.usage
+  }
+
+  async resetAgentLimits(agent: AgentId, key: string) {
+    const r = await this.ask({ type: 'agentReset', agent, key })
+    if (r.type !== 'agentReset') throw new Error('the agent sent no answer')
+    return r.outcome
   }
 
   async logOutAgent(agent: AgentId) {

@@ -60,7 +60,7 @@ async function handle(line: string) {
       })
     case 'send':
       if (req.agent && req.agent !== 'claude')
-        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks, pluginsDir: req.pluginsDir, mode: req.mode })
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks, pluginsDir: req.pluginsDir, mode: req.mode, shared: req.shared })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -74,6 +74,7 @@ async function handle(line: string) {
         autoPluginEdits: req.autoPluginEdits,
         messageId: req.messageId,
         resumeAt: req.resumeAt,
+        shared: req.shared,
       })
     case 'steer':
       return agent.steer(req.turnId, req.messageId, req.text, req.attachments)
@@ -144,6 +145,10 @@ async function handle(line: string) {
     case 'agentUsage':
       return answer(req.requestId, async () => {
         emit({ type: 'agentUsage', requestId: req.requestId, usage: await others.usage(otherAgent(req.agent)) })
+      })
+    case 'agentReset':
+      return answer(req.requestId, async () => {
+        emit({ type: 'agentReset', requestId: req.requestId, outcome: await others.reset(otherAgent(req.agent), req.key) })
       })
     case 'revokeGrant':
       return others.revokeGrant(req.sessionId, req.grantId)

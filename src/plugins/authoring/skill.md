@@ -63,7 +63,7 @@ shows it to the user and you; `save_to: "docs/x.png"` also saves it in the proje
 README. The user is asked each time. `show` puts a project picture or a small HTML page in the
 chat for the user (no asking).
 
-`api.ui.showViewer({ title, size?, mount(el, viewer) })` (permission "ui") opens a floating viewer over the panels that the plugin draws into, like a panel that floats (a small graph opened large); it returns `{ close, onDidClose }`, and `mount` may return a cleanup. `api.ui.showImage({ src, title? })` is the same for one picture (`src` is a `data:image/...;base64,` or `blob:` URL).
+`api.ui.showViewer({ title, size?, mount(el, viewer) })` (permission "ui") opens a floating viewer over the panels that the plugin draws into, like a panel that floats (a small graph opened large); it returns `{ close, onDidClose }`, and `mount` may return a cleanup. `api.ui.showImage({ src, title? })` is the same for one picture (`src` is a `data:image/...;base64,` or `blob:` URL); since 1.4.0 the user can also mark it up there.
 
 ## Slash commands
 
@@ -331,7 +331,7 @@ other options. It rejects if the program isn't installed or takes too long.
 const root = api.workspace.root() // the open folder, or null
 const text = await api.workspace.readText('README.md') // "fs"; only inside the open folder
 api.workspace.onDidChangeFiles((paths) => {})
-await api.editor.open('src/main.ts')
+await api.editor.open('src/main.ts') // since 1.4.0 a picture file opens in the floating viewer, not a tab
 await api.agent.send('Run the tests') // "agent"; false if Claude is busy
 api.agent.onDidReceive((e) => {}) // { type: 'text', text } or { type: 'done', outcome }
 api.plugins.list() // [{ name, displayName, state, ... }], read only

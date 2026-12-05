@@ -7,10 +7,16 @@
 import type { AgentId, AgentInfo } from './agents'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 26
+export const PROTOCOL_VERSION = 27
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
+
+/** Tinkr's own data that every agent can be given: shared memory, and past chats to search. */
+export interface SharedAccess {
+  memory: boolean
+  chatSearch: boolean
+}
 
 /** A reply block a plugin added: its fence name and what the plugin says it's for. */
 export interface BlockNote {
@@ -62,6 +68,8 @@ export type SidecarRequest =
       blocks?: BlockNote[]
       mode?: ChatMode
       autoPluginEdits?: boolean
+      /** Which of Tinkr's shared data this agent may use, from the user's switches. Omitted = neither. */
+      shared?: SharedAccess
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
       messageId?: string
       /** With `resumeSessionId`: continue from this entry (see `chatBranch`), dropping what came after. */
@@ -141,6 +149,12 @@ export type SidecarRequest =
   | { type: 'agentAccount'; requestId: string; agent: AgentId }
   /** Its plan limits or recorded usage. Answered with `agentUsage`. */
   | { type: 'agentUsage'; requestId: string; agent: AgentId }
+  /**
+   * Use one of the account's free limit resets, which can't be undone: only ever sent for a
+   * click the user confirmed. `key` names this attempt, so asking again with it can't use a
+   * second one. Answered with `agentReset`.
+   */
+  | { type: 'agentReset'; requestId: string; agent: AgentId; key: string }
   /** Take back what was allowed for a chat: one grant, or all of them without `grantId`. */
   | { type: 'revokeGrant'; sessionId: string; grantId?: string }
   /** Sign it out. Answered with `requestDone`. */
@@ -277,6 +291,8 @@ export type Artifact =
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'video'; title: string; mediaType: string; data: string; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
+  /** A line saying an agent changed shared memory (`title` is the memory's). */
+  | { id: string; kind: 'memory'; title: string; action: 'saved' | 'updated' | 'deleted'; memoryId: string; scope: 'global' | 'project' }
 
 export type BranchKind = 'fork' | 'rewind'
 
@@ -345,7 +361,18 @@ export interface AgentUsage {
   /** `used` is a percentage; `resetsAt` an ISO time. */
   limits: { label: string; used: number | null; resetsAt: string | null; windowMinutes?: number }[]
   notes: string[]
+  /** Bought usage credits, if the agent says (Codex). `balance` is its own text. */
+  credits?: { unlimited: boolean; balance: string | null }
+  /**
+   * Free limit resets waiting to be used (Codex). `items` may list fewer than `available`;
+   * `expiresAt` is an ISO time, null for one that doesn't expire.
+   */
+  resets?: { available: number; items: { title?: string; expiresAt: string | null }[] }
 }
+
+/** How using a free limit reset went, in the agent's own terms. */
+export const RESET_OUTCOMES = ['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'] as const
+export type ResetOutcome = (typeof RESET_OUTCOMES)[number]
 
 /** Something the user allowed for the rest of a chat, as listed for revoking. */
 export interface ChatGrant {
@@ -489,7 +516,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent']
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'chatSearch.offFor']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const
@@ -671,6 +698,7 @@ export type SidecarEvent =
   | { type: 'account'; requestId: string; details: AccountDetails }
   | { type: 'agentAccount'; requestId: string; account: AgentAccount }
   | { type: 'agentUsage'; requestId: string; usage: AgentUsage }
+  | { type: 'agentReset'; requestId: string; outcome: ResetOutcome }
   /** Where to sign in, if no browser opened. Not the end of the `login`. */
   | { type: 'loginUrl'; requestId: string; url: string }
   /** A history request finished; `error` is set if it failed. */

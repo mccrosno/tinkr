@@ -186,6 +186,12 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__list_plugins: 'Looking at the plugins',
   mcp__tinkr__list_settings: 'Looking at the settings',
   mcp__tinkr__tinkr_help: 'Looking up Tinkr help',
+  mcp__tinkr__memory_search: 'Searching memory',
+  mcp__tinkr__memory_read: 'Reading a memory',
+  mcp__tinkr__memory_save: 'Saving a memory',
+  mcp__tinkr__memory_delete: 'Deleting a memory',
+  mcp__tinkr__chats_search: 'Searching past chats',
+  mcp__tinkr__chats_read: 'Reading a past chat',
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',
@@ -1021,6 +1027,9 @@ export const useChat = defineStore('chat', () => {
 
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
 
+  /** What of Tinkr's shared data `agent` gets, as Settings has it. */
+  const sharedAccess = (agent: AgentId) => ({ memory: !prefs.memoryOffFor.get().includes(agent), chatSearch: !prefs.chatSearchOffFor.get().includes(agent) })
+
   /** Show a message of the user's in its chat. */
   function showSent(conv: Conversation, { text, refs, files }: QueuedMessage, messageId?: string) {
     push(conv, {
@@ -1061,6 +1070,7 @@ export const useChat = defineStore('chat', () => {
         blocks: blockNotes(),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
+        shared: sharedAccess(id),
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1070,6 +1080,7 @@ export const useChat = defineStore('chat', () => {
         blocks: blockNotes(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
+        shared: sharedAccess(id),
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
       })
@@ -1327,6 +1338,9 @@ export const useChat = defineStore('chat', () => {
     return asked.usage
   }
 
+  /** After a limit reset, what was read before is wrong. */
+  const forgetAgentUsage = (id: AgentId) => void agentLimits.delete(id)
+
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
@@ -1385,6 +1399,29 @@ export const useChat = defineStore('chat', () => {
     }
     attachError.value = problems.join(' ')
     focusRequests.value++
+  }
+
+  /**
+   * Put a made picture (a marked-up one) in the composer, in the place of attachment `replace`
+   * if that is still there. Returns what was added, or null after saying why it couldn't be.
+   */
+  async function putAttachment(file: Blob & { name?: string }, replace?: number): Promise<DraftAttachment | null> {
+    try {
+      const a = await readAttachment(file)
+      const others = draftAttachments.value.filter((d) => d.id !== replace)
+      if (isMedia(a) && mediaBase64([...others, a]) > LIMITS.media) {
+        throw new Error(`${a.name} doesn't fit: Claude Code sends at most ${formatSize((LIMITS.media / 4) * 3)} of pictures and PDFs with a message.`)
+      }
+      const at = draftAttachments.value.findIndex((d) => d.id === replace)
+      if (at < 0) draftAttachments.value.push(a)
+      else draftAttachments.value.splice(at, 1, a)
+      attachError.value = ''
+      focusRequests.value++
+      return a
+    } catch (e) {
+      attachError.value = errorText(e)
+      return null
+    }
   }
 
   function removeAttachment(id: number) {
@@ -1601,7 +1638,7 @@ export const useChat = defineStore('chat', () => {
 
   return {
     agentProvider, anyRunning,
-    grants, revokeGrant, currentChat, turnChat, agentUsage,
+    grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
@@ -1609,7 +1646,7 @@ export const useChat = defineStore('chat', () => {
     blocker, busy, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
-    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
+    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
     branching, branchAt, agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // A file attached to a message: a thumbnail for images, otherwise a chip with the name.
-// In the composer it also has a remove button; once sent, a thumbnail opens large when clicked.
+// A thumbnail opens large when clicked, where it can be marked up. In the composer it also
+// has a remove button, and a marked-up copy can take the attachment's place.
 import { computed } from 'vue'
 import type { AttachmentPreview } from '../agent/types'
 import { formatSize, imageUrl, isImage } from '../chat/attachments'
 import { imageItem, useViewer } from '../stores/viewer'
 
-const props = defineProps<{ file: AttachmentPreview & { size?: number; note?: string }; removable?: boolean }>()
+const props = defineProps<{ file: AttachmentPreview & { id?: number; size?: number; note?: string }; removable?: boolean }>()
 defineEmits<{ remove: [] }>()
 
 const src = computed(() => (isImage(props.file.mediaType) ? imageUrl(props.file) : ''))
@@ -15,14 +16,14 @@ const title = computed(() => [props.file.name, props.file.size !== undefined ? f
 
 /** Show the picture large, over the panels, as Claude's picture cards do (see ViewerOverlay.vue). */
 function enlarge() {
-  useViewer().open(imageItem({ src: src.value, title: props.file.name }, 'tinkr'))
+  const replace = props.removable ? props.file.id : undefined
+  useViewer().open(imageItem({ src: src.value, title: props.file.name }, 'tinkr', { replace }))
 }
 </script>
 
 <template>
   <span class="attachment" :class="{ image: !!src }" :title="title" data-testid="attachment">
-    <img v-if="src && removable" :src="src" :alt="file.name" />
-    <button v-else-if="src" type="button" class="picture" :aria-label="`View ${file.name} larger`" @click="enlarge">
+    <button v-if="src" type="button" class="picture" :aria-label="`View ${file.name} larger`" @click="enlarge">
       <img :src="src" :alt="file.name" />
     </button>
     <template v-else>

@@ -3,8 +3,8 @@
 import { type UUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SidecarEvent, TurnOutcome } from '../../shared/protocol'
+import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SharedAccess, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { InputStream } from './inputStream'
 import { Steering } from './steering'
@@ -16,11 +16,16 @@ import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginToolServer, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
 import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant } from './grants'
 import { AppRequests, gateTinkrTool } from './tinkrGate'
+import { configDir } from './configDir'
+import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
+import type { DataContext } from './dataTypes'
+import { memoryIndex } from './memory/store'
+import { OutsideFlag, chatReadOutside, messageReadsOutside, toolReadsOutside } from './outsideContent'
 
 export type Emit = (event: SidecarEvent) => void
 
@@ -118,6 +123,16 @@ interface RunningTurn {
   setMode: (mode: ChatMode) => Promise<void>
   stopTask: (taskId: string) => Promise<void>
   steering: Steering
+  /** Another message is going to Claude: it may bring in outside content. */
+  note: (text: string, attachments: number) => void
+}
+
+/** What a turn's shared-memory and past-chat tools work with. Without it, there are none. */
+export interface TurnData {
+  shared: SharedAccess
+  /** The memory index as it was when the chat started. */
+  index: string
+  outside: OutsideFlag
 }
 
 /** What a turn is sent with, besides its text. */
@@ -139,6 +154,8 @@ export interface TurnInput {
   messageId?: string
   /** Resume the chat from this entry, dropping what came after (a rewind). */
   resumeAt?: string
+  /** Which of Tinkr's shared data Claude may use; omitted = neither. */
+  shared?: SharedAccess
 }
 
 /** The user's reply to a permission request. 'cancelled' = there won't be one. */
@@ -172,6 +189,13 @@ export class Agent {
   /** The permission mode each turn is in now. */
   private modes = new Map<string, ChatMode>()
 
+  /** The memory index each chat was started with, so its instructions don't change under it. */
+  private indexes = new Map<string, string>()
+  /** Turns being set up, which an abort must still reach: whether one came. */
+  private starting = new Map<string, boolean>()
+  /** A mode picked while a turn was being set up, to start it in. */
+  private switched = new Map<string, ChatMode>()
+
   /** The tool calls that show something and haven't shown it yet, per turn, oldest first: a card belongs to the first. */
   private pendingShows = new Map<string, string[]>()
 
@@ -192,6 +216,7 @@ export class Agent {
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
     const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, messageId, resumeAt, blocks } = input
+    const shared = sharedAccess(input.shared)
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
@@ -241,14 +266,28 @@ export class Agent {
     // until the turn ends: the CLI reads permission answers over the same connection, so
     // closing it early could cut them off.
     messages.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...(messageId ? { uuid: messageId as UUID } : {}) })
+    // An abort can come while this is read, before there is a query to stop.
+    this.starting.set(turnId, false)
     if (resumeSessionId && resumeAt && this.artifactsDir) await dropRewoundCards(resumeSessionId, resumeAt, this.artifactsDir).catch(() => {})
+    const data =
+      shared.memory || shared.chatSearch
+        ? // If it can't be worked out, the chat counts as having read outside content.
+          await this.turnData(shared, resumeSessionId, text, attachments.length, cwd, pluginsDir).catch(() => ({ shared, index: '', outside: new OutsideFlag(true) }))
+        : undefined
+    const stoppedEarly = this.starting.get(turnId)
+    this.starting.delete(turnId)
+    const picked = this.switched.get(turnId)
+    this.switched.delete(turnId)
+    if (stoppedEarly) return finish('aborted')
 
     const abortController = new AbortController()
     let aborted = false
+    // A mode picked while the turn was being set up is the one it is asked to start in.
+    const asked = picked ?? mode
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, mode, autoPluginEdits, blocks),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data),
         includePartialMessages: true,
         // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
         agentProgressSummaries: true,
@@ -274,6 +313,9 @@ export class Agent {
       },
       setMode: (next) => q.setPermissionMode(sdkMode(next)),
       stopTask: (taskId) => q.stopTask(taskId),
+      note: (more, files) => {
+        if (data && messageReadsOutside(more, files, cwd)) data.outside.mark()
+      },
     })
 
     // One turn can be several rounds in the CLI: after Claude answers, background work it
@@ -292,12 +334,14 @@ export class Agent {
           // A resumed chat can come back under a new id: its cards move with it.
           if (this.artifactsDir && resumeSessionId && m.session_id !== resumeSessionId) void carryArtifacts(this.artifactsDir, resumeSessionId, m.session_id).catch(() => {})
           sessionId = m.session_id
+          // (A resumed chat under a new id keeps the index it was started with.)
+          if (data?.shared.memory && !this.indexes.has(sessionId)) this.indexes.set(sessionId, data.index)
           // Every round starts with an init message; only the first one starts the turn.
           if (!announced) {
             announced = true
             // Claude Code can start in another mode than asked for (no auto mode for this model).
-            const reported = toChatMode(m.permissionMode) ?? mode
-            const started = mode === 'bypass' && reported === 'default' ? 'bypass' : reported
+            const reported = toChatMode(m.permissionMode) ?? asked
+            const started = asked === 'bypass' && reported === 'default' ? 'bypass' : reported
             this.modes.set(turnId, started)
             this.emit({ type: 'turnStarted', turnId, sessionId, model: m.model, mode: started })
           }
@@ -328,7 +372,7 @@ ${ev.delta.text}` : ev.delta.text
         } else if (m.type === 'assistant' && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
             if (block.type !== 'tool_use') continue
-            if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
+            if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL || SHOWING_DATA_TOOLS.has(block.name)) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
             this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
           }
         } else if (m.type === 'assistant' && m.parent_tool_use_id !== null) {
@@ -394,12 +438,32 @@ ${ev.delta.text}` : ev.delta.text
     }
   }
 
+  /**
+   * What the data tools of a turn start with. The index is read once per chat (again
+   * after a restart). Whether the chat has read outside content is worked out from its
+   * transcript each time, since it may have gone on elsewhere (the CLI shares chats).
+   */
+  private async turnData(shared: SharedAccess, resume: string | null, text: string, attachments: number, cwd: string | undefined, pluginsDir: string | undefined): Promise<TurnData> {
+    let index = ''
+    const outside = new OutsideFlag()
+    if (shared.memory) {
+      index = (resume ? this.indexes.get(resume) : undefined) ?? (await memoryIndex(configDir(pluginsDir), cwd).catch(() => ''))
+      if (resume && (await chatReadOutside(resume, cwd))) outside.mark()
+    }
+    // With memory off nothing is saved, so the transcript isn't read; a later turn with
+    // it on reads it then.
+    if (messageReadsOutside(text, attachments, cwd)) outside.mark()
+    return { shared, index, outside }
+  }
+
   /** Give a running turn another message (see `Steering`). */
   steer(turnId: string, messageId: string, text: string, attachments: Attachment[] = []) {
     const returned = () => this.emit({ type: 'steered', turnId, messageId, state: 'returned' })
     const turn = this.running.get(turnId)
     if (!turn) return returned()
     try {
+      // Marked before it's sent: Claude may act on it at once.
+      turn.note(text, attachments.length)
       turn.steering.send(messageId, messageContent(text, attachments))
     } catch (e) {
       this.emit({ type: 'error', message: `couldn't send the message: ${e instanceof Error ? e.message : String(e)}` })
@@ -421,6 +485,7 @@ ${ev.delta.text}` : ev.delta.text
   }
 
   abort(turnId: string) {
+    if (this.starting.has(turnId)) this.starting.set(turnId, true)
     this.running.get(turnId)?.abort()
     this.cancelWaiting(turnId)
   }
@@ -428,7 +493,14 @@ ${ev.delta.text}` : ev.delta.text
   /** The user switched modes while a turn was running. */
   async setMode(turnId: string, mode: ChatMode) {
     const turn = this.running.get(turnId)
-    if (!turn) return // it finished meanwhile; the next message is sent with the new mode
+    if (!turn) {
+      // Still being set up: it must start in this mode, not the one it was sent with.
+      if (this.starting.has(turnId)) {
+        this.switched.set(turnId, mode)
+        this.emit({ type: 'modeChanged', turnId, mode })
+      }
+      return // otherwise it finished meanwhile; the next message is sent with the new mode
+    }
     try {
       await turn.setMode(mode)
       this.noteMode(turnId, mode)
@@ -480,6 +552,8 @@ ${ev.delta.text}` : ev.delta.text
       this.permissions.set(requestId, { turnId, resolve: resolveReply })
       signal.addEventListener('abort', () => resolveReply({ decision: 'cancelled' }), { once: true })
       this.emit({ type: 'permissionRequest', turnId, requestId, ...request })
+      // Withdrawn while what to ask was being looked up: the event won't fire again.
+      if (signal.aborted) resolveReply({ decision: 'cancelled' })
     })
     this.permissions.delete(requestId)
     if (reply.decision === 'cancelled') this.emit({ type: 'permissionCancelled', requestId })
@@ -521,8 +595,30 @@ ${ev.delta.text}` : ev.delta.text
     mode: ChatMode = 'default',
     autoPluginEdits = false,
     blocks?: BlockNote[],
+    data?: TurnData,
   ): Options {
     const cwd = chatFolder(project)
+    const config = configDir(pluginsDir)
+    const dataContext: DataContext | undefined = data && {
+      agent: 'claude',
+      ...(project ? { project } : {}),
+      configDir: config,
+      session: sessionId,
+      outside: () => data.outside.value,
+      show: (artifact) => this.showArtifact(turnId, sessionId(), artifact),
+      approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) },
+    }
+    const ownTools = [
+      ...(pluginsDir
+        ? pluginTools(
+            (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
+            { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
+            { take: (approval) => this.takeApproval(turnId, approval) },
+            { take: (approval, tool) => this.takePage(turnId, approval, tool) },
+          )
+        : []),
+      ...(dataContext ? dataTools(dataContext, data!.shared) : []),
+    ]
     this.modes.set(turnId, mode)
     const planning = () => this.modes.get(turnId) === 'plan'
     const bypassing = () => this.modes.get(turnId) === 'bypass'
@@ -572,6 +668,7 @@ ${ev.delta.text}` : ev.delta.text
         pluginsDir,
         planning: planning(),
         bypass: bypassing(),
+        data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true },
       })
       if ('stopped' in gated) return stopped
       if ('refused' in gated) return { behavior: 'deny', message: gated.refused }
@@ -610,6 +707,8 @@ ${ev.delta.text}` : ev.delta.text
     const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions }) => {
       if (toolName === PLAN_TOOL) return reviewPlan(input, signal)
       if (toolName === QUESTION_TOOL) return askQuestions(input, signal)
+      // Before anything that could allow it unchecked, bypass included.
+      if (DATA_TOOLS.has(toolName)) return askTinkr(toolName, input, signal)
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
@@ -750,6 +849,42 @@ ${ev.delta.text}` : ev.delta.text
         ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
         : {}
 
+    const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }) as const
+    const offered = (toolName: string) => {
+      const name = dataToolName(toolName)
+      return !!name && !!data && switchedOn(name, data.shared)
+    }
+
+    // Looking at shared memory never asks.
+    const allowData: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse' || !FREE_DATA_TOOLS.has(input.tool_name)) return {}
+      if (!offered(input.tool_name)) return deny("That tool isn't available in this chat.")
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
+    }
+
+    // Every save, delete and past-chat call goes to the permission check, in every mode
+    // and whatever allow rules the user's Claude Code settings have: that is where it is
+    // asked about or not, and where it gets the approval it can't run without.
+    const beforeData: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse' || !GATED_DATA_TOOLS.has(input.tool_name)) return {}
+      if (!offered(input.tool_name)) return deny("That tool isn't available in this chat.")
+      if (SHOWING_DATA_TOOLS.has(input.tool_name) && (planning() || input.permission_mode === 'plan')) {
+        return deny("This chat is in plan mode: don't save or delete memories until the user approves your plan.")
+      }
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+    }
+
+    // Every call, sub-agents' included, is noted if it reads from outside the project.
+    const trackOutside: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse' || !data) return {}
+      try {
+        if (toolReadsOutside(input.tool_name, input.tool_input, project, input.cwd)) data.outside.mark()
+      } catch {
+        data.outside.mark()
+      }
+      return {}
+    }
+
     return {
       ...baseOptions(cliPath, cwd),
       tools: { type: 'preset', preset: 'claude_code' },
@@ -758,23 +893,21 @@ ${ev.delta.text}` : ev.delta.text
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: [TINKR_PROMPT, CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt(blocks), pluginsDir ? pluginPrompt(pluginsDir) : ''].filter(Boolean).join('\n'),
+        append: [
+          TINKR_PROMPT,
+          CLAUDE_BLOCKS_PROMPT,
+          pluginBlocksPrompt(blocks),
+          pluginsDir ? pluginPrompt(pluginsDir) : '',
+          data ? dataPrompt(data.shared) : '',
+          data?.shared.memory ? data.index : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
-      ...(pluginsDir
-        ? {
-            // Claude can read the plugins folder without asking, and the skill in its
-            // .claude/skills folder is offered in every chat.
-            additionalDirectories: [pluginsDir],
-            mcpServers: {
-              tinkr: pluginToolServer(
-                (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
-                { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
-                { take: (approval) => this.takeApproval(turnId, approval) },
-                { take: (approval, tool) => this.takePage(turnId, approval, tool) },
-              ),
-            },
-          }
-        : {}),
+      // Claude can read the plugins folder without asking, and the skill in its
+      // .claude/skills folder is offered in every chat.
+      ...(pluginsDir ? { additionalDirectories: [pluginsDir] } : {}),
+      ...(ownTools.length ? { mcpServers: { tinkr: createSdkMcpServer({ name: 'tinkr', tools: ownTools }) } } : {}),
       permissionMode: sdkMode(mode),
       canUseTool,
       hooks: {
@@ -788,6 +921,11 @@ ${ev.delta.text}` : ev.delta.text
                 { matcher: [...BROWSER_TOOLS].join('|'), hooks: [beforeBrowser] },
               ]
             : []),
+          // Outside the condition above: these don't need a plugins folder.
+          { matcher: [...FREE_DATA_TOOLS].join('|'), hooks: [allowData] },
+          { matcher: [...GATED_DATA_TOOLS].join('|'), hooks: [beforeData] },
+          // No matcher: every tool.
+          { hooks: [trackOutside] },
         ],
       },
     }

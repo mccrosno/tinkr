@@ -17,9 +17,11 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Past chats in a list that you can reopen, continue, rename and delete. Claude's are shared with the Claude Code CLI and Claude Desktop's Code tab.
 - Other agents: start a chat with Codex, Gemini, Grok or OpenCode instead of Claude, or a local model through OpenCode. See [Other agents](#other-agents).
 - Chats with or without a project folder. Paste, drop or attach images, PDFs and text files.
+- Mark up any picture in the chat or project: draw, point, select areas, add numbered notes and crop, then add it to your message, copy it or save it, with a mask of the selected areas for image tools.
+- Agents can search your past chats, and keep a shared memory that all of them read. See [Memory and past chats](#memory-and-past-chats).
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
 - Claude's questions are answered on a card in the chat, one at a time or all at once.
-- See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings.
+- See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings. Buttons there open each vendor's page for adding usage credits (Tinkr buys nothing itself), and Codex's free limit resets can be used from its card.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, colored code and sortable tables, all following your theme. Plugins can add more kinds.
@@ -58,6 +60,18 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
 
+## Memory and past chats
+
+Any agent can save a note, for one project or for everywhere, and every agent finds it in later chats. Agents can also search and read earlier conversations: Claude's (including those from the CLI and Claude Desktop's Code tab) and the other agents' chats made in Tinkr. You read, edit and delete the notes in Settings, Memory.
+
+**Both are on for every agent by default.** What an agent gets from them is sent to its provider, so a note or a chat from one agent can reach another company; OpenCode's free models may keep what they're sent and train on it. Switch either off per agent in Settings, Memory.
+
+Tinkr asks you before a memory is replaced or deleted, before a new one from a chat that has read content from outside the project (and before every new one from agents other than Claude), and, outside Bypass permissions, before another project's chats are searched or read. This is a safeguard, not a sandbox:
+
+- A shell command is judged only by its text, so a script that fetches something isn't noticed.
+- Shell commands, and some edits by other agents, can write memory files without being asked about as memories.
+- An agent with memory or past chats switched off can still read those files with its ordinary file tools and commands.
+
 ## Other agents
 
 Claude is the agent Tinkr is built around. A new chat can use another one instead; Settings, Agents sets the default, shows which are installed and gives each one's install and sign-in commands for your system (the ones below are for Windows; on Linux and macOS, Gemini and Grok install with `curl -fsSL <the same address, ending install.sh> | bash`). Each is a separate program with its own account and limits, and what you send goes to its maker.
@@ -74,8 +88,8 @@ Their chats do less than Claude's:
 - **Manual, Auto or bypass.** In Manual the agent asks before it changes files or runs commands, and may read without asking. Auto is picked per chat: Codex (in a chat with a folder) and Grok use their own reviewer, which approves or blocks actions; OpenCode and Gemini change files in the chat's folder and ordinary Tinkr settings without asking, and still ask about commands.
 - A card for a file in another folder can offer **Allow files in any folder for this chat**. Commands are still asked about, and so are settings folders, other sensitive files and plugins. This one is in Claude chats too.
 - A permission card may offer to allow the same thing for the rest of the chat: one exact command, edits inside the chat's folder, or one of Tinkr's tools. "Allowed" under the message box lists these and takes them back. Gemini offers it for Tinkr's tools only.
-- **Bypass permissions** is in the mode picker, marked as a warning. A chat you put in it runs commands and changes files without asking. Questions still wait for you, Tinkr's own refusals still apply, and no chat starts in it.
-- They have the same Tinkr tools as Claude, including the tools your plugins offer.
+- **Bypass permissions** is in the mode picker, marked as a warning. A chat you put in it runs commands and changes files without asking. Questions still wait for you, Tinkr's own refusals still apply, some [memory](#memory-and-past-chats) changes are still asked about, and no chat starts in it.
+- They have the same Tinkr tools as Claude, including shared memory, past-chat search and the tools your plugins offer.
 - Settings, Account shows each one's sign-in and usage, as far as it reports them, and `/usage` does the same in its chats. A few of its own commands, such as `/compact`, are in the slash menu.
 - Edits they ask Tinkr about are shown for review. A file changed by a command they run is not.
 - No attachments, forking, rewinding, `/btw`, Plan mode, or messages added to a running turn. Background tasks always run Claude.
@@ -149,7 +163,7 @@ Layout:
 
 | Path | What |
 |---|---|
-| `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
+| `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `markup/` (marking up pictures), `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
 | `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view |
 | `sidecar/` | Bun process that drives the Claude Agent SDK and the other agents |
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |

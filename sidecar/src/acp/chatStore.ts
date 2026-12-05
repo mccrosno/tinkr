@@ -22,6 +22,13 @@ export interface StoredChat {
   items: HistoryItem[]
   /** A hash of the instructions the agent has been given, so changed ones are sent again. */
   told?: string
+  /** The agent has been given the shared memory index (once per chat). */
+  memoryTold?: boolean
+  /**
+   * The chat has read content from outside its folder, or may have (see
+   * outsideContent.ts). Anything but a clear `false` counts as true.
+   */
+  outside?: boolean
 }
 
 /** Tinkr's folder for the other agents' things. */

@@ -7,6 +7,7 @@ import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
+import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
 import { findNewVersion, newVersion } from './app/updates'
 import { opensOnChange, prefs } from './app/preferences'
@@ -73,7 +74,8 @@ ws.onFilesChanged(onDiskChange)
 chat.onFileEvent((e) => review.onAgentFile(e))
 review.onChanged(async (path) => {
   await editor.onDiskChange([path]) // refresh it now if it's already open (the watcher is slower)
-  if (opensOnChange(path, usePlugins().dir)) await editor.open(path)
+  // Never a picture: that would open the viewer over whatever the user is doing.
+  if (!isPicturePath(path) && opensOnChange(path, usePlugins().dir)) await editor.open(path)
 })
 
 // The Browser panel's native view: find out if there is one, and listen to it.

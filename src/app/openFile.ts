@@ -3,6 +3,7 @@
 // file to what it may reach (`allow_file`), which lasts until Tinkr is closed.
 
 import { invoke } from '@tauri-apps/api/core'
+import { isPicturePath } from '../markup/files'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { useNotifications } from '../stores/notifications'
@@ -13,7 +14,8 @@ const warn = (text: string) => void useNotifications().show({ level: 'warn', tex
 export async function openInEditor(path: string, line: number | null) {
   const editor = useEditor()
   if (await editor.open(path, line)) useLayout().show('editor')
-  else warn(editor.lastError ?? "Couldn't open that file.")
+  // A picture opens in the viewer instead of a tab, and says so itself if it can't.
+  else if (!isPicturePath(path)) warn(editor.lastError ?? "Couldn't open that file.")
 }
 
 /** The paths being asked about, so a second click doesn't queue a second question. */

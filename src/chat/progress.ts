@@ -2,9 +2,27 @@
 // one-line summary of a run of tool calls, and the tail of Claude's thinking. Pure text
 // helpers, so they're tested without a page (test/progress.test.ts).
 
-/** "Reading src/main.ts", "Running bun test": the tool's name made into what it's doing. Null if the tool has no target to name. */
+/** Tinkr's shared memory and past-chat tools: what each is doing, with and without something to name. */
+const DATA_LABELS: Record<string, [string, (target: string) => string]> = {
+  memory_search: ['Searching memory', (t) => `Searching memory for ${t}`],
+  memory_read: ['Reading a memory', (t) => `Reading memory ${t}`],
+  memory_save: ['Saving a memory', (t) => `Saving memory ${t}`],
+  memory_delete: ['Deleting a memory', (t) => `Deleting memory ${t}`],
+  chats_search: ['Searching past chats', (t) => `Searching past chats for ${t}`],
+  chats_read: ['Reading a past chat', (t) => `Reading past chat ${t}`],
+}
+
+/** A tool's name without the "mcp__tinkr__" Claude Code puts on Tinkr's own. */
+const ownName = (tool: string) => tool.replace(/^mcp__tinkr__/, '')
+
+/**
+ * "Reading src/main.ts", "Running bun test": the tool's name made into what it's doing.
+ * Null if there is nothing better to say than the caller's plain label.
+ */
 export function progressLabel(tool: string, summary: string): string | null {
   const target = summary.trim()
+  const data = DATA_LABELS[ownName(tool)]
+  if (data) return target ? data[1](target) : data[0]
   if (!target) return null
   switch (tool) {
     case 'Read':
@@ -35,7 +53,7 @@ export function progressLabel(tool: string, summary: string): string | null {
 }
 
 /** What a tool call counts as, for the summary of a run of them. */
-type Category = 'read' | 'edit' | 'command' | 'search' | 'web' | 'agent' | 'other'
+type Category = 'read' | 'edit' | 'command' | 'search' | 'web' | 'agent' | 'memory' | 'chats' | 'other'
 
 const CATEGORY: Record<string, Category> = {
   Read: 'read',
@@ -51,6 +69,12 @@ const CATEGORY: Record<string, Category> = {
   WebSearch: 'web',
   Task: 'agent',
   Agent: 'agent',
+  memory_search: 'memory',
+  memory_read: 'memory',
+  memory_save: 'memory',
+  memory_delete: 'memory',
+  chats_search: 'chats',
+  chats_read: 'chats',
 }
 
 const PHRASES: Record<Category, (n: number) => string> = {
@@ -60,16 +84,18 @@ const PHRASES: Record<Category, (n: number) => string> = {
   search: (n) => `searched ${n} ${n === 1 ? 'time' : 'times'}`,
   web: (n) => `looked up ${n} ${n === 1 ? 'web page' : 'web pages'}`,
   agent: (n) => `started ${n} ${n === 1 ? 'sub-agent' : 'sub-agents'}`,
+  memory: (n) => `used memory ${n} ${n === 1 ? 'time' : 'times'}`,
+  chats: (n) => `looked through past chats ${n} ${n === 1 ? 'time' : 'times'}`,
   other: (n) => `used ${n} other ${n === 1 ? 'tool' : 'tools'}`,
 }
 
-const ORDER: Category[] = ['read', 'search', 'edit', 'command', 'web', 'agent', 'other']
+const ORDER: Category[] = ['read', 'search', 'edit', 'command', 'web', 'agent', 'memory', 'chats', 'other']
 
 /** "Read 3 files, searched 2 times, ran 1 command": what a run of tool calls did. */
 export function summarizeTools(names: string[]): string {
   const counts = new Map<Category, number>()
   for (const name of names) {
-    const c = CATEGORY[name] ?? 'other'
+    const c = CATEGORY[ownName(name)] ?? 'other'
     counts.set(c, (counts.get(c) ?? 0) + 1)
   }
   const text = ORDER.filter((c) => counts.has(c))

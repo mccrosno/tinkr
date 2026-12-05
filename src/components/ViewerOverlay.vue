@@ -2,15 +2,23 @@
 // The viewer: something shown large over the panels (not the title bar, so the window
 // buttons stay reachable): a picture from the chat, or whatever a plugin draws into it.
 // Closes on Escape, a click on the empty space around the content, or the close button,
-// and gives the keyboard back to where it was.
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useViewer, type ShownViewer } from '../stores/viewer'
+// and gives the keyboard back to where it was. A picture can also be marked up: the
+// editor (MarkupEditor.vue) then takes the content's place, and only its own buttons and
+// Escape lead out of it.
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useViewer } from '../stores/viewer'
+import MarkupEditor from './MarkupEditor.vue'
 
 const viewer = useViewer()
 const closeButton = ref<HTMLButtonElement>()
 const host = ref<HTMLElement>()
 let focusBefore: HTMLElement | null = null
 let cleanup: (() => void) | null = null
+/** The item being marked up, by number: a replacement is shown, not marked. */
+const markingId = ref<number | null>(null)
+const marking = computed(() => !!viewer.current?.picture && viewer.current.id === markingId.value)
+/** Counts what has been asked to be shown, so only the latest is mounted. */
+let turn = 0
 
 function unmount() {
   const run = cleanup
@@ -19,10 +27,13 @@ function unmount() {
 }
 
 watch(
-  () => viewer.current,
-  async (item: ShownViewer | null, before) => {
+  [() => viewer.current, marking],
+  async ([item, isMarking], [before, wasMarking]) => {
+    const mine = ++turn
+    // The plain view goes while marking: it listens for keys on the window.
     unmount()
     if (!item) {
+      markingId.value = null
       if (before) {
         focusBefore?.focus()
         focusBefore = null
@@ -30,19 +41,33 @@ watch(
       return
     }
     if (!before) focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (isMarking) return
     await nextTick() // the content's element exists after this
     // Something may have replaced or closed it while waiting.
-    if (viewer.current !== item || !host.value) return
+    if (mine !== turn || !host.value) return
     const result = item.mount(host.value)
     if (typeof result === 'function') cleanup = result
-    if (!before) closeButton.value?.focus()
+    // Back from the editor (or it was replaced), the focused element is gone: take the keyboard.
+    if (!before || wasMarking) closeButton.value?.focus()
   },
   { flush: 'post' },
 )
 onBeforeUnmount(unmount)
 
+/** A click on the empty space. Not while marking: a stroke that misses shouldn't lose the view. */
+function dismiss() {
+  if (!marking.value) viewer.close()
+}
+
+/** The picture went into the message box, which has taken the keyboard: leave it there. */
+function onAdded() {
+  focusBefore = null
+  viewer.close()
+}
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
+  // The editor handles its own Escape.
+  if (e.key !== 'Escape' || marking.value) return
   e.preventDefault()
   e.stopPropagation()
   viewer.close()
@@ -53,6 +78,7 @@ function onKeydown(e: KeyboardEvent) {
   <div
     v-if="viewer.current"
     class="viewer"
+    :class="{ marking }"
     data-tk-part="viewer"
     data-tk-floating
     role="dialog"
@@ -60,16 +86,24 @@ function onKeydown(e: KeyboardEvent) {
     :aria-label="viewer.current.title"
     data-testid="viewer"
     @keydown="onKeydown"
-    @click.self="viewer.close()"
+    @click.self="dismiss"
   >
-    <header>
+    <MarkupEditor
+      v-if="marking"
+      :key="viewer.current.id"
+      :picture="viewer.current.picture!"
+      @done="markingId = null"
+      @added="onAdded"
+    />
+    <header v-if="!marking">
       <span class="title">{{ viewer.current.title }}</span>
       <span v-if="viewer.current.note" class="note" :title="viewer.current.note">{{ viewer.current.note }}</span>
       <span class="spacer" />
+      <button v-if="viewer.current.picture" type="button" class="tk-button" data-testid="viewer-markup" @click="markingId = viewer.current.id">Mark up</button>
       <button ref="closeButton" class="tk-button" aria-label="Close" @click="viewer.close()">Close</button>
     </header>
     <!-- A click on the empty space around the content closes it; the content itself doesn't. -->
-    <div class="stage" @click.self="viewer.close()">
+    <div v-if="!marking" class="stage" @click.self="viewer.close()">
       <!-- `:key`: a replacement gets a fresh element, so nothing of the old content is left in it. -->
       <div :key="viewer.current.id" ref="host" class="content" :class="viewer.current.size" data-tk-part="viewer.content" />
     </div>
@@ -78,6 +112,8 @@ function onKeydown(e: KeyboardEvent) {
 
 <style scoped>
 .viewer { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); }
+/* Solid while marking: the canvas redraws often, and blurring behind it would cost each time. */
+.viewer.marking { background: var(--tk-bg); backdrop-filter: none; }
 header { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; color: var(--tk-text-muted); font-size: 13px; }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }

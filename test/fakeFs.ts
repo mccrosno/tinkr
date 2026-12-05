@@ -5,6 +5,8 @@ import type { ProjectHost } from '../src/stores/workspace'
 
 export class FakeFs implements FileSystem {
   files = new Map<string, string>()
+  /** Files written as bytes (`writeBytes`). A path is in this map or in `files`, never both. */
+  binary = new Map<string, Uint8Array>()
   dirs = new Set<string>()
   writes: string[] = []
   private watchers: ((paths: string[]) => void)[] = []
@@ -21,6 +23,7 @@ export class FakeFs implements FileSystem {
   }
   put(path: string, content: string) {
     this.addDir(path.slice(0, path.lastIndexOf('/')))
+    this.binary.delete(path)
     this.files.set(path, content)
   }
   /** Simulate another program changing a file, and fire the watcher. */
@@ -34,7 +37,7 @@ export class FakeFs implements FileSystem {
     const direct = (p: string) => p.startsWith(dir + '/') && !p.slice(dir.length + 1).includes('/')
     return [
       ...[...this.dirs].filter(direct).map((p) => ({ name: p.slice(dir.length + 1), path: p, isDir: true })),
-      ...[...this.files.keys()].filter(direct).map((p) => ({ name: p.slice(dir.length + 1), path: p, isDir: false })),
+      ...[...this.files.keys(), ...this.binary.keys()].filter(direct).map((p) => ({ name: p.slice(dir.length + 1), path: p, isDir: false })),
     ]
   }
   async readText(path: string) {
@@ -43,18 +46,24 @@ export class FakeFs implements FileSystem {
     return text
   }
   async readBytes(path: string) {
-    return new TextEncoder().encode(await this.readText(path))
+    return this.binary.get(path) ?? new TextEncoder().encode(await this.readText(path))
+  }
+  async writeBytes(path: string, bytes: Uint8Array) {
+    this.writes.push(path)
+    this.addDir(path.slice(0, path.lastIndexOf('/')))
+    this.files.delete(path)
+    this.binary.set(path, bytes)
   }
   async writeText(path: string, text: string) {
     this.writes.push(path)
     this.put(path, text)
   }
   async remove(path: string) {
-    if (!this.files.delete(path)) throw new Error(`no such file: ${path}`)
+    if (!this.files.delete(path) && !this.binary.delete(path)) throw new Error(`no such file: ${path}`)
     this.writes.push(path)
   }
   async size(path: string) {
-    return new TextEncoder().encode(await this.readText(path)).length
+    return (await this.readBytes(path)).length
   }
   async watch(_root: string, onChange: (paths: string[]) => void) {
     this.watchers.push(onChange)

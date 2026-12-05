@@ -18,10 +18,19 @@ export interface ViewerItem {
    * "fit": the element is as big as what's in it (never bigger than the area) and centered.
    */
   size: 'fill' | 'fit'
+  /** Set when the content is one picture, which can then be marked up (components/MarkupEditor.vue). */
+  picture?: ViewerPicture
   /** Draw into `el`. What it returns is called when the viewer closes or is replaced. */
   mount(el: HTMLElement): void | (() => void)
   /** The viewer closed or was replaced, however that happened. */
   onClose?(): void
+}
+
+export interface ViewerPicture {
+  src: string
+  name: string
+  /** The attachment waiting in the message box this is, which a marked-up copy takes the place of. */
+  replace?: number
 }
 
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/
@@ -39,7 +48,7 @@ export function safeImageSource(src: unknown): src is string {
  * A viewer item that shows one picture, as large as fits with its proportions kept, to be
  * zoomed and moved (`app/pictureView.ts`). Throws if the source isn't allowed.
  */
-export function imageItem(image: { src: string; title?: string; note?: string }, owner: string): ViewerItem {
+export function imageItem(image: { src: string; title?: string; note?: string }, owner: string, attachment?: { replace?: number }): ViewerItem {
   if (!image || !safeImageSource(image.src)) {
     throw new Error('A picture needs a data:image/...;base64 or blob: source. Files and web addresses are not loaded.')
   }
@@ -49,6 +58,8 @@ export function imageItem(image: { src: string; title?: string; note?: string },
     title,
     owner,
     size: 'fit',
+    // `replace` is a separate argument: a plugin's `image` object can't name an attachment to overwrite.
+    picture: { src, name: title, ...(attachment?.replace !== undefined ? { replace: attachment.replace } : {}) },
     ...(typeof image.note === 'string' && image.note ? { note: image.note } : {}),
     // A click on the space around the picture closes the viewer, as around other content.
     mount: (el) => mountPicture(el, src, title, () => useViewer().close(owner)),

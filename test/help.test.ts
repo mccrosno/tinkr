@@ -15,6 +15,12 @@ describe('tinkr_help', () => {
     expect(tinkrHelp('agent').text).toContain('Restart agent')
   })
 
+  test('covers marking up pictures, and shared memory', () => {
+    expect(tinkrHelp('pictures').text).toContain('"Mark up"')
+    expect(tinkrHelp('memory').text).toContain('Settings, Memory')
+    expect(tinkrHelp('settings').text).toContain('Memory')
+  })
+
   test('every topic has an article', () => {
     for (const topic of HELP_TOPICS) expect(tinkrHelp(topic).isError).toBe(false)
   })

@@ -7,6 +7,7 @@
 // effort (stores/chat.ts), the theme (stores/appearance.ts) and the keyboard
 // shortcuts (stores/keybindings.ts).
 
+import { AGENT_IDS, type AgentId } from '@shared/agents'
 import type { SearchEngine } from '../browser/address'
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
@@ -47,6 +48,21 @@ const oneOf = <T>(key: string, options: Option<T>[], fallback: T) =>
   preference<T>(key, fallback, (v) => options.find((o) => o.value === v)?.value)
 
 const flag = (key: string, fallback: boolean) => preference<boolean>(key, fallback, (v) => (typeof v === 'boolean' ? v : undefined))
+
+/** The agents something is switched off for; none by default, so a new agent starts with it on. */
+function agentList(key: string): Preference<AgentId[]> {
+  const read = (v: unknown) => (Array.isArray(v) ? AGENT_IDS.filter((id) => v.includes(id)) : undefined)
+  const base = preference<AgentId[]>(key, [], read)
+  return {
+    ...base,
+    set: (value) => {
+      const usable = read(value) ?? []
+      if (usable.length) useSettings().setAppValue(key, usable)
+      else base.reset()
+    },
+    isDefault: () => !base.get().length,
+  }
+}
 
 export interface NumberPreference extends Preference<number> {
   readonly min: number
@@ -111,6 +127,9 @@ export const prefs = {
   /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */
   progressDetail: flag('chat.progressDetail', true),
   autoPluginEdits: flag('chat.autoPluginEdits', false),
+  /** Agents that don't get Tinkr's shared memory, or past-chat search. */
+  memoryOffFor: agentList('memory.offFor'),
+  chatSearchOffFor: agentList('chatSearch.offFor'),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),

@@ -3,6 +3,7 @@
 // they reach every use of Claude Code on this computer, not only Tinkr.
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onMounted, ref, watch } from 'vue'
+import { claudeUsageAction } from '../../chat/usageLinks'
 import { useAccount } from '../../stores/account'
 import { useChat } from '../../stores/chat'
 
@@ -28,6 +29,11 @@ const plan = computed(() => {
   return name ? `Claude ${name.charAt(0).toUpperCase()}${name.slice(1)}` : ''
 })
 const facts = computed(() => [plan.value, account.details?.organization, expires.value && `login expires ${expires.value}`].filter(Boolean).join(' · '))
+
+const more = computed(() => {
+  const action = account.details?.loggedIn || account.details?.apiKeyInEnv ? claudeUsageAction(chat.auth) : null
+  return action && 'url' in action ? action : null
+})
 
 function confirmed() {
   const what = confirming.value
@@ -87,6 +93,9 @@ function submitCode() {
             <button type="button" class="tk-button" data-testid="account-log-out" :disabled="!!account.blocked" @click="confirming = 'logout'">Log out</button>
           </template>
           <button type="button" class="tk-button" @click="account.load()">Refresh</button>
+        </div>
+        <div v-if="more && !confirming" class="actions">
+          <button type="button" class="tk-button" data-testid="account-usage" :title="more.hint" @click="openUrl(more.url)">{{ more.label }}</button>
         </div>
         <p v-if="account.blocked">{{ account.blocked }}</p>
       </template>

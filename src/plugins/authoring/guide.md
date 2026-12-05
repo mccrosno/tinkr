@@ -591,6 +591,10 @@ another closes the first. It's closed when the plugin unloads. Needs the "ui" pe
 `api.ui.showImage({ src, title?, note? })` is the same for one picture, as large as fits
 with its proportions kept; since 1.2.1 the user can zoom in and move it about. `src` must be a `data:image/...;base64,` or `blob:` URL; files
 and web addresses aren't loaded. For a canvas: `showImage({ src: canvas.toDataURL('image/png') })`.
+Since 1.4.0 the picture has a "Mark up" button, where the user draws on it and sends the result
+to their message, the clipboard or a file. Your plugin isn't told what they did. Also since
+1.4.0, `api.editor.open` on a PNG, JPEG, GIF or WebP file shows it in this viewer, not in an
+editor tab.
 
 ## Slash commands
 

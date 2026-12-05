@@ -29,7 +29,7 @@ export interface StartedTerminal {
 
 /** What a plugin adds to new terminals (`api.terminal.registerStartup`). */
 export interface Startup {
-  /** Full paths of PowerShell scripts. */
+  /** Full paths of startup scripts: .ps1 ones for PowerShell, .sh ones for other shells. */
   scripts: string[]
   env: Record<string, string>
 }

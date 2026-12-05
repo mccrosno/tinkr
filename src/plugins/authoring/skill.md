@@ -264,8 +264,9 @@ const terminal = await api.terminal.create() // its shell has started
 await terminal.sendText('npm test\r')
 api.terminal.onDidStart((t) => api.log.info(t.shell))
 
-// Instead of typing into new terminals: a .ps1 in this folder, run before the first prompt.
-api.terminal.registerStartup({ powershell: 'startup.ps1', env: { MYPLUGIN_ON: '1' } })
+// Instead of typing into new terminals: a .ps1 (PowerShell) and/or a .sh (Linux and macOS
+// shells, since 1.2.0) in this folder, run before the first prompt.
+api.terminal.registerStartup({ powershell: 'startup.ps1', sh: 'startup.sh', env: { MYPLUGIN_ON: '1' } })
 ```
 
 ## Layout presets

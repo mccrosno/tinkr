@@ -102,7 +102,8 @@ fn default_shell() -> CommandBuilder {
 /// `{ scripts: [...], env: {...} }`; `Vec` and `HashMap` are Rust's array and map.
 #[derive(Deserialize)]
 pub struct Startup {
-    /// Full paths of PowerShell scripts (see `add_startup_scripts`).
+    /// Full paths of plugins' scripts: .ps1 files for PowerShell, .sh files for other
+    /// shells (see `add_startup_scripts`).
     scripts: Vec<String>,
     /// Environment variables to add, for any shell.
     env: HashMap<String, String>,
@@ -121,22 +122,59 @@ const STARTUP_COMMAND: &str = "\
     }; \
     Remove-Variable tinkrScripts, tinkrScript -ErrorAction SilentlyContinue";
 
-/// The variable `STARTUP_COMMAND` reads.
+/// What `/bin/sh` runs for plugins' .sh startup scripts before it becomes the user's
+/// shell (Linux and macOS). The paths come one per line in the same variable; `set -f`
+/// stops a `*` in one from matching files. Ctrl+C stops the script running, not the
+/// terminal: `trap : INT` makes sh itself carry on (a script gets the usual Ctrl+C,
+/// since a trap isn't passed on to the programs sh starts). `exec "$@"` then replaces sh
+/// with the shell and its arguments, which come after the command, so the shell keeps
+/// sh's process id.
+const SH_STARTUP_COMMAND: &str = r#"set -f; IFS='
+'
+trap : INT
+for tinkr_script in $TINKR_STARTUP; do
+  /bin/sh "$tinkr_script" || printf '%s\n' "Tinkr: a plugin startup script failed: $tinkr_script" >&2
+done
+unset TINKR_STARTUP
+exec "$@""#;
+
+/// The variable `STARTUP_COMMAND` and `SH_STARTUP_COMMAND` read.
 const STARTUP_VAR: &str = "TINKR_STARTUP";
 
-/// Make a PowerShell shell run `scripts` before its first prompt, after the user's
-/// profile, and then stay open. Other shells are left alone.
+/// Make the shell run plugins' `scripts` before its first prompt:
+///
+/// - PowerShell runs the .ps1 ones after the user's profile, and then stays open.
+/// - Other shells (Linux and macOS) have the .sh ones run by `/bin/sh` just before the
+///   shell starts, so before the user's own startup files.
 ///
 /// `&mut CommandBuilder` lends us the command to change; `&[String]` lends the list.
 fn add_startup_scripts(cmd: &mut CommandBuilder, shell_name: &str, scripts: &[String]) {
     // A Tinkr started from a Tinkr terminal mustn't pass an old list on.
     cmd.env_remove(STARTUP_VAR);
     let powershell = ["pwsh", "powershell"].iter().any(|name| shell_name.eq_ignore_ascii_case(name));
-    if !powershell || scripts.is_empty() {
+    let ending = if powershell { ".ps1" } else { ".sh" }.as_bytes();
+    // Compared as bytes: slicing the text itself could land inside a character and panic.
+    let mine: Vec<&str> = scripts
+        .iter()
+        .map(String::as_str)
+        .filter(|path| {
+            let path = path.as_bytes();
+            path.len() > ending.len() && path[path.len() - ending.len()..].eq_ignore_ascii_case(ending)
+        })
+        .collect();
+    if mine.is_empty() || (!powershell && cfg!(windows)) {
         return;
     }
-    cmd.env(STARTUP_VAR, scripts.join("\n"));
-    cmd.args(["-NoExit", "-Command", STARTUP_COMMAND]);
+    cmd.env(STARTUP_VAR, mine.join("\n"));
+    if powershell {
+        cmd.args(["-NoExit", "-Command", STARTUP_COMMAND]);
+    } else {
+        // ["/bin/zsh", "-l"] becomes ["/bin/sh", "-c", <command>, "sh", "/bin/zsh", "-l"]:
+        // "sh" is the name sh gives itself ($0), and the rest is "$@".
+        let argv = cmd.get_argv_mut();
+        let sh = ["/bin/sh", "-c", SH_STARTUP_COMMAND, "sh"].map(std::ffi::OsString::from);
+        argv.splice(0..0, sh);
+    }
 }
 
 /// JS: `invoke('pty_spawn', { cwd, cols, rows, startup, onEvent })`. Starts a shell
@@ -172,7 +210,7 @@ pub fn pty_spawn(
             None => cmd.env_remove(name),
         }
     }
-    // Plugins' variables go on first, so Tinkr's own below win. `&startup.env` only
+    // Plugins' variables go on next, so Tinkr's own below win. `&startup.env` only
     // lends the map, so each name and value is borrowed rather than taken out of it.
     for (name, value) in &startup.env {
         cmd.env(name, value);
@@ -285,5 +323,69 @@ pub fn stop_all(app: &AppHandle) {
         for (_, mut session) in sessions.drain() {
             let _ = session.killer.kill();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CommandBuilder, STARTUP_VAR, add_startup_scripts};
+
+    fn argv(cmd: &CommandBuilder) -> Vec<String> {
+        cmd.get_argv().iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn powershell_runs_only_the_ps1_scripts() {
+        let mut cmd = CommandBuilder::new("pwsh");
+        add_startup_scripts(&mut cmd, "pwsh", &["/p/a.ps1".into(), "/p/b.sh".into(), "/p/C.PS1".into()]);
+        assert_eq!(cmd.get_env(STARTUP_VAR).unwrap(), "/p/a.ps1\n/p/C.PS1");
+        assert_eq!(argv(&cmd)[1..3], ["-NoExit", "-Command"]);
+    }
+
+    #[test]
+    fn names_with_wider_characters_dont_trip_the_ending_check() {
+        let mut cmd = CommandBuilder::new("pwsh");
+        // "€" is three bytes: the last four bytes of "€x" start inside it.
+        add_startup_scripts(&mut cmd, "pwsh", &["€x".into(), "/p/é.ps1".into()]);
+        assert_eq!(cmd.get_env(STARTUP_VAR).unwrap(), "/p/é.ps1");
+    }
+
+    #[test]
+    fn a_shell_without_scripts_of_its_kind_is_left_alone() {
+        let mut cmd = CommandBuilder::new("/bin/zsh");
+        cmd.env(STARTUP_VAR, "left over from the Tinkr this one started in");
+        add_startup_scripts(&mut cmd, "zsh", &["/p/a.ps1".into()]);
+        assert_eq!(argv(&cmd), ["/bin/zsh"]);
+        assert_eq!(cmd.get_env(STARTUP_VAR), None);
+    }
+
+    /// Runs the real command, with sh standing in for the user's shell.
+    #[cfg(unix)]
+    #[test]
+    fn sh_scripts_run_before_the_shell_starts() {
+        let dir = std::env::temp_dir().join(format!("tinkr-pty-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("one two.sh");
+        let failing = dir.join("fails.sh");
+        let starred = dir.join("*.sh");
+        std::fs::write(&first, "echo first").unwrap();
+        std::fs::write(&failing, "exit 3").unwrap();
+        std::fs::write(&starred, "echo starred").unwrap();
+        let scripts: Vec<String> = [&first, &failing, &starred].map(|p| p.to_string_lossy().into_owned()).into();
+
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", r#"echo "shell, ${TINKR_STARTUP-variable gone}""#]);
+        add_startup_scripts(&mut cmd, "sh", &scripts);
+        let argv = argv(&cmd);
+        let output = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .env(STARTUP_VAR, cmd.get_env(STARTUP_VAR).unwrap())
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "first\nstarred\nshell, variable gone\n");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("startup script failed") && errors.contains("fails.sh"), "{errors}");
     }
 }

@@ -31,7 +31,7 @@ export function activate(api) {
 
 Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets. The host API covers the open folder's files, the editor, Claude, the terminal, the list of plugins, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](../src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](../examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
 
-With the `"pty"` permission a plugin can open terminals, type into one in particular and hear when shells start. With `"pty:startup"` it can have every new PowerShell terminal run a script from its folder before the first prompt, and set variables in new shells.
+With the `"pty"` permission a plugin can open terminals, type into one in particular and hear when shells start. With `"pty:startup"` it can have every new terminal run a script from its folder before the first prompt (a PowerShell script, or since 1.2.0 a shell script for Linux and macOS), and set variables in new shells.
 
 You can also ask Claude to change how Tinkr is set up: "switch to the Dusk theme", "make the editor text bigger", "turn off the notes plugin". It follows the chat's mode (Manual asks first, Auto doesn't, Plan changes nothing), except that it always asks before turning a plugin on, changing safe mode or the settings that control what Claude may do, or changing a setting of a plugin that can run commands.
 

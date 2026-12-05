@@ -26,7 +26,7 @@ export interface PtyOptions {
   cwd: string
   cols: number
   rows: number
-  /** Full paths of scripts for PowerShell to run before its first prompt (other shells ignore them). */
+  /** Full paths of plugins' startup scripts: PowerShell runs the .ps1 ones, other shells get the .sh ones. */
   startup?: string[]
   /** Environment variables to add to the shell's. */
   env?: Record<string, string>

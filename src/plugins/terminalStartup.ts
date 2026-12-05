@@ -3,13 +3,17 @@
 import { joinPath } from '../workspace/fs'
 
 /**
- * The full path of a startup script given relative to the plugin's folder. Throws for
- * anything that isn't a .ps1 file inside that folder.
+ * The full path of a startup script given relative to the plugin's folder: a .ps1 file
+ * for `powershell`, a .sh file for `sh` (the ending is how Rust tells which shell runs
+ * it). Throws for anything else, or a file outside that folder.
  */
-export function startupScript(dir: string | null, path: unknown): string {
+export function startupScript(dir: string | null, path: unknown, kind: 'powershell' | 'sh' = 'powershell'): string {
   if (!dir) throw new Error('only a plugin with a folder of its own can run a startup script')
-  const refuse = (why: string) => new Error(`registerStartup: "powershell" ${why}`)
-  if (typeof path !== 'string' || !/\.ps1$/i.test(path)) throw refuse("should be the path of a .ps1 file in the plugin's folder")
+  const refuse = (why: string) => new Error(`registerStartup: "${kind}" ${why}`)
+  const ending = kind === 'powershell' ? '.ps1' : '.sh'
+  if (typeof path !== 'string' || !path.toLowerCase().endsWith(ending) || path.length <= ending.length) {
+    throw refuse(`should be the path of a ${ending} file in the plugin's folder`)
+  }
   // ":" would be a drive ("C:x.ps1"), and the paths are sent one per line.
   if (/^[\\/]|:|[\r\n\0]/.test(path)) throw refuse("should be relative to the plugin's folder")
   const parts = path.split(/[\\/]/).filter((p) => p !== '' && p !== '.')

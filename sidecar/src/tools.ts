@@ -75,10 +75,16 @@ export function followLinks(path: string): string {
     }
     at = next
   }
-  try {
-    return realpathSync.native(at) // the system's own spelling (case, short names)
-  } catch {
-    return at
+  // The system's own spelling (case, short names). A file that isn't there yet takes it
+  // from the nearest folder that is, so it still compares as inside that folder.
+  const missing: string[] = []
+  for (let found = at; ; found = dirname(found)) {
+    try {
+      return join(realpathSync.native(found), ...missing)
+    } catch {
+      if (dirname(found) === found) return at
+      missing.unshift(basename(found))
+    }
   }
 }
 

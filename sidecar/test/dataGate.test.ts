@@ -328,7 +328,9 @@ describe('the permission table, for Claude', () => {
     const agent = new Agent(() => '/claude', () => {}) as any
     expect((await agent.turnData(BOTH, 'missing', 'hi', 0, project, plugins)).outside.value).toBe(true)
     expect((await agent.turnData(BOTH, null, 'hi', 1, project, plugins)).outside.value).toBe(true)
-    expect((await agent.turnData(BOTH, null, 'see @/etc/hosts', 0, project, plugins)).outside.value).toBe(true)
+    const elsewhere = join(root, 'elsewhere.txt')
+    await writeFile(elsewhere, 'x')
+    expect((await agent.turnData(BOTH, null, `see @"${elsewhere}"`, 0, project, plugins)).outside.value).toBe(true)
   })
 
   test('what a tool call reads is noted as it happens, and the saved memory records it', async () => {

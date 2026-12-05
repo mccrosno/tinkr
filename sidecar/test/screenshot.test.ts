@@ -2,7 +2,7 @@
 // what the user and Claude each get back. Nothing here starts Claude or takes a picture.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
@@ -24,7 +24,8 @@ let project: string
 let plugins: string
 let outside: string
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'tinkr-shot-'))
+  // The real path: macOS keeps temp folders behind a link, Windows under short names.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tinkr-shot-')))
   project = join(root, 'project')
   plugins = join(root, 'plugins')
   outside = join(root, 'outside')

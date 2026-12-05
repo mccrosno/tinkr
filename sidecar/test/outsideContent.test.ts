@@ -1,7 +1,7 @@
 // What counts as a chat having read content from outside its project.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,8 @@ let claudeDir: string
 let before: string | undefined
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'tinkr-outside-'))
+  // The real path: macOS keeps temp folders behind a link.
+  dir = realpathSync.native(await mkdtemp(join(tmpdir(), 'tinkr-outside-')))
   project = join(dir, 'project')
   claudeDir = join(dir, 'claude')
   before = process.env.CLAUDE_CONFIG_DIR

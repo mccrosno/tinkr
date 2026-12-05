@@ -1,6 +1,7 @@
 // Past-chat search, offline: made-up transcripts and agent chats in temp folders.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,7 +48,8 @@ const acp = (sessionId: string, folder: string | null, items: HistoryItem[], las
   new ChatStore().update(sessionId, () => ({ sessionId, agent: 'codex', folder, title: `Codex ${sessionId}`, lastModified, items }))
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'tinkr chat search '))
+  // The real path, as Claude Code records a chat's folder: macOS keeps temp folders behind a link.
+  root = realpathSync.native(await mkdtemp(join(tmpdir(), 'tinkr chat search ')))
   project = join(root, 'my project')
   elsewhere = join(root, 'other project')
   await mkdir(project, { recursive: true })

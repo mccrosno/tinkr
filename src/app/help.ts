@@ -58,7 +58,7 @@ const ARTICLES: Record<string, Article> = {
       `- A chat can have a project folder or none. Open a folder: ${key('workspace.openFolder')}, or the project menu in the title bar.`,
       '- Under the message box: attach files, and pick the mode, model and effort for this chat. Defaults for new chats are in Settings, Chat.',
       '- Modes: Auto (Claude Code approves or blocks actions itself), Manual (asks before edits, commands and network access), Plan (nothing changes until the plan is approved), and Bypass permissions (asks nothing).',
-      '- Pictures, PDFs and text files can be pasted, dropped or attached. "@" suggests files; "/" lists slash commands.',
+      '- Pictures, PDFs and text files can be pasted, dropped or attached. A picture of any size is shrunk to what Claude sees (2576 px on its long side); PDFs and pictures together can be up to 18 MB a message, and text files 4 MB each. "@" suggests files; "/" lists slash commands.',
       '- Messages sent while Claude works are handed to the running turn; "Send now" interrupts it.',
       '- When Claude asks several questions, the card shows one at a time. Settings, Chat can list them all at once instead.',
       '- Clicking a picture you sent, or a picture card in a reply, opens it large.',

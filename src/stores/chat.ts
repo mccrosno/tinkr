@@ -43,7 +43,7 @@ import type {
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
 import { blockNotes } from '../chat/blocks/registry'
-import { LIMITS, formatSize, isImage, readAttachment, type DraftAttachment } from '../chat/attachments'
+import { LIMITS, formatSize, isImage, isMedia, mediaBase64, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { parseSlash } from '../chat/slash'
@@ -1374,8 +1374,10 @@ export const useChat = defineStore('chat', () => {
     for (const file of files) {
       try {
         const a = await readAttachment(file)
-        const total = draftAttachments.value.reduce((n, x) => n + x.size, a.size)
-        if (total > LIMITS.total) throw new Error(`${a.name} would make this message's files larger than ${formatSize(LIMITS.total)}.`)
+        // Claude Code would leave out what doesn't fit, without a word: refuse it here instead.
+        if (isMedia(a) && mediaBase64([...draftAttachments.value, a]) > LIMITS.media) {
+          throw new Error(`${a.name} doesn't fit: Claude Code sends at most ${formatSize((LIMITS.media / 4) * 3)} of pictures and PDFs with a message.`)
+        }
         draftAttachments.value.push(a)
       } catch (e) {
         problems.push(errorText(e))

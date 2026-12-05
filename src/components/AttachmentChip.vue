@@ -6,12 +6,12 @@ import type { AttachmentPreview } from '../agent/types'
 import { formatSize, imageUrl, isImage } from '../chat/attachments'
 import { imageItem, useViewer } from '../stores/viewer'
 
-const props = defineProps<{ file: AttachmentPreview & { size?: number }; removable?: boolean }>()
+const props = defineProps<{ file: AttachmentPreview & { size?: number; note?: string }; removable?: boolean }>()
 defineEmits<{ remove: [] }>()
 
 const src = computed(() => (isImage(props.file.mediaType) ? imageUrl(props.file) : ''))
 const kind = computed(() => (props.file.mediaType === 'application/pdf' ? 'PDF' : isImage(props.file.mediaType) ? 'Image' : 'Text'))
-const title = computed(() => [props.file.name, props.file.size !== undefined ? formatSize(props.file.size) : null].filter(Boolean).join(' · '))
+const title = computed(() => [props.file.name, props.file.size !== undefined ? formatSize(props.file.size) : null, props.file.note].filter(Boolean).join(' · '))
 
 /** Show the picture large, over the panels, as Claude's picture cards do (see ViewerOverlay.vue). */
 function enlarge() {

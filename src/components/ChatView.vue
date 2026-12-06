@@ -36,6 +36,8 @@ import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
+import TodoCard from './TodoCard.vue'
+import { composerHtml, continueList } from '../chat/composerMarkdown'
 import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 import { formatTurnTime } from '../chat/tasks'
@@ -221,6 +223,31 @@ function pickFile(file: FileSuggestion) {
   })
 }
 
+// Markdown in the box: the layer behind the textarea, and lists that go on by themselves.
+const mirror = ref<HTMLDivElement>()
+const draftHtml = computed(() => composerHtml(chat.draft))
+function syncMirror() {
+  if (mirror.value && input.value) mirror.value.scrollTop = input.value.scrollTop
+}
+// The text can grow (and scroll) without a scroll event: keep the layer level with it.
+watch(draftHtml, () => nextTick(syncMirror))
+
+/** Handle the new-line key inside a list item. False if it isn't one (or text is selected). */
+function continueListAtCaret(): boolean {
+  const box = input.value
+  if (!box || box.selectionStart !== box.selectionEnd) return false
+  const edit = continueList(chat.draft, box.selectionStart)
+  if (!edit) return false
+  chat.draft = edit.text
+  caret.value = edit.caret
+  nextTick(() => {
+    box.setSelectionRange(edit.caret, edit.caret)
+    box.scrollTop = box.scrollHeight
+    syncMirror()
+  })
+  return true
+}
+
 /** The key that sends, as Settings has it. */
 const sendKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Enter' : 'Ctrl+Enter'))
 
@@ -271,6 +298,9 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && sends && !e.isComposing) {
     e.preventDefault()
     submit()
+  } else if (e.key === 'Enter' && !e.isComposing && !e.altKey && continueListAtCaret()) {
+    // A new line inside a list carries the list on (1. gives 2., - gives -).
+    e.preventDefault()
   } else if (e.key === 'Escape' && chat.busy) {
     chat.stop()
   }
@@ -479,6 +509,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </article>
           </template>
         </template>
+        <TodoCard v-if="chat.activity" :items="chat.todos" />
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>
@@ -523,22 +554,28 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <AttachmentChip v-for="a in chat.draftAttachments" :key="a.id" :file="a" removable @remove="chat.removeAttachment(a.id)" />
         </div>
         <p v-if="chat.attachError" class="attach-error" role="alert">{{ chat.attachError }}</p>
-        <textarea
-          ref="input"
-          v-model="chat.draft"
-          rows="2"
-          :placeholder="placeholder"
-          :disabled="!!chat.blocker"
-          aria-label="Message"
-          data-tk-part="chat.input"
-          @keydown="onKeydown"
-          @keyup="noteCaret"
-          @input="noteCaret"
-          @click="noteCaret"
-          @focus="focused = true; noteCaret()"
-          @blur="focused = false"
-          @paste="onPaste"
-        />
+        <div class="editor">
+          <!-- The same text drawn with its Markdown styled; the textarea on top holds the real text. -->
+          <!-- eslint-disable-next-line vue/no-v-html -- safe: composerHtml escapes the text -->
+          <div ref="mirror" class="mirror" aria-hidden="true" data-tk-part="chat.inputMirror" v-html="draftHtml" />
+          <textarea
+            ref="input"
+            v-model="chat.draft"
+            rows="2"
+            :placeholder="placeholder"
+            :disabled="!!chat.blocker"
+            aria-label="Message"
+            data-tk-part="chat.input"
+            @keydown="onKeydown"
+            @keyup="noteCaret"
+            @input="noteCaret"
+            @scroll="syncMirror"
+            @click="noteCaret"
+            @focus="focused = true; noteCaret()"
+            @blur="focused = false"
+            @paste="onPaste"
+          />
+        </div>
         <div class="row" data-tk-part="chat.toolbar">
           <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
           <button
@@ -629,7 +666,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .scroller { flex: 1; overflow-y: auto; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
 .scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }
-.composer textarea { font-size: var(--tk-chat-font-size); }
+.composer textarea, .composer .mirror { font-size: var(--tk-chat-font-size); }
 .empty { text-align: center; margin-top: 18vh; color: var(--tk-text-muted); }
 .empty h1 { color: var(--tk-text); font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 .msg.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -674,7 +711,22 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
 /* Two lines, growing with the text where the webview supports `field-sizing`. */
-textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; border: 0; outline: none; padding: 2px 2px 0; }
+.editor { display: grid; width: 100%; }
+/* The layer and the textarea share one cell and the same type, so the text lines up exactly. */
+.editor > * { grid-area: 1 / 1; font: inherit; line-height: inherit; letter-spacing: inherit; padding: 2px 2px 0; margin: 0; border: 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; max-height: 40vh; }
+.mirror { overflow: hidden; pointer-events: none; color: var(--tk-text); }
+.editor textarea { position: relative; color: transparent; caret-color: var(--tk-text); }
+.editor textarea::placeholder { color: var(--tk-text-muted); }
+.editor textarea::selection { background: var(--tk-selection, rgba(120, 160, 255, 0.35)); }
+.mirror :deep(.m) { color: var(--tk-text-muted); }
+.mirror :deep(.l) { color: var(--tk-accent); }
+.mirror :deep(.q) { color: var(--tk-text-muted); }
+/* Bold without a bolder face, which is wider: a stroke thickens the same letters. */
+.mirror :deep(b) { font-weight: inherit; -webkit-text-stroke: 0.6px currentColor; }
+.mirror :deep(i) { display: inline-block; font-style: normal; transform: skewX(-12deg); }
+.mirror :deep(s) { text-decoration: line-through; }
+.mirror :deep(code) { font-family: inherit; color: var(--tk-accent); }
+textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; outline: none; }
 /* In a narrow card the pickers wrap onto more lines, and Send stays at the right. */
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .spacer { flex: 1; }

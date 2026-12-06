@@ -357,6 +357,8 @@ export type PartName =
   | 'chat.send'
   | 'chat.stop'
   | 'chat.working'
+  | 'chat.todos'
+  | 'chat.inputMirror'
   | 'chat.toolGroup'
   | 'chat.queue'
   | 'viewer'

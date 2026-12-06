@@ -25,6 +25,7 @@ import { configDir } from './configDir'
 import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
 import type { DataContext } from './dataTypes'
 import { memoryIndex } from './memory/store'
+import { todosOf } from './todos'
 import { OutsideFlag, chatReadOutside, messageReadsOutside, toolReadsOutside } from './outsideContent'
 
 export type Emit = (event: SidecarEvent) => void
@@ -374,6 +375,11 @@ ${ev.delta.text}` : ev.delta.text
             if (block.type !== 'tool_use') continue
             if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL || SHOWING_DATA_TOOLS.has(block.name)) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
             this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
+            // Claude's own to-do list is shown as a live checklist, not just a tool line.
+            if (block.name === 'TodoWrite') {
+              const items = todosOf(block.input)
+              if (items) this.emit({ type: 'todos', turnId, items })
+            }
           }
         } else if (m.type === 'assistant' && m.parent_tool_use_id !== null) {
           // A sub-agent's work: kept as steps of its task, so the Tasks panel can show it.

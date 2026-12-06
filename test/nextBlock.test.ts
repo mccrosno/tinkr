@@ -46,3 +46,24 @@ describe('isLastReply', () => {
     expect(isLastReply([], block)).toBe(false)
   })
 })
+
+describe('parseNextBlock', () => {
+  test('lines starting with > are a summary above the choices', async () => {
+    const { parseNextBlock } = await import('../src/chat/blocks/parse')
+    expect(parseNextBlock('> Done: two files changed.\n> Tests pass.\nReview the diff\nShip it | Go ahead and commit')).toEqual({
+      summary: 'Done: two files changed.\nTests pass.',
+      options: [
+        { label: 'Review the diff', message: 'Review the diff' },
+        { label: 'Ship it', message: 'Go ahead and commit' },
+      ],
+    })
+  })
+
+  test('stray quotation marks, even unmatched ones, are dropped; apostrophes stay', () => {
+    expect(parseNext('"Build a carousel\n"Make it a plugin | "Make a plugin"\nI\'ll review')).toEqual([
+      { label: 'Build a carousel', message: 'Build a carousel' },
+      { label: 'Make it a plugin', message: 'Make a plugin' },
+      { label: "I'll review", message: "I'll review" },
+    ])
+  })
+})

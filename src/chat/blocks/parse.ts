@@ -148,17 +148,35 @@ export const MAX_NEXT_OPTIONS = 4
 export const MAX_NEXT_LABEL = 60
 export const MAX_NEXT_MESSAGE = 500
 
-/** One choice per line: `label`, or `label | message to send`. Two to four of them. */
-export function parseNext(source: string): NextOption[] {
-  const options = some(lines(source), 'choices').map((line) => {
-    const [label, ...rest] = cells(line)
+/** A choice written with quotes around it (`"label" | "message"`, even with one missing) loses them. */
+const unquote = (s: string) => s.replace(/^["“]+/, '').replace(/["”]+$/, '').trim()
+
+/** A next block: an optional summary, then the choices. */
+export interface NextBlock {
+  summary: string
+  options: NextOption[]
+}
+
+/**
+ * Lines starting with `>` are a summary shown above the choices. Every other line is one
+ * choice: `label`, or `label | message to send`. Two to four of them.
+ */
+export function parseNextBlock(source: string): NextBlock {
+  const all = lines(source)
+  const summary = all.filter((l) => l.startsWith('>')).map((l) => l.replace(/^>\s?/, '')).join('\n').trim()
+  const options = some(all.filter((l) => !l.startsWith('>')), 'choices').map((line) => {
+    const [first, ...rest] = cells(line)
+    const label = unquote(first ?? '')
     if (!label) throw new Error(`"${line}" has no label.`)
-    const message = rest.join(' | ').trim() || label
+    const message = unquote(rest.join(' | ')) || label
     return { label: label.slice(0, MAX_NEXT_LABEL), message: message.slice(0, MAX_NEXT_MESSAGE) }
   })
   if (options.length > MAX_NEXT_OPTIONS) throw new Error(`A next block takes at most ${MAX_NEXT_OPTIONS} choices.`)
-  return options
+  return { summary, options }
 }
+
+/** The choices alone. */
+export const parseNext = (source: string): NextOption[] => parseNextBlock(source).options
 
 export interface Step {
   name: string

@@ -56,10 +56,19 @@ export function taskKind(t: TaskInfo): string {
   return 'Task'
 }
 
-/** "8 s", "2 m 05 s". */
+/** "8 s", "2 min 05 s", "1 h 12 min". Whole seconds, rounded down, so a running timer never runs ahead. */
 export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, '0')} s`
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s} s`
+  const two = (n: number) => String(n).padStart(2, '0')
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m} min ${two(s % 60)} s` : `${Math.floor(m / 60)} h ${two(m % 60)} min`
+}
+
+/** How long a finished turn took, for the line under its reply: to a tenth under a minute. */
+export function formatTurnTime(ms: number): string {
+  // 59.96 s would read as "60.0 s".
+  return ms < 59_950 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : formatDuration(Math.max(ms, 60_000))
 }
 
 /** "840 tokens", "12.3k tokens". */

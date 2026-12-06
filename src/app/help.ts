@@ -63,6 +63,7 @@ const ARTICLES: Record<string, Article> = {
       '- Modes: Auto (Claude Code approves or blocks actions itself), Manual (asks before edits, commands and network access), Plan (nothing changes until the plan is approved), and Bypass permissions (asks nothing before commands, file changes or tools; a few things about shared memory are still asked).',
       '- Pictures, PDFs and text files can be pasted, dropped or attached. A picture of any size is shrunk to what Claude sees (2576 px on its long side); PDFs and pictures together can be up to 18 MB a message, and text files 4 MB each. "@" suggests files; "/" lists slash commands.',
       '- Messages sent while Claude works are handed to the running turn; "Send now" interrupts it.',
+      '- While a reply is being worked on, the line under it counts the time since the message was sent. When it ends, the reply shows how long it took.',
       '- When Claude asks several questions, the card shows one at a time. Settings, Chat can list them all at once instead.',
       '- Clicking a picture (one in the message box, one you sent, or one in a reply) opens it large, where it can be zoomed and marked up (see the pictures topic).',
       '- Claude and the other agents can search past chats and keep a shared memory (see the memory topic).',

@@ -1,23 +1,20 @@
 <script setup lang="ts">
 // The line under the newest message while Claude's turn runs: moving dots, what it's
-// doing, and how long the turn has taken, so a quiet stretch between steps doesn't look
-// like a stall. Mounted for exactly one turn (see ChatView), so it times itself.
+// doing, and a running timer of how long the turn has taken, so a quiet stretch between
+// steps doesn't look like a stall. `since` is when the turn started, from its chat.
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { formatDuration } from '../chat/tasks'
 import type { Activity, ActivityDetail } from '../stores/chat'
 
-defineProps<{ activity: Activity; detail?: ActivityDetail | null }>()
+const props = defineProps<{ activity: Activity; since: number; detail?: ActivityDetail | null }>()
 
-const started = Date.now()
-const now = ref(started)
-const timer = setInterval(() => (now.value = Date.now()), 1000)
+const now = ref(Date.now())
+// Twice a second, so that a late tick doesn't make the count skip one.
+const timer = setInterval(() => (now.value = Date.now()), 500)
 onBeforeUnmount(() => clearInterval(timer))
 
-/** "8 s", "1 m 05 s"; nothing for the first few seconds, when it would only be noise. */
-const elapsed = computed(() => {
-  const s = Math.floor((now.value - started) / 1000)
-  if (s < 3) return ''
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, '0')} s`
-})
+// `now` can be a tick older than a turn that has just started; the format starts at "0 s".
+const elapsed = computed(() => formatDuration(now.value - props.since))
 </script>
 
 <template>
@@ -25,7 +22,7 @@ const elapsed = computed(() => {
     <span class="dots" aria-hidden="true"><i /><i /><i /></span>
     <!-- Only the label is announced; a ticking time would be read out every second. -->
     <span role="status">{{ activity.label }}</span>
-    <span v-if="elapsed" class="elapsed" aria-hidden="true">{{ elapsed }}</span>
+    <span class="elapsed" data-testid="working-elapsed" aria-hidden="true">{{ elapsed }}</span>
     <!-- Step-by-step progress (Settings): what Claude is thinking, what it has done, who is helping. -->
     <div v-if="detail && (detail.thinking || detail.thinkingTokens || detail.summary || detail.agents.length)" class="detail" data-testid="working-detail">
       <p v-if="detail.thinking" class="thinking-line">{{ detail.thinking }}</p>

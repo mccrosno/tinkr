@@ -62,6 +62,8 @@ Version 1.4.1 fixes a Windows bug where a quick flick on the title bar left the 
 
 Version 1.4.2 shows long reply times in minutes and hours and times each turn from when it was sent (`formatDuration` and `formatTurnTime` in `src/chat/tasks.ts`); not seen in the running app. It is the first release published by the Release workflow.
 
+Version 1.5.0: agents can spin off other chats and rename chats with `start_chat` and `rename_chat` (see "Chats starting chats" in `SPEC.md`). Unit tests and the typecheck pass; not tried in the running app or with a real agent turn.
+
 Milestone 12 (a UI API for plugins) is done, which again completes the roadmap: step 1 (named parts, the CSS layer, style APIs, safe mode), step 2 (`api.ui` overlays, `api.app` events, the `ui` permission, `minTinkr`, version 0.2.0) step 3 (the `inspect_ui` tool, and plugin reports listing what a plugin has on screen; protocol 8) and step 4 (`ui.modify` and `overlay.grab`, version 0.3.0); the design is in `SPEC.md` "UI API for plugins". All four were checked in headless Edge with Tauri faked; the author tried step 1 in the app, and has run the pet and ball from step 2 there without noticing lag. The author has also tried step 3 in the app with a real Claude turn, and it worked. The milestone's acceptance test, a real turn writing a restyle, a pet and a ball from the plugins folder alone, passed on 2026-12-01 and the author is happy with how they look; `ui.modify` hasn't been tried in the app.
 
 Still open from Milestone 9 (details in "Milestone 9 notes"): the title bar's window behaviour and dragging a tab onto the rail need a check by hand, macOS and Linux are untested, and the paid chat, history and review checks haven't been run against the new interface.

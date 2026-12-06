@@ -438,6 +438,14 @@ Notes every agent can save and read, through `memory_search`, `memory_read`, `me
 - **Switches:** shared memory and past chats are **on for every agent by default**, with one switch each per agent (`memory.offFor`, `chatSearch.offFor`, guarded settings). So their text reaches that agent's provider, and OpenCode's free models may train on it. Off means not offered, not mentioned and refused; the files can still be read with the agent's ordinary tools.
 - **Saving on its own** (since 1.4.1): "Save memories automatically" (`memory.autoSave`, guarded, **on by default**) tells every agent to save durable facts without being asked; the request carries it as `shared.autoSave`. Off, agents are told to save only when asked, and the gate asks about every new memory, so it holds even if an agent ignores that. On, the table below is unchanged: it doesn't skip any question. Not yet tried with a real agent turn.
 
+## Chats starting chats (1.5.0)
+`start_chat` and `rename_chat`, Tinkr's own tools for every agent (`sidecar/src/pluginTools.ts`; the work is done in `stores/chat.ts`, `startChatFrom` and `renameChatFor`, because only the store knows which chat is asking).
+
+- **start_chat** (`prompt`, optional `agent` and `title`): makes a new conversation in the asking chat's folder (default: its agent, default mode, never bypass), parks it behind the chat on screen and sends `prompt`. The caller gets the new chat's id (`chat-N`) and no result: the new chat is independent and the user opens it from the Chats panel. At most 5 started this way run at once.
+- **rename_chat** (`title`, optional `chat_id`: a session id or a `chat-N`): without an id, the asking chat. A chat with no saved session yet is titled when its first turn finishes (`Conversation.pendingTitle`).
+- **Asking:** both are change tools (`describeChange`). Starting a chat is asked about in Auto mode too (`askInAuto`: it spends the user's plan), renaming follows the mode; each can be allowed "for this chat". The spun-off chat's own tools are asked about by its own mode.
+- **Not tried:** a real agent turn using either tool; renaming a chat mid-turn for the other agents.
+
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
 

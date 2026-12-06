@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RENAME_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { configDir, memoryDir } from './configDir'
 import { FREE_DATA_TOOLS, GATED_DATA_TOOLS, dataToolName } from './dataNames'
@@ -392,6 +392,8 @@ function changeLine(toolName: string, input: unknown) {
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
   if (toolName === LAYOUT_TOOL) return layoutLine(i)
+  if (toolName === START_CHAT_TOOL) return `${text(i.agent) || 'claude'}: ${text(i.title) || text(i.prompt).replace(/\s+/g, ' ').slice(0, 120)}`
+  if (toolName === RENAME_CHAT_TOOL) return `${text(i.chat_id) ? 'chat ' + text(i.chat_id) : 'this chat'} → ${text(i.title)}`
   if (toolName === POINTER_TOOL) return text(i.panel) ? `to the ${text(i.panel)} panel` : `to (${Number(i.x)}, ${Number(i.y)})`
   const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
   return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
@@ -473,6 +475,21 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   }
   if (toolName === LAYOUT_TOOL) {
     return { line, appChange: { verb: 'change the panel layout', once: false, allowHint: 'Allow more changes to the panel layout for the rest of the chat' } }
+  }
+  if (toolName === START_CHAT_TOOL) {
+    return {
+      line,
+      appChange: {
+        verb: 'start another chat',
+        once: false,
+        askInAuto: true,
+        note: 'The new chat runs on its own, in this folder, and uses your plan or credits. It starts with the message shown and asks you about its own changes as usual.',
+        allowHint: 'Allow more chats started by this one for the rest of the chat',
+      },
+    }
+  }
+  if (toolName === RENAME_CHAT_TOOL) {
+    return { line, appChange: { verb: 'rename a chat', once: false, allowHint: 'Allow more renaming for the rest of the chat' } }
   }
   if (toolName === POINTER_TOOL) {
     return { line, appChange: { verb: 'move your mouse pointer', once: false, allowHint: 'Allow more pointer moves for the rest of the chat' } }

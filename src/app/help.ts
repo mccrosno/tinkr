@@ -68,6 +68,7 @@ const ARTICLES: Record<string, Article> = {
       '- Clicking a picture (one in the message box, one you sent, or one in a reply) opens it large, where it can be zoomed and marked up (see the pictures topic).',
       '- Claude and the other agents can search past chats and keep a shared memory (see the memory topic).',
       '- Replies can contain charts, stats, diagrams, checklists, steps, calculators, pictures beside text and equations. Each card has Source and Copy buttons, and table headings sort. Asking for one ("show that as a chart") works.',
+      '- An agent can spin off another chat that runs on its own (start_chat) and rename chats (rename_chat). You are asked first, in Auto mode too, and can allow more for the rest of the chat. A spun-off chat starts in the same folder with the default mode, asks about its own changes as usual, and shows up in the Chats panel; at most 5 started this way run at once.',
       '- Hovering over one of your messages shows Copy, Fork (a new chat from that point) and Rewind (go back to that point).',
     ],
   },

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type ChatMode, type SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, LAYOUT_TOOL as LAYOUT, PLUGIN_TOOLS, SET_PLUGIN_TOOL as TOGGLE, pluginTools } from '../src/pluginTools'
+import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, LAYOUT_TOOL as LAYOUT, PLUGIN_TOOLS, RENAME_CHAT_TOOL, SET_PLUGIN_TOOL as TOGGLE, START_CHAT_TOOL, pluginTools } from '../src/pluginTools'
 import { decide, describeChange, describeTool } from '../src/tools'
 
 let plugins: string
@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })
@@ -217,5 +217,29 @@ describe('a turn', () => {
     const answer = ask(CHANGE, theme)
     agent.respond((await nextRequest(2)).requestId, 'deny')
     expect(await answer).toEqual({ behavior: 'deny', message: 'The user declined this in Tinkr.' })
+  })
+})
+
+describe('spinning off and renaming chats', () => {
+  test('both are asked about, and starting one is asked about in auto mode too', async () => {
+    expect(describeTool(START_CHAT_TOOL, { prompt: 'Check the   docs', agent: 'codex' })).toBe('codex: Check the docs')
+    expect(describeTool(START_CHAT_TOOL, { prompt: 'long', title: 'Docs check' })).toBe('claude: Docs check')
+    expect(describeTool(RENAME_CHAT_TOOL, { title: 'New name' })).toBe('this chat → New name')
+    expect(await describeChange(START_CHAT_TOOL, { prompt: 'x' }, plugins)).toMatchObject({ appChange: { verb: 'start another chat', once: false, askInAuto: true } })
+    const rename = await describeChange(RENAME_CHAT_TOOL, { title: 'x' }, plugins)
+    expect(rename.appChange.askInAuto).toBeUndefined()
+    expect(CHANGE_TOOLS.has(START_CHAT_TOOL) && CHANGE_TOOLS.has(RENAME_CHAT_TOOL)).toBe(true)
+  })
+
+  test('the tools pass their arguments on to the app', async () => {
+    const seen: unknown[] = []
+    const tools = pluginTools(async (request) => (seen.push(request), { text: 'ok', isError: false }))
+    const run = (name: string, args: Record<string, unknown>) => (tools.find((t) => t.name === name) as any).handler(args, {})
+    await run('start_chat', { prompt: 'Do it', agent: 'claude', title: 'T' })
+    await run('rename_chat', { title: 'New', chat_id: 'abc' })
+    expect(seen).toEqual([
+      { action: 'startChat', prompt: 'Do it', agent: 'claude', title: 'T' },
+      { action: 'renameChat', title: 'New', chatId: 'abc' },
+    ])
   })
 })

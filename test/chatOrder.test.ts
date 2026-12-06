@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { cleanPins, nudgePin, placePin, splitPinned, unpin } from '../src/chat/order'
+import { applyOrder, cleanPins, nudgePin, placePin, splitPinned, unpin } from '../src/chat/order'
 
 const chats = ['a', 'b', 'c', 'd'].map((sessionId) => ({ sessionId }))
 
@@ -49,5 +49,20 @@ describe('cleanPins', () => {
     expect(cleanPins(['a', 3, 'a', '', 'b'])).toEqual(['a', 'b'])
     expect(cleanPins('a')).toEqual([])
     expect(cleanPins(undefined)).toEqual([])
+  })
+})
+
+describe('applyOrder', () => {
+  test('placed chats keep the user order, new ones go on top', () => {
+    const list = ['n1', 'a', 'b', 'c'].map((sessionId) => ({ sessionId }))
+    expect(applyOrder(list, ['c', 'a', 'gone']).map((c) => c.sessionId)).toEqual(['n1', 'b', 'c', 'a'])
+    expect(applyOrder(list, []).map((c) => c.sessionId)).toEqual(['n1', 'a', 'b', 'c'])
+  })
+
+  test('a longer limit holds a longer order', () => {
+    const ids = Array.from({ length: 300 }, (_, i) => `c${i}`)
+    expect(cleanPins(ids)).toHaveLength(100)
+    expect(cleanPins(ids, 1000)).toHaveLength(300)
+    expect(placePin(ids, 'c0', null, 1000)).toHaveLength(300)
   })
 })

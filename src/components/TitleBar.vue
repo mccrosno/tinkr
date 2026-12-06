@@ -5,6 +5,7 @@
 // window buttons. Any part of it that isn't a button drags the window, and a
 // double-click there maximizes: Tauri's `data-tauri-drag-region="deep"` on macOS and
 // Linux, our own handler on Windows (`app/titleBarDrag.ts` says why).
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -36,7 +37,10 @@ const ws = useWorkspace()
 const mac = navigator.userAgent.includes('Mac')
 
 const windows = navigator.userAgent.includes('Windows')
-const drag = titleBarDrag(getCurrentWindow)
+const drag = titleBarDrag(() => ({
+  startDragging: () => invoke('start_window_drag'), // not Tauri's own: see `titleBarDrag.ts`
+  toggleMaximize: () => getCurrentWindow().toggleMaximize(),
+}))
 
 const run = (command: string, ...args: unknown[]) => void plugins.executeCommand(command, ...args).catch(() => {}) // failures are logged to the Console
 

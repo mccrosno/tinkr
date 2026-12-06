@@ -1,11 +1,13 @@
 // Dragging the window by its title bar, on Windows.
 //
-// Tauri's own `data-tauri-drag-region` asks for a drag as soon as the button goes down.
-// The Windows library under Tauri (tao 0.37) then remembers that a drag is going on,
-// ignores further requests, and only forgets when Windows says a move has ended. A plain
-// click may never start a move, which would leave the window impossible to drag until
-// Tinkr restarts. So here a drag is only asked for once the pointer has moved with the
-// button held.
+// Tauri's own `data-tauri-drag-region` asks for a drag as soon as the button goes down,
+// so here a drag is only asked for once the pointer has moved with the button held.
+//
+// The request itself isn't Tauri's `startDragging` either, but our `start_window_drag`
+// command (`config.rs`). The Windows library under Tauri (tao 0.37) remembers that a drag
+// is going on, ignores further requests, and only forgets when Windows says a move has
+// ended. A quick flick lets go before the request arrives, no move starts, and the window
+// couldn't be dragged again until it was resized or Tinkr restarted.
 
 /** The two window actions the title bar needs. */
 export interface DraggableWindow {

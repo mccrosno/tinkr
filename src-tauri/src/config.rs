@@ -144,6 +144,57 @@ pub fn folder_exists(path: String) -> bool {
     Path::new(&path).is_dir()
 }
 
+/// Hands the window to Windows to be moved, as a press on a system title bar would. The
+/// page calls it once the pointer has moved with the button held (`titleBarDrag.ts`).
+///
+/// Tauri's `start_dragging` isn't used on Windows: tao 0.37 marks a drag as going on and
+/// ignores later requests until Windows reports that a move ended. If the button is let
+/// go before the request arrives, Windows starts no move, so the mark is never cleared.
+/// This keeps no mark, so a request that comes too late does nothing.
+///
+/// Not `async`, so Tauri runs it on the main thread, which owns the window: releasing
+/// the mouse capture only works from there.
+#[tauri::command]
+pub fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{HWND, POINT};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, HTCAPTION, PostMessageW, WM_NCLBUTTONDOWN};
+
+        // `?` returns early with the error if there's no window handle.
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as HWND;
+        let mut at = POINT { x: 0, y: 0 };
+        // SAFETY: `at` is ours to write to, `hwnd` is this live window, and the message
+        // carries only numbers, so nothing has to stay alive until it is read.
+        let posted = unsafe {
+            GetCursorPos(&mut at);
+            // The webview holds the mouse while the button is down; Windows needs it back.
+            ReleaseCapture();
+            // "The button went down on the title bar", queued rather than handled here so
+            // this command returns before Windows' own move loop begins.
+            PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, screen_point(at.x, at.y))
+        };
+        if posted == 0 {
+            return Err("could not start moving the window".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        // macOS and Linux drag with `data-tauri-drag-region` and never call this.
+        window.start_dragging().map_err(|e| e.to_string())
+    }
+}
+
+/// A screen position packed the way mouse messages carry it: x in the low 16 bits, y in
+/// the next 16. Both may be negative on a monitor left of or above the main one.
+#[cfg(any(windows, test))]
+fn screen_point(x: i32, y: i32) -> isize {
+    // `as u16` keeps the low 16 bits, sign included.
+    (u32::from(x as u16) | (u32::from(y as u16) << 16)) as isize
+}
+
 /// JS: `invoke('close_project')`. Forgets the last project (it stays in the recent list).
 #[tauri::command]
 pub fn close_project(app: AppHandle) -> Result<(), String> {
@@ -458,6 +509,12 @@ fn grab_screen_rect(_rect: ScreenRect) -> Result<xcap::image::RgbaImage, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_screen_positions_for_mouse_messages() {
+        let packed = super::screen_point(-5, 300) as u32;
+        assert_eq!((packed as u16 as i16, (packed >> 16) as u16 as i16), (-5, 300));
+    }
 
     #[test]
     fn one_folder_spelled_two_ways_is_listed_once() {

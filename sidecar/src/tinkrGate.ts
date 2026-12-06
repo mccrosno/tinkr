@@ -10,7 +10,7 @@ import { gateDataTool, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, SCREENSHOT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, RENAME_CHAT_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
 import { CHANGE_TOOLS } from './pluginTools'
 import { decide, describeChange, describePluginCall } from './tools'
 
@@ -166,7 +166,7 @@ const SET_SETTING = 'mcp__tinkr__change_setting'
  */
 async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
   const { appChange, line } = await describeChange(toolName, input, gate.pluginsDir)
-  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : 'settings'
+  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : 'settings'
   if (gate.auto && CHANGE_TOOLS.has(toolName) && !appChange.once && !appChange.askInAuto) return { input }
   const key = `app:${kind}`
   const session = gate.session() ?? ''
@@ -175,7 +175,7 @@ async function gateChange(toolName: string, input: Record<string, unknown>, gate
   if (answer === 'cancelled') return { stopped: true }
   if (answer === 'deny') return { refused: DECLINED }
   if (!appChange.once && answer === 'allowForChat') {
-    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', settings: 'Change ordinary settings' }
+    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats', renameChat: 'Rename chats', settings: 'Change ordinary settings' }
     gate.grants.add(session, { kind: 'tinkr', key, label: labels[kind] })
   }
   return { input }

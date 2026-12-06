@@ -197,6 +197,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__list_panels: 'Looking at the panels',
   mcp__tinkr__change_layout: 'Arranging the panels',
   mcp__tinkr__move_pointer: 'Moving your pointer',
+  mcp__tinkr__start_chat: 'Starting another chat',
+  mcp__tinkr__rename_chat: 'Renaming a chat',
   mcp__tinkr__list_plugin_tools: "Looking at the plugins' tools",
   mcp__tinkr__call_plugin_tool: "Using a plugin's tool",
   // What the other agents call their tools (ACP's kinds).
@@ -262,6 +264,10 @@ interface Conversation {
   folder: string | null
   /** It finished, or needs an answer, while it wasn't on screen. */
   unseen: boolean
+  /** A title asked for before the chat had a saved session to carry it. */
+  pendingTitle: string | null
+  /** Another chat's Claude started it with `start_chat`. */
+  spunOff: boolean
   /** File events from edits made while its folder isn't the open one, passed on when it is again. */
   heldFileEvents: FileEvent[]
 }
@@ -292,6 +298,8 @@ const blankConversation = (folder: string | null): Conversation => ({
   bypass: false,
   folder,
   unseen: false,
+  pendingTitle: null,
+  spunOff: false,
   heldFileEvents: [],
 })
 
@@ -920,6 +928,11 @@ export const useChat = defineStore('chat', () => {
         finishedTurns.add(e.turnId)
         if (!conv) break
         if (e.sessionId) conv.sessionId = e.sessionId
+        if (conv.pendingTitle && conv.sessionId) {
+          const title = conv.pendingTitle
+          conv.pendingTitle = null
+          void renameChat(conv.sessionId, title)
+        }
         if (conv.activeTurnId === e.turnId) conv.activeTurnId = null
         if (e.contextPercent !== undefined) conv.contextPercent = e.contextPercent
         conv.backgroundTasks = 0
@@ -961,11 +974,58 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** The agent used a plugin tool: do it, and always answer, since the turn waits for it. */
-  async function answerPluginRequest({ type: _type, turnId: _turn, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
+  /** How many chats started by other chats may run at once, so a runaway chain can't fill the machine. */
+  const MAX_SPUN_OFF_RUNNING = 5
+
+  /** Claude's start_chat: a new chat beside `from`, with `prompt` as its first message. */
+  async function startChatFrom(from: Conversation | null, ask: { prompt: string; agent?: AgentId; title?: string }) {
+    if (!provider.value) return { text: 'The agent is not connected.', isError: true }
+    if (everyConversation().filter((c) => c.spunOff && c.activeTurnId).length >= MAX_SPUN_OFF_RUNNING) {
+      return { text: `Not started: ${MAX_SPUN_OFF_RUNNING} chats started this way are already running. Wait for one to finish.`, isError: true }
+    }
+    const conv = blankConversation(from?.folder ?? projectRoot.value)
+    conv.agent = ask.agent ?? (from ? agentOf(from) : null)
+    conv.spunOff = true
+    conv.pendingTitle = ask.title?.trim() || null
+    // It runs behind the chat on screen; the user opens it from the chat list or the notice.
+    parked.value.push(conv)
+    conv.unseen = true
+    await dispatch(conv, { id: nextId++, text: ask.prompt, refs: [], files: [] })
+    if (conv.messages.some((m) => m.role === 'error')) {
+      parked.value = parked.value.filter((c) => c !== conv)
+      return { text: `The chat couldn't be started: ${conv.messages.find((m) => m.role === 'error')?.text ?? 'unknown error'}`, isError: true }
+    }
+    return { text: `Started chat ${conv.key} (${AGENT_LABELS[agentOf(conv)]}). It runs on its own and you won't get its result here; the user can open it from the chat list.`, isError: false }
+  }
+
+  /** Claude's rename_chat. `chatId` is a session id or a chat id from start_chat; without it, `from` is renamed. */
+  async function renameChatFor(from: Conversation | null, { title, chatId }: { title: string; chatId?: string }) {
+    const name = title.trim()
+    if (!name) return { text: 'The title is empty.', isError: true }
+    const conv = chatId ? everyConversation().find((c) => c.key === chatId || c.sessionId === chatId) : from
+    if (chatId && !conv && !chats.value.some((c) => c.sessionId === chatId)) return { text: 'There is no chat with that id. Use chats_search to find one.', isError: true }
+    const id = conv ? conv.sessionId : chatId
+    if (!id) {
+      // Not saved yet: the title is given once its first turn has finished.
+      if (!conv) return { text: 'That chat has no saved session to rename.', isError: true }
+      conv.pendingTitle = name
+      return { text: `The chat will be titled "${name}" once its first turn finishes.`, isError: false }
+    }
+    chatsError.value = ''
+    await renameChat(id, name)
+    if (chatsError.value) return { text: chatsError.value, isError: true }
+    return { text: `Renamed to "${name}".`, isError: false }
+  }
+
+  async function answerPluginRequest({ type: _type, turnId, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
     let report: Awaited<ReturnType<PluginRequestHandler>>
     try {
-      if (!pluginRequestHandler) throw new Error('plugins are not available')
-      report = await pluginRequestHandler(ask)
+      if (ask.action === 'startChat') report = await startChatFrom(conversationOf(turnId), ask)
+      else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
+      else {
+        if (!pluginRequestHandler) throw new Error('plugins are not available')
+        report = await pluginRequestHandler(ask)
+      }
     } catch (e) {
       report = { text: `Tinkr couldn't do that: ${errorText(e)}`, isError: true }
     }

@@ -460,6 +460,7 @@ export type BrowserAsk =
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
  * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
+ * "startChat": spin off another chat that runs on its own. "renameChat": give a chat a new title.
  * "listPluginTools": the tools plugins offer Claude. "checkPluginTool": is there such a
  * tool and are the inputs right (answered with a `check`), before the user is asked.
  * "callPluginTool": run it, as approved. "cancelPluginTool": the turn was stopped.
@@ -487,6 +488,10 @@ export type PluginAsk =
   | { action: 'listPanels' }
   | ({ action: 'changeLayout' } & LayoutChange)
   | { action: 'movePointer'; panel?: string; x?: number; y?: number }
+  /** Start another chat with `prompt` as its first message, running beside this one. The app answers with the new chat's id. */
+  | { action: 'startChat'; prompt: string; agent?: AgentId; title?: string }
+  /** Rename a chat: `chatId` is a session id or a chat id from `startChat`; left out, the chat asking. */
+  | { action: 'renameChat'; title: string; chatId?: string }
   | { action: 'listPluginTools'; plugin?: string }
   | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
   | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }

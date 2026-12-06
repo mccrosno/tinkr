@@ -183,6 +183,10 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return changeLayout(ask)
     case 'movePointer':
       return movePointer(ask)
+    case 'startChat':
+    case 'renameChat':
+      // Answered by the chat store, which knows which chat is asking.
+      return { text: "This needs the chat that is asking, and wasn't given it.", isError: true }
     case 'listPluginTools':
       return listPluginTools(ask.plugin)
     case 'checkPluginTool':

@@ -26,6 +26,7 @@ import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
 import { baseName, relativeTo, samePath } from '../workspace/fs'
 import { PANEL_ICONS } from '../builtins/icons'
+import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const editor = useEditor()
@@ -302,6 +303,7 @@ function menuItems(): MenuItem[] {
     { label: 'Cut', hint: 'Ctrl+X', disabled: empty, separator: true, run: () => clipboard('cut') },
     { label: 'Copy', hint: 'Ctrl+C', disabled: empty, run: () => clipboard('copy') },
     { label: 'Paste', hint: 'Ctrl+V', run: () => clipboard('paste') },
+    { label: SHOW_IN_FILE_MANAGER, separator: true, disabled: !editor.activePath, run: () => editor.activePath && void showInFileManager(editor.activePath) },
   ]
 }
 

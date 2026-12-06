@@ -11,6 +11,7 @@ export const REPLY_BLOCKS_PROMPT = `Tinkr draws some fenced code blocks in your 
 - steps: name | when (optional) | what happens
 - checklist: "[ ] item" or "[x] item"
 - calc: slider id "label" min max start ; out "label" = formula using ids "unit"
+- next: two to four short choices for what the user might do after you finish a piece of work, one per line: "label" or "label | message to send" (e.g. "Continue with the next part", "I'll review first"). Put it last in the reply, only when the next step is the user's to choose; not for questions you need answered to go on, and never more than one
 - media: rows separated by "---"; a row is an optional first line ![alt](image file in the project, or web URL) then Markdown`
 
 /** Only Claude has the show tool. */

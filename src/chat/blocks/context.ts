@@ -6,7 +6,9 @@ import { useChat } from '../../stores/chat'
 import { imageItem, useViewer } from '../../stores/viewer'
 import { useWorkspace } from '../../stores/workspace'
 import { tauriFs } from '../../workspace/fs'
+import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
+import { isLastReply } from './next'
 import { loadPicture } from './picture'
 import { shownPicture } from './shown'
 import { blockState } from './state'
@@ -19,6 +21,12 @@ export function blockContext(name: string, title: string, source: string, onClea
     markdown(el, text) {
       // Safe as HTML: this renderer escapes any in the text.
       el.innerHTML = replyMarkdown.render(text)
+    },
+    reply: (text) => useChat().send(text),
+    canReply(onChange) {
+      const chat = useChat()
+      const can = () => !chat.busy && !chat.blocker && !chat.draftAttachments.length && !chat.draftRefs.length && isLastReply(chat.messages, source)
+      onCleanup(watch(can, onChange, { immediate: true, flush: 'post' }))
     },
     picture(el, address, alt = '') {
       const files = {

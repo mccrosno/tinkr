@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import { listFiles } from '../app/paletteSearch'
 import { prefs } from '../app/preferences'
@@ -288,6 +288,28 @@ watch(
   },
 )
 
+// Another chat (or a loaded one) has its own list of messages: start at its end. The watcher
+// above can't do this, since it judges "near the bottom" by the chat that was on screen, and
+// only runs when the amount of text changes. Pictures, blocks and Markdown settle a moment
+// after the rows exist, so the jump is repeated until the layout has.
+function toEnd() {
+  const el = scroller.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => chat.messages,
+  async () => {
+    clearTimeout(settleTimer)
+    await nextTick()
+    toEnd()
+    requestAnimationFrame(toEnd)
+    settleTimer = setTimeout(toEnd, 250)
+  },
+  { flush: 'post' },
+)
+onBeforeUnmount(() => clearTimeout(settleTimer))
+
 // "Ask Claude" / "Request changes" in the editor: jump to the composer.
 watch(() => chat.focusRequests, () => nextTick(() => input.value?.focus()))
 
@@ -523,7 +545,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             type="button"
             class="tk-icon-button"
             aria-label="Attach files"
-            title="Attach images, PDFs or text files"
+            title="Attach any file"
             data-testid="attach"
             data-tk-part="chat.attach"
             :disabled="!!chat.blocker"

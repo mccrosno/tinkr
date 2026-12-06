@@ -8,9 +8,45 @@ import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
 import { compileFormula, formatNumber, withUnit } from './formula'
-import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from './parse'
+import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseNext, parseStats, parseSteps } from './parse'
 
 export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
+  {
+    name: 'next',
+    frame: 'none',
+    render(host, block) {
+      const options = parseNext(block.source)
+      // What was pressed is kept, so the choice is still marked when the chat is reopened.
+      const kept = block.state.get()
+      let picked = typeof kept === 'number' && kept >= 0 && kept < options.length ? kept : -1
+      let can = false
+      const buttons = options.map((option, i) => {
+        const button = el('button', { type: 'button', class: 'tk-button tkb-next-option', title: option.message === option.label ? undefined : option.message }, option.label)
+        button.addEventListener('click', async () => {
+          if (picked >= 0 || !can) return
+          picked = i
+          update()
+          if (await block.reply(option.message)) block.state.set(i)
+          else {
+            picked = -1
+            update()
+          }
+        })
+        return button
+      })
+      const update = () => {
+        buttons.forEach((button, i) => {
+          button.disabled = picked >= 0 || !can
+          button.setAttribute('aria-pressed', String(i === picked))
+        })
+      }
+      block.canReply((now) => {
+        can = now
+        update()
+      })
+      host.append(el('div', { class: 'tkb-next' }, ...buttons))
+    },
+  },
   {
     name: 'stats',
     render(host, block) {

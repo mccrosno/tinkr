@@ -37,6 +37,8 @@ export interface SendOptions {
   mode?: ChatMode
   /** In auto mode, change plugin files without asking (the user's setting). */
   autoPluginEdits?: boolean
+  /** Tokens at which Claude compacts the chat by itself; omitted = Claude Code's own size. */
+  autoCompactWindow?: number
   /** Shared memory and past-chat search, as the user's switches allow this agent. */
   shared?: SharedAccess
   /** A UUID for the message, to fork or rewind at it later. */
@@ -71,6 +73,10 @@ export type AgentEvent =
   /** Claude's thinking as it streams, and a token estimate of it. */
   | { type: 'thinkingDelta'; turnId: string; text: string }
   | { type: 'thinkingTokens'; turnId: string; tokens: number }
+  /** The chat is being compacted (`active`), or that ended. */
+  | { type: 'compacting'; turnId: string; active: boolean }
+  /** The chat was compacted: tokens before and after. */
+  | { type: 'compacted'; turnId: string; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number; durationMs?: number }
   /** An edit is about to change `path`; `before` is its text (null = new file). For review baselines. */
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */

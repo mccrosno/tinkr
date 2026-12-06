@@ -253,6 +253,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
+            label="Autocompact size"
+            description="How many tokens a chat grows to before Claude compacts it by itself, for every model and every chat. 0 leaves it to Claude Code, which compacts 1M models at 1M. Otherwise at least 100000, for example 400000. Applies from your next message."
+            :changed="!prefs.autoCompactWindow.isDefault()"
+            @reset="prefs.autoCompactWindow.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="auto-compact-window" :min="prefs.autoCompactWindow.min" :max="prefs.autoCompactWindow.max" :step="prefs.autoCompactWindow.step" :value="prefs.autoCompactWindow.get()" @change="setNumber(prefs.autoCompactWindow, $event)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
             label="Default model"
             description="What new chats start with. The picker under the message box changes just that chat."
             :changed="chat.defaultModel !== 'default'"

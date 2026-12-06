@@ -76,6 +76,21 @@ function numberBetween(key: string, fallback: number, min: number, max: number, 
   return { ...preference<number>(key, fallback, read), min, max, step }
 }
 
+/** The smallest context size Claude Code accepts for autocompacting, in tokens. */
+export const MIN_AUTO_COMPACT_WINDOW = 100_000
+export const MAX_AUTO_COMPACT_WINDOW = 2_000_000
+
+/**
+ * The size, in tokens, at which Claude compacts a chat by itself. 0 = Claude Code's own
+ * choice (it follows the model, so 1M models compact at 1M). Anything from 1 to 99,999 is
+ * raised to the smallest size Claude Code takes.
+ */
+function autoCompactWindow(key: string): NumberPreference {
+  const read = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? (v <= 0 ? 0 : Math.min(MAX_AUTO_COMPACT_WINDOW, Math.max(MIN_AUTO_COMPACT_WINDOW, Math.round(v)))) : undefined
+  return { ...preference<number>(key, 0, read), min: 0, max: MAX_AUTO_COMPACT_WINDOW, step: 50_000 }
+}
+
 /** When a file Claude changed is opened in the editor. */
 export type OpenOnChange = 'always' | 'notPlugins' | 'never'
 
@@ -136,6 +151,8 @@ export const prefs = {
   /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */
   progressDetail: flag('chat.progressDetail', true),
   autoPluginEdits: flag('chat.autoPluginEdits', false),
+  /** Tokens at which Claude compacts a chat by itself, for every model and chat; 0 = Claude Code's own size. */
+  autoCompactWindow: autoCompactWindow('chat.autoCompactWindow'),
   /** Agents that don't get Tinkr's shared memory, or past-chat search. */
   memoryOffFor: agentList('memory.offFor'),
   chatSearchOffFor: agentList('chatSearch.offFor'),

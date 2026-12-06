@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { groupRuns, progressLabel, summarizeTools, thinkingSnippet } from '../src/chat/progress'
-import { applyStep, formatDuration, formatTokens, formatTurnTime, isLive, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
+import { applyStep, formatCompaction, formatDuration, formatTokens, formatTurnTime, isLive, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
 import type { TaskInfo } from '../src/agent/types'
 
 describe('progress labels', () => {
@@ -132,5 +132,14 @@ describe('task updates', () => {
     expect(formatTokens(840)).toBe('840 tokens')
     expect(formatTokens(12_345)).toBe('12k tokens')
     expect(formatTokens(1234)).toBe('1.2k tokens')
+  })
+})
+
+describe('formatCompaction', () => {
+  test('says what was saved', () => {
+    expect(formatCompaction({ trigger: 'auto', preTokens: 412_000, postTokens: 38_000, durationMs: 14_000 })).toBe('Chat compacted automatically: 412k tokens → 38k tokens, 374k tokens saved (91%), in 14 s')
+  })
+  test('copes with an unknown size after', () => {
+    expect(formatCompaction({ trigger: 'manual', preTokens: 9_500 })).toBe('Chat compacted by request: was 9.5k tokens')
   })
 })

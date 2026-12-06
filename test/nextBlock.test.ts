@@ -20,7 +20,7 @@ describe('parseNext', () => {
   })
 
   test('long text is cut, and no choices or too many are refused', () => {
-    expect(parseNext('a'.repeat(100))[0]!.label).toHaveLength(60)
+    expect(parseNext('a'.repeat(150))[0]!.label).toHaveLength(100)
     expect(() => parseNext('  \n')).toThrow(/no choices/)
     expect(() => parseNext('1\n2\n3\n4\n5')).toThrow(/at most 4/)
     expect(() => parseNext(' | only a message')).toThrow(/no label/)

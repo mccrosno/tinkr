@@ -1,0 +1,110 @@
+<script setup lang="ts">
+// The message box's text field: CodeMirror, so Markdown can be drawn as you type with its
+// marks hidden (chat/composerEditor.ts). The text is plain; `modelValue` is what is sent.
+// It stands in for a textarea, and passes on the events ChatView's keys and menus need.
+import { EditorState, Compartment, Prec } from '@codemirror/state'
+import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
+import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { composerMarkdown } from '../chat/composerEditor'
+
+const props = defineProps<{ modelValue: string; placeholder: string; disabled?: boolean }>()
+const emit = defineEmits<{
+  'update:modelValue': [text: string]
+  /** A key was pressed; call `preventDefault` to keep the editor from acting on it. */
+  keydown: [e: KeyboardEvent]
+  paste: [e: ClipboardEvent]
+  /** Where the caret is, in characters. */
+  caret: [at: number]
+  focus: []
+  blur: []
+}>()
+
+const host = ref<HTMLDivElement>()
+let view: EditorView | null = null
+const holders = { placeholder: new Compartment(), editable: new Compartment() }
+
+const makeState = (doc: string) =>
+  EditorState.create({
+    doc,
+    selection: { anchor: doc.length },
+    extensions: [
+        history(),
+        // Ours first: the page decides what Enter and Escape do (send, a menu, a new list item).
+        Prec.highest(
+          EditorView.domEventHandlers({
+            keydown(e) {
+              emit('keydown', e)
+              return e.defaultPrevented
+            },
+            paste(e) {
+              emit('paste', e)
+              return e.defaultPrevented
+            },
+            focus: () => void emit('focus'),
+            blur: () => void emit('blur'),
+          }),
+        ),
+        keymap.of([...historyKeymap, ...standardKeymap]),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ 'aria-label': 'Message', 'aria-multiline': 'true', spellcheck: 'true' }),
+        holders.placeholder.of(placeholderExt(props.placeholder)),
+        holders.editable.of(EditorView.editable.of(!props.disabled)),
+        composerMarkdown,
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) emit('update:modelValue', u.state.doc.toString())
+          if (u.docChanged || u.selectionSet) emit('caret', u.state.selection.main.head)
+        }),
+      ],
+  })
+
+onMounted(() => {
+  view = new EditorView({ parent: host.value!, state: makeState(props.modelValue) })
+})
+onBeforeUnmount(() => view?.destroy())
+
+// Text set from outside (a picked command, the box cleared after sending) starts afresh,
+// with nothing to undo: an old edit undone over new text would bring back words from it.
+watch(
+  () => props.modelValue,
+  (text) => {
+    if (!view || text === view.state.doc.toString()) return
+    view.setState(makeState(text))
+  },
+)
+watch(
+  () => props.placeholder,
+  (text) => view?.dispatch({ effects: holders.placeholder.reconfigure(placeholderExt(text)) }),
+)
+watch(
+  () => props.disabled,
+  (off) => view?.dispatch({ effects: holders.editable.reconfigure(EditorView.editable.of(!off)) }),
+)
+
+defineExpose({
+  focus: () => view?.focus(),
+  /** The caret, and the end of the selection if there is one. */
+  selection: () => ({ from: view?.state.selection.main.from ?? 0, to: view?.state.selection.main.to ?? 0 }),
+  setSelection(at: number) {
+    view?.dispatch({ selection: { anchor: Math.min(at, view.state.doc.length) }, scrollIntoView: true })
+  },
+  /** Replace the text as one edit (so Undo takes it back) and put the caret at `caret`. */
+  replace(text: string, caret: number) {
+    if (!view) return
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: caret },
+      scrollIntoView: true,
+      userEvent: 'input',
+    })
+  },
+})
+</script>
+
+<template>
+  <div ref="host" class="composer-input" data-tk-part="chat.input" data-testid="composer-input" />
+</template>
+
+<style scoped>
+.composer-input { width: 100%; min-width: 0; cursor: text; }
+</style>

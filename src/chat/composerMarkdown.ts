@@ -1,61 +1,85 @@
-// Markdown in the message box: how it's drawn as you type, and how a new line continues a
-// list. The box stays a plain textarea (what you type is what Claude gets); a layer behind
-// it draws the same text with the markup styled. That layer must take exactly the room the
-// text does, so nothing here changes a character's width: marks stay in the text, dimmed,
-// and bold and italic are drawn without a different font. Pure, tested in
-// test/composerMarkdown.test.ts.
+// Markdown in the message box: where its marks are (so the box can hide them and style
+// what they wrap), and how a new line continues a list. The text itself is never changed:
+// what you type is what Claude gets. Pure, tested in test/composerMarkdown.test.ts.
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export type SpanKind = 'bold' | 'italic' | 'strike' | 'code' | 'heading' | 'quote' | 'list' | 'fence' | 'codeblock'
 
 /**
- * Italic drawn as a slant that keeps each word's width: a real italic face is a different
- * width, and the caret would drift away from the letters. A word at a time, so lines break
- * where the textarea breaks them.
+ * A piece of Markdown: `from` to `to` in the text, with `open` characters of mark at the
+ * start and `close` at the end. What the marks wrap is `from + open` to `to - close`.
+ * For `list` and `quote` the marks are the bullet, number or `>`, which stay visible.
  */
-const slant = (s: string) => s.replace(/\S+/g, (w) => `<i>${w}</i>`)
-
-/** Inline marks in one line, already escaped. Code first, since nothing inside it counts. */
-function inline(line: string): string {
-  const mark = (m: string) => `<span class="m">${m}</span>`
-  // Code spans are lifted out so their contents are left alone, then put back.
-  const kept: string[] = []
-  let out = line.replace(/(`+)([^`\n]+?)\1/g, (_all, ticks: string, body: string) => {
-    kept.push(`${mark(ticks)}<code>${body}</code>${mark(ticks)}`)
-    return `\u0000${kept.length - 1}\u0000`
-  })
-  out = out
-    .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, (_a, body: string) => `${mark('**')}<b>${body}</b>${mark('**')}`)
-    .replace(/~~(?=\S)([^\n]*?\S)~~/g, (_a, body: string) => `${mark('~~')}<s>${body}</s>${mark('~~')}`)
-    // One star or underscore round a word or phrase; "2 * 3 * 4" and snake_case are left alone.
-    .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?!\*)/g, (_a, pre: string, body: string) => `${pre}${mark('*')}${slant(body)}${mark('*')}`)
-    .replace(/(^|[^_\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?![_\w])/g, (_a, pre: string, body: string) => `${pre}${mark('_')}${slant(body)}${mark('_')}`)
-  // Italic inside bold (`***both***`, or `*a*` in `**a *b* c**`): the tags nest in the output.
-  return out.replace(/\u0000(\d+)\u0000/g, (_a, i: string) => kept[Number(i)]!)
+export interface Span {
+  kind: SpanKind
+  from: number
+  to: number
+  open: number
+  close: number
+  /** Heading level, 1 to 6. */
+  level?: number
 }
 
-/**
- * The text as HTML for the layer behind the box: every character of it, in order, with
- * list markers, quotes, headings and inline marks wrapped. A trailing newline gets a
- * character after it so the last empty line takes up its room, as it does in a textarea.
- */
-export function composerHtml(text: string): string {
+/** Placeholder for text inside code, so no other mark is looked for there. Not a character anyone types. */
+const MASK = '\u0001'
+
+/** A mark's width in the spans of one line, with the line's offset in the text added. */
+function inlineSpans(line: string, base: number): Span[] {
+  const spans: Span[] = []
+  let work = line
+  const add = (kind: SpanKind, start: number, end: number, open: number, close: number) =>
+    spans.push({ kind, from: base + start, to: base + end, open, close })
+
+  // Code first, since nothing inside it counts; its contents are masked for the rest.
+  for (const m of line.matchAll(/(`+)([^`\n]+?)\1/g)) {
+    const start = m.index!
+    const end = start + m[0].length
+    add('code', start, end, m[1]!.length, m[1]!.length)
+    work = work.slice(0, start + m[1]!.length) + MASK.repeat(m[2]!.length) + work.slice(end - m[1]!.length)
+  }
+  for (const m of work.matchAll(/\*\*(?=\S)[^\n]*?\S\*\*/g)) add('bold', m.index!, m.index! + m[0].length, 2, 2)
+  // `~~strike~~`, and `~strike~` as GitHub allows.
+  for (const m of work.matchAll(/~~(?=\S)[^\n]*?\S~~/g)) add('strike', m.index!, m.index! + m[0].length, 2, 2)
+  for (const m of work.matchAll(/(?<![~\w])~(?=[^\s~])[^~\n]*?[^\s~]~(?![~\w])/g)) add('strike', m.index!, m.index! + m[0].length, 1, 1)
+  // One star or underscore round a word or phrase; "2 * 3 * 4" and snake_case are left alone.
+  for (const m of work.matchAll(/(?<![*\w])\*(?=[^\s*])[^*\n]*?[^\s*]\*(?!\*)/g)) add('italic', m.index!, m.index! + m[0].length, 1, 1)
+  for (const m of work.matchAll(/(?<![_\w])_(?=[^\s_])[^_\n]*?[^\s_]_(?![_\w])/g)) add('italic', m.index!, m.index! + m[0].length, 1, 1)
+  return spans
+}
+
+/** Every piece of Markdown in `text`, in order of where it starts. */
+export function markdownSpans(text: string): Span[] {
+  const spans: Span[] = []
   let fenced = false
-  const rows = text.split('\n').map((raw) => {
-    const line = escapeHtml(raw)
-    if (/^\s*```/.test(raw)) {
+  let offset = 0
+  for (const line of text.split('\n')) {
+    const end = offset + line.length
+    if (/^\s*```/.test(line)) {
       fenced = !fenced
-      return `<span class="m">${line}</span>`
+      spans.push({ kind: 'fence', from: offset, to: end, open: line.length, close: 0 })
+    } else if (fenced) {
+      spans.push({ kind: 'codeblock', from: offset, to: end, open: 0, close: 0 })
+    } else {
+      const head = /^(#{1,6})\s+(?=\S)/.exec(line)
+      const quote = /^>\s?/.exec(line)
+      const item = /^(\s*)((?:[-*+]|\d{1,9}[.)])(?:\s+\[[ xX]\])?)\s+/.exec(line)
+      let from = 0
+      if (head) {
+        spans.push({ kind: 'heading', from: offset, to: end, open: head[0].length, close: 0, level: head[1]!.length })
+        from = head[0].length
+      } else if (quote) {
+        spans.push({ kind: 'quote', from: offset, to: end, open: quote[0].length, close: 0 })
+        from = quote[0].length
+      } else if (item) {
+        const start = item[1]!.length
+        // Just the bullet or number: the item's own text is what follows.
+        spans.push({ kind: 'list', from: offset + start, to: offset + start + item[2]!.length, open: item[2]!.length, close: 0 })
+        from = start + item[0].length - start
+      }
+      spans.push(...inlineSpans(line.slice(from), offset + from))
     }
-    if (fenced) return `<code>${line}</code>`
-    const head = /^(#{1,6})(\s+)(.*)$/.exec(line)
-    if (head) return `<span class="m">${head[1]}</span>${head[2]}<b>${inline(head[3]!)}</b>`
-    const quote = /^(&gt;\s?)(.*)$/.exec(line)
-    if (quote) return `<span class="m">${quote[1]}</span><span class="q">${inline(quote[2]!)}</span>`
-    const item = /^(\s*)((?:[-*+]|\d{1,9}[.)])(?:\s+\[[ xX]\])?\s)(.*)$/.exec(line)
-    if (item) return `${item[1]}<span class="l">${item[2]}</span>${inline(item[3]!)}`
-    return inline(line)
-  })
-  return `${rows.join('\n')}​`
+    offset = end + 1
+  }
+  return spans.sort((a, b) => a.from - b.from || b.to - a.to)
 }
 
 /** What the new line key does in a list: carry the list on, or end it if the item was empty. */

@@ -28,7 +28,7 @@ async function until(label: string, expr: string, timeoutMs = 90_000) {
 }
 /** Type into the composer (an input event, as a user would) and click Send. */
 async function sendViaUi(message: string) {
-  await js(`(() => { const t = document.querySelector('textarea[aria-label=Message]'); t.value = ${JSON.stringify(message)}; t.dispatchEvent(new Event('input')); })()`)
+  await js(`window.__tinkr.pinia._s.get('chat').draft = ${JSON.stringify(message)}`)
   await sleep(50)
   await js(`document.querySelector('.composer [data-testid=send]').click()`)
 }

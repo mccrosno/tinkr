@@ -10,7 +10,7 @@ import { splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { highlightRevision } from '../chat/highlight'
 import { replyLink } from '../chat/links'
-import { replyMarkdown } from '../chat/markdown'
+import { replyMarkdown, userMarkdown } from '../chat/markdown'
 import { sortByHeading } from '../chat/tables'
 import { openInEditor, openOutsideFile } from '../app/openFile'
 import { showInFileManager } from '../app/fileManager'
@@ -19,11 +19,12 @@ import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
 import ReplyBlock from './ReplyBlock.vue'
 
-const props = defineProps<{ text: string; streaming?: boolean }>()
+/** `own`: the user's message, drawn as Markdown too, but with their line breaks and no reply blocks. */
+const props = defineProps<{ text: string; streaming?: boolean; own?: boolean }>()
 const parts = computed(() => {
   // Draw again when a language for code colors has loaded.
   void highlightRevision.value
-  return splitReply(replyMarkdown, props.text, (name) => !!blockFor(name))
+  return splitReply(props.own ? userMarkdown : replyMarkdown, props.text, (name) => !props.own && !!blockFor(name))
 })
 
 const root = ref<HTMLElement>()

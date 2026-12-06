@@ -15,6 +15,10 @@ describe('markdownSpans', () => {
     expect(s).toMatchObject({ kind: 'bold', from: 2, to: 7, open: 2, close: 2 })
   })
 
+  test('the three in a row from the message box, with spaces in them', () => {
+    expect(found('**Testing bold** *Testing italics* ***Testing both***')).toEqual(['bold:Testing bold', 'italic:Testing italics', 'bold:*Testing both*', 'italic:Testing both'])
+  })
+
   test('italic inside bold', () => {
     expect(found('**a *b* c**')).toEqual(['bold:a *b* c', 'italic:b'])
   })

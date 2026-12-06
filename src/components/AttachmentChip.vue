@@ -11,7 +11,7 @@ const props = defineProps<{ file: AttachmentPreview & { id?: number; size?: numb
 defineEmits<{ remove: [] }>()
 
 const src = computed(() => (isImage(props.file.mediaType) ? imageUrl(props.file) : ''))
-const kind = computed(() => (props.file.mediaType === 'application/pdf' ? 'PDF' : isImage(props.file.mediaType) ? 'Image' : 'Text'))
+const kind = computed(() => (props.file.mediaType === 'application/pdf' ? 'PDF' : isImage(props.file.mediaType) ? 'Image' : props.file.mediaType === 'text/plain' ? 'Text' : 'File'))
 const title = computed(() => [props.file.name, props.file.size !== undefined ? formatSize(props.file.size) : null, props.file.note].filter(Boolean).join(' · '))
 
 /** Show the picture large, over the panels, as Claude's picture cards do (see ViewerOverlay.vue). */

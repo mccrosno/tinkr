@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
-import { attachmentBlock, messageContent } from '../src/attachments'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { attachmentBlock, messageContent, safeName, saveAttachment, savedFileOf } from '../src/attachments'
 import { beforeCompaction, branchPoint, chatTitle, sameFolder, toHistory } from '../src/history'
 
 /** A transcript entry shaped like the ones `getSessionMessages` returns (see SPEC "Milestone 5 notes"). */
@@ -156,7 +159,32 @@ describe('attachments', () => {
   })
 
   test('unknown types are refused', () => {
-    expect(() => attachmentBlock({ name: 'x.exe', mediaType: 'application/octet-stream', data: '' })).toThrow(/unsupported/)
+    expect(() => attachmentBlock({ name: 'x.exe', mediaType: 'video/mp4', data: '' })).toThrow(/unsupported/)
+  })
+
+  test('any other file is saved and Claude is told where; history shows it as a chip', () => {
+    const saved: string[] = []
+    const block = attachmentBlock({ name: 'a.zip', mediaType: 'application/octet-stream', data: 'AAA' }, (a) => (saved.push(a.name), '/tmp/x/a.zip'))
+    expect(block).toEqual({ type: 'text', text: '[Attached file "a.zip", saved at /tmp/x/a.zip]' })
+    expect(saved).toEqual(['a.zip'])
+    expect(savedFileOf((block as { text: string }).text)).toEqual({ name: 'a.zip', path: '/tmp/x/a.zip' })
+    expect(savedFileOf('hello')).toBeNull()
+    const m = entry('user', [block, { type: 'text', text: 'look' }])
+    expect(toHistory([m])).toEqual([{ kind: 'user', text: 'look', attachments: [{ name: 'a.zip', mediaType: 'application/octet-stream' }], messageId: m.uuid }])
+  })
+
+  test('a saved file keeps to its own folder, whatever its name', () => {
+    expect(safeName('..\\..\\evil.dll')).toBe('evil.dll')
+    expect(safeName('../a/b:c?.txt')).toBe('b_c_.txt')
+    expect(safeName('...')).toBe('_')
+    expect(safeName('')).toBe('file')
+    expect(safeName('NUL.txt')).toBe('_NUL.txt')
+    expect(safeName('notes. ')).toBe('notes')
+    const dir = mkdtempSync(join(tmpdir(), 'tk-att-'))
+    const path = saveAttachment({ name: 'x/y.bin', mediaType: 'application/octet-stream', data: Buffer.from('hi').toString('base64') }, dir)
+    expect(path.startsWith(dir)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe('hi')
+    rmSync(dir, { recursive: true, force: true })
   })
 
   test('attachments come before the text; no empty text block', () => {

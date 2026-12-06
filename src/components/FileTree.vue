@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import { useEditor } from '../stores/editor'
 import { useWorkspace } from '../stores/workspace'
 import type { DirEntry } from '../workspace/fs'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const ws = useWorkspace()
 const emit = defineEmits<{ 'close-folder': [] }>()
@@ -10,6 +13,20 @@ const editor = useEditor()
 function activate(entry: DirEntry) {
   if (entry.isDir) ws.toggle(entry.path)
   else editor.open(entry.path)
+}
+
+/** The right-click menu: the row it was opened on, and where. */
+const menu = ref<{ x: number; y: number; entry: DirEntry } | null>(null)
+function openMenu(e: MouseEvent, entry: DirEntry) {
+  e.preventDefault()
+  menu.value = { x: e.clientX, y: e.clientY, entry }
+}
+function menuItems(entry: DirEntry): MenuItem[] {
+  return [
+    ...(entry.isDir ? [] : [{ label: 'Open', run: () => editor.open(entry.path) }]),
+    { label: SHOW_IN_FILE_MANAGER, run: () => void showInFileManager(entry.path) },
+    { label: 'Copy path', run: () => void navigator.clipboard?.writeText(entry.path).catch(() => {}) },
+  ]
 }
 </script>
 
@@ -35,6 +52,7 @@ function activate(entry: DirEntry) {
         :data-tk-state="[row.entry.isDir ? 'folder' : '', row.entry.path === editor.activePath ? 'active' : ''].join(' ').trim() || undefined"
         tabindex="0"
         @click="activate(row.entry)"
+        @contextmenu="openMenu($event, row.entry)"
         @keydown.enter.prevent="activate(row.entry)"
       >
         <span class="chevron" aria-hidden="true">{{ row.entry.isDir ? (row.expanded ? '▾' : '▸') : '' }}</span>
@@ -42,6 +60,7 @@ function activate(entry: DirEntry) {
       </li>
     </ul>
     <p v-if="ws.root && !ws.rows.length && !ws.error" class="empty">This folder is empty.</p>
+    <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menuItems(menu.entry)" @close="menu = null" />
   </nav>
 </template>
 

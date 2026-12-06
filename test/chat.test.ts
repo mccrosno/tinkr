@@ -730,10 +730,17 @@ describe('attachments', () => {
     expect(chat.draftAttachments).toEqual([])
   })
 
-  test('binary files are refused with a message; the rest still attach', async () => {
+  test('any other file attaches as a file, to be saved for Claude; a huge one is refused', async () => {
     await chat.addAttachments([file('app.exe', 'application/octet-stream', new Uint8Array([0x4d, 0x5a, 0, 0])), file('a.txt', 'text/plain', 'ok')])
-    expect(chat.draftAttachments.map((a) => a.name)).toEqual(['a.txt'])
-    expect(chat.attachError).toMatch(/app\.exe can't be attached/)
+    expect(chat.draftAttachments.map((a) => [a.name, a.mediaType])).toEqual([
+      ['app.exe', 'application/octet-stream'],
+      ['a.txt', 'text/plain'],
+    ])
+    expect(chat.attachError).toBe('')
+    const big = new Uint8Array(21 * 1024 * 1024)
+    big[0] = 0xff
+    await chat.addAttachments([file('big.bin', 'application/octet-stream', big)])
+    expect(chat.attachError).toMatch(/big\.bin is 21\.0 MB/)
   })
 
   test('removing an attachment', async () => {

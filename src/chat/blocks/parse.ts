@@ -137,6 +137,29 @@ export function parseChecklist(source: string): Check[] {
   })
 }
 
+export interface NextOption {
+  /** On the button. */
+  label: string
+  /** What is sent when it's pressed. */
+  message: string
+}
+
+export const MAX_NEXT_OPTIONS = 4
+export const MAX_NEXT_LABEL = 60
+export const MAX_NEXT_MESSAGE = 500
+
+/** One choice per line: `label`, or `label | message to send`. Two to four of them. */
+export function parseNext(source: string): NextOption[] {
+  const options = some(lines(source), 'choices').map((line) => {
+    const [label, ...rest] = cells(line)
+    if (!label) throw new Error(`"${line}" has no label.`)
+    const message = rest.join(' | ').trim() || label
+    return { label: label.slice(0, MAX_NEXT_LABEL), message: message.slice(0, MAX_NEXT_MESSAGE) }
+  })
+  if (options.length > MAX_NEXT_OPTIONS) throw new Error(`A next block takes at most ${MAX_NEXT_OPTIONS} choices.`)
+  return options
+}
+
 export interface Step {
   name: string
   when: string

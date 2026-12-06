@@ -245,8 +245,8 @@ Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 ## Drawing things inside Claude's replies
 
 A fenced code block in a reply whose language is a **block name** is drawn instead of
-shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`
-and `math`. A plugin adds its own, or replaces one of these by registering the same name,
+shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`,
+`math` and `next` (buttons for the user's next message). A plugin adds its own, or replaces one of these by registering the same name,
 with `api.chat.registerBlock` (needs the `ui` permission and `"minTinkr": "1.1.0"`):
 
 ```js
@@ -268,6 +268,9 @@ api.chat.registerBlock({
 - `block.markdown(el, text)` draws Markdown safely, `block.picture(el, path, alt)` draws a
   picture from the open folder, and `block.state.get()` / `set(value)` keeps what the user
   changed.
+- `block.reply(text)` sends a message as the user's next one (false if the chat can't
+  take one now), and `block.canReply(cb)` tells you when that makes sense (since 1.6.0, so
+  `"minTinkr": "1.6.0"`). Don't send on your own: only from something the user pressed.
 - Use tokens for colors (`var(--tk-accent)`, `var(--tk-chart-1)` to `8`), so every theme
   applies. To only restyle the built-in blocks, style `[data-tk-part~="chat.block"]` (each
   has `data-tk-kind`) with `api.styles.add`; no `registerBlock` needed.

@@ -24,10 +24,15 @@ export const LIMITS = {
   pdf: 18 * MB,
   /** About 1M tokens, the most any Claude model holds. Claude Code saves a longer text to a file Claude reads in parts. */
   text: 4 * MB,
+  /** Any other file is saved to disk for Claude to read with its tools, not sent in the message. */
+  file: 20 * MB,
 }
 
 /** Is this attachment a picture or a PDF (counted in `LIMITS.media`), not text? */
-export const isMedia = (a: { mediaType: string }) => a.mediaType !== 'text/plain'
+export const isMedia = (a: { mediaType: string }) => a.mediaType !== 'text/plain' && a.mediaType !== FILE_TYPE
+
+/** The type of a file Tinkr can't give Claude as a picture, PDF or text: the sidecar saves it and says where. */
+export const FILE_TYPE = 'application/octet-stream'
 
 /** Base64 of the pictures and PDFs among these attachments. */
 export const mediaBase64 = (files: readonly { mediaType: string; data: string }[]) => files.reduce((n, a) => n + (isMedia(a) ? a.data.length : 0), 0)
@@ -120,7 +125,10 @@ export async function readAttachment(
   } else if (kind === 'pdf') {
     mediaType = 'application/pdf'
   } else {
-    if (asText(bytes) === null) throw new Error(`${name} can't be attached: only images, PDFs and text files can.`)
+    if (asText(bytes) === null) {
+      if (file.size > LIMITS.file) throw new Error(`${name} is ${formatSize(file.size)}; Tinkr attaches other files of up to ${formatSize(LIMITS.file)}.`)
+      return { id: nextId++, name, mediaType: FILE_TYPE, size: file.size, data: toBase64(bytes), note: 'saved to a folder for Claude to open' }
+    }
     mediaType = 'text/plain'
   }
   return { id: nextId++, name, mediaType, size: file.size, data: toBase64(bytes) }

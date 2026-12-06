@@ -319,10 +319,10 @@ export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
  */
 export type ChatMode = 'default' | 'plan' | 'auto' | 'bypass'
 
-/** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents. */
+/** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents; any other file is saved by the sidecar and Claude is told its path. */
 export interface Attachment {
   name: string
-  /** image/png, image/jpeg, image/gif, image/webp, application/pdf, or text/plain. */
+  /** image/png, image/jpeg, image/gif, image/webp, application/pdf, text/plain, or application/octet-stream for any other file. */
   mediaType: string
   /** The file's bytes, base64-encoded. */
   data: string

@@ -9,6 +9,7 @@ import { copyArtifacts, defaultArtifactsDir, dropArtifacts, readArtifacts, remov
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
+import { FILE_TYPE, savedFileOf } from './attachments'
 import { describeTool } from './tools'
 
 /** Longest title shown in the list; longer first prompts are cut. */
@@ -92,6 +93,10 @@ function previewOf(block: Block, index: number): AttachmentPreview | null {
       ...(src.type === 'base64' && src.data ? { data: src.data } : {}),
     }
   }
+  if (block.type === 'text' && block.text) {
+    const saved = savedFileOf(block.text)
+    return saved ? { name: saved.name, mediaType: FILE_TYPE } : null
+  }
   if (block.type === 'document') {
     return { name: block.title ?? `document-${index + 1}`, mediaType: src.media_type ?? 'application/octet-stream' }
   }
@@ -123,7 +128,7 @@ export function toHistory(messages: SessionMessage[], cwd?: string, cards: Store
         if (tool) tool.isError = b.is_error === true
       }
       const text = blocks
-        .filter((b) => b.type === 'text' && typeof b.text === 'string')
+        .filter((b) => b.type === 'text' && typeof b.text === 'string' && !savedFileOf(b.text))
         .map((b) => b.text)
         .join('\n\n')
       const attachments = blocks.map(previewOf).filter((a): a is AttachmentPreview => a !== null)

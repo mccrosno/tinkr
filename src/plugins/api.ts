@@ -1437,6 +1437,17 @@ export interface ReplyBlockContext {
    * the chat is reopened. `get` is null until something is `set`.
    */
   state: { get(): unknown; set(value: unknown): void }
+  /**
+   * Send `text` as the user's next message in the chat on screen, as if they had typed it.
+   * Answers false, sending nothing, if the chat can't take a message now. Since 1.6.0.
+   */
+  reply(text: string): Promise<boolean>
+  /**
+   * Hear whether replying makes sense: `onChange(true)` while this block is in the last
+   * message of the chat, nothing is running and the message box holds no files; it is
+   * called at once, then on each change. Since 1.6.0.
+   */
+  canReply(onChange: (can: boolean) => void): void
 }
 
 export interface ReplyBlockDefinition {

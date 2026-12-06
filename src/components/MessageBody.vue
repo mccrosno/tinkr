@@ -13,6 +13,7 @@ import { replyLink } from '../chat/links'
 import { replyMarkdown } from '../chat/markdown'
 import { sortByHeading } from '../chat/tables'
 import { openInEditor, openOutsideFile } from '../app/openFile'
+import { showInFileManager } from '../app/fileManager'
 import { openWebLink } from '../app/openLink'
 import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
@@ -61,7 +62,7 @@ async function followLink(href: string, outside = false) {
   const say = (text: string) => useNotifications().show({ level: 'warn', text })
   if (link.kind === 'web') return openWebLink(link.url, { outside }).catch(() => say(`Couldn't open ${link.url}`))
   if (link.kind === 'outside') return openOutsideFile(link.path, link.line)
-  if (link.kind === 'file') return openInEditor(link.path, link.line)
+  if (link.kind === 'file') return outside ? void showInFileManager(link.path) : openInEditor(link.path, link.line)
 }
 
 const buttonAt = (e: Event) => (e.target as Element).closest<HTMLButtonElement>('.code-copy')

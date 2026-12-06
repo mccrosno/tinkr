@@ -654,6 +654,23 @@ describe('modes', () => {
     expect(chat.mode).toBe('default')
   })
 
+  test('bypass stays on for a chat while the app is open, even when it is left and opened again', async () => {
+    await chat.setMode('bypass')
+    await chat.send('hi')
+    start('turn1', 's1', 'bypass')
+    finish('turn1', 's1')
+    chat.newChat()
+    expect(chat.mode).toBe('auto') // another chat: not in bypass
+    fake.transcripts.set('s1', [])
+    await chat.openChat('s1')
+    expect(chat.mode).toBe('bypass')
+    // Picking another mode ends it for good.
+    await chat.setMode('default')
+    chat.newChat()
+    await chat.openChat('s1')
+    expect(chat.mode).toBe('default')
+  })
+
   test('switching during a turn tells the agent; the agent changing it moves the picker', async () => {
     await chat.send('hi')
     start('turn1', 's1', 'auto')

@@ -439,6 +439,12 @@ export const useChat = defineStore('chat', () => {
     return isMode(saved) && saved !== 'bypass' ? saved : 'auto'
   })
   const savedModes = () => settings.appValue<Record<string, unknown>>(KEY_MODES, {})
+  /**
+   * The chats left in bypass, for as long as the app is open. A chat that is opened again
+   * from the list is built afresh from its history, which would otherwise quietly end bypass.
+   * Never saved: starting the app again always starts in a mode that asks.
+   */
+  const bypassed = new Set<string>()
   /** A chat's mode as picked, whether or not the model can use it. */
   const modeOf = (conv: Conversation): ChatMode => {
     if (conv.bypass) return 'bypass'
@@ -464,9 +470,11 @@ export const useChat = defineStore('chat', () => {
     if (value === 'bypass') {
       // Only the mode picker gets here: no command, plugin call or agent tool picks it.
       conv.bypass = true
+      if (conv.sessionId) bypassed.add(conv.sessionId)
     } else {
       if (!offersMode(value, featuresOf(conv).allModes)) return
       conv.bypass = false
+      if (conv.sessionId) bypassed.delete(conv.sessionId)
       if (conv.sessionId) saveMode(conv.sessionId, value)
       else conv.draftMode = value
     }
@@ -818,6 +826,7 @@ export const useChat = defineStore('chat', () => {
         const chosenEffort = effortOf(conv) ?? 'default'
         const isNew = conv.sessionId === null
         conv.sessionId = e.sessionId
+        if (conv.bypass) bypassed.add(e.sessionId) // a new chat that was started in bypass
         conv.resumeAt = null // the rewind has happened
         // A new chat keeps the mode, model and effort it started with, even if the defaults change later.
         // (Another agent's chat only needs one kept if it's Auto: it starts in manual.)
@@ -851,6 +860,7 @@ export const useChat = defineStore('chat', () => {
         // Claude can move out of bypass itself (into plan mode); bypass is never saved.
         if (e.mode !== 'bypass') {
           conv.bypass = false
+          if (conv.sessionId) bypassed.delete(conv.sessionId)
           if (conv.sessionId) saveMode(conv.sessionId, e.mode)
         }
         if (e.error) push(conv, { role: 'notice', turnId: e.turnId, text: `Couldn't change the mode: ${e.error}` })
@@ -1593,6 +1603,7 @@ export const useChat = defineStore('chat', () => {
       const conv = blankConversation(projectRoot.value)
       conv.messages = historyMessages(items)
       conv.sessionId = id
+      conv.bypass = bypassed.has(id)
       conv.agent = agent ?? 'claude'
       const known = chatKeys.get(id)
       if (known) conv.key = known

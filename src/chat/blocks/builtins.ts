@@ -40,6 +40,8 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
         buttons.forEach((button, i) => {
           button.disabled = picked >= 0 || !can
           button.setAttribute('aria-pressed', String(i === picked))
+          // The recommended choice is only picked out until something is chosen; after that the one chosen is.
+          button.classList.toggle('primary', i === 0 && picked < 0)
         })
       }
       block.canReply((now) => {

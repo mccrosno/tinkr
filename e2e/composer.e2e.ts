@@ -99,6 +99,7 @@ await js(`(() => {
   c.chats = ['alpha', 'bravo', 'charlie', 'delta'].map((t, i) => ({ sessionId: 'sess-' + t, title: t, lastModified: now - i * 1000, folder: null }))
 })()`)
 await js(`window.__tinkr.pinia._s.get('settings').setAppValue('chat.pinned', undefined)`)
+await js(`window.__tinkr.pinia._s.get('settings').setAppValue('chat.order', undefined)`)
 // The Chats panel may be hidden (the rail button shows it, or hides it again): show it if it has no size.
 const listSize = () => js<number>(`document.querySelector('nav.chats')?.getBoundingClientRect().height ?? 0`)
 if ((await listSize()) === 0) {
@@ -148,7 +149,18 @@ await key('ArrowDown', 'ArrowDown', 40, 1)
 await sleep(200)
 check(JSON.stringify(await section('pinned')) === JSON.stringify(['sess-delta', 'sess-alpha']), 'Alt+Down moves a pinned chat down')
 
+// Chats that aren't pinned can be dragged into any order too, and "Sort by date" undoes it.
+const restRows = () => js<string[]>(`[...document.querySelectorAll('nav.chats section[data-section=rest] li[data-session]')].map(li => li.dataset.session)`)
+check(JSON.stringify(await restRows()) === JSON.stringify(['sess-bravo', 'sess-charlie']), 'before any reordering the others are by date')
+await drag('sess-charlie', (b) => b.y - b.h / 3, 'sess-bravo')
+check(JSON.stringify(await restRows()) === JSON.stringify(['sess-charlie', 'sess-bravo']), 'dragging one unpinned chat above another reorders them')
+check(await js<boolean>(`document.querySelector('nav.chats button.by-date') !== null`), 'a "Sort by date" button appears')
+await snap('7-manual-order')
+await js(`document.querySelector('nav.chats button.by-date').click()`)
+await sleep(200)
+check(JSON.stringify(await restRows()) === JSON.stringify(['sess-bravo', 'sess-charlie']) && !(await js<boolean>(`!!document.querySelector('nav.chats button.by-date')`)), '"Sort by date" brings the by-date order back')
 await js(`window.__tinkr.pinia._s.get('settings').setAppValue('chat.pinned', undefined)`)
+await js(`window.__tinkr.pinia._s.get('settings').setAppValue('chat.order', undefined)`)
 console.log('all checks passed')
 cdp.close()
 process.exit(0)

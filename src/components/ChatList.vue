@@ -8,9 +8,9 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { ask } from '@tauri-apps/plugin-dialog'
 import type { ChatSummary } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
-import { pinnedChats } from '../app/pinnedChats'
+import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
-import { nudgePin, placePin, splitPinned, unpin } from '../chat/order'
+import { applyOrder, MAX_ORDER, nudgePin, placePin, splitPinned, unpin } from '../chat/order'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
@@ -47,15 +47,21 @@ const shown = computed(() => {
 const folderLabel = (c: ChatSummary) => (c.folder ? baseName(c.folder) : 'No folder')
 const pins = computed(() => pinnedChats.get())
 /** Pinned chats first (in the user's order), then the rest by day. */
+const order = computed(() => chatOrder.get())
+/** The chats that aren't pinned, as shown: by day, or all in the order the user gave them. */
+const rest = computed(() => splitPinned(shown.value, pins.value).rest)
+const restIds = computed(() => (order.value.length ? applyOrder(rest.value, order.value) : rest.value).map((c) => c.sessionId))
 const groups = computed(() => {
-  const { pinned, rest } = splitPinned(shown.value, pins.value)
-  const days: { label: string; chats: ChatSummary[]; pinned?: boolean }[] = groupByDay(rest)
+  const { pinned } = splitPinned(shown.value, pins.value)
+  const days: { label: string; chats: ChatSummary[]; pinned?: boolean; manual?: boolean }[] = order.value.length
+    ? [{ label: 'Chats', chats: applyOrder(rest.value, order.value), manual: true }]
+    : groupByDay(rest.value)
   // While a chat is dragged the Pinned group is there even if empty, as a place to drop it.
   return pinned.length || dragging.value ? [{ label: 'Pinned', chats: pinned, pinned: true }, ...days] : days
 })
 
 // Rearranging: drag a row to a place among the pinned ones to pin and order it, or out of
-// them to unpin it. Alt+Up and Alt+Down do the same for a pinned chat from the keyboard.
+// them to unpin it. Alt+Up and Alt+Down do the same from the keyboard.
 // Done with the pointer, not the browser's drag and drop, which the window doesn't give us.
 const dragging = ref<string | null>(null)
 /** Where a drop would land: before this chat, or (id: null) at the end of that section. */
@@ -98,13 +104,14 @@ function placeAt(x: number, y: number): { id: string | null; section: 'pinned' |
   const target = document.elementFromPoint(x, y)
   const section = target?.closest<HTMLElement>('section[data-section]')
   if (!section || !target?.closest('.list')) return null
-  if (section.dataset.section !== 'pinned') return { id: null, section: 'rest' }
+  const which = section.dataset.section === 'pinned' ? 'pinned' : 'rest'
   const row = target.closest<HTMLElement>('li[data-session]')
-  const ids = groups.value.find((g) => g.pinned)?.chats.map((c) => c.sessionId) ?? []
-  if (!row) return { id: null, section: 'pinned' }
+  // The rows in the order they're shown (the unpinned ones run on across the day groups).
+  const ids = which === 'pinned' ? (groups.value.find((g) => g.pinned)?.chats.map((c) => c.sessionId) ?? []) : restIds.value
+  if (!row) return { id: null, section: which }
   const id = row.dataset.session!
   const box = row.getBoundingClientRect()
-  return { id: y < box.top + box.height / 2 ? id : (ids[ids.indexOf(id) + 1] ?? null), section: 'pinned' }
+  return { id: y < box.top + box.height / 2 ? id : (ids[ids.indexOf(id) + 1] ?? null), section: which }
 }
 
 function endDrag() {
@@ -118,7 +125,15 @@ function endDrag() {
   // A drag isn't a click: the one that follows the release is ignored.
   swallowClick = true
   setTimeout(() => (swallowClick = false), 0)
-  if (target) pinnedChats.set(target.section === 'pinned' ? placePin(pins.value, id, target.id) : unpin(pins.value, id))
+  if (!target) return
+  if (target.section === 'pinned') {
+    pinnedChats.set(placePin(pins.value, id, target.id))
+    return
+  }
+  // Among the others: unpinned if it was pinned, and put where it was dropped. The first move
+  // fixes the order they're in now, so only that one chat changes place.
+  pinnedChats.set(unpin(pins.value, id))
+  chatOrder.set(placePin(restIds.value, id, target.id, MAX_ORDER))
 }
 
 function cancelDrag() {
@@ -142,9 +157,10 @@ function togglePin(id: string) {
 }
 
 async function nudge(e: KeyboardEvent, id: string, by: -1 | 1) {
-  if (!e.altKey || !pins.value.includes(id)) return
+  if (!e.altKey) return
   e.preventDefault()
-  pinnedChats.set(nudgePin(pins.value, id, by))
+  if (pins.value.includes(id)) pinnedChats.set(nudgePin(pins.value, id, by))
+  else chatOrder.set(nudgePin(restIds.value, id, by))
   // The row is redrawn in its new place: keep the keyboard on it.
   await nextTick()
   document.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .open`)?.focus()
@@ -223,15 +239,18 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         :key="group.label"
         :aria-label="group.label"
         :data-section="group.pinned ? 'pinned' : 'rest'"
-        :class="{ 'drop-end': dragging && over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === null }"
+        :class="{ 'drop-end': dragging && over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === null, floating: group.pinned && !group.chats.length }"
       >
-        <h3>{{ group.label }}</h3>
-        <p v-if="group.pinned && !group.chats.length" class="drop-hint">Drop a chat here to pin it</p>
+        <h3 v-if="!(group.pinned && !group.chats.length)">
+          {{ group.label }}
+          <button v-if="group.manual" type="button" class="by-date" title="Go back to listing chats by day" @click="chatOrder.set([])">Sort by date</button>
+        </h3>
+        <p v-if="group.pinned && !group.chats.length" class="drop-hint" :class="{ over: over?.section === 'pinned' }">Drop here to pin</p>
         <ul>
           <li
             v-for="c in group.chats"
             :key="c.sessionId"
-            :class="{ active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, 'drop-before': group.pinned && over?.section === 'pinned' && over.id === c.sessionId && c.sessionId !== dragging }"
+            :class="{ active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, 'drop-before': over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === c.sessionId && c.sessionId !== dragging }"
             :data-status="chat.liveStatus[c.sessionId]"
             :aria-current="c.sessionId === chat.sessionId ? 'true' : undefined"
             :data-session="c.sessionId"
@@ -314,7 +333,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 .filter { flex: none; margin: 0 8px; padding: 4px 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .filter:focus { border-color: var(--tk-accent); outline: none; }
 .list { flex: 1; overflow: auto; padding-bottom: 4px; }
-h3 { margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; align-items: center; }
 li:hover, li:focus-within { background: var(--tk-surface-2); }
@@ -339,11 +358,16 @@ li:hover .open, li:focus-within .open { padding-right: 4px; }
 .actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
 li.dragged { opacity: 0.4; }
+.by-date { border: 0; background: none; padding: 0 2px; color: var(--tk-accent); font-size: 11px; cursor: pointer; }
+.by-date:hover { text-decoration: underline; }
 .list.is-dragging, .list.is-dragging * { cursor: grabbing; user-select: none; }
 /* Where a dropped chat will land: a line above that row, or under the last one. */
 li.drop-before { box-shadow: inset 0 2px 0 var(--tk-accent); }
 section.drop-end ul { box-shadow: inset 0 -2px 0 var(--tk-accent); }
-.drop-hint { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--tk-text-muted); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); margin: 4px 8px; }
+/* With nothing pinned yet, the place to drop a chat to pin it floats over the top of the list, so nothing moves under the pointer. */
+section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
+.drop-hint { position: absolute; inset: 2px 8px auto; height: 32px; display: flex; align-items: center; justify-content: center; margin: 0; font-size: 12px; color: var(--tk-text-muted); background: var(--tk-surface); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); }
+.drop-hint.over { color: var(--tk-text); border-color: var(--tk-accent); }
 .actions .tk-icon-button[aria-pressed='true'] { color: var(--tk-accent); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }

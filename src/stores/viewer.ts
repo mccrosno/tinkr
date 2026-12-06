@@ -66,6 +66,25 @@ export function imageItem(image: { src: string; title?: string; note?: string },
   }
 }
 
+/**
+ * A viewer item for a web picture the user pressed "Load picture from…" on, so that it can
+ * be zoomed like any other. Only for that: it is called with the address of a picture already
+ * on screen, never one a reply or a plugin names, and it is not offered to plugins. It has no
+ * `picture`, so it can't be marked up or attached (the web picture's pixels can't be read
+ * back). Throws if the address isn't http or https.
+ */
+export function webImageItem(image: { src: string; title?: string }, owner: string): ViewerItem {
+  if (typeof image?.src !== 'string' || !/^https?:\/\//i.test(image.src)) throw new Error('A web picture needs an http or https address.')
+  const { src } = image
+  const title = typeof image.title === 'string' && image.title ? image.title : 'Picture'
+  return {
+    title,
+    owner,
+    size: 'fit',
+    mount: (el) => mountPicture(el, src, title, () => useViewer().close(owner)),
+  }
+}
+
 /** What is on screen: the item, numbered so a replacement is told apart from what it replaced. */
 export type ShownViewer = ViewerItem & { id: number }
 

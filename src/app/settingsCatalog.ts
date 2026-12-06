@@ -18,7 +18,8 @@ import { useSettings } from '../stores/settings'
 import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
   | { kind: 'boolean' }
@@ -237,6 +238,7 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
+    choice(prefs.acceptChanges, "Keep Claude's file changes without the Accept all step (they are already on disk; this only skips the review list)", ACCEPT_CHANGES),
     number(prefs.editorFontSize, 'Editor font size'),
     choice(prefs.indentSize, 'Editor indent', INDENT_SIZES),
     flag(prefs.wordWrap, 'Wrap long lines in the editor'),
@@ -247,6 +249,9 @@ function fixedSettings(): CatalogSetting[] {
     number(prefs.soundVolume, 'How loud sounds are, in percent'),
     flag(prefs.soundOnlyWhenAway, "No event sound while Tinkr is in front and what it's about is on screen"),
     ...soundEventSettings(),
+    flag(prefs.notifyEnabled, 'Desktop notifications when Claude finishes, hits an error or needs you'),
+    flag(prefs.notifyOnlyWhenAway, "No desktop notification while Tinkr is the window in front"),
+    ...Object.entries(BUILT_IN_EVENTS).map(([id, e]) => flag(notifyEventPref(id), `Desktop notification: "${e.title}"`)),
   ]
 }
 

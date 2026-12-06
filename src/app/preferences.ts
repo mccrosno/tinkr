@@ -85,6 +85,15 @@ export const OPEN_ON_CHANGE: Option<OpenOnChange>[] = [
   { value: 'never', label: 'Never' },
 ]
 
+/** Which of Claude's file changes are kept without waiting for review (chat store, `acceptsWithoutReview`). */
+export type AcceptChanges = 'never' | 'auto' | 'always'
+
+export const ACCEPT_CHANGES: Option<AcceptChanges>[] = [
+  { value: 'never', label: 'Never: I review every change' },
+  { value: 'auto', label: 'In Auto and Bypass modes' },
+  { value: 'always', label: 'Always' },
+]
+
 export const INDENT_SIZES: Option<number>[] = [
   { value: 2, label: '2 spaces' },
   { value: 4, label: '4 spaces' },
@@ -133,6 +142,8 @@ export const prefs = {
   /** Agents save shared memories without being asked to. */
   memoryAutoSave: flag('memory.autoSave', true),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
+  /** Keep Claude's file changes without the "Accept all" step. The files are already written; this only skips the review list. */
+  acceptChanges: oneOf<AcceptChanges>('review.acceptChanges', ACCEPT_CHANGES, 'auto'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),
@@ -144,6 +155,9 @@ export const prefs = {
   soundVolume: numberBetween('sound.volume', 70, 0, 100, 5),
   /** No event sound while Tinkr is in front and what it's about is on screen. */
   soundOnlyWhenAway: flag('sound.onlyWhenAway', false),
+  /** Desktop notifications for the same events as the sounds: whether any are sent, and only while Tinkr isn't the window in front. */
+  notifyEnabled: flag('notify.enabled', true),
+  notifyOnlyWhenAway: flag('notify.onlyWhenAway', true),
   /** Keep plugins on disk off (plugins/safeMode.ts). */
   safeMode: flag('plugins.safeMode', false),
 }
@@ -158,6 +172,9 @@ export function soundEventPrefs(id: string, defaultOn: boolean) {
     sound: preference<string>(`sound.events.${id}.sound`, 'default', (v) => (typeof v === 'string' && v ? v : undefined)),
   }
 }
+
+/** One event's desktop notification switch. Apart from `prefs`, since there is one per event. */
+export const notifyEventPref = (id: string) => flag(`notify.events.${id}`, true)
 
 /** Should the editor open `path`, which Claude just changed? */
 export function opensOnChange(path: string, pluginsDir: string | null) {

@@ -84,6 +84,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         // Native "Open folder" dialog.
         .plugin(tauri_plugin_dialog::init())
+        // Desktop notifications: Claude finished, or needs you, while Tinkr isn't in front.
+        .plugin(tauri_plugin_notification::init())
         // Plugin code, served to the webview from ~/.config/tinkr/plugins (see plugins.rs).
         .register_uri_scheme_protocol("tinkr-plugin", plugins::serve)
         // Register the shared state before anything can use it.

@@ -14,7 +14,7 @@ import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import { BROWSER_TOOLS } from './browserTools'
 import { DATA_TOOLS, dataToolName, CHAT_TOOL_NAMES } from './dataNames'
 import { readTranscript } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS } from './pluginTools'
 import { EDIT_TOOLS, editTarget, expandHome, followLinks, isClaudeOwnFile, isInside } from './tools'
 
 /** One chat's flag. */
@@ -127,12 +127,10 @@ const QUIET = new Set(['TodoWrite', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMo
 /** Tinkr's own tools that bring in what someone else wrote: pages, pictures, plugins' words. */
 const LOUD_TINKR = new Set<string>([
   ...BROWSER_TOOLS,
-  SCREENSHOT_TOOL,
-  RECORD_TOOL,
+  // What a plugin's own tool returns is whatever its code says. A picture of Tinkr's window, a plugin's status and
+  // its list of tools are Tinkr describing itself, so they no longer count (a chat that looked at its own plugins
+  // used to be asked about every memory it saved).
   CALL_PLUGIN_TOOL,
-  'mcp__tinkr__list_plugin_tools',
-  'mcp__tinkr__plugin_status',
-  'mcp__tinkr__reload_plugin',
   ...CHAT_TOOL_NAMES.map((n) => `mcp__tinkr__${n}`),
 ])
 const isQuietTinkr = (name: string) => !LOUD_TINKR.has(name) && (PLUGIN_TOOLS.has(name) || CHANGE_TOOLS.has(name) || (DATA_TOOLS.has(name) && !CHAT_TOOL_NAMES.includes(dataToolName(name)!)))

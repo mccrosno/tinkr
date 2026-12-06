@@ -455,7 +455,6 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
       appChange: {
         verb: 'take a picture of the Tinkr window',
         once: false,
-        askInAuto: true,
         note: 'The picture goes to the agent and is shown in the chat. It can include anything visible in Tinkr: your files, chats and other plugins. It is a picture of the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr while it is taken.',
         allowHint: 'Allow more pictures of the Tinkr window for the rest of the chat',
       },
@@ -467,7 +466,6 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
       appChange: {
         verb: 'record the Tinkr window',
         once: false,
-        askInAuto: true,
         note: 'The recording is shown in the chat, and the agent sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done.',
         allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },

@@ -7,7 +7,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
@@ -28,6 +28,8 @@ import MemorySettings from './settings/MemorySettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
+import NotificationSettings from './settings/NotificationSettings.vue'
+import PictureSitesSettings from './settings/PictureSitesSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
@@ -326,6 +328,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
           </SettingRow>
         </div>
+        <PictureSitesSettings />
 
         </section>
 
@@ -341,6 +344,17 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           >
             <select v-bind="bind" data-testid="open-on-change" :value="prefs.openOnChange.get()" @change="pick(prefs.openOnChange, OPEN_ON_CHANGE, $event)">
               <option v-for="o in OPEN_ON_CHANGE" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Keep Claude's changes without review"
+            description="The changes are already in your files when you see them; accepting only clears them from the list above the message box. Never: you press Accept all (or Reject all) each time. Auto and Bypass: nothing is waiting for you when you've said not to be asked."
+            :changed="!prefs.acceptChanges.isDefault()"
+            @reset="prefs.acceptChanges.reset()"
+          >
+            <select v-bind="bind" data-testid="accept-changes" :value="prefs.acceptChanges.get()" @change="pick(prefs.acceptChanges, ACCEPT_CHANGES, $event)">
+              <option v-for="o in ACCEPT_CHANGES" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Font size" description="In pixels." :changed="!prefs.editorFontSize.isDefault()" @reset="prefs.editorFontSize.reset()">
@@ -408,6 +422,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Sound">
         <h2>Sound</h2>
         <SoundSettings />
+        <NotificationSettings />
 
         </section>
 

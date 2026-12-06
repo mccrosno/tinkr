@@ -1663,6 +1663,21 @@ export const useChat = defineStore('chat', () => {
     return conversationOf(turnId) !== null
   }
 
+  /** The mode the chat a turn belongs to is in; null if the turn isn't one of ours. */
+  function turnMode(turnId: string): ChatMode | null {
+    const conv = conversationOf(turnId)
+    return conv ? modeOf(conv) : null
+  }
+
+  /** What to call the chat a turn belongs to: its name in the list, else how it began. */
+  function turnTitle(turnId: string): string {
+    const conv = conversationOf(turnId)
+    if (!conv) return ''
+    const listed = [...liveChats.value, ...chats.value].find((c) => c.sessionId === conv.sessionId)?.title
+    const first = conv.messages.find((m) => m.role === 'user')?.text ?? ''
+    return (listed || first).trim().slice(0, 80)
+  }
+
   /** The turns going on now, in every chat. */
   function runningTurns() {
     return everyConversation().flatMap((c) => c.activeTurnId ?? [])
@@ -1738,7 +1753,7 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
-    activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
     branching, branchAt, agent, activityDetail, tasks, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }

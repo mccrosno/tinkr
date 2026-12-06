@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { createUiApi } from '../src/ui/uiApi'
-import { imageItem, safeImageSource, useViewer, type ViewerItem } from '../src/stores/viewer'
+import { imageItem, safeImageSource, useViewer, webImageItem, type ViewerItem } from '../src/stores/viewer'
 import { MOST, canPan, clampView, fitScale, fitView, isFit, panBy, toggleZoom, wheelFactor, zoomAt } from '../src/app/pictureZoom'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
@@ -83,6 +83,21 @@ describe('what a picture may be loaded from', () => {
       expect(safeImageSource(bad)).toBe(false)
     }
     expect(() => imageItem({ src: 'https://x/y.png' }, 'p')).toThrow(/data:image/)
+  })
+})
+
+describe('a web picture the user chose to load', () => {
+  test('opens for zooming only: no marking up, and only http or https', () => {
+    const item = webImageItem({ src: 'https://example.com/a.png', title: 'Office' }, 'tinkr')
+    expect(item).toMatchObject({ title: 'Office', owner: 'tinkr', size: 'fit' })
+    expect(item.picture).toBeUndefined()
+    for (const bad of ['file:///C:/a.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'C:\\a.png', '']) {
+      expect(() => webImageItem({ src: bad }, 'tinkr')).toThrow(/http or https/)
+    }
+  })
+
+  test('the viewer for plugins still refuses web addresses', () => {
+    expect(() => imageItem({ src: 'https://example.com/a.png' }, 'p')).toThrow(/data:image/)
   })
 })
 

@@ -14,7 +14,7 @@ import type { Transport } from '../src/acp/connection'
 import { AcpRunner } from '../src/acp/runner'
 import { Agent } from '../src/agent'
 import { readArtifacts, saveArtifact } from '../src/artifactStore'
-import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS } from '../src/dataTools'
+import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, dataPrompt, sharedAccess } from '../src/dataTools'
 import { OutsideFlag } from '../src/outsideContent'
 import { CHANGE_TOOLS, PLUGIN_TOOLS } from '../src/pluginTools'
 import { decide, describeTool, inSharedMemory } from '../src/tools'
@@ -48,7 +48,7 @@ afterEach(() => {
 })
 afterAll(() => rm(root, { recursive: true, force: true }))
 
-const BOTH: SharedAccess = { memory: true, chatSearch: true }
+const BOTH: SharedAccess = { memory: true, chatSearch: true, autoSave: true }
 const full = (name: string) => `mcp__tinkr__${name}`
 
 /** A past chat of another agent, in this project or not. */
@@ -187,6 +187,26 @@ describe('the permission table, for Claude', () => {
     expect(await listMemories(config, project, 'project')).toEqual([{ ...old, scope: 'project' }])
   })
 
+  test('with saving on its own off, every new memory is asked about', async () => {
+    const off = { ...BOTH, autoSave: false }
+    for (const mode of ['default', 'auto', 'bypass'] as const) {
+      const t = claude({ mode, shared: off })
+      expect(await t.call('memory_save', { title: mode, content: 'x' }, 'deny')).toMatchObject({ outcome: 'refused', asked: true })
+      expect(t.cards().at(-1)).toMatchObject({ appChange: { note: expect.stringContaining('off in Settings') } })
+    }
+    expect(await listMemories(config, project, 'project')).toHaveLength(0)
+  })
+
+  test('agents are told to save on their own only while that is on', () => {
+    expect(dataPrompt(BOTH)).toContain('Save to it on your own')
+    // Reading doesn't depend on the saving switch.
+    for (const autoSave of [true, false]) expect(dataPrompt({ ...BOTH, autoSave })).toContain('Before starting a task, read')
+    expect(dataPrompt({ ...BOTH, autoSave: false })).toContain('only when they ask')
+    expect(dataPrompt({ ...BOTH, autoSave: false })).not.toContain('on your own')
+    // Anything but a clear `true` is off.
+    expect(sharedAccess({ memory: true }).autoSave).toBe(false)
+  })
+
   test('the card shows everything that will be written, what it replaces, and why', async () => {
     const old = await oldMemory()
     const t = claude({ outside: true })
@@ -286,9 +306,9 @@ describe('the permission table, for Claude', () => {
   })
 
   test.each([
-    [{ memory: false, chatSearch: false }, [], ['memory_', 'chats_']],
-    [{ memory: true, chatSearch: false }, ['memory_delete', 'memory_read', 'memory_save', 'memory_search'], ['chats_']],
-    [{ memory: false, chatSearch: true }, ['chats_read', 'chats_search'], ['memory_']],
+    [{ memory: false, chatSearch: false, autoSave: true }, [], ['memory_', 'chats_']],
+    [{ memory: true, chatSearch: false, autoSave: true }, ['memory_delete', 'memory_read', 'memory_save', 'memory_search'], ['chats_']],
+    [{ memory: false, chatSearch: true, autoSave: true }, ['chats_read', 'chats_search'], ['memory_']],
   ] as const)('switches %o', async (shared, offered, unmentioned) => {
     const t = claude({ shared, pluginsDir: null })
     expect(Object.keys(t.handlers).sort()).toEqual([...offered])
@@ -321,7 +341,7 @@ describe('the permission table, for Claude', () => {
     // After a restart it is read again.
     expect((await (new Agent(() => '/claude', () => {}) as any).turnData(BOTH, 's1', 'hi', 0, project, plugins)).index).toContain('Later')
     // With memory off there is none.
-    expect((await agent.turnData({ memory: false, chatSearch: true }, 's1', 'hi', 0, project, plugins)).index).toBe('')
+    expect((await agent.turnData({ memory: false, chatSearch: true, autoSave: true }, 's1', 'hi', 0, project, plugins)).index).toBe('')
   })
 
   test('a resumed chat with no transcript counts as outside; attachments do too', async () => {
@@ -670,7 +690,7 @@ describe('the other agents', () => {
   })
 
   test('switched off, the tools aren’t offered or mentioned', async () => {
-    for (const [shared, expected] of [[undefined, []], [{ memory: false, chatSearch: true }, ['chats_read', 'chats_search']], [BOTH, [...DATA_TOOLS].map((n) => n.slice(12)).sort()]] as const) {
+    for (const [shared, expected] of [[undefined, []], [{ memory: false, chatSearch: true, autoSave: true }, ['chats_read', 'chats_search']], [BOTH, [...DATA_TOOLS].map((n) => n.slice(12)).sort()]] as const) {
       const t = runner()
       let names: string[] = []
       let refused: any
@@ -702,7 +722,7 @@ describe('the other agents', () => {
     await t.send(undefined, {}, 'three', 's1')
     expect(t.fake.prompts[2]).toBe('three')
     // Toggling sends the instructions again, but not the index.
-    await t.send(undefined, { shared: { memory: true, chatSearch: false } }, 'four', 's1')
+    await t.send(undefined, { shared: { memory: true, chatSearch: false, autoSave: true } }, 'four', 's1')
     expect(t.fake.prompts[3]).toContain('memory_save')
     expect(t.fake.prompts[3]).not.toContain('chats_search')
     expect(t.fake.prompts[3]).not.toContain('<tinkr-memory>')

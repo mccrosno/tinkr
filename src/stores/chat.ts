@@ -1028,7 +1028,11 @@ export const useChat = defineStore('chat', () => {
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
 
   /** What of Tinkr's shared data `agent` gets, as Settings has it. */
-  const sharedAccess = (agent: AgentId) => ({ memory: !prefs.memoryOffFor.get().includes(agent), chatSearch: !prefs.chatSearchOffFor.get().includes(agent) })
+  const sharedAccess = (agent: AgentId) => ({
+    memory: !prefs.memoryOffFor.get().includes(agent),
+    chatSearch: !prefs.chatSearchOffFor.get().includes(agent),
+    autoSave: prefs.memoryAutoSave.get(),
+  })
 
   /** Show a message of the user's in its chat. */
   function showSent(conv: Conversation, { text, refs, files }: QueuedMessage, messageId?: string) {

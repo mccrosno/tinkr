@@ -60,7 +60,7 @@ async function switched(from: ChatMode, to: ChatMode) {
     return q
   }
   const agent = new Agent(() => '/claude', (e) => events.push(e))
-  const turn = agent.send('t1', null, 'go', { cwd: project, pluginsDir: plugins, mode: from, shared: { memory: true, chatSearch: true } })
+  const turn = agent.send('t1', null, 'go', { cwd: project, pluginsDir: plugins, mode: from, shared: { memory: true, chatSearch: true, autoSave: true } })
   await agent.setMode('t1', to)
   while (!events.some((e) => e.type === 'turnStarted')) await Bun.sleep(1)
 
@@ -116,7 +116,7 @@ describe('Stop while another agent’s turn is being set up', () => {
       acp.abort('t1')
       return null
     }
-    await acp.send({ turnId: 't1', agent: 'codex', sessionId: 's1', text: 'go', cwd: project, shared: { memory: true, chatSearch: true } })
+    await acp.send({ turnId: 't1', agent: 'codex', sessionId: 's1', text: 'go', cwd: project, shared: { memory: true, chatSearch: true, autoSave: true } })
     await acp.closeAll()
     expect(spawned).toBe(0)
     expect(events.filter((e) => e.type === 'turnFinished')).toMatchObject([{ turnId: 't1', outcome: 'aborted' }])

@@ -130,6 +130,8 @@ export const prefs = {
   /** Agents that don't get Tinkr's shared memory, or past-chat search. */
   memoryOffFor: agentList('memory.offFor'),
   chatSearchOffFor: agentList('chatSearch.offFor'),
+  /** Agents save shared memories without being asked to. */
+  memoryAutoSave: flag('memory.autoSave', true),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),

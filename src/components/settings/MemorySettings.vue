@@ -142,6 +142,25 @@ watch(
 
 <template>
   <div ref="root" class="memory">
+    <div class="group auto">
+      <SettingRow
+        v-slot="{ bind }"
+        label="Save memories automatically"
+        description="Agents save notes on their own. Off: only when you ask, and Tinkr asks before each new one."
+        :changed="!prefs.memoryAutoSave.isDefault()"
+        @reset="prefs.memoryAutoSave.reset()"
+      >
+        <input
+          v-bind="bind"
+          type="checkbox"
+          class="tk-switch"
+          data-testid="memory-auto-save"
+          :checked="prefs.memoryAutoSave.get()"
+          @change="prefs.memoryAutoSave.set(input($event).checked)"
+        />
+      </SettingRow>
+    </div>
+
     <div class="group">
       <SettingRow
         v-for="id in AGENT_IDS"
@@ -237,6 +256,7 @@ watch(
 
 <style scoped>
 .group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
+.auto { margin-bottom: 12px; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tk-text-muted); }
 .rest { min-width: 0; overflow-wrap: anywhere; }
 .hint { margin: 8px 0; color: var(--tk-text-muted); font-size: 12px; }

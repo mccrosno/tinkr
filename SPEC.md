@@ -433,9 +433,10 @@ Drawing and pointing on a picture, then sending it back. Code: `src/markup/` (`m
 Notes every agent can save and read, through `memory_search`, `memory_read`, `memory_save` and `memory_delete`. Claude Code's own memory is left alone.
 
 - **Files** (`shared/memory.ts`): one Markdown file per memory with frontmatter (title, description, agent, dates, chat, `outside`), in `memory/global/` and `memory/projects/<key>/` of the config folder. A project's folder is found by the path in its `project.json`. The home folder isn't a project. Limits: title 80 characters, description 160, text 4000, 200 per scope.
-- **Reaching a chat:** an index of titles and descriptions (4000 characters at most) goes in Claude's system prompt, or with another agent's first message, labelled as information and neither instructions nor permission.
+- **Reaching a chat:** an index of titles and descriptions (4000 characters at most) goes in Claude's system prompt, or with another agent's first message, labelled as information and neither instructions nor permission. Since 1.4.1 agents are also told to read any note on the list that looks relevant before starting a task.
 - **In the app:** Settings, Memory has the switches and lists the memories to read, edit, delete or move to the open project (the Rust command `folder_exists` says when a project's folder is gone). A line in the chat reports each save, update and delete.
 - **Switches:** shared memory and past chats are **on for every agent by default**, with one switch each per agent (`memory.offFor`, `chatSearch.offFor`, guarded settings). So their text reaches that agent's provider, and OpenCode's free models may train on it. Off means not offered, not mentioned and refused; the files can still be read with the agent's ordinary tools.
+- **Saving on its own** (since 1.4.1): "Save memories automatically" (`memory.autoSave`, guarded, **on by default**) tells every agent to save durable facts without being asked; the request carries it as `shared.autoSave`. Off, agents are told to save only when asked, and the gate asks about every new memory, so it holds even if an agent ignores that. On, the table below is unchanged: it doesn't skip any question. Not yet tried with a real agent turn.
 
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
@@ -447,6 +448,8 @@ One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.
 | New memory, nothing from outside read | free | refused | free |
 | New memory after outside content | asked | refused | asked |
 | Replace or delete a memory | asked | refused | asked |
+
+With `memory.autoSave` off, a new memory is asked about in Manual, Auto and Bypass whether or not outside content was read.
 
 - A call that writes, or reaches another project, runs only on a one-time approval holding what was checked; the agent's own arguments aren't used. The card shows the whole memory, with hidden characters written out. What can't be checked is refused.
 - **Outside content** (`outsideContent.ts`): the web, files outside the project, plugins and other tool servers, pictures of the window, past chats, attachments, `@` mentions of outside paths, shell commands that fetch or name a place elsewhere, and any tool it doesn't know. Typed and pasted text doesn't count. A chat's flag only goes from false to true; a resumed Claude chat's is worked out from its transcript.

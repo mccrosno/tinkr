@@ -69,6 +69,26 @@ const filtered = computed(() => {
 
 const showInstallForm = ref(false)
 
+/**
+ * Turn a plugin on or off from its switch. The click is cancelled so that the switch only
+ * moves if the plugin really changes; but a cancelled click makes the browser put the box
+ * back as it was once the click is over, which can undo what was just drawn from the plugin's
+ * state. So the box is set from the state again after that, and when the change is done.
+ */
+async function flip(name: string, event: MouseEvent) {
+  const box = event.currentTarget as HTMLInputElement
+  const show = () => {
+    const now = plugins.plugins.find((p) => p.name === name)
+    if (now) box.checked = !isOff(now.state)
+  }
+  const wanted = plugins.plugins.find((p) => p.name === name)
+  if (!wanted) return
+  const done = pluginLoader()?.setEnabled(name, isOff(wanted.state))
+  setTimeout(show, 0)
+  await done
+  show()
+}
+
 /** The plugin whose ··· menu is open, and where. */
 const menu = ref<{ name: string; x: number; y: number; anchor: HTMLElement } | null>(null)
 
@@ -128,7 +148,7 @@ function openPluginsFolder() {
               :disabled="p.state === 'loading'"
               :title="isOff(p.state) ? 'Turn on' : 'Turn off'"
               :aria-label="`${p.manifest.displayName ?? p.name} on`"
-              @click.prevent="pluginLoader()?.setEnabled(p.name, isOff(p.state))"
+              @click.prevent="flip(p.name, $event)"
             />
             <button type="button" class="tk-icon-button" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.name === p.name" :aria-label="`More for ${p.manifest.displayName ?? p.name}`" title="More" @click="toggleMenu(p.name, $event)">···</button>
           </div>

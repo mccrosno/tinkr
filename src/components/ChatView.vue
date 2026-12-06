@@ -37,7 +37,8 @@ import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
 import TodoCard from './TodoCard.vue'
-import { composerHtml, continueList } from '../chat/composerMarkdown'
+import { continueList } from '../chat/composerMarkdown'
+import ComposerInput from './ComposerInput.vue'
 import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 import { formatTurnTime } from '../chat/tasks'
@@ -52,7 +53,7 @@ const slash = useSlash()
 const ws = useWorkspace()
 const keys = useKeybindings()
 const scroller = ref<HTMLElement>()
-const input = ref<HTMLTextAreaElement>()
+const input = ref<InstanceType<typeof ComposerInput>>()
 const root = ref<HTMLElement>()
 const filePicker = ref<HTMLInputElement>()
 /** Files are being dragged over the chat (shows the drop hint). */
@@ -181,9 +182,6 @@ function pickCommand(e: SlashEntry) {
 // Files: typing "@" offers the open folder's files, picked with the same keys.
 const caret = ref(0)
 const focused = ref(false)
-function noteCaret() {
-  caret.value = input.value?.selectionStart ?? 0
-}
 const mention = computed(() => (ws.root && focused.value ? mentionAt(chat.draft, caret.value) : null))
 /** The folder's files, listed again each time the list opens. */
 const folderFiles = shallowRef<string[]>([])
@@ -219,32 +217,18 @@ function pickFile(file: FileSuggestion) {
   caret.value = next.caret
   nextTick(() => {
     input.value?.focus()
-    input.value?.setSelectionRange(next.caret, next.caret)
+    input.value?.setSelection(next.caret)
   })
 }
-
-// Markdown in the box: the layer behind the textarea, and lists that go on by themselves.
-const mirror = ref<HTMLDivElement>()
-const draftHtml = computed(() => composerHtml(chat.draft))
-function syncMirror() {
-  if (mirror.value && input.value) mirror.value.scrollTop = input.value.scrollTop
-}
-// The text can grow (and scroll) without a scroll event: keep the layer level with it.
-watch(draftHtml, () => nextTick(syncMirror))
 
 /** Handle the new-line key inside a list item. False if it isn't one (or text is selected). */
 function continueListAtCaret(): boolean {
   const box = input.value
-  if (!box || box.selectionStart !== box.selectionEnd) return false
-  const edit = continueList(chat.draft, box.selectionStart)
+  const sel = box?.selection()
+  if (!box || !sel || sel.from !== sel.to) return false
+  const edit = continueList(chat.draft, sel.from)
   if (!edit) return false
-  chat.draft = edit.text
-  caret.value = edit.caret
-  nextTick(() => {
-    box.setSelectionRange(edit.caret, edit.caret)
-    box.scrollTop = box.scrollHeight
-    syncMirror()
-  })
+  box.replace(edit.text, edit.caret)
   return true
 }
 
@@ -454,7 +438,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <template v-if="m.role === 'user'">
             <div v-if="m.attachments" class="refs"><AttachmentChip v-for="(a, i) in m.attachments" :key="i" :file="a" /></div>
             <div v-if="m.refs" class="refs"><RefChip v-for="(r, i) in m.refs" :key="i" :ref-data="r" /></div>
-            <div v-if="m.text" class="bubble" data-tk-part="chat.bubble">{{ m.text }}</div>
+            <div v-if="m.text" class="bubble" data-tk-part="chat.bubble"><MessageBody :text="m.text" own /></div>
             <div class="actions">
               <CopyButton v-if="m.text" :text="m.text" label="Copy message" />
               <template v-if="m.messageId && chat.sessionId">
@@ -554,28 +538,17 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <AttachmentChip v-for="a in chat.draftAttachments" :key="a.id" :file="a" removable @remove="chat.removeAttachment(a.id)" />
         </div>
         <p v-if="chat.attachError" class="attach-error" role="alert">{{ chat.attachError }}</p>
-        <div class="editor">
-          <!-- The same text drawn with its Markdown styled; the textarea on top holds the real text. -->
-          <!-- eslint-disable-next-line vue/no-v-html -- safe: composerHtml escapes the text -->
-          <div ref="mirror" class="mirror" aria-hidden="true" data-tk-part="chat.inputMirror" v-html="draftHtml" />
-          <textarea
-            ref="input"
-            v-model="chat.draft"
-            rows="2"
-            :placeholder="placeholder"
-            :disabled="!!chat.blocker"
-            aria-label="Message"
-            data-tk-part="chat.input"
-            @keydown="onKeydown"
-            @keyup="noteCaret"
-            @input="noteCaret"
-            @scroll="syncMirror"
-            @click="noteCaret"
-            @focus="focused = true; noteCaret()"
-            @blur="focused = false"
-            @paste="onPaste"
-          />
-        </div>
+        <ComposerInput
+          ref="input"
+          v-model="chat.draft"
+          :placeholder="placeholder"
+          :disabled="!!chat.blocker"
+          @keydown="onKeydown"
+          @caret="caret = $event"
+          @focus="focused = true"
+          @blur="focused = false"
+          @paste="onPaste"
+        />
         <div class="row" data-tk-part="chat.toolbar">
           <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
           <button
@@ -666,7 +639,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .scroller { flex: 1; overflow-y: auto; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
 .scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }
-.composer textarea, .composer .mirror { font-size: var(--tk-chat-font-size); }
+.composer :deep(.composer-input) { font-size: var(--tk-chat-font-size); }
 .empty { text-align: center; margin-top: 18vh; color: var(--tk-text-muted); }
 .empty h1 { color: var(--tk-text); font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 .msg.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -700,7 +673,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .msg.user:hover .actions, .msg.user .actions:focus-within { opacity: 1; }
 .queue-button { margin-left: auto; }
 .queue-button + .round { margin-left: 0; }
-.bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; overflow-wrap: anywhere; text-align: left; }
+.bubble :deep(ol), .bubble :deep(ul) { padding-left: 1.4em; }
 .msg.assistant { overflow-wrap: anywhere; }
 .meta { margin-top: 4px; font-size: 12px; color: var(--tk-text-muted); }
 /* The icon, not its button, lines up with the reply's left edge. */
@@ -710,23 +684,6 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .composer { position: relative; padding: 0 12px 12px; }
 .box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
-/* Two lines, growing with the text where the webview supports `field-sizing`. */
-.editor { display: grid; width: 100%; }
-/* The layer and the textarea share one cell and the same type, so the text lines up exactly. */
-.editor > * { grid-area: 1 / 1; font: inherit; line-height: inherit; letter-spacing: inherit; padding: 2px 2px 0; margin: 0; border: 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; max-height: 40vh; }
-.mirror { overflow: hidden; pointer-events: none; color: var(--tk-text); }
-.editor textarea { position: relative; color: transparent; caret-color: var(--tk-text); }
-.editor textarea::placeholder { color: var(--tk-text-muted); }
-.editor textarea::selection { background: var(--tk-selection, rgba(120, 160, 255, 0.35)); }
-.mirror :deep(.m) { color: var(--tk-text-muted); }
-.mirror :deep(.l) { color: var(--tk-accent); }
-.mirror :deep(.q) { color: var(--tk-text-muted); }
-/* Bold without a bolder face, which is wider: a stroke thickens the same letters. */
-.mirror :deep(b) { font-weight: inherit; -webkit-text-stroke: 0.6px currentColor; }
-.mirror :deep(i) { display: inline-block; font-style: normal; transform: skewX(-12deg); }
-.mirror :deep(s) { text-decoration: line-through; }
-.mirror :deep(code) { font-family: inherit; color: var(--tk-accent); }
-textarea { width: 100%; max-height: 40vh; resize: none; field-sizing: content; background: transparent; outline: none; }
 /* In a narrow card the pickers wrap onto more lines, and Send stays at the right. */
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .spacer { flex: 1; }

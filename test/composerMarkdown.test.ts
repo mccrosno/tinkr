@@ -1,28 +1,43 @@
 import { describe, expect, test } from 'bun:test'
-import { composerHtml, continueList } from '../src/chat/composerMarkdown'
+import { continueList, markdownSpans } from '../src/chat/composerMarkdown'
 
-/** The text the layer shows, without its tags: it must be the typed text exactly. */
-const plain = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/​$/, '')
+/** The spans as 'kind:wrapped text', so a test reads like the message. */
+const found = (text: string) => markdownSpans(text).map((s) => `${s.kind}:${text.slice(s.from + s.open, s.to - s.close)}`)
 
-describe('composerHtml', () => {
-  test('bold and italic are wrapped, marks kept', () => {
-    expect(composerHtml('a **b** c')).toContain('<b>b</b>')
-    expect(composerHtml('a *b* c')).toContain('<i>b</i>')
-    expect(composerHtml('a _b_ c')).toContain('<i>b</i>')
-    expect(composerHtml('use `x*y*z`')).toContain('<code>x*y*z</code>')
+describe('markdownSpans', () => {
+  test('bold, italic, strike and code are found with their marks', () => {
+    expect(found('**hello** *hello* ~test~ ~~gone~~ `x`')).toEqual(['bold:hello', 'italic:hello', 'strike:test', 'strike:gone', 'code:x'])
+    expect(found('a _b_ c')).toEqual(['italic:b'])
   })
 
-  test('maths and snake_case are not italic', () => {
-    expect(composerHtml('2 * 3 * 4')).not.toContain('<i>')
-    expect(composerHtml('a snake_case_name')).not.toContain('<i>')
+  test('the marks are the characters at each end', () => {
+    const [s] = markdownSpans('a **b** c')
+    expect(s).toMatchObject({ kind: 'bold', from: 2, to: 7, open: 2, close: 2 })
   })
 
-  test('html in the text is escaped', () => {
-    expect(composerHtml('<script>')).toContain('&lt;script&gt;')
+  test('italic inside bold', () => {
+    expect(found('**a *b* c**')).toEqual(['bold:a *b* c', 'italic:b'])
   })
 
-  test('the layer holds exactly the typed characters', () => {
-    for (const t of ['a **b** *c*', '# Title\n- one\n1. two\n> quote', '```\n*x*\n```\n', 'x <y> & z', '\n\n']) expect(plain(composerHtml(t))).toBe(t)
+  test('maths, snake_case and a lone mark are not marks', () => {
+    expect(found('2 * 3 * 4')).toEqual([])
+    expect(found('a snake_case_name')).toEqual([])
+    expect(found('half **open')).toEqual([])
+  })
+
+  test('nothing inside code counts', () => {
+    expect(found('use `x*y*z` now')).toEqual(['code:x*y*z'])
+  })
+
+  test('headings, quotes, list items and fences', () => {
+    expect(found('# Title\n> said *this*\n- one **two**\n1. three')).toEqual(['heading:Title', 'quote:said *this*', 'italic:this', 'list:', 'bold:two', 'list:'])
+    expect(found('```\n*x*\n```')).toEqual(['fence:', 'codeblock:*x*', 'fence:'])
+  })
+
+  test('later lines have their own offsets', () => {
+    const text = 'first\nsecond *x*'
+    const [s] = markdownSpans(text)
+    expect(text.slice(s!.from, s!.to)).toBe('*x*')
   })
 })
 

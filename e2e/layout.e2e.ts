@@ -94,7 +94,7 @@ try {
   if (JSON.stringify(g1.map((g) => g.sort().join('+')).sort()) !== JSON.stringify(['chat', 'chats+files']))
     throw new Error('Agent groups: ' + JSON.stringify(g1))
   if (!(chatsBox1[0] < chatBox1[0]) || chatBox1[2] < 500) throw new Error(`chat ${chatBox1}, chats ${chatsBox1}`)
-  if (await js<boolean>(`!!document.querySelector('[data-panel=chat] .chat textarea')`) !== true) throw new Error('chat content not in its panel')
+  if (await js<boolean>(`!!document.querySelector('[data-panel=chat] .chat .composer-input')`) !== true) throw new Error('chat content not in its panel')
   pass(`Agent: chat in the middle (${chatBox1[2]}px), Chats/Files on the left, editor and terminal hidden`)
 
   // 2. Opening a folder brings Files to the front; opening a file shows the editor right of the chat.
@@ -108,7 +108,7 @@ try {
   pass(`opening a folder shows Files; opening a file shows the editor right of the chat (${editorBox[2]}px)`)
 
   // 3. State that must survive layout changes: a chat draft, an editor edit (with undo), a shell's screen.
-  await js(`(() => { const t = document.querySelector('[data-panel=chat] textarea'); t.value = 'draft survives'; t.dispatchEvent(new Event('input')) })()`)
+  await js(`window.__tinkr.pinia._s.get('chat').draft = 'draft survives'`)
   await js(`document.querySelector('[data-panel=editor] .cm-content').focus()`)
   await key('End', 'End', 35, CTRL)
   await cdp.send('Input.insertText', { text: '// typed\n' })
@@ -132,11 +132,11 @@ try {
   // 4. Ctrl+Alt+2 switches to the Editor preset: editor in the middle, chat on the right. Nothing is lost.
   await key('2', 'Digit2', 50, CTRL | ALT)
   await until('editor preset', `${layout}.activeId === 'editor'`)
-  await until('panels moved', `!!document.querySelector('[data-panel=editor] .cm-content') && !!document.querySelector('[data-panel=chat] textarea')`)
+  await until('panels moved', `!!document.querySelector('[data-panel=editor] .cm-content') && !!document.querySelector('[data-panel=chat] .composer-input')`)
   const ed = (await box('editor'))!
   const ch = (await box('chat'))!
   if (!(ed[0] < ch[0])) throw new Error(`Editor preset: editor ${ed} should be left of chat ${ch}`)
-  if ((await js<string>(`document.querySelector('[data-panel=chat] textarea').value`)) !== 'draft survives') throw new Error('chat draft lost')
+  if ((await js<string>(`document.querySelector('[data-panel=chat] .composer-input') ? window.__tinkr.pinia._s.get('chat').draft : ''`)) !== 'draft survives') throw new Error('chat draft lost')
   if (!(await js<boolean>(`document.querySelector('[data-panel=editor] .cm-content').innerText.includes('// typed')`))) throw new Error('editor change lost')
   await until('shell screen kept', screenHas('layout-check'), 3000)
   // Undo still knows about the edit made before the switch.
@@ -207,7 +207,7 @@ try {
   await sleep(200)
   const chatAfter = (await box('chat'))!
   if (Math.abs(chatAfter[0] - chatBefore[0]) > 12) throw new Error(`chat came back elsewhere: ${chatBefore} -> ${chatAfter}`)
-  if ((await js<string>(`document.querySelector('[data-panel=chat] textarea').value`)) !== 'draft survives') throw new Error('chat draft lost')
+  if ((await js<string>(`document.querySelector('[data-panel=chat] .composer-input') ? window.__tinkr.pinia._s.get('chat').draft : ''`)) !== 'draft survives') throw new Error('chat draft lost')
   await click('.rail [data-pin=chat]')
   await until('chat hidden from the rail', `${layout}.state('chat') === 'hidden'`)
   await click('.rail [data-pin=chat]')

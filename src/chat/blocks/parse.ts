@@ -145,7 +145,7 @@ export interface NextOption {
 }
 
 export const MAX_NEXT_OPTIONS = 4
-export const MAX_NEXT_LABEL = 60
+export const MAX_NEXT_LABEL = 100
 export const MAX_NEXT_MESSAGE = 500
 
 /** A choice written with quotes around it (`"label" | "message"`, even with one missing) loses them. */

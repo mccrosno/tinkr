@@ -32,7 +32,7 @@ const openAgentMenu = async () => {
 
 /** Type into the composer the way a user would (input event), then click Send. */
 async function sendViaUi(message: string) {
-  await js(`(() => { const t = document.querySelector('textarea'); t.value = ${JSON.stringify(message)}; t.dispatchEvent(new Event('input')); })()`)
+  await js(`${chat}.draft = ${JSON.stringify(message)}`)
   await sleep(50)
   await js(`document.querySelector('.composer [data-testid=send]').click()`)
 }

@@ -36,7 +36,7 @@ const CTRL = 2
 const SHIFT = 8
 /** Type into the chat box and press Enter. */
 async function sendChat(text: string) {
-  await js(`document.querySelector('textarea[aria-label=Message]').focus()`)
+  await js(`document.querySelector('.composer-input .cm-content').focus()`)
   await cdp.send('Input.insertText', { text })
   await key('Enter', 'Enter', 13)
   await until('turn started', `${chat}.busy`, 5000)

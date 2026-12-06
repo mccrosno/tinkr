@@ -4,7 +4,7 @@
 // Desktop's Code tab alike. Click one to show it and continue it (a chat of another
 // folder asks the app to open that folder first); rename or delete it from its row.
 import { AGENT_LABELS } from '@shared/agents'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { ask } from '@tauri-apps/plugin-dialog'
 import type { ChatSummary } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
@@ -56,45 +56,86 @@ const groups = computed(() => {
 
 // Rearranging: drag a row to a place among the pinned ones to pin and order it, or out of
 // them to unpin it. Alt+Up and Alt+Down do the same for a pinned chat from the keyboard.
+// Done with the pointer, not the browser's drag and drop, which the window doesn't give us.
 const dragging = ref<string | null>(null)
-/** Where a drop would land: before this chat, or (before: null) at the end of the pinned ones. */
+/** Where a drop would land: before this chat, or (id: null) at the end of that section. */
 const over = ref<{ id: string | null; section: 'pinned' | 'rest' } | null>(null)
+/** The press that may become a drag, until the pointer has moved far enough. */
+let press: { id: string; x: number; y: number } | null = null
+/** Set when a drag ended over its own row, so the click that follows doesn't open the chat. */
+let swallowClick = false
+const DRAG_DISTANCE = 5
 
-function dragStart(e: DragEvent, id: string) {
-  dragging.value = id
-  e.dataTransfer?.setData('text/plain', id)
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+function pressRow(e: PointerEvent, id: string) {
+  if (e.button !== 0 || renaming.value || (e.target as Element).closest('.actions')) return
+  press = { id, x: e.clientX, y: e.clientY }
+  window.addEventListener('pointermove', moveDrag)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', cancelDrag)
+  window.addEventListener('keydown', escapeDrag, true)
 }
 
-function dragEnd() {
+function stopListening() {
+  press = null
+  window.removeEventListener('pointermove', moveDrag)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', cancelDrag)
+  window.removeEventListener('keydown', escapeDrag, true)
+}
+
+function moveDrag(e: PointerEvent) {
+  if (!press) return
+  if (!dragging.value) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_DISTANCE) return
+    dragging.value = press.id
+  }
+  e.preventDefault()
+  over.value = placeAt(e.clientX, e.clientY)
+}
+
+/** What is under the pointer: a pinned row (before it, or before the next in its lower half), or a whole section. */
+function placeAt(x: number, y: number): { id: string | null; section: 'pinned' | 'rest' } | null {
+  const target = document.elementFromPoint(x, y)
+  const section = target?.closest<HTMLElement>('section[data-section]')
+  if (!section || !target?.closest('.list')) return null
+  if (section.dataset.section !== 'pinned') return { id: null, section: 'rest' }
+  const row = target.closest<HTMLElement>('li[data-session]')
+  const ids = groups.value.find((g) => g.pinned)?.chats.map((c) => c.sessionId) ?? []
+  if (!row) return { id: null, section: 'pinned' }
+  const id = row.dataset.session!
+  const box = row.getBoundingClientRect()
+  return { id: y < box.top + box.height / 2 ? id : (ids[ids.indexOf(id) + 1] ?? null), section: 'pinned' }
+}
+
+function endDrag() {
+  const id = dragging.value
+  const target = over.value
+  const was = press
+  stopListening()
+  dragging.value = null
+  over.value = null
+  if (!id || !was) return
+  // A drag isn't a click: the one that follows the release is ignored.
+  swallowClick = true
+  setTimeout(() => (swallowClick = false), 0)
+  if (target) pinnedChats.set(target.section === 'pinned' ? placePin(pins.value, id, target.id) : unpin(pins.value, id))
+}
+
+function cancelDrag() {
+  stopListening()
   dragging.value = null
   over.value = null
 }
 
-/** Over a pinned row: before it in its top half, before the next one in its bottom half. */
-function dragOverRow(e: DragEvent, section: 'pinned' | 'rest', id: string, nextId: string | null) {
-  if (!dragging.value) return
-  e.preventDefault()
-  if (section === 'rest') return void (over.value = { id: null, section })
-  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  over.value = { id: e.clientY < box.top + box.height / 2 ? id : nextId, section }
+function escapeDrag(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !dragging.value) return
+  e.stopPropagation()
+  cancelDrag()
+  swallowClick = true
+  setTimeout(() => (swallowClick = false), 0)
 }
 
-function dragOverSection(e: DragEvent, section: 'pinned' | 'rest') {
-  if (!dragging.value) return
-  e.preventDefault()
-  // Only the gaps and the empty drop area; a row has set its own place already.
-  if (e.target === e.currentTarget || !over.value || over.value.section !== section) over.value = { id: null, section }
-}
-
-function drop(e: DragEvent) {
-  e.preventDefault()
-  const id = dragging.value
-  const target = over.value
-  dragEnd()
-  if (!id || !target) return
-  pinnedChats.set(target.section === 'pinned' ? placePin(pins.value, id, target.id) : unpin(pins.value, id))
-}
+onBeforeUnmount(stopListening)
 
 function togglePin(id: string) {
   pinnedChats.set(pins.value.includes(id) ? unpin(pins.value, id) : placePin(pins.value, id, null))
@@ -110,6 +151,7 @@ async function nudge(e: KeyboardEvent, id: string, by: -1 | 1) {
 }
 
 function open(c: ChatSummary) {
+  if (swallowClick) return
   if (!chat.isHere(c.folder)) return emit('open-elsewhere', c.folder, c.sessionId)
   emit('show-chat')
   // The current chat only needs showing; loading it again would lose its place.
@@ -175,29 +217,25 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
     </div>
     <input v-if="everything.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
-    <div class="list">
+    <div class="list" :class="{ 'is-dragging': dragging }">
       <section
         v-for="group in groups"
         :key="group.label"
         :aria-label="group.label"
+        :data-section="group.pinned ? 'pinned' : 'rest'"
         :class="{ 'drop-end': dragging && over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === null }"
-        @dragover="dragOverSection($event, group.pinned ? 'pinned' : 'rest')"
-        @drop="drop"
       >
         <h3>{{ group.label }}</h3>
         <p v-if="group.pinned && !group.chats.length" class="drop-hint">Drop a chat here to pin it</p>
         <ul>
           <li
-            v-for="(c, i) in group.chats"
+            v-for="c in group.chats"
             :key="c.sessionId"
             :class="{ active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, 'drop-before': group.pinned && over?.section === 'pinned' && over.id === c.sessionId && c.sessionId !== dragging }"
             :data-status="chat.liveStatus[c.sessionId]"
             :aria-current="c.sessionId === chat.sessionId ? 'true' : undefined"
             :data-session="c.sessionId"
-            :draggable="renaming !== c.sessionId"
-            @dragstart="dragStart($event, c.sessionId)"
-            @dragend="dragEnd"
-            @dragover="dragOverRow($event, group.pinned ? 'pinned' : 'rest', c.sessionId, group.chats[i + 1]?.sessionId ?? null)"
+            @pointerdown="pressRow($event, c.sessionId)"
           >
             <input
               v-if="renaming === c.sessionId"
@@ -301,6 +339,7 @@ li:hover .open, li:focus-within .open { padding-right: 4px; }
 .actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
 li.dragged { opacity: 0.4; }
+.list.is-dragging, .list.is-dragging * { cursor: grabbing; user-select: none; }
 /* Where a dropped chat will land: a line above that row, or under the last one. */
 li.drop-before { box-shadow: inset 0 2px 0 var(--tk-accent); }
 section.drop-end ul { box-shadow: inset 0 -2px 0 var(--tk-accent); }

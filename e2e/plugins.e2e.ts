@@ -86,7 +86,7 @@ try {
   await until('built-ins loaded', `!!window.__tinkr && ${plugins}?.record('core')?.state === 'active' && !!document.querySelector('[data-panel=chat] .chat')`, 30_000)
   const builtIns = await js<string[]>(`${plugins}.plugins.filter(p => p.builtIn && p.state === 'active').map(p => p.name)`)
   for (const n of ['core', 'chat', 'files', 'editor', 'terminal', 'console', 'plugins']) if (!builtIns.includes(n)) throw new Error('built-in not active: ' + n)
-  if (!(await js<boolean>(`!!document.querySelector('[data-panel=chat] .chat textarea') && !!document.querySelector('.titlebar [data-testid=command-search]')`)))
+  if (!(await js<boolean>(`!!document.querySelector('[data-panel=chat] .chat .composer-input') && !!document.querySelector('.titlebar [data-testid=command-search]')`)))
     throw new Error('built-in panel or button missing')
   pass(`built-ins run as plugins (${builtIns.length}); the chat panel comes from them`)
 

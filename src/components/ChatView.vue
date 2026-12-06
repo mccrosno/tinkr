@@ -38,6 +38,7 @@ import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
 import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
+import { formatTurnTime } from '../chat/tasks'
 
 const chat = useChat()
 /** Opens the Account page and starts the sign-in there. */
@@ -340,7 +341,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
   [
     d.outcome === 'aborted' ? 'stopped' : null,
     d.model ? turnModelName(chat.models, d.model) : null,
-    `${(d.durationMs / 1000).toFixed(1)} s`,
+    formatTurnTime(d.durationMs),
     d.costUsd !== undefined && prefs.showCost.get() ? `~$${d.costUsd.toFixed(4)} est.` : null,
   ]
     .filter(Boolean)
@@ -456,7 +457,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </article>
           </template>
         </template>
-        <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :detail="chat.activityDetail" />
+        <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>
 

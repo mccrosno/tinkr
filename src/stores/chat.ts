@@ -227,6 +227,8 @@ interface Conversation {
   resumeAt: string | null
   /** The running turn; 'pending' between sending and the sidecar naming it. */
   activeTurnId: string | null
+  /** When the running turn's message was sent (ms), for the working line's timer. */
+  turnStartedAt: number
   /** Background tasks Claude has running in this turn (agents, commands run in the background). */
   backgroundTasks: number
   /** Tasks and sub-agents Claude has started in this chat (for the Tasks panel). */
@@ -273,6 +275,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   sessionId: null,
   resumeAt: null,
   activeTurnId: null,
+  turnStartedAt: 0,
   backgroundTasks: 0,
   tasks: [],
   steps: {},
@@ -530,6 +533,8 @@ export const useChat = defineStore('chat', () => {
   /** Why sending is blocked right now, or null if it isn't. */
   const blocker = computed(() => blockerOf(current.value))
   const busy = computed(() => activeTurnId.value !== null)
+  /** Kept with the chat, so switching chats doesn't start its timer again. */
+  const turnStartedAt = computed(() => current.value.turnStartedAt)
   const canSend = computed(() => !blocker.value && !busy.value && !openingChat.value)
   /**
    * The reply text still arriving: the newest message, if it's Claude's text in the
@@ -1061,6 +1066,7 @@ export const useChat = defineStore('chat', () => {
     try {
       // Mark busy before awaiting so a double Enter can't send twice.
       conv.activeTurnId = 'pending'
+      conv.turnStartedAt = Date.now()
       conv.sentMode = modeFor(conv)
       const prompt = formatPrompt(text, refs)
       const own = modelOf(conv)
@@ -1644,7 +1650,7 @@ export const useChat = defineStore('chat', () => {
     agentProvider, anyRunning,
     grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
-    connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, log, projectRoot, draft, draftRefs, focusRequests,
+    connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, turnStartedAt, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,
     blocker, busy, canSend, pendingPermissions, streamingId, activity,

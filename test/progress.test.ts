@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { groupRuns, progressLabel, summarizeTools, thinkingSnippet } from '../src/chat/progress'
-import { applyStep, formatDuration, formatTokens, isLive, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
+import { applyStep, formatDuration, formatTokens, formatTurnTime, isLive, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
 import type { TaskInfo } from '../src/agent/types'
 
 describe('progress labels', () => {
@@ -121,8 +121,14 @@ describe('task updates', () => {
     expect(taskKind(task())).toBe('Sub-agent')
     expect(taskKind(task({ kind: 'local_bash' }))).toBe('Background command')
     expect(isLive(task({ status: 'stopped' }))).toBe(false)
-    expect(formatDuration(65_000)).toBe('1 m 05 s')
-    expect(formatDuration(8000)).toBe('8 s')
+    expect(formatDuration(-200)).toBe('0 s')
+    expect(formatDuration(8900)).toBe('8 s')
+    expect(formatDuration(65_000)).toBe('1 min 05 s')
+    expect(formatDuration(2_311_900)).toBe('38 min 31 s')
+    expect(formatDuration(4_320_000)).toBe('1 h 12 min')
+    expect(formatTurnTime(42_340)).toBe('42.3 s')
+    expect(formatTurnTime(59_970)).toBe('1 min 00 s')
+    expect(formatTurnTime(2_311_900)).toBe('38 min 31 s')
     expect(formatTokens(840)).toBe('840 tokens')
     expect(formatTokens(12_345)).toBe('12k tokens')
     expect(formatTokens(1234)).toBe('1.2k tokens')

@@ -8,7 +8,9 @@ import { computed, nextTick, ref } from 'vue'
 import { ask } from '@tauri-apps/plugin-dialog'
 import type { ChatSummary } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
+import { pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
+import { nudgePin, placePin, splitPinned, unpin } from '../chat/order'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
@@ -43,7 +45,69 @@ const shown = computed(() => {
 })
 
 const folderLabel = (c: ChatSummary) => (c.folder ? baseName(c.folder) : 'No folder')
-const groups = computed(() => groupByDay(shown.value))
+const pins = computed(() => pinnedChats.get())
+/** Pinned chats first (in the user's order), then the rest by day. */
+const groups = computed(() => {
+  const { pinned, rest } = splitPinned(shown.value, pins.value)
+  const days: { label: string; chats: ChatSummary[]; pinned?: boolean }[] = groupByDay(rest)
+  // While a chat is dragged the Pinned group is there even if empty, as a place to drop it.
+  return pinned.length || dragging.value ? [{ label: 'Pinned', chats: pinned, pinned: true }, ...days] : days
+})
+
+// Rearranging: drag a row to a place among the pinned ones to pin and order it, or out of
+// them to unpin it. Alt+Up and Alt+Down do the same for a pinned chat from the keyboard.
+const dragging = ref<string | null>(null)
+/** Where a drop would land: before this chat, or (before: null) at the end of the pinned ones. */
+const over = ref<{ id: string | null; section: 'pinned' | 'rest' } | null>(null)
+
+function dragStart(e: DragEvent, id: string) {
+  dragging.value = id
+  e.dataTransfer?.setData('text/plain', id)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+function dragEnd() {
+  dragging.value = null
+  over.value = null
+}
+
+/** Over a pinned row: before it in its top half, before the next one in its bottom half. */
+function dragOverRow(e: DragEvent, section: 'pinned' | 'rest', id: string, nextId: string | null) {
+  if (!dragging.value) return
+  e.preventDefault()
+  if (section === 'rest') return void (over.value = { id: null, section })
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  over.value = { id: e.clientY < box.top + box.height / 2 ? id : nextId, section }
+}
+
+function dragOverSection(e: DragEvent, section: 'pinned' | 'rest') {
+  if (!dragging.value) return
+  e.preventDefault()
+  // Only the gaps and the empty drop area; a row has set its own place already.
+  if (e.target === e.currentTarget || !over.value || over.value.section !== section) over.value = { id: null, section }
+}
+
+function drop(e: DragEvent) {
+  e.preventDefault()
+  const id = dragging.value
+  const target = over.value
+  dragEnd()
+  if (!id || !target) return
+  pinnedChats.set(target.section === 'pinned' ? placePin(pins.value, id, target.id) : unpin(pins.value, id))
+}
+
+function togglePin(id: string) {
+  pinnedChats.set(pins.value.includes(id) ? unpin(pins.value, id) : placePin(pins.value, id, null))
+}
+
+async function nudge(e: KeyboardEvent, id: string, by: -1 | 1) {
+  if (!e.altKey || !pins.value.includes(id)) return
+  e.preventDefault()
+  pinnedChats.set(nudgePin(pins.value, id, by))
+  // The row is redrawn in its new place: keep the keyboard on it.
+  await nextTick()
+  document.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .open`)?.focus()
+}
 
 function open(c: ChatSummary) {
   if (!chat.isHere(c.folder)) return emit('open-elsewhere', c.folder, c.sessionId)
@@ -112,16 +176,28 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
     <input v-if="everything.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
     <div class="list">
-      <section v-for="group in groups" :key="group.label" :aria-label="group.label">
+      <section
+        v-for="group in groups"
+        :key="group.label"
+        :aria-label="group.label"
+        :class="{ 'drop-end': dragging && over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === null }"
+        @dragover="dragOverSection($event, group.pinned ? 'pinned' : 'rest')"
+        @drop="drop"
+      >
         <h3>{{ group.label }}</h3>
+        <p v-if="group.pinned && !group.chats.length" class="drop-hint">Drop a chat here to pin it</p>
         <ul>
           <li
-            v-for="c in group.chats"
+            v-for="(c, i) in group.chats"
             :key="c.sessionId"
-            :class="{ active: c.sessionId === chat.sessionId }"
+            :class="{ active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, 'drop-before': group.pinned && over?.section === 'pinned' && over.id === c.sessionId && c.sessionId !== dragging }"
             :data-status="chat.liveStatus[c.sessionId]"
             :aria-current="c.sessionId === chat.sessionId ? 'true' : undefined"
             :data-session="c.sessionId"
+            :draggable="renaming !== c.sessionId"
+            @dragstart="dragStart($event, c.sessionId)"
+            @dragend="dragEnd"
+            @dragover="dragOverRow($event, group.pinned ? 'pinned' : 'rest', c.sessionId, group.chats[i + 1]?.sessionId ?? null)"
           >
             <input
               v-if="renaming === c.sessionId"
@@ -139,6 +215,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               :title="[c.title, c.folder].filter(Boolean).join('\n')"
               @click="open(c)"
               @dblclick="startRename(c.sessionId, c.title)"
+              @keydown.up="nudge($event, c.sessionId, -1)"
+              @keydown.down="nudge($event, c.sessionId, 1)"
             >
               <span class="name">{{ c.title }}</span>
               <span class="when">
@@ -149,6 +227,16 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               </span>
             </button>
             <span v-if="renaming !== c.sessionId" class="actions">
+              <button
+                type="button"
+                class="tk-icon-button"
+                :title="pins.includes(c.sessionId) ? 'Unpin (drag, or Alt+Up and Down, to reorder)' : 'Pin to the top'"
+                :aria-label="`${pins.includes(c.sessionId) ? 'Unpin' : 'Pin'} ${c.title}`"
+                :aria-pressed="pins.includes(c.sessionId)"
+                @click="togglePin(c.sessionId)"
+              >
+                <AppIcon :icon="{ path: UI_ICONS.pin }" :size="14" />
+              </button>
               <button type="button" class="tk-icon-button" title="Rename" :aria-label="`Rename ${c.title}`" @click="startRename(c.sessionId, c.title)">
                 <AppIcon :icon="{ path: UI_ICONS.rename }" :size="14" />
               </button>
@@ -212,6 +300,12 @@ li:hover .open, li:focus-within .open { padding-right: 4px; }
 .actions .tk-icon-button { min-width: 24px; height: 24px; border-radius: var(--tk-radius-sm); }
 .actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
+li.dragged { opacity: 0.4; }
+/* Where a dropped chat will land: a line above that row, or under the last one. */
+li.drop-before { box-shadow: inset 0 2px 0 var(--tk-accent); }
+section.drop-end ul { box-shadow: inset 0 -2px 0 var(--tk-accent); }
+.drop-hint { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--tk-text-muted); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); margin: 4px 8px; }
+.actions .tk-icon-button[aria-pressed='true'] { color: var(--tk-accent); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }
 </style>

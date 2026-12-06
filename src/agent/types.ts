@@ -4,7 +4,7 @@
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
 
@@ -16,7 +16,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -58,6 +58,8 @@ export type AgentEvent =
   | { type: 'steered'; turnId: string; messageId: string; state: SteerState }
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
+  /** Claude's to-do list, whole, each time it changes. */
+  | { type: 'todos'; turnId: string; items: TodoItem[] }
   /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
   | { type: 'backgroundTasks'; turnId: string; count: number }
   /** Claude shows the user a picture or a small page. */

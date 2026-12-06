@@ -8,14 +8,14 @@ import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
 import { compileFormula, formatNumber, withUnit } from './formula'
-import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseNext, parseStats, parseSteps } from './parse'
+import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseNextBlock, parseStats, parseSteps } from './parse'
 
 export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   {
     name: 'next',
     frame: 'none',
     render(host, block) {
-      const options = parseNext(block.source)
+      const { summary, options } = parseNextBlock(block.source)
       // What was pressed is kept, so the choice is still marked when the chat is reopened.
       const kept = block.state.get()
       let picked = typeof kept === 'number' && kept >= 0 && kept < options.length ? kept : -1
@@ -44,7 +44,10 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
         can = now
         update()
       })
-      host.append(el('div', { class: 'tkb-next' }, ...buttons))
+      const card = el('div', { class: 'tkb-next' })
+      if (summary) card.append(el('p', { class: 'tkb-next-summary' }, summary))
+      card.append(el('div', { class: 'tkb-next-options' }, ...buttons))
+      host.append(card)
     },
   },
   {

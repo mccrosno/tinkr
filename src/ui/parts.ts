@@ -48,6 +48,8 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.tool': { element: 'The one-line row for something Claude did (read a file, ran a command)', repeats: true, states: ['running', 'done', 'error'] },
   'chat.composer': { element: 'The bordered box you type in, with its buttons', states: ['busy'] },
   'chat.input': { element: 'The text field inside the box' },
+  'chat.inputMirror': { element: 'The layer behind the text field that draws its Markdown (bold, italic, lists)' },
+  'chat.todos': { element: "Claude's live to-do list while it works", states: ['pending', 'in_progress', 'completed'] },
   'chat.toolbar': { element: "The box's row of buttons" },
   'chat.attach': { element: 'The attach-files button' },
   'chat.picker': { element: 'A mode, model or effort picker', repeats: true, attributes: { 'data-tk-picker': 'Mode, Model or Effort' } },

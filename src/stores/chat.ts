@@ -37,6 +37,7 @@ import type {
   SlashCommandInfo,
   SteerState,
   TaskInfo,
+  TodoItem,
   TurnOutcome,
   UsageReport,
 } from '../agent/types'
@@ -237,6 +238,8 @@ interface Conversation {
   tasks: TaskInfo[]
   /** What each sub-agent did, by the id of the tool call that started it. */
   steps: Record<string, StepEntry[]>
+  /** Claude's own to-do list for the running turn, shown as a live checklist; cleared when a turn starts. */
+  todos: TodoItem[]
   /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
   thinking: string
   thinkingTokens: number
@@ -285,6 +288,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   backgroundTasks: 0,
   tasks: [],
   steps: {},
+  todos: [],
   thinking: '',
   thinkingTokens: 0,
   contextPercent: null,
@@ -543,6 +547,8 @@ export const useChat = defineStore('chat', () => {
   const busy = computed(() => activeTurnId.value !== null)
   /** Kept with the chat, so switching chats doesn't start its timer again. */
   const turnStartedAt = computed(() => current.value.turnStartedAt)
+  /** Claude's to-do list for the running turn. */
+  const todos = computed(() => current.value.todos)
   const canSend = computed(() => !blocker.value && !busy.value && !openingChat.value)
   /**
    * The reply text still arriving: the newest message, if it's Claude's text in the
@@ -875,6 +881,9 @@ export const useChat = defineStore('chat', () => {
         if (conv) conv.thinking = ''
         if (conv) push(conv, { role: 'tool', text: '', turnId: e.turnId, tool: { id: e.toolUseId, name: e.name, summary: e.summary, status: 'running' } })
         break
+      case 'todos':
+        if (conv) conv.todos = e.items
+        break
       case 'toolResult': {
         const m = conv && toolMessage(conv, e.toolUseId)
         if (m?.tool) m.tool.status = e.isError ? 'error' : 'done'
@@ -1127,6 +1136,7 @@ export const useChat = defineStore('chat', () => {
       // Mark busy before awaiting so a double Enter can't send twice.
       conv.activeTurnId = 'pending'
       conv.turnStartedAt = Date.now()
+      conv.todos = []
       conv.sentMode = modeFor(conv)
       const prompt = formatPrompt(text, refs)
       const own = modelOf(conv)
@@ -1719,6 +1729,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat,
-    branching, branchAt, agent, activityDetail, tasks, stepsOf, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

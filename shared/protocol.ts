@@ -219,6 +219,13 @@ export interface SlashCommandInfo {
   aliases: string[]
 }
 
+/** One line of Claude's own to-do list (its TodoWrite tool). `doing` is the form shown while it's in progress. */
+export interface TodoItem {
+  text: string
+  doing: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
 /** A background task or sub-agent of a turn. */
 export interface TaskInfo {
   id: string
@@ -631,6 +638,8 @@ export type SidecarEvent =
   /** Claude is calling a tool. `summary` is a short human label, e.g. "src/main.ts" or "npm test". */
   | { type: 'toolUse'; turnId: string; toolUseId: string; name: string; summary: string }
   | { type: 'toolResult'; turnId: string; toolUseId: string; isError: boolean }
+  /** Claude's to-do list, whole, each time it changes. */
+  | { type: 'todos'; turnId: string; items: TodoItem[] }
   /**
    * How many background tasks (agents, commands run in the background) Claude has going.
    * Claude may have finished writing while they run; the turn stays open until they're

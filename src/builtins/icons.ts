@@ -37,4 +37,5 @@ export const UI_ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
 } as const

@@ -28,6 +28,7 @@ import MemorySettings from './settings/MemorySettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
+import PictureSitesSettings from './settings/PictureSitesSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
@@ -326,6 +327,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="progress-detail" :checked="prefs.progressDetail.get()" @change="prefs.progressDetail.set(input($event).checked)" />
           </SettingRow>
         </div>
+        <PictureSitesSettings />
 
         </section>
 

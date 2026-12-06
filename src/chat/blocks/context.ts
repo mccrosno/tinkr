@@ -2,6 +2,7 @@
 // and pictures safely, and somewhere to keep what the user changed.
 
 import type { ReplyBlockContext } from '../../plugins/api'
+import { pictureSites } from '../../app/pictureSites'
 import { useChat } from '../../stores/chat'
 import { imageItem, useViewer, webImageItem } from '../../stores/viewer'
 import { useWorkspace } from '../../stores/workspace'
@@ -10,6 +11,7 @@ import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
 import { isLastReply } from './next'
 import { loadPicture } from './picture'
+import { isAllowedSite } from './sites'
 import { shownPicture } from './shown'
 import { blockState } from './state'
 
@@ -33,7 +35,9 @@ export function blockContext(name: string, title: string, source: string, onClea
         root: useWorkspace().root,
         read: tauriFs.readBytes,
         shown: (wanted: string) => shownPicture(useChat().messages, wanted),
-        // A web picture is only drawn after the user pressed to load it, so zooming it loads nothing new.
+        allowed: (host: string) => isAllowedSite(host, pictureSites.get()),
+        remember: (host: string) => pictureSites.allow(host),
+        // A web picture is only drawn after the user pressed to load it (or allowed its site), so zooming it loads nothing new.
         enlarge: (src: string, title: string) =>
           useViewer().open(/^https?:/i.test(src) ? webImageItem({ src, title: title || 'Picture' }, 'tinkr') : imageItem({ src, title: title || 'Picture' }, 'tinkr')),
       }

@@ -51,6 +51,10 @@ interface Files {
   shown?: (address: string) => string | null
   /** Show one large. */
   enlarge?: (src: string, alt: string) => void
+  /** Is this site one the user lets pictures load from without a press? */
+  allowed?: (host: string) => boolean
+  /** The user pressed "Always from …": remember the site. */
+  remember?: (host: string) => void
 }
 
 export function loadPicture(host: HTMLElement, address: string, alt: string, files: Files, onCleanup: (cleanup: () => void) => void) {
@@ -68,9 +72,20 @@ export function loadPicture(host: HTMLElement, address: string, alt: string, fil
   if (source.kind === 'refused') return void missing(source.why)
   if (source.kind === 'data') return show(source.src)
   if (source.kind === 'web') {
+    // A site the user has allowed needs no press; any other waits for one.
+    if (files.allowed?.(source.host)) return show(source.src)
     const button = el('button', { type: 'button', title: source.src }, `Load picture from ${source.host}`)
     button.addEventListener('click', () => show(source.src))
-    return void host.replaceChildren(button)
+    const buttons = [button]
+    if (files.remember) {
+      const always = el('button', { type: 'button', class: 'tkb-always', title: `Load pictures from ${source.host} without asking from now on. Change it in Settings > Chat.` }, `Always from ${source.host}`)
+      always.addEventListener('click', () => {
+        files.remember!(source.host)
+        show(source.src)
+      })
+      buttons.push(always)
+    }
+    return void host.replaceChildren(...buttons)
   }
   let gone = false
   let url = ''

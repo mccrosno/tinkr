@@ -1,18 +1,20 @@
 # Checks every pull request, and builds Tinkr's installers on Windows, Linux and macOS.
 #
-# A pull request runs the checks on Linux, the unit tests on Windows and macOS too, and
-# builds on all three, so code for one system can't break another unnoticed. To release, run this workflow on `main` (Actions > Build >
-# Run workflow), then attach its installers to the release: see "Versions and releases" in
-# CLAUDE.md.
+# A pull request runs the checks on Linux and the unit tests on Windows and macOS too. It
+# builds installers on all three only when it touches what packaging depends on
+# (scripts/ci/needsInstallers.ts). Releasing (release.yml) runs all of this, installers
+# included; running this one by hand does too, and publishes nothing.
 
 name: Build
 
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: build-${{ github.ref }}
+  # The workflow's name too, so a release and a run by hand don't cancel each other.
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,10 +39,12 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      # What packaging would build, so a pull request without installers still proves it.
+      - run: bun x vite build
+      - run: bun run build:sidecar
       - name: Clippy
         working-directory: src-tauri
         run: |
-          mkdir -p ../dist
           cargo clippy --all-targets -- -D warnings
       - name: Rust tests
         working-directory: src-tauri
@@ -67,8 +71,29 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun test
 
+  # Pull requests only. If this fails or says nothing, the installers are built.
+  changes:
+    name: What changed
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    outputs:
+      installers: ${{ steps.diff.outputs.installers }}
+    steps:
+      # The commit checked out is the merge: its first parent is the base branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - id: diff
+        shell: bash # with pipefail, so a failed diff doesn't read as "nothing changed"
+        run: git diff --no-renames -U0 HEAD^1 HEAD | bun scripts/ci/needsInstallers.ts >> "$GITHUB_OUTPUT"
+
   build:
     name: Installers (${{ matrix.name }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.installers != 'false' }}
     strategy:
       fail-fast: false
       matrix:

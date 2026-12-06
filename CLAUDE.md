@@ -74,7 +74,7 @@ Windows dev notes:
 
 The README is the public front page: no progress notes there. Keep its features, install steps and shortcuts true; plugin documentation is in `docs/plugins.md`.
 
-Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, run the Build workflow on `main` (`gh workflow run build.yml --ref main`), tag it `v<version>`, and publish a GitHub release (not a draft or pre-release, or the update check ignores it) with the installers from that run (`gh run download`): Windows `.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`.
+Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, then run the Release workflow on `main` with the notes in a file (`gh workflow run release.yml --ref main -F notes=@notes.md`; add `-f dry_run=true` to publish nothing). It checks, builds the installers (Windows `.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`), tags `v<version>` and publishes a full release (not a draft or pre-release, or the update check ignores it). A pull request builds installers only when it touches the Rust side, dependencies or the build's configuration (`scripts/ci/needsInstallers.ts`), so run the Build workflow on a branch by hand when packaging is in doubt.
 
 ## About the author (affects how to write code)
 
@@ -123,7 +123,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 - However many branches or sessions go into a release, they share that one number. Never raise it for a branch, a feature or a test build.
 - The number changes once per release, in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` together. If a fixes-only release gains a feature before it is published, raise it then.
 - "Since x.y.z" notes and `minTinkr` use the number being worked on. `test/version.test.ts` fails if the four files disagree or a note names a later version.
-- A release is tagged `vx.y.z`, with the installers from the Build workflow's run on `main` attached (`bun run release` builds the same for the machine it runs on). Publish only when the author says so.
+- A release is tagged `vx.y.z` and published with its installers by the Release workflow on `main` (`bun run release` builds the same for the machine it runs on). Publish only when the author says so.
 
 ## Commands
 

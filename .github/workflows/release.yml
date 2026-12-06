@@ -1,0 +1,97 @@
+# Publishes a release of what is on `main`: checks, builds the installers (build.yml),
+# then tags v<version> and publishes them. Raise the version and merge first. Run it with
+# the release notes in a file:
+#
+#   gh workflow run release.yml --ref main -F notes=@notes.md
+#
+# Add `-f dry_run=true` to do everything but publish.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes (Markdown)
+        required: true
+        type: string
+      dry_run:
+        description: Build everything, but publish nothing
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Said before the long builds, not after them.
+  version:
+    name: Version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - name: Only main is released
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this on main, not $GITHUB_REF"
+          exit 1
+      - uses: actions/checkout@v4
+      - id: read
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$DRY_RUN" != true ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::error::v$version already exists. Raise the version first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    name: Publish
+    needs: [version, build]
+    # Spelled out: a job skipped inside build.yml mustn't skip this one too.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tinkr-*
+          path: installers
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          # Through the environment, never pasted into the script.
+          NOTES: ${{ inputs.notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          files=()
+          for kind in exe msi AppImage deb rpm dmg; do
+            mapfile -t found < <(find installers -type f -name "*$VERSION*.$kind")
+            if [ "${#found[@]}" != 1 ]; then
+              echo "::error::Expected one .$kind installer of $VERSION, found ${#found[@]}"
+              exit 1
+            fi
+            files+=("${found[0]}")
+          done
+          printf '%s\n' "$NOTES" > notes.md
+          ls -l "${files[@]}"
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: v$VERSION was not published."
+            exit 0
+          fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Tinkr $VERSION" --notes-file notes.md --latest "${files[@]}"

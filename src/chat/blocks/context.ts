@@ -3,7 +3,7 @@
 
 import type { ReplyBlockContext } from '../../plugins/api'
 import { useChat } from '../../stores/chat'
-import { imageItem, useViewer } from '../../stores/viewer'
+import { imageItem, useViewer, webImageItem } from '../../stores/viewer'
 import { useWorkspace } from '../../stores/workspace'
 import { tauriFs } from '../../workspace/fs'
 import { watch } from 'vue'
@@ -33,8 +33,9 @@ export function blockContext(name: string, title: string, source: string, onClea
         root: useWorkspace().root,
         read: tauriFs.readBytes,
         shown: (wanted: string) => shownPicture(useChat().messages, wanted),
-        // The viewer takes data: and blob: pictures only, which is all that isn't from the web.
-        enlarge: /^https?:/i.test(address) ? undefined : (src: string, title: string) => useViewer().open(imageItem({ src, title: title || 'Picture' }, 'tinkr')),
+        // A web picture is only drawn after the user pressed to load it, so zooming it loads nothing new.
+        enlarge: (src: string, title: string) =>
+          useViewer().open(/^https?:/i.test(src) ? webImageItem({ src, title: title || 'Picture' }, 'tinkr') : imageItem({ src, title: title || 'Picture' }, 'tinkr')),
       }
       loadPicture(el, address, alt, files, onCleanup)
     },

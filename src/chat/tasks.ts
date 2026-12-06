@@ -76,6 +76,19 @@ export function formatTokens(n: number): string {
   return n < 1000 ? `${n} tokens` : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k tokens`
 }
 
+/**
+ * The line shown when a chat was compacted: "Chat compacted automatically: 412k tokens →
+ * 38k tokens, 374k tokens saved (91%), in 14 s". Claude Code doesn't always say the size after.
+ */
+export function formatCompaction(c: { trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number; durationMs?: number }): string {
+  const how = c.trigger === 'auto' ? 'automatically' : 'by request'
+  const time = c.durationMs ? `, in ${formatDuration(c.durationMs)}` : ''
+  if (c.postTokens === undefined || c.postTokens > c.preTokens) return `Chat compacted ${how}: was ${formatTokens(c.preTokens)}${time}`
+  const saved = c.preTokens - c.postTokens
+  const share = c.preTokens > 0 ? ` (${Math.round((saved / c.preTokens) * 100)}%)` : ''
+  return `Chat compacted ${how}: ${formatTokens(c.preTokens)} → ${formatTokens(c.postTokens)}, ${formatTokens(saved)} saved${share}${time}`
+}
+
 const STATUS_LABEL: Record<TaskInfo['status'], string> = {
   running: 'Running',
   paused: 'Paused',

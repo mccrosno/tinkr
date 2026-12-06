@@ -237,6 +237,7 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
+    number(prefs.autoCompactWindow, "Tokens at which Claude compacts a chat by itself, for every model and chat (0 is Claude Code's own size; at least 100000 otherwise)"),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
     choice(prefs.acceptChanges, "Keep Claude's file changes without the Accept all step (they are already on disk; this only skips the review list)", ACCEPT_CHANGES),
     number(prefs.editorFontSize, 'Editor font size'),

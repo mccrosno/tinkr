@@ -150,6 +150,8 @@ export interface TurnInput {
   mode?: ChatMode
   /** The user lets auto mode change plugin files without asking. */
   autoPluginEdits?: boolean
+  /** Tokens at which Claude Code compacts the chat by itself; omitted = its own size. */
+  autoCompactWindow?: number
   /** Reply blocks plugins added. */
   blocks?: BlockNote[]
   /** The app's UUID for the message, stored with it in the transcript. */
@@ -219,7 +221,7 @@ export class Agent {
   }
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, messageId, resumeAt, blocks } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks } = input
     const shared = sharedAccess(input.shared)
     const started = Date.now()
     const tasks = new TaskTracker()
@@ -307,7 +309,11 @@ export class Agent {
           CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
           // Without this, Claude Code has no to-do tool in a headless session, so the chat would never have a checklist to show.
           CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
+          // The user's own size, the same for every model and chat (Settings, Chat).
+          ...(autoCompactWindow ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(autoCompactWindow) } : {}),
         },
+        // The same size as a setting, which Claude Code's own per-model sizes would otherwise override.
+        ...(autoCompactWindow ? { settings: { autoCompactWindow } } : {}),
         // "default" is Claude Code's own default; leaving the option out means the same.
         ...(model && model !== 'default' ? { model } : {}),
         ...(effort ? { effort } : {}),
@@ -365,6 +371,13 @@ export class Agent {
           const next = toChatMode(m.permissionMode)
           // In bypass, Claude Code says "manual": that isn't a change.
           if (next && !(next === 'default' && this.modes.get(turnId) === 'bypass')) this.noteMode(turnId, next)
+          // Compacting can take a while, and nothing else is said meanwhile.
+          if (m.status === 'compacting') this.emit({ type: 'compacting', turnId, active: true })
+          else if (m.compact_result || m.status === null || m.status === 'requesting') this.emit({ type: 'compacting', turnId, active: false })
+        } else if (m.type === 'system' && m.subtype === 'compact_boundary') {
+          const c = m.compact_metadata
+          this.emit({ type: 'compacting', turnId, active: false })
+          this.emit({ type: 'compacted', turnId, trigger: c.trigger, preTokens: c.pre_tokens, ...(c.post_tokens !== undefined ? { postTokens: c.post_tokens } : {}), ...(c.duration_ms !== undefined ? { durationMs: c.duration_ms } : {}) })
         } else if (m.type === 'system' && m.subtype === 'thinking_tokens') {
           this.emit({ type: 'thinkingTokens', turnId, tokens: m.estimated_tokens })
         } else if (m.type === 'system' && (m.subtype === 'task_started' || m.subtype === 'task_progress' || m.subtype === 'task_updated' || m.subtype === 'task_notification')) {

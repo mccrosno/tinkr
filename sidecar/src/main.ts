@@ -72,6 +72,7 @@ async function handle(line: string) {
         blocks: req.blocks,
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
+        autoCompactWindow: req.autoCompactWindow,
         messageId: req.messageId,
         resumeAt: req.resumeAt,
         shared: req.shared,

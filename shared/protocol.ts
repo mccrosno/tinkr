@@ -70,6 +70,8 @@ export type SidecarRequest =
       blocks?: BlockNote[]
       mode?: ChatMode
       autoPluginEdits?: boolean
+      /** Tokens at which Claude Code compacts the chat by itself (at least 100000); omitted = its own size. Claude only. */
+      autoCompactWindow?: number
       /** Which of Tinkr's shared data this agent may use, from the user's switches. Omitted = neither. */
       shared?: SharedAccess
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
@@ -656,6 +658,10 @@ export type SidecarEvent =
   | { type: 'thinkingDelta'; turnId: string; text: string }
   /** About how many tokens Claude has thought so far in this step. */
   | { type: 'thinkingTokens'; turnId: string; tokens: number }
+  /** Claude Code started (`active`) or stopped compacting the chat. It can happen in the middle of a turn. */
+  | { type: 'compacting'; turnId: string; active: boolean }
+  /** The chat was compacted: its size in tokens before and after (after is not always known), and how long it took. */
+  | { type: 'compacted'; turnId: string; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number; durationMs?: number }
   /**
    * A file-editing tool is about to change `path` (absolute). `before` is its current
    * text, or null if the file doesn't exist yet. Sent before the change is applied, so

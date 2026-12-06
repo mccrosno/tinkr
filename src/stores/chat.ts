@@ -48,7 +48,7 @@ import { LIMITS, formatSize, isImage, isMedia, mediaBase64, readAttachment, type
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { parseSlash } from '../chat/slash'
-import { applyStep, isLive, taskTitle, upsertTask, type StepEntry } from '../chat/tasks'
+import { applyStep, formatCompaction, isLive, taskTitle, upsertTask, type StepEntry } from '../chat/tasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
@@ -243,6 +243,8 @@ interface Conversation {
   /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
   thinking: string
   thinkingTokens: number
+  /** Claude Code is compacting the chat right now. */
+  compacting: boolean
   /** How full the context window was after the last turn (0 to 100); null if not known. */
   contextPercent: number | null
   /**
@@ -291,6 +293,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   todos: [],
   thinking: '',
   thinkingTokens: 0,
+  compacting: false,
   contextPercent: null,
   queue: [],
   startedTurnId: null,
@@ -591,6 +594,7 @@ export const useChat = defineStore('chat', () => {
     const tool = turn.findLast((m) => m.tool?.status === 'running')?.tool
     const detailed = prefs.progressDetail.get()
     // After text, Claude may still be writing, or preparing its next step (a long file, say).
+    if (current.value.compacting) return { label: 'Compacting…', waiting: false }
     const idle = mode.value === 'plan' ? 'Planning' : turn.at(-1)?.role === 'assistant' ? (detailed && streamingId.value !== null ? 'Writing the reply' : 'Working') : 'Thinking'
     const waiting = current.value.backgroundTasks
     const background = waiting === 1 ? 'Waiting for a background task' : `Waiting for ${waiting} background tasks`
@@ -881,6 +885,15 @@ export const useChat = defineStore('chat', () => {
       case 'thinkingTokens':
         if (conv) conv.thinkingTokens = e.tokens
         break
+      case 'compacting':
+        if (conv) conv.compacting = e.active
+        break
+      case 'compacted':
+        if (conv) {
+          conv.compacting = false
+          push(conv, { role: 'notice', turnId: e.turnId, text: formatCompaction(e) })
+        }
+        break
       case 'task':
         if (conv) conv.tasks = upsertTask(conv.tasks, e.task)
         break
@@ -955,6 +968,7 @@ export const useChat = defineStore('chat', () => {
         if (conv.activeTurnId === e.turnId) conv.activeTurnId = null
         if (e.contextPercent !== undefined) conv.contextPercent = e.contextPercent
         conv.backgroundTasks = 0
+        conv.compacting = false
         conv.thinking = ''
         conv.thinkingTokens = 0
         settleTurn(conv, e.turnId)
@@ -1170,6 +1184,7 @@ export const useChat = defineStore('chat', () => {
         blocks: blockNotes(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
+        autoCompactWindow: prefs.autoCompactWindow.get() || undefined,
         shared: sharedAccess(id),
         messageId,
         resumeAt: conv.resumeAt ?? undefined,

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { parseNextBlock } from '../src/chat/blocks/parse'
 import { BUILT_IN_BLOCKS } from '../src/chat/blocks/builtins'
 import { REPLY_BLOCKS_PROMPT, pluginBlocksPrompt } from '../sidecar/src/replyBlocks'
 
@@ -16,4 +17,16 @@ test("plugins' blocks are listed as their own words, cleaned and capped", () => 
   expect(text).toContain('written by plugin code')
   expect(text.split('\n')).toHaveLength(2)
   expect(text.length).toBeLessThan(900)
+})
+
+test('the next block is described as a fenced block with one choice per line, and its example parses', () => {
+  expect(REPLY_BLOCKS_PROMPT).toContain('```next')
+  expect(REPLY_BLOCKS_PROMPT).toContain('never an XML-style tag')
+  expect(REPLY_BLOCKS_PROMPT).toContain('on its own line')
+  // The example in the prompt must be something the app draws as a card.
+  const example = REPLY_BLOCKS_PROMPT.match(/```next\n([\s\S]*?)\n```/)?.[1]
+  expect(example).toBeDefined()
+  const card = parseNextBlock(example!)
+  expect(card.options).toHaveLength(2)
+  expect(card.options[0].label).toBe('Build the body')
 })

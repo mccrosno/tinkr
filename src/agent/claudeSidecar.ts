@@ -36,6 +36,8 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'subagentStep':
     case 'thinkingDelta':
     case 'thinkingTokens':
+    case 'compacting':
+    case 'compacted':
     case 'fileWillChange':
     case 'fileChanged':
     case 'permissionRequest':

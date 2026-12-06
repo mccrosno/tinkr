@@ -28,6 +28,7 @@ import MemorySettings from './settings/MemorySettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
+import NotificationSettings from './settings/NotificationSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 import TransparencySettings from './TransparencySettings.vue'
 
@@ -419,6 +420,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Sound">
         <h2>Sound</h2>
         <SoundSettings />
+        <NotificationSettings />
 
         </section>
 

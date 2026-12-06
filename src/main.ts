@@ -18,6 +18,7 @@ import { answerPluginTool } from './plugins/report'
 import { useBrowser } from './stores/browser'
 import { watchSafeModeShortcut } from './plugins/safeMode'
 import { TINKR_VERSION } from './plugins/version'
+import { startDesktopNotifications } from './app/desktopNotify'
 import { startEventSounds } from './sound/events'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
@@ -95,6 +96,8 @@ chat.setPluginRequestHandler(async (ask) => {
 
 // Sounds for a finished reply, an error and a question (the user chooses which).
 startEventSounds()
+// And a desktop notification for the same, while Tinkr isn't in front.
+startDesktopNotifications()
 chat.connect(new ClaudeSidecarProvider())
 // Wired before the last folder is reopened, and not by a plugin: plugins load later.
 keepChatInFolder()

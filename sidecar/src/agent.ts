@@ -25,7 +25,7 @@ import { configDir } from './configDir'
 import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
 import type { DataContext } from './dataTypes'
 import { memoryIndex } from './memory/store'
-import { todosOf } from './todos'
+import { createdTaskId, LIST_TOOLS, resultText, TaskList, taskToCreate, todosOf } from './todos'
 import { OutsideFlag, chatReadOutside, messageReadsOutside, toolReadsOutside } from './outsideContent'
 
 export type Emit = (event: SidecarEvent) => void
@@ -59,7 +59,8 @@ export function baseOptions(cliPath: string, cwd: string = homedir()): Options {
 export const TINKR_PROMPT = `You are running inside Tinkr, a desktop app where the chat is the main window and an editor sits beside it.
 - Your file edits are shown to the user as diffs, which they accept or reject piece by piece. Make focused edits rather than rewriting whole files.
 - You may edit files outside the project when the task needs it. The user is asked first (for each file, or once per folder), and those edits aren't shown as diffs, so say what you changed there.
-- The user's message may contain <selection file="..." lines="..." purpose="..."> blocks: code they selected in Tinkr's editor (paths relative to the project, 1-based line numbers). purpose="change" means edit that code in the file as they ask. purpose="question" means answer about it; only edit if they ask you to.`
+- The user's message may contain <selection file="..." lines="..." purpose="..."> blocks: code they selected in Tinkr's editor (paths relative to the project, 1-based line numbers). purpose="change" means edit that code in the file as they ask. purpose="question" means answer about it; only edit if they ask you to.
+- The user watches the chat while you work, and tool calls alone don't tell them what you are doing or why. For any job of more than two or three steps, first make a task list with your task tools (a short subject for each step, and its present-tense form as activeForm), set a task to in_progress when you start it and completed when it's done, so the user sees a live checklist. Before each group of tool calls, write one short plain sentence saying what you are about to do and why, and after something important, one sentence on what you found. Skip all this for a quick question or a one-step job.`
 
 /**
  * The mode Claude Code is run in. Bypass is Tinkr's own: Claude Code stays in manual and
@@ -184,6 +185,8 @@ export class Agent {
   private permissions = new Map<string, PendingPermission>()
   private nextPermission = 0
   /** Edit tool calls we sent a baseline for: tool use id -> absolute path. */
+  /** Claude's task lists (its TaskCreate and TaskUpdate tools), by chat. */
+  private taskLists = new TaskList()
   private editsInFlight = new Map<string, string>()
   /** Calls to Tinkr's tools: what the app is asked, and the approvals they run on. */
   private app: AppRequests
@@ -251,6 +254,10 @@ export class Agent {
     }
 
     let sessionId: string | null = resumeSessionId
+    // Claude's task list belongs to the chat, which goes on under the id it was resumed with.
+    const taskChat = () => resumeSessionId ?? sessionId ?? turnId
+    /** TaskCreate calls waiting for the number their result gives the task. */
+    const pendingTasks = new Map<string, { text: string; doing: string }>()
     const cliPath = this.cliPath()
     if (!cliPath) return finish('error', { message: 'Claude Code CLI is not available. Check the agent status dot.' })
     if (this.running.has(turnId)) return finish('error', { message: `turn ${turnId} is already running` })
@@ -295,7 +302,12 @@ export class Agent {
         abortController,
         // Makes the CLI report when it is idle, which is how a turn with background work is
         // told from a finished one (see `TurnEnd`).
-        env: { ...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+        env: {
+          ...process.env,
+          CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+          // Without this, Claude Code has no to-do tool in a headless session, so the chat would never have a checklist to show.
+          CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
+        },
         // "default" is Claude Code's own default; leaving the option out means the same.
         ...(model && model !== 'default' ? { model } : {}),
         ...(effort ? { effort } : {}),
@@ -339,6 +351,8 @@ export class Agent {
           if (data?.shared.memory && !this.indexes.has(sessionId)) this.indexes.set(sessionId, data.index)
           // Every round starts with an init message; only the first one starts the turn.
           if (!announced) {
+            // The chat's task list goes on, without what an earlier turn finished.
+            this.taskLists.dropCompleted(taskChat())
             announced = true
             // Claude Code can start in another mode than asked for (no auto mode for this model).
             const reported = toChatMode(m.permissionMode) ?? asked
@@ -374,10 +388,20 @@ ${ev.delta.text}` : ev.delta.text
           for (const block of m.message.content) {
             if (block.type !== 'tool_use') continue
             if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL || SHOWING_DATA_TOOLS.has(block.name)) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
-            this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
+            // The checklist stands for these, so they get no line of their own.
+            // Without a line of its own to separate them, the text after it is a new paragraph.
+            if (LIST_TOOLS.has(block.name)) roundEnded = true
+            if (!LIST_TOOLS.has(block.name)) this.emit({ type: 'toolUse', turnId, toolUseId: block.id, name: block.name, summary: describeTool(block.name, block.input, cwd) })
             // Claude's own to-do list is shown as a live checklist, not just a tool line.
             if (block.name === 'TodoWrite') {
               const items = todosOf(block.input)
+              if (items) this.emit({ type: 'todos', turnId, items })
+            } else if (block.name === 'TaskCreate') {
+              // Its number comes back with the result.
+              const made = taskToCreate(block.input)
+              if (made) pendingTasks.set(block.id, made)
+            } else if (block.name === 'TaskUpdate') {
+              const items = this.taskLists.update(taskChat(), block.input)
               if (items) this.emit({ type: 'todos', turnId, items })
             }
           }
@@ -403,6 +427,12 @@ ${ev.delta.text}` : ev.delta.text
             if (edited) {
               this.editsInFlight.delete(block.tool_use_id)
               this.emit({ type: 'fileChanged', turnId, toolUseId: block.tool_use_id, path: edited })
+            }
+            const created = pendingTasks.get(block.tool_use_id)
+            if (created) {
+              pendingTasks.delete(block.tool_use_id)
+              const number = block.is_error ? null : createdTaskId(resultText(block.content))
+              if (number) this.emit({ type: 'todos', turnId, items: this.taskLists.add(taskChat(), number, created) })
             }
             if (m.parent_tool_use_id === null) {
               this.emit({ type: 'toolResult', turnId, toolUseId: block.tool_use_id, isError: block.is_error === true })

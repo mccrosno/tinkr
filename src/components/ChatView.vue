@@ -493,7 +493,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </article>
           </template>
         </template>
-        <TodoCard v-if="chat.activity" :items="chat.todos" />
+        <TodoCard v-if="chat.todos.length" :items="chat.todos" />
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>

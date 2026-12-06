@@ -51,7 +51,7 @@ function piecesOf(view: EditorView, span: Span): Piece[] {
     if (inner.to > inner.from) out.push({ from: inner.from, to: inner.to, deco: Decoration.mark({ class: STYLE.quote! }) })
     return out
   }
-  const shown = touched(view, from, to)
+  const shown = touched(view, span.reveal?.from ?? from, span.reveal?.to ?? to)
   if (open) out.push({ from, to: inner.from, deco: shown ? dim : hidden })
   if (inner.to > inner.from) out.push({ from: inner.from, to: inner.to, deco: Decoration.mark({ class: STYLE[kind]! }) })
   if (close) out.push({ from: inner.to, to, deco: shown ? dim : hidden })

@@ -21,7 +21,9 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
       let picked = typeof kept === 'number' && kept >= 0 && kept < options.length ? kept : -1
       let can = false
       const buttons = options.map((option, i) => {
-        const button = el('button', { type: 'button', class: 'tk-button tkb-next-option', title: option.message === option.label ? undefined : option.message }, option.label)
+        // The first choice is the one Claude recommends: it gets the accent color.
+        const button = el('button', { type: 'button', class: `tk-button tkb-next-option${i === 0 ? ' primary' : ''}`, title: option.message === option.label ? undefined : option.message }, option.label)
+        if (i === 0) button.dataset.recommended = 'true'
         button.addEventListener('click', async () => {
           if (picked >= 0 || !can) return
           picked = i
@@ -38,6 +40,8 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
         buttons.forEach((button, i) => {
           button.disabled = picked >= 0 || !can
           button.setAttribute('aria-pressed', String(i === picked))
+          // The recommended choice is only picked out until something is chosen; after that the one chosen is.
+          button.classList.toggle('primary', i === 0 && picked < 0)
         })
       }
       block.canReply((now) => {

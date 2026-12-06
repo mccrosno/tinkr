@@ -17,6 +17,8 @@ export interface Span {
   close: number
   /** Heading level, 1 to 6. */
   level?: number
+  /** The range whose touch by the caret shows this span's marks, when it isn't the span (the bold round `***both***`). */
+  reveal?: { from: number; to: number }
 }
 
 /** Placeholder for text inside code, so no other mark is looked for there. Not a character anyone types. */
@@ -35,6 +37,16 @@ function inlineSpans(line: string, base: number): Span[] {
     const end = start + m[0].length
     add('code', start, end, m[1]!.length, m[1]!.length)
     work = work.slice(0, start + m[1]!.length) + MASK.repeat(m[2]!.length) + work.slice(end - m[1]!.length)
+  }
+  // `***both***` is bold round italic. Found first and masked, so the two-star and one-star
+  // searches below don't take it apart.
+  for (const m of work.matchAll(/\*\*\*(?=[^\s*])[^*\n]*?[^\s*]\*\*\*/g)) {
+    const start = m.index!
+    const end = start + m[0].length
+    add('bold', start, end, 2, 2)
+    add('italic', start + 2, end - 2, 1, 1)
+    spans[spans.length - 1]!.reveal = { from: start, to: end }
+    work = work.slice(0, start) + MASK.repeat(m[0].length) + work.slice(end)
   }
   for (const m of work.matchAll(/\*\*(?=\S)[^\n]*?\S\*\*/g)) add('bold', m.index!, m.index! + m[0].length, 2, 2)
   // `~~strike~~`, and `~strike~` as GitHub allows.

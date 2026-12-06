@@ -5,6 +5,7 @@
 import { ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { CardView } from '../layout/dock'
+import { openAnother } from '../app/panelInstances'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -42,7 +43,9 @@ function open(id: string, x: number, y: number) {
     }
   }
   items.push({ label: `${rail.isPinned(id) ? 'Unpin from' : 'Pin to'} the side bar`, separator: true, run: () => rail.togglePin(id) })
-  items.push({ label: 'Close panel', run: () => layout.close(id) })
+  const entry = plugins.panels.get(id)
+  if (entry?.multiple) items.push({ label: `Open another ${plugins.panels.get(entry.base ?? id)?.title ?? entry.title}`, separator: true, run: () => void openAnother(id) })
+  items.push({ label: 'Close panel', separator: !!entry?.multiple, run: () => layout.close(id) })
   menu.value = { x, y, title: plugins.panels.get(id)?.title ?? id, items }
 }
 defineExpose({ open })

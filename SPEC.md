@@ -892,6 +892,14 @@ Built 2026-12-01 (protocol 9; Rust change in `pty.rs`; no capability change).
 - **Checked** with unit tests, a build and clippy on Windows. The PowerShell startup command was tried on its own with a PTY harness (Windows PowerShell 5.1): a folder name full of quotes and symbols, a failing and a missing script, a function left behind, a resize, and a `Restricted` execution policy.
 - **Not checked:** any of it in the running app, a real Claude turn using the new tools (including that the hook's "ask" holds for these tools against allow rules, as it does for plugin edits), `pwsh`, and Linux and macOS.
 
+## Panels that can be opened more than once (1.6.1)
+- **Decided with the author:** "I want to be able to open multiple copies of certain panels, like Window view." A panel asks with `PanelDefinition.multiple`; Window view does. Others can later (a second Browser needs a second native view, so it doesn't yet).
+- **A copy is a whole panel:** id `<id>#<n>` (n from 2, lowest free, at most 8 open), title "<title> <n>", its own element, `mount` and cleanup (`ctx.id` is the copy's id). The registry (`stores/plugins.ts`: `openInstance`, `removeInstance`, `instancesOf`) makes them; the dock and the rail see them as ordinary panels. Plugin panel ids can't hold "#".
+- **Opening:** "Open another" in the panel's menu, a command "<title>: open another" the registry adds for each such panel, and (Window view) an "Add view" button. `app/panelInstances.ts` puts the copy beside its source along the card's longer side.
+- **Lifetime:** a copy exists while it is in the layout. Closing it (tab ×, menu, Claude's `change_layout`) ends it and runs its cleanup; laying out a preset ends copies that preset doesn't hold, so switching presets can drop a copy. The open copies' ids are in settings.json (`panels.instances`) and come back when their panel registers, before the layout is restored, so saved layouts find them. A reloaded or turned-off plugin ends its panel's copies; reloading brings them back.
+- **Window view:** each copy has its own session, picked and stopped on its own; the dot on the rail icon counts the copies that are watching (`capture/sharing.ts`). Linux native capture was already per session. Four or more streams on Linux haven't been measured.
+- **Checked:** unit tests (`test/panelCopies.test.ts`, `layout.test.ts`) and the typecheck. Not tried in the running app: dragging copies, the restart round trip, two real windows.
+
 ## Window view notes (added 2026-12-05, 1.3.0)
 
 A panel (and `api.capture`, permission `capture`) that shows another window live. The system's picker is both the window list and the consent, so it is picked afresh each time. Either way the caller gets a `MediaStream`.

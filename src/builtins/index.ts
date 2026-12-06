@@ -108,7 +108,9 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
       icon: icon.capture,
       // A dot while a window is being watched, which carries on while the panel is hidden.
       badge: () => viewSharing.value,
-      mount: vueMount(CapturePanel, { capture: api.capture }),
+      // Several can be open: two windows side by side.
+      multiple: true,
+      mount: vueMount(CapturePanel, (ctx) => ({ capture: api.capture, panel: ctx.id })),
     })
     api.commands.register({ id: 'view.capture', title: 'View: Window view', run: () => api.layout.show('capture') })
   }),

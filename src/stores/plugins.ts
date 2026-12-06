@@ -12,6 +12,7 @@ import { computed, markRaw, reactive, ref, shallowReactive } from 'vue'
 import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, PluginState, ThemeDefinition, ThemeHandle } from '../plugins/api'
 import { normalizeKeybinding } from '../app/keys'
 import { resolveIcon, type Icon } from '../plugins/icons'
+import { useSettings } from './settings'
 import type { ResolvedTheme } from '../theme/apply'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
@@ -41,6 +42,28 @@ export interface PanelEntry {
   /** The persistent container; `mount` filled it. */
   el: HTMLElement
   visible: boolean
+  /** The panel can be opened more than once (`PanelDefinition.multiple`). */
+  multiple?: boolean
+  /** An extra copy of the panel with this id; the first one has no `base`. */
+  base?: string
+}
+
+/** Where the ids of the extra copies that are open are kept (settings.json). */
+const KEY_INSTANCES = 'panels.instances'
+/** A copy's id: the panel's, then "#" and its number (2 or more). */
+const instanceId = (base: string, n: number) => `${base}#${n}`
+const instanceNumber = (id: string, base: string) => {
+  const rest = id.startsWith(`${base}#`) ? id.slice(base.length + 1) : ''
+  return /^[0-9]+$/.test(rest) ? Number(rest) : null
+}
+/** How many copies of one panel may be open: each is a whole panel with its own content. */
+export const MAX_PANEL_COPIES = 8
+
+/** What a panel that can be opened more than once needs to make another copy. */
+interface MultiplePanel {
+  plugin: string
+  def: PanelDefinition
+  url: (path: string) => string
 }
 
 export interface CommandEntry {
@@ -94,6 +117,7 @@ export const usePlugins = defineStore('plugins', () => {
   const panelCleanups = new Map<string, () => void>()
   const visibilityListeners = new Map<string, Set<(v: boolean) => void>>()
   const panelRemovedListeners = new Set<(id: string) => void>()
+  const multiples = new Map<string, MultiplePanel>()
 
   const errors = computed(() => plugins.value.filter((p) => p.state === 'error'))
 
@@ -140,6 +164,23 @@ export const usePlugins = defineStore('plugins', () => {
   /** A panel; `url` turns a path inside the plugin's folder into a URL (for an icon file). */
   function registerPanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string = (p) => p): Disposable {
     if (panels.has(id)) throw new Error(`a panel with id "${id}" is already registered`)
+    if (id.includes('#')) throw new Error(`a panel id can't hold "#" (${id}): it names the copies of a panel`)
+    makePanel(plugin, id, def, url, def.title)
+    if (!def.multiple) return { dispose: () => unregisterPanel(id) }
+    multiples.set(id, { plugin, def, url })
+    // A command beside the panel's own: the copies are opened from the palette too.
+    const command = registerCommand(plugin, `${id}.another`, { id: `${id}.another`, title: `${def.title}: open another`, run: () => openInstance(id) })
+    reopenInstances(id)
+    return {
+      dispose() {
+        command.dispose()
+        unregisterPanel(id)
+      },
+    }
+  }
+
+  /** Build one panel (the first, or a copy): its element, entry and `mount`. */
+  function makePanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string, title: string, base?: string) {
     const el = document.createElement('div')
     el.className = 'tk-panel-root'
     el.dataset.panelRoot = id
@@ -148,7 +189,7 @@ export const usePlugins = defineStore('plugins', () => {
     const entry: PanelEntry = reactive({
       id,
       plugin,
-      title: def.title,
+      title,
       location: def.location ?? 'right',
       icon: iconFor(plugin, `panel "${id}"`, def.icon, url),
       // Called on `def`, so a plugin can use `this` in them.
@@ -156,6 +197,8 @@ export const usePlugins = defineStore('plugins', () => {
       badge: def.badge && (() => def.badge!()),
       el: markRaw(el),
       visible: false,
+      ...(def.multiple ? { multiple: true } : {}),
+      ...(base ? { base } : {}),
     })
     panels.set(id, entry)
     const listeners = new Set<(v: boolean) => void>()
@@ -180,10 +223,58 @@ export const usePlugins = defineStore('plugins', () => {
       el.textContent = `This panel failed to start: ${e instanceof Error ? e.message : String(e)}`
       addLog(plugin, 'error', `panel "${id}" failed to mount: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
     }
-    return { dispose: () => unregisterPanel(id) }
+  }
+
+  // --- Copies of a panel ------------------------------------------------------
+
+  const settings = () => useSettings()
+  const savedInstances = (): string[] => {
+    const saved = settings().appValue<unknown>(KEY_INSTANCES, [])
+    return Array.isArray(saved) ? saved.filter((s): s is string => typeof s === 'string') : []
+  }
+  const keepInstances = (ids: string[]) => settings().setAppValue(KEY_INSTANCES, ids.length ? ids : undefined)
+
+  /** The copies of a panel that are open, as ids. */
+  const instancesOf = (base: string) => [...panels.values()].filter((p) => p.base === base).map((p) => p.id)
+
+  /** Open another copy of a panel that allows it; its id, or null if it doesn't or there are too many. */
+  function openInstance(base: string): string | null {
+    const from = multiples.get(base)
+    if (!from) return null
+    const used = new Set(instancesOf(base).map((id) => instanceNumber(id, base)))
+    let n = 2
+    while (used.has(n)) n++
+    if (used.size + 1 >= MAX_PANEL_COPIES) return null
+    const id = instanceId(base, n)
+    makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base)
+    keepInstances([...savedInstances().filter((s) => s !== id), id])
+    return id
+  }
+
+  /** Is this the id of a copy (not the first panel)? */
+  const isInstance = (id: string) => !!panels.get(id)?.base
+
+  /** Take a copy away for good: its content is cleaned up and it is forgotten. */
+  function removeInstance(id: string) {
+    if (!isInstance(id)) return
+    unregisterPanel(id)
+    keepInstances(savedInstances().filter((s) => s !== id))
+  }
+
+  /** The copies open when Tinkr last ran come back with their panel (the layout keeps their places). */
+  function reopenInstances(base: string) {
+    const was = savedInstances()
+      .map((id) => [id, instanceNumber(id, base)] as const)
+      .filter((x): x is readonly [string, number] => x[1] !== null && !panels.has(x[0]))
+      .sort((a, b) => a[1] - b[1])
+    const from = multiples.get(base)
+    if (!from) return
+    for (const [id, n] of was.slice(0, MAX_PANEL_COPIES - 1)) makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base)
   }
 
   function unregisterPanel(id: string) {
+    // The copies of a panel go with it (they run its code).
+    if (multiples.delete(id)) for (const copy of instancesOf(id)) unregisterPanel(copy)
     const entry = panels.get(id)
     if (!entry) return
     try {
@@ -328,7 +419,7 @@ export const usePlugins = defineStore('plugins', () => {
   return {
     dir, safeMode, plugins, panels, commands, actions, presets, themes, log, errors,
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
-    registerPanel, unregisterPanel, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
+    registerPanel, unregisterPanel, openInstance, removeInstance, isInstance, instancesOf, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
     registerCommand, executeCommand,
     registerAction, actionsIn, registerPreset, registerTheme, beginReload, endReload,
   }

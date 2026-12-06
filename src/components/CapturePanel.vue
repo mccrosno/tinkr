@@ -3,11 +3,13 @@
 // The user picks it in the system's picker. It's view only. Hiding the panel keeps
 // watching; closing it stops.
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { viewSharing } from '../capture/sharing'
+import { openAnother } from '../app/panelInstances'
+import { startedSharing } from '../capture/sharing'
 import type { CaptureApi, CaptureSession } from '../plugins/api'
 import { useLayout } from '../stores/layout'
 
-const props = defineProps<{ capture: CaptureApi }>()
+// `panel` is this copy's id: Window view can be open more than once.
+const props = defineProps<{ capture: CaptureApi; panel: string }>()
 const layout = useLayout()
 
 const supported = props.capture.supported()
@@ -18,6 +20,8 @@ const error = ref('')
 /** No picture yet, a while after picking: say so rather than staying blank. */
 const silent = ref(false)
 let waiting: ReturnType<typeof setTimeout> | undefined
+/** Ends this copy's count in the rail icon's dot while it is watching. */
+let notSharing: (() => void) | undefined
 
 async function pick() {
   error.value = ''
@@ -27,7 +31,8 @@ async function pick() {
     if (!next) return // the picker was closed: carry on with what's showing
     session.value?.stop()
     session.value = next
-    viewSharing.value = true
+    notSharing?.()
+    notSharing = startedSharing()
     silent.value = false
     clearTimeout(waiting)
     waiting = setTimeout(() => (silent.value = !video.value?.videoWidth), 5000)
@@ -36,7 +41,8 @@ async function pick() {
       clearTimeout(waiting)
       error.value = next.reason && next.reason !== 'stopped' ? next.reason : ''
       session.value = null
-      viewSharing.value = false
+      notSharing?.()
+      notSharing = undefined
     })
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -63,7 +69,7 @@ async function play() {
 }
 
 watch(
-  () => layout.state('capture'),
+  () => layout.state(props.panel),
   (state) => {
     if (state === 'closed') stop()
   },
@@ -71,6 +77,7 @@ watch(
 onBeforeUnmount(() => {
   clearTimeout(waiting)
   stop()
+  notSharing?.()
 })
 </script>
 
@@ -80,6 +87,7 @@ onBeforeUnmount(() => {
       <header class="bar">
         <button class="tk-button" data-testid="capture-change" :disabled="picking" @click="pick">Change window</button>
         <button class="tk-button" data-testid="capture-stop" @click="stop">Stop</button>
+        <button class="tk-button" data-testid="capture-another" title="Open another Window view beside this one" @click="openAnother(panel)">Add view</button>
         <span v-if="error" class="error">{{ error }}</span>
         <span v-else-if="silent" class="error">No picture has arrived. Try choosing the window again.</span>
       </header>

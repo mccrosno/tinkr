@@ -1,5 +1,19 @@
-// Whether the Window view panel is watching something, for the dot on its rail icon.
+// How many Window views are watching something, for the dot on the panel's rail icon.
+// Each copy of the panel counts its own watching in and out.
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
-export const viewSharing = ref(false)
+const watching = ref(0)
+
+export const viewSharing = computed(() => watching.value > 0)
+
+/** A view started watching; the function it returns says it stopped (counted once, however often it is called). */
+export function startedSharing(): () => void {
+  watching.value++
+  let counted = true
+  return () => {
+    if (!counted) return
+    counted = false
+    watching.value--
+  }
+}

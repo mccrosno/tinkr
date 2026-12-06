@@ -111,6 +111,15 @@ export function activate(api) {
 }
 ```
 
+### Panels that can be opened more than once
+
+Add `multiple: true` to `api.panels.register` (and `"minTinkr": "1.6.1"`) and the user can open
+another copy ("Open another" in the panel's menu, and "<title>: open another" in the command
+palette; at most 8). Each copy calls `mount` itself with its own `el`, and `ctx.id` is its own
+id (`notes.panel#2`), so keep a copy's state inside `mount`, not in variables the copies share.
+Closing a copy ends it and runs its cleanup; copies come back with the layout. `api.layout.show`
+with the first panel's id shows the first panel only.
+
 ## Panels at any size
 
 You don't know what shape a panel will be. `location` only says where it first appears: the

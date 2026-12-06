@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { BuiltInPresetId, DockEdge, DockHost, PanelId, SplitSide } from '../src/layout/dock'
 import { createApi } from '../src/plugins/host'
 import { useLayout, type KeyValueStore } from '../src/stores/layout'
+import { usePlugins } from '../src/stores/plugins'
 
 /**
  * A dock reduced to what the store sees: which panels are in the layout, which are
@@ -278,5 +279,47 @@ describe('layout presets', () => {
   test('a preset id that no longer exists falls back to Agent', () => {
     start((m) => m.setItem('tinkr.layout.active', 'custom-gone'))
     expect(layout.activeId).toBe('agent')
+  })
+})
+
+describe('copies of a panel', () => {
+  /** Run `body` with a panel that can be opened more than once, and a fake page for its element. */
+  function withCopies(body: (plugins: ReturnType<typeof usePlugins>) => void) {
+    const realDocument = global.document
+    global.document = { createElement: () => ({ dataset: {}, remove() {} }) } as never
+    try {
+      const handle = createApi({ name: 'p', manifest: { name: 'p' }, dir: null, builtIn: false })
+      handle.api.panels.register({ id: 'x', title: 'X', multiple: true, mount: () => {} })
+      body(usePlugins())
+      handle.disposeAll()
+    } finally {
+      global.document = realDocument
+    }
+  }
+
+  test('closing a copy ends it; closing the first panel keeps the panel', () => {
+    withCopies((plugins) => {
+      const copy = plugins.openInstance('p.x')!
+      expect(copy).toBe('p.x#2')
+      layout.show(copy)
+      expect(layout.state(copy)).toBe('open')
+      layout.close(copy)
+      expect(plugins.panels.has(copy)).toBe(false)
+      layout.show('p.x')
+      layout.close('p.x')
+      expect(plugins.panels.has('p.x')).toBe(true)
+    })
+  })
+
+  test('a copy that the arrangement being laid out does not hold is ended', () => {
+    withCopies((plugins) => {
+      const kept = plugins.openInstance('p.x')!
+      const stray = plugins.openInstance('p.x')!
+      layout.show(kept)
+      layout.reset() // builds Agent again: neither copy is in it
+      expect(plugins.panels.has(kept)).toBe(false)
+      expect(plugins.panels.has(stray)).toBe(false)
+      expect(plugins.panels.has('p.x')).toBe(true)
+    })
   })
 })

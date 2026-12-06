@@ -160,6 +160,9 @@ export const useLayout = defineStore('layout', () => {
     }
     refreshShown()
     saveNow()
+    // A copy of a panel that this arrangement doesn't hold is nobody's: end it.
+    const registry = usePlugins()
+    for (const panel of [...registry.panels.values()]) if (panel.base && !present[panel.id]) registry.removeInstance(panel.id)
     // Let the app re-apply what the layout can't know: e.g. hide the editor if no file is open.
     for (const l of appliedListeners) l()
     refreshShown()
@@ -252,6 +255,8 @@ export const useLayout = defineStore('layout', () => {
   }
   function close(id: PanelId) {
     host.value?.close(id)
+    // A copy of a panel is only there while it is in the layout: closing it ends it.
+    usePlugins().removeInstance(id)
     refreshShown()
   }
   function split(id: PanelId, side: SplitSide) {

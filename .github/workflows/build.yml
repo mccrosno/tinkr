@@ -40,7 +40,7 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       # What packaging would build, so a pull request without installers still proves it.
-      - run: bunx vite build
+      - run: bun x vite build
       - run: bun run build:sidecar
       - name: Clippy
         working-directory: src-tauri

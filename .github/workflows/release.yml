@@ -43,9 +43,11 @@ jobs:
           exit 1
       - uses: actions/checkout@v4
       - id: read
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+          if [ "$DRY_RUN" != true ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
             echo "::error::v$version already exists. Raise the version first."
             exit 1
           fi

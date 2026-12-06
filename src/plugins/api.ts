@@ -221,6 +221,14 @@ export interface PanelDefinition {
   /** No longer used: since the interface refresh, every panel can be closed from its menu. */
   closable?: boolean
   /**
+   * Let the user open the panel more than once ("Open another" in its menu and the command
+   * palette; at most 8). Each copy calls `mount` for itself, with its own element and its
+   * own `ctx.id` ("<id>#2", "<id>#3"…), so keep what a copy shows in the closure of `mount`,
+   * not in variables shared by every copy. Closing a copy ends it: `mount`'s cleanup runs.
+   * Copies are remembered and come back in the layout. Since 1.6.1.
+   */
+  multiple?: boolean
+  /**
    * Build the panel's content in `el`, with any framework or none. Called once per
    * registration: the element is moved, not rebuilt, when the panel is dragged or the
    * layout changes. Return a cleanup function; it runs when the panel is unregistered.

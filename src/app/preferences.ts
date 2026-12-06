@@ -144,6 +144,9 @@ export const prefs = {
   soundVolume: numberBetween('sound.volume', 70, 0, 100, 5),
   /** No event sound while Tinkr is in front and what it's about is on screen. */
   soundOnlyWhenAway: flag('sound.onlyWhenAway', false),
+  /** Desktop notifications for the same events as the sounds: whether any are sent, and only while Tinkr isn't the window in front. */
+  notifyEnabled: flag('notify.enabled', true),
+  notifyOnlyWhenAway: flag('notify.onlyWhenAway', true),
   /** Keep plugins on disk off (plugins/safeMode.ts). */
   safeMode: flag('plugins.safeMode', false),
 }
@@ -158,6 +161,9 @@ export function soundEventPrefs(id: string, defaultOn: boolean) {
     sound: preference<string>(`sound.events.${id}.sound`, 'default', (v) => (typeof v === 'string' && v ? v : undefined)),
   }
 }
+
+/** One event's desktop notification switch. Apart from `prefs`, since there is one per event. */
+export const notifyEventPref = (id: string) => flag(`notify.events.${id}`, true)
 
 /** Should the editor open `path`, which Claude just changed? */
 export function opensOnChange(path: string, pluginsDir: string | null) {

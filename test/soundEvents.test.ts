@@ -68,12 +68,20 @@ async function running({ focused = false, chatPanel = true } = {}) {
 const turnOn = (id: string) => useSounds().prefsFor(id).enabled.set(true)
 
 describe("Tinkr's events", () => {
-  test('only "attention" is on until the user says otherwise', async () => {
+  test('all three are on until the user says otherwise', async () => {
     const run = await running()
     run.ask()
     run.finish('success')
     await settle()
-    expect(run.heard).toEqual([pitch('attention')])
+    expect(run.heard).toEqual([pitch('attention'), pitch('done')])
+  })
+
+  test('an event the user turns off stays quiet', async () => {
+    useSounds().prefsFor('done').enabled.set(false)
+    const run = await running()
+    run.finish('success')
+    await settle()
+    expect(run.heard).toEqual([])
   })
 
   test.each([
@@ -157,7 +165,7 @@ describe('plugins and event sounds', () => {
     handle.api.sounds.setEventSound('done', 'bell')
     handle.api.sounds.setEventSound('attention', notes(600))
     const store = useSounds()
-    expect(store.prefsFor('done').enabled.get()).toBe(false)
+    expect(store.prefsFor('done').enabled.get()).toBe(true) // the plugin changes the sound, never the switch
     expect(store.defaultLabel('attention')).toBe('Default (from P)')
     const run = await running()
     run.ask()

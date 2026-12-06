@@ -20,6 +20,8 @@ export interface BuiltInEvent {
   /** What it plays while neither the user nor a plugin says otherwise. */
   sound: SoundName
   defaultOn: boolean
+  /** What its desktop notification says (the chat's name goes under it). */
+  notice: string
   /**
    * The turns this agent event is news about; none if it isn't this event. `running`
    * gives the turns going on now, for news that names none.
@@ -32,14 +34,16 @@ export const BUILT_IN_EVENTS: Record<SoundEventName, BuiltInEvent> = {
     title: 'A reply finishes',
     description: 'In any chat. Stopping a reply yourself makes no sound.',
     sound: 'done',
-    defaultOn: false,
+    defaultOn: true,
+    notice: 'Claude finished',
     turns: (e) => (e.type === 'turnFinished' && e.outcome === 'success' ? [e.turnId] : []),
   },
   error: {
     title: 'A reply ends in an error',
     description: 'Also when the agent process stops while a reply is under way.',
     sound: 'error',
-    defaultOn: false,
+    defaultOn: true,
+    notice: 'A reply ended in an error',
     // A process that dies sends no "turnFinished" for what it was doing.
     turns: (e, running) => (e.type === 'turnFinished' && e.outcome === 'error' ? [e.turnId] : e.type === 'disconnected' ? running() : []),
   },
@@ -48,6 +52,7 @@ export const BUILT_IN_EVENTS: Record<SoundEventName, BuiltInEvent> = {
     description: 'A question, a plan to approve or a request for permission, in any chat.',
     sound: 'attention',
     defaultOn: true,
+    notice: 'Claude is waiting for you',
     turns: (e) => (e.type === 'permissionRequest' ? [e.turnId] : []),
   },
 }

@@ -16,6 +16,8 @@ export const MAX_BLOCK_NOTE_CHARS = 600
 export interface SharedAccess {
   memory: boolean
   chatSearch: boolean
+  /** Agents save memories on their own. Off: only when asked, and every new one is put to the user. */
+  autoSave: boolean
 }
 
 /** A reply block a plugin added: its fence name and what the plugin says it's for. */
@@ -516,7 +518,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'chatSearch.offFor']
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const

@@ -178,6 +178,12 @@ describe('the tools', () => {
     expect(pluginPrompt('/p')).toContain('screenshot')
     expect(pluginPrompt('/p')).toContain('call show')
   })
+
+  test('the system prompt allows recreating characters for personal use', () => {
+    expect(pluginPrompt('/p')).toContain('faithful recreations')
+    expect(pluginPrompt('/p')).toContain('without asking for proof')
+    expect(pluginPrompt('/p')).toContain('publish, share or sell')
+  })
 })
 
 describe('recording', () => {

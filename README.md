@@ -66,6 +66,8 @@ Any agent can save a note, for one project or for everywhere, and every agent fi
 
 **Both are on for every agent by default.** What an agent gets from them is sent to its provider, so a note or a chat from one agent can reach another company; OpenCode's free models may keep what they're sent and train on it. Switch either off per agent in Settings, Memory.
 
+Agents save notes on their own as they learn things worth keeping. Turn off "Save memories automatically" in Settings, Memory to have them save only when you ask, with a question before each new one.
+
 Tinkr asks you before a memory is replaced or deleted, before a new one from a chat that has read content from outside the project (and before every new one from agents other than Claude), and, outside Bypass permissions, before another project's chats are searched or read. This is a safeguard, not a sandbox:
 
 - A shell command is judged only by its text, so a script that fetches something isn't noticed.

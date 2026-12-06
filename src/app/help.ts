@@ -86,10 +86,11 @@ const ARTICLES: Record<string, Article> = {
   memory: {
     title: 'Shared memory and searching past chats',
     body: () => [
-      '- Shared memory is notes any agent can save and every agent in Tinkr can read in later chats, for one project or everywhere (global). A new chat is given the list of titles. It is separate from Claude Code\'s own memory and CLAUDE.md.',
+      '- Shared memory is notes any agent can save and every agent in Tinkr can read in later chats, for one project or everywhere (global). A new chat is given the list of titles, and the agent is told to read the relevant ones before it starts a task. It is separate from Claude Code\'s own memory and CLAUDE.md.',
       '- Agents can also search and read past chats: Claude\'s (Claude Code CLI and Desktop included) and the other agents\' chats made in Tinkr. Only what you and the agent wrote is searched, not tool results or attachments.',
       '- Both are on for every agent unless switched off in Settings, Memory. What an agent reads from them goes to that agent\'s provider; OpenCode\'s free models may keep it and train on it. Switching one off stops Tinkr offering it, but the files stay on this computer, where an agent\'s ordinary tools can still read them.',
       '- Settings, Memory also lists the saved memories: open one to read, edit or delete it. "Move to the open project" brings over the memories of a folder that was renamed or moved.',
+      '- "Save memories automatically" (Settings, Memory; on by default) has agents save durable facts without being asked. Off, they save only when you ask, and every new memory is put to you first.',
       '- A line in the chat says when a memory is saved, updated or deleted, with "View".',
       '- Asked before: replacing or deleting a memory (every mode but Plan, which refuses all saves and deletes), and a new memory from a chat that has read content from outside the project (web pages, other folders, plugins, past chats, attachments and the like). Every new memory from Codex, Gemini, Grok or OpenCode is asked about, because Tinkr can\'t see everything they read.',
       '- Past chats of this project are read without asking. Another project\'s are asked about first, except in Bypass permissions.',

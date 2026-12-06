@@ -10,6 +10,8 @@
 //   new memory, outside content     ask once           refused   ask once
 //   replace or delete a memory      ask once           refused   ask once
 //
+// With "Save memories automatically" off, every new memory is asked about (Plan still refuses).
+//
 // A call that changes something, or reaches another project, runs only on a one-time
 // approval holding what was checked here (`DataAsk`): the handler runs that, never the
 // arguments it was called with. Whatever `approval` the agent sent is thrown away.
@@ -115,9 +117,11 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
   const scope = input.scope ?? (own ? 'project' : 'global')
   if (scope === 'project' && !own) return { refused: 'This chat has no project folder, so it can only save global memories. Use scope "global".' }
   input = { ...input, scope }
-  if (readOutside(data)) {
+  const outside = readOutside(data)
+  if (outside || !data.shared.autoSave) {
     const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
-    const refused = await askOnce(gate, toolName, input.title, detail, 'save a shared memory', `${why(data)} Every agent is given saved memories in later chats.`)
+    const reason = outside ? why(data) : 'Saving memories automatically is off in Settings, so every new one is asked about.'
+    const refused = await askOnce(gate, toolName, input.title, detail, 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
     if (refused) return refused
   }
   return approved({ tool: 'memory_save', input })

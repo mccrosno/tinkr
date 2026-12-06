@@ -209,6 +209,7 @@ function fixedSettings(): CatalogSetting[] {
     },
     preference(prefs.memoryOffFor, "Agents that don't get Tinkr's shared memory", { kind: 'list', options: AGENT_IDS }),
     preference(prefs.chatSearchOffFor, "Agents that can't search past chats", { kind: 'list', options: AGENT_IDS }),
+    flag(prefs.memoryAutoSave, 'Agents save shared memories without being asked'),
     {
       key: 'chat.model',
       label: 'The model new chats start with',

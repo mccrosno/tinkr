@@ -132,9 +132,11 @@ describe('the permission table, for Claude', () => {
     ['chats_search everywhere', { default: 'asks', auto: 'asks', plan: 'asks', bypass: 'free' }],
     ['chats_read elsewhere', { default: 'asks', auto: 'asks', plan: 'asks', bypass: 'free' }],
     ['new memory, clean', { default: 'free', auto: 'free', plan: 'refused', bypass: 'free' }],
-    ['new memory, outside', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'asks' }],
-    ['replace, clean', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'asks' }],
-    ['delete, clean', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'asks' }],
+    ['new memory, outside', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'free' }],
+    ['replace, clean', { default: 'asks', auto: 'free', plan: 'refused', bypass: 'free' }],
+    ['delete, clean', { default: 'asks', auto: 'free', plan: 'refused', bypass: 'free' }],
+    ['replace, outside', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'free' }],
+    ['delete, outside', { default: 'asks', auto: 'asks', plan: 'refused', bypass: 'free' }],
   ]
   const cases = rows.flatMap(([what, by]) => (Object.keys(by) as ChatMode[]).map((mode) => [what, mode, by[mode]] as const))
 
@@ -142,7 +144,7 @@ describe('the permission table, for Claude', () => {
     await pastChat('here', project)
     await pastChat('there', join(root, 'another'))
     const old = await oldMemory()
-    const t = claude({ mode, outside: what === 'new memory, outside' })
+    const t = claude({ mode, outside: what.endsWith(', outside') })
     const [name, args] = (
       {
         memory_search: ['memory_search', {}],
@@ -155,6 +157,8 @@ describe('the permission table, for Claude', () => {
         'new memory, outside': ['memory_save', { title: 'New', content: 'A fact.' }],
         'replace, clean': ['memory_save', { id: old.id, title: 'Style', content: 'Use spaces.' }],
         'delete, clean': ['memory_delete', { id: old.id }],
+        'replace, outside': ['memory_save', { id: old.id, title: 'Style', content: 'Use spaces.' }],
+        'delete, outside': ['memory_delete', { id: old.id }],
       } as Record<string, [string, Record<string, unknown>]>
     )[what]!
     const result = await t.call(name, args, 'allow')
@@ -162,6 +166,25 @@ describe('the permission table, for Claude', () => {
       expect(result).toMatchObject({ outcome: 'refused', asked: false })
       expect(await listMemories(config, project, 'project')).toEqual([{ ...old, scope: 'project' }])
     } else expect(result).toMatchObject({ outcome: 'ran', asked: expected === 'asks' })
+  })
+
+  test('one "allow for the rest of the chat" covers every memory change after it, and only in that chat', async () => {
+    const old = await oldMemory()
+    const t = claude({ mode: 'default', outside: true })
+    const first = await t.call('memory_save', { title: 'One', content: 'a' }, 'allowForChat')
+    expect(first).toMatchObject({ outcome: 'ran', asked: true })
+    // A later save, a replace and a delete in the same chat: no more cards.
+    expect(await t.call('memory_save', { title: 'Two', content: 'b' }, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+    expect(await t.call('memory_save', { id: old.id, title: 'Style', content: 'new' }, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+    expect(await t.call('memory_delete', { id: old.id }, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+    expect(t.cards()).toHaveLength(1)
+    expect(t.cards()[0]).toMatchObject({ appChange: { allowHint: 'Allow memory changes for the rest of the chat' } })
+  })
+
+  test('a plain "allow" covers only that one call', async () => {
+    const t = claude({ mode: 'default', outside: true })
+    expect(await t.call('memory_save', { title: 'One', content: 'a' }, 'allow')).toMatchObject({ asked: true })
+    expect(await t.call('memory_save', { title: 'Two', content: 'b' }, 'allow')).toMatchObject({ asked: true })
   })
 
   test('a plan mode Claude Code entered by itself refuses saves too', async () => {
@@ -219,14 +242,14 @@ describe('the permission table, for Claude', () => {
     expect(created.detail).toContain('Scope: this project')
     expect(created.detail).toContain('Description: when')
     expect(created.detail).toContain('line one\nline \\u{202e}two')
-    expect(created.appChange).toMatchObject({ verb: 'save a shared memory', once: true, note: expect.stringContaining('from outside the project') })
+    expect(created.appChange).toMatchObject({ verb: 'save a shared memory', once: false, allowHint: expect.stringContaining('memory changes'), note: expect.stringContaining('from outside the project') })
     // It keeps its scope, whatever the call said.
     expect(replaced.detail).toContain('Scope: this project')
     expect(replaced.detail).toContain('Use spaces.')
     expect(replaced.detail).toContain('Use tabs.')
-    expect(replaced.appChange).toMatchObject({ verb: 'replace a shared memory', once: true })
+    expect(replaced.appChange).toMatchObject({ verb: 'replace a shared memory', once: false })
     expect(deleted.detail).toContain('Use tabs.')
-    expect(deleted.appChange).toMatchObject({ verb: 'delete a shared memory', once: true })
+    expect(deleted.appChange).toMatchObject({ verb: 'delete a shared memory', once: false })
   })
 
   test('a memory changed while the user was deciding is left alone', async () => {
@@ -593,9 +616,11 @@ describe('the other agents', () => {
         await step(agent, 'delete', 'memory_delete', { id: old.id })
       }, { mode })
       const wide = mode !== 'bypass'
+      // Bypass asks nothing about memories either, however much the chat has read.
+      const bypass = mode === 'bypass'
       expect(asks).toEqual([
         ['search', false], ['read', false], ['chats here', false], ['chat here', false], ['new clean', false],
-        ['chats everywhere', wide], ['chat elsewhere', wide], ['new after chats', false], ['new outside', true], ['replace', true], ['delete', true],
+        ['chats everywhere', wide], ['chat elsewhere', wide], ['new after chats', false], ['new outside', !bypass], ['replace', !bypass], ['delete', !bypass],
       ])
     })
   })

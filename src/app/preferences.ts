@@ -85,6 +85,15 @@ export const OPEN_ON_CHANGE: Option<OpenOnChange>[] = [
   { value: 'never', label: 'Never' },
 ]
 
+/** Which of Claude's file changes are kept without waiting for review (chat store, `acceptsWithoutReview`). */
+export type AcceptChanges = 'never' | 'auto' | 'always'
+
+export const ACCEPT_CHANGES: Option<AcceptChanges>[] = [
+  { value: 'never', label: 'Never: I review every change' },
+  { value: 'auto', label: 'In Auto and Bypass modes' },
+  { value: 'always', label: 'Always' },
+]
+
 export const INDENT_SIZES: Option<number>[] = [
   { value: 2, label: '2 spaces' },
   { value: 4, label: '4 spaces' },
@@ -133,6 +142,8 @@ export const prefs = {
   /** Agents save shared memories without being asked to. */
   memoryAutoSave: flag('memory.autoSave', true),
   openOnChange: oneOf<OpenOnChange>('editor.openOnChange', OPEN_ON_CHANGE, 'always'),
+  /** Keep Claude's file changes without the "Accept all" step. The files are already written; this only skips the review list. */
+  acceptChanges: oneOf<AcceptChanges>('review.acceptChanges', ACCEPT_CHANGES, 'auto'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),

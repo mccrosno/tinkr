@@ -231,11 +231,12 @@ describe('recording', () => {
     expect(t.asked).toEqual([])
   })
 
-  test('is asked about in every mode, saying how long', async () => {
+  test('is asked about in manual and plan mode, saying how long; auto and bypass let it through', async () => {
     expect(decide(RECORD_TOOL, {}, project, plugins, true)).toEqual({ kind: 'ask', appChange: true })
     const { appChange, line } = await describeChange(RECORD_TOOL, { seconds: 8, panel: 'chat' }, plugins)
     expect(line).toBe('8 seconds of the chat panel')
-    expect(appChange).toMatchObject({ askInAuto: true, once: false })
+    expect(appChange).toMatchObject({ once: false })
+    expect(appChange.askInAuto).toBeUndefined()
   })
 })
 
@@ -247,10 +248,11 @@ describe('what is asked', () => {
     expect(decide('mcp__tinkr__show', {}, project, plugins)).toEqual({ kind: 'allow' })
   })
 
-  test('the card says what will be taken, remembers per chat, and is asked in auto mode', async () => {
+  test('the card says what will be taken, and remembers per chat', async () => {
     const { appChange, line } = await describeChange(SCREENSHOT_TOOL, { panel: 'notes.panel', save_to: 'docs/a.png' }, plugins)
     expect(line).toBe('the notes.panel panel, saved as docs/a.png')
-    expect(appChange).toMatchObject({ verb: 'take a picture of the Tinkr window', once: false, askInAuto: true })
+    expect(appChange).toMatchObject({ verb: 'take a picture of the Tinkr window', once: false })
+    expect(appChange.askInAuto).toBeUndefined()
     expect(appChange.note).toContain('anything visible')
     expect(appChange.note).toContain('other windows')
     expect((await describeChange(SCREENSHOT_TOOL, {}, plugins)).line).toBe("Tinkr's window")
@@ -275,8 +277,8 @@ describe('what is asked', () => {
     return { agent, ask, hook, next }
   }
 
-  test('auto mode asks too, unlike an ordinary setting; plan mode asks', async () => {
-    expect(await turn('auto').hook(SCREENSHOT_TOOL)).toBe('ask')
+  test('auto mode lets a picture through like an ordinary setting; manual and plan mode ask', async () => {
+    expect(await turn('auto').hook(SCREENSHOT_TOOL)).toBe('allow')
     expect(await turn('default').hook(SCREENSHOT_TOOL)).toBe('ask')
     expect(await turn('plan').hook(SCREENSHOT_TOOL)).toBe('ask')
     expect(await turn('auto').hook('mcp__tinkr__change_setting')).toBe('allow') // (the ordinary rule is unchanged)

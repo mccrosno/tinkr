@@ -704,6 +704,7 @@ ${ev.delta.text}` : ev.delta.text
         pluginsDir,
         planning: planning(),
         bypass: bypassing(),
+        auto: this.modes.get(turnId) === 'auto',
         data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true },
       })
       if ('stopped' in gated) return stopped

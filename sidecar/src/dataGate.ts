@@ -2,15 +2,18 @@
 // reached through `gateTinkrTool` (tinkrGate.ts).
 //
 // What is asked:
-//                                   manual, auto       plan      bypass
-//   memory_search, memory_read      free               free      free
-//   chats, this project             free               free      free
-//   chats, another project          ask (chat grant)   ask       free
-//   new memory, nothing outside     free               refused   free
-//   new memory, outside content     ask once           refused   ask once
-//   replace or delete a memory      ask once           refused   ask once
+//                                   manual             auto               plan      bypass
+//   memory_search, memory_read      free               free               free      free
+//   chats, this project             free               free               free      free
+//   chats, another project          ask (chat grant)   ask (chat grant)   ask       free
+//   new memory, nothing outside     free               free               refused   free
+//   new memory, outside content     ask (chat grant)   ask (chat grant)   refused   free
+//   replace or delete a memory      ask (chat grant)   free if nothing    refused   free
+//                                                      outside, else ask
 //
-// With "Save memories automatically" off, every new memory is asked about (Plan still refuses).
+// "Chat grant": the card offers "allow memory changes for the rest of the chat", and one
+// yes covers every memory change in it after that. With "Save memories automatically" off,
+// every new memory is asked about, in every mode (Plan still refuses).
 //
 // A call that changes something, or reaches another project, runs only on a one-time
 // approval holding what was checked here (`DataAsk`): the handler runs that, never the
@@ -49,10 +52,14 @@ export interface DataGate {
   project?: string
   planning: boolean
   bypass?: boolean
+  /** The chat is in Auto: changes to memories are asked about only if the chat has read outside content. */
+  auto?: boolean
 }
 
 const DECLINED = 'The user declined this in Tinkr.'
 const PLANNING = "This chat is in plan mode: don't save or delete memories until the user approves your plan."
+/** "For this chat" for changes to shared memories. */
+const MEMORY_GRANT = { kind: 'tinkr', key: 'memory:write', label: 'Save, replace and delete shared memories' } as const
 /** "For this chat" for other projects' chats. */
 const ALL_CHATS = { kind: 'tinkr', key: 'chats:all', label: 'Search and read past chats of every project' } as const
 
@@ -64,11 +71,23 @@ const visible = (text: string) =>
 
 const scopeName = (scope: 'global' | 'project') => (scope === 'global' ? 'global (every project)' : 'this project')
 
-/** Ask, with no "for this chat": the answer covers this one call. */
-async function askOnce(gate: DataGate, toolName: string, summary: string, detail: string, verb: string, note: string): Promise<Gated | null> {
-  const answer = await gate.askUser({ toolName, summary: visible(summary), detail: visible(detail), appChange: { verb, once: true, note } })
+/**
+ * Ask about a change to a memory. "Allow for the rest of the chat" covers every memory
+ * change in it from then on, so a chat that saves several is asked once.
+ */
+async function askMemory(gate: DataGate, toolName: string, summary: string, detail: string, verb: string, note: string): Promise<Gated | null> {
+  const session = gate.session()
+  if (session && gate.grants.has(session, MEMORY_GRANT)) return null
+  const answer = await gate.askUser({
+    toolName,
+    summary: visible(summary),
+    detail: visible(detail),
+    appChange: { verb, once: false, askInAuto: true, kept: true, note, allowHint: 'Allow memory changes for the rest of the chat' },
+  })
   if (answer === 'cancelled') return { stopped: true }
-  return answer === 'allow' || answer === 'allowForChat' ? null : { refused: DECLINED }
+  if (answer !== 'allow' && answer !== 'allowForChat') return { refused: DECLINED }
+  if (answer === 'allowForChat' && session) gate.grants.add(session, MEMORY_GRANT)
+  return null
 }
 
 function readOutside(data: DataAccess) {
@@ -109,8 +128,13 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
       '',
       old.body,
     ].join('\n')
-    const refused = await askOnce(gate, toolName, input.title, detail, 'replace a shared memory', `Replacing a memory is always asked about.${readOutside(data) ? ` ${why(data)}` : ''} Every agent is given saved memories in later chats.`)
-    return refused ?? approved({ tool: 'memory_save', input, expected: versionOf(old) })
+    // Bypass asks nothing. Auto asks only if the chat read something that could have told the agent what to write; manual always asks.
+    const outside = readOutside(data)
+    if (!gate.bypass && (outside || !gate.auto)) {
+      const refused = await askMemory(gate, toolName, input.title, detail, 'replace a shared memory', `${outside ? `${why(data)} ` : ''}Every agent is given saved memories in later chats.`)
+      if (refused) return refused
+    }
+    return approved({ tool: 'memory_save', input, expected: versionOf(old) })
   }
 
   const own = projectOf(gate.project)
@@ -118,10 +142,11 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
   if (scope === 'project' && !own) return { refused: 'This chat has no project folder, so it can only save global memories. Use scope "global".' }
   input = { ...input, scope }
   const outside = readOutside(data)
-  if (outside || !data.shared.autoSave) {
+  // Bypass asks nothing about what a chat read; the user's own "ask about every memory" still holds.
+  if ((outside && !gate.bypass) || !data.shared.autoSave) {
     const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
     const reason = outside ? why(data) : 'Saving memories automatically is off in Settings, so every new one is asked about.'
-    const refused = await askOnce(gate, toolName, input.title, detail, 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
+    const refused = await askMemory(gate, toolName, input.title, detail, 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
     if (refused) return refused
   }
   return approved({ tool: 'memory_save', input })
@@ -139,8 +164,12 @@ async function gateDelete(toolName: string, args: Record<string, unknown>, gate:
   const old = id ? await findMemory(data.configDir, gate.project, id) : null
   if (!old) return { refused: `There is no memory "${id}" that this chat can reach.` }
   const detail = [`Memory: ${old.id}`, `Scope: ${scopeName(old.scope)}`, `Title: ${old.title}`, `Description: ${old.description}`, '', old.body].join('\n')
-  const refused = await askOnce(gate, toolName, old.title, detail, 'delete a shared memory', "Deleting a memory is always asked about. It can't be undone.")
-  if (refused) return refused
+  // As for replacing one: bypass asks nothing, auto asks only after outside content, manual always. It can't be undone.
+  const outside = readOutside(data)
+  if (!gate.bypass && (outside || !gate.auto)) {
+    const refused = await askMemory(gate, toolName, old.title, detail, 'delete a shared memory', `${outside ? `${why(data)} ` : ''}It can't be undone.`)
+    if (refused) return refused
+  }
   return { input: { id: old.id, approval: gate.approvals.data(gate.turnId, { tool: 'memory_delete', id: old.id, expected: versionOf(old) }) } }
 }
 

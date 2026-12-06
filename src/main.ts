@@ -10,6 +10,7 @@ import { keepChatInFolder, openFolder } from './app/workspace'
 import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
 import { findNewVersion, newVersion } from './app/updates'
+import { acceptsWithoutReview } from './app/autoAccept'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
 import { loadNativeCapture } from './capture/native'
@@ -71,7 +72,12 @@ function onDiskChange(paths: string[]) {
 ws.onFilesChanged(onDiskChange)
 // Claude's edits: the review store keeps baselines; changed files open in the editor so
 // you can watch them change, unless Settings says not to (the changes bar lists them).
-chat.onFileEvent((e) => review.onAgentFile(e))
+chat.onFileEvent(async (e) => {
+  await review.onAgentFile(e)
+  // The change is on disk already. Where the user has said not to be asked (Settings), it isn't
+  // held for review either: the file opens as usual and "Accept all" has nothing to wait for.
+  if (e.type === 'fileChanged' && acceptsWithoutReview(prefs.acceptChanges.get(), chat.turnMode(e.turnId))) review.accept(e.path)
+})
 review.onChanged(async (path) => {
   await editor.onDiskChange([path]) // refresh it now if it's already open (the watcher is slower)
   // Never a picture: that would open the viewer over whatever the user is doing.

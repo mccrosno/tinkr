@@ -83,6 +83,8 @@ export function registerSlashCommands(api: TinkrApi) {
   define({
     name: 'mode',
     argumentHint: '[manual|plan|auto]',
+    // Auto lets the agent do more without asking, so it can't ask for that itself.
+    userOnly: (args) => MODE_WORDS[args.toLowerCase()] === 'auto',
     description: 'Show or change how much Claude may do without asking',
     async run(args, { reply }) {
       if (claudeOnly(MANUAL_ONLY, reply)) return

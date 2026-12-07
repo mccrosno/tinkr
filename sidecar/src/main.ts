@@ -1,6 +1,7 @@
 // Tinkr agent sidecar: reads requests from stdin and writes events to stdout,
 // one JSON object per line (see shared/protocol.ts). Human-readable logs go to stderr.
 
+import { savedTasks } from './savedTasks'
 import { homedir } from 'node:os'
 import { isAgentId, type AgentId } from '../../shared/agents'
 import { PROTOCOL_VERSION, parseLine, type CliStatus, type SidecarEvent, type SidecarRequest } from '../../shared/protocol'
@@ -73,6 +74,7 @@ async function handle(line: string) {
         mode: req.mode,
         autoPluginEdits: req.autoPluginEdits,
         autoCompactWindow: req.autoCompactWindow,
+        subagentModel: req.subagentModel,
         messageId: req.messageId,
         resumeAt: req.resumeAt,
         shared: req.shared,
@@ -82,7 +84,13 @@ async function handle(line: string) {
     case 'unsteer':
       return agent.unsteer(req.turnId, req.messageId)
     case 'stopTask':
-      return agent.stopTask(req.turnId, req.taskId)
+      return others.stopTask(req.turnId, req.taskId) ? undefined : agent.stopTask(req.turnId, req.taskId)
+    case 'backgroundTask':
+      return agent.backgroundTask(req.turnId, req.toolUseId)
+    case 'subagents':
+      return answer(req.requestId, async () => {
+        emit({ type: 'subagentList', requestId: req.requestId, tasks: await savedTasks(req.sessionId, chatFolder(req.cwd)) })
+      })
     case 'setMode':
       others.setMode(req.turnId, req.mode)
       return agent.setMode(req.turnId, req.mode)
@@ -94,8 +102,8 @@ async function handle(line: string) {
       others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers)
     case 'pluginResponse':
-      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page })
-      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page })
+      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start })
+      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start })
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)

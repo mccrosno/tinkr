@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import { branchProblem, type Branch, type Commit } from '../../git/parse'
 import { useChat } from '../../stores/chat'
+import { slotItems } from '../../plugins/menuActions'
 import { useGit } from '../../stores/git'
 import AppIcon from '../AppIcon.vue'
 import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
@@ -69,7 +70,7 @@ function begin() {
   void git.combine(how, branch)
 }
 function offer(e: MouseEvent, b: Branch) {
-  if (b.current || !current.value || git.busy || git.operation) return
+  const combinable = !b.current && !!current.value && !git.busy && !git.operation
   const row = (e.currentTarget as HTMLElement).closest('.branch-row')!.getBoundingClientRect()
   actions.value = {
     // Beside the row that was asked about.
@@ -77,8 +78,9 @@ function offer(e: MouseEvent, b: Branch) {
     y: row.top,
     branch: b.name,
     items: [
-      { label: `Merge into ${current.value}…`, run: () => void prepare('merge', b.name) },
-      { label: `Rebase ${current.value} onto this…`, run: () => void prepare('rebase', b.name) },
+      { label: `Merge into ${current.value}…`, disabled: !combinable, run: () => void prepare('merge', b.name) },
+      { label: `Rebase ${current.value} onto this…`, disabled: !combinable, run: () => void prepare('rebase', b.name) },
+      ...slotItems('git.branch', { kind: 'branch', name: b.name, remote: !!b.remote, current: !!b.current, repository: git.repo!.root }),
     ],
   }
 }
@@ -104,7 +106,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
 
 <template>
   <Teleport to="body">
-    <div ref="root" class="branch-menu tk-menu" :style="{ left: `${x}px`, top: `${y}px` }" role="dialog" aria-label="Branches" @keydown.esc="plan ? back() : emit('close')">
+    <div ref="root" class="branch-menu tk-menu" :style="{ left: `${x}px`, top: `${y}px` }" role="dialog" aria-label="Branches" data-tk-part="git.branches" @keydown.esc="plan ? back() : emit('close')">
       <div v-if="plan" class="confirm">
         <div class="tk-menu-title">{{ plan.how === 'merge' ? 'Merge' : 'Rebase' }}</div>
         <p v-if="plan.how === 'merge'">Bring the commits of <b>{{ plan.branch }}</b> into <b>{{ current }}</b>.</p>
@@ -133,7 +135,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
       </template>
       <div class="list">
         <template v-for="b in listed" :key="b.name">
-          <div class="branch-row" @contextmenu.prevent="offer($event, b)">
+          <div class="branch-row" data-tk-part="git.branch" :data-tk-state="b.current ? 'active' : undefined" @contextmenu.prevent="offer($event, b)">
             <button type="button" class="tk-menu-item" :class="{ on: b.current }" :disabled="git.busy || !!git.operation" @click="choose(b)">
               <span class="tick">{{ b.current ? '✓' : '' }}</span>
               <span class="name">{{ b.name }}<small>{{ b.subject || (b.remote ? 'On the server' : '') }}</small></span>
@@ -141,10 +143,9 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
               <span v-if="b.behind" class="count" title="Commits to pull">↓{{ b.behind }}</span>
               <span class="when">{{ b.when }}</span>
             </button>
-            <button v-if="!b.current && current" type="button" class="tk-icon-button more" title="Merge or rebase" :aria-label="`Merge or rebase with ${b.name}`" aria-haspopup="menu" :disabled="git.busy || !!git.operation" @click="offer($event, b)">
+            <button type="button" class="tk-icon-button more" title="Branch actions" :aria-label="`Actions for ${b.name}`" aria-haspopup="menu" @click="offer($event, b)">
               <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
             </button>
-            <span v-else class="gap" />
           </div>
         </template>
         <p v-if="!listed.length" class="none">No branch matches.</p>
@@ -186,7 +187,6 @@ small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--
 .said { flex: 1; text-align: right; padding-right: 6px; }
 .branch-row { display: flex; align-items: center; gap: 2px; }
 .branch-row .tk-menu-item { flex: 1; min-width: 0; }
-.gap { flex: none; width: 28px; }
 .more { flex: none; width: 28px; }
 .confirm { display: flex; flex-direction: column; gap: 8px; padding: 2px 6px 4px; font-size: 12.5px; }
 .confirm .tk-menu-title { padding: 0; }

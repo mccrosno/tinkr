@@ -65,6 +65,21 @@ export class Repo {
     return parseLog(await this.read(['log', `--max-count=${limit}`, `--format=${LOG_FORMAT}`, range, '--']))
   }
 
+  /** The history to draw: this branch and the one it follows on the server, children before parents. */
+  async graph(limit = 50) {
+    if (!(await this.succeeds(['rev-parse', '--verify', '--quiet', 'HEAD']))) return { commits: [], unpushed: [] }
+    const follows = (await this.succeeds(['rev-parse', '--verify', '--quiet', '@{upstream}'])) ? ['@{upstream}'] : []
+    const [log, local] = await Promise.all([
+      this.read(['log', '--date-order', `--max-count=${limit}`, `--format=${LOG_FORMAT}`, 'HEAD', ...follows, '--']),
+      // On no remote at all: not pushed, whatever the branch follows.
+      this.read(['rev-list', `--max-count=${limit}`, 'HEAD', '--not', '--remotes', '--']),
+    ])
+    return { commits: parseLog(log), unpushed: local.split('\n').filter(Boolean) }
+  }
+
+  /** The commits that would leave the branch on a reset to `commit`. */
+  after = async (commit: string) => (await this.read(['rev-list', `${commit}..HEAD`, '--'])).split('\n').filter(Boolean)
+
   /** The commits a rebase onto `onto` would move. Merge commits are not replayed. */
   moving = async (onto: string) => parseLog(await this.read(['log', '--no-merges', `--format=${LOG_FORMAT}`, `${this.named(onto)}..HEAD`, '--']))
 

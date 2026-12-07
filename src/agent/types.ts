@@ -1,9 +1,11 @@
 // The AgentProvider interface (SPEC.md "Agent layer"). UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
+import type { SavedTask } from '../../shared/protocol'
+import type { SubagentModel } from '../../shared/subagentModel'
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
@@ -15,7 +17,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 
 export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem,
 }
 
@@ -39,6 +41,8 @@ export interface SendOptions {
   autoPluginEdits?: boolean
   /** Tokens at which Claude compacts the chat by itself; omitted = Claude Code's own size. */
   autoCompactWindow?: number
+  /** Which model Claude's sub-agents run on; omitted = picked by what is at stake. */
+  subagentModel?: SubagentModel
   /** Shared memory and past-chat search, as the user's switches allow this agent. */
   shared?: SharedAccess
   /** A UUID for the message, to fork or rewind at it later. */
@@ -124,7 +128,7 @@ export interface AgentProvider {
   /** Take back what was allowed for a chat: one grant, or all of them. */
   revokeGrant(sessionId: string, grantId?: string): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
-  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string }): Promise<void>
+  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>
@@ -137,6 +141,10 @@ export interface AgentProvider {
   branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch>
   /** Stop one background task or sub-agent of a running turn. */
   stopTask(turnId: string, taskId: string): Promise<void>
+  /** Let a running command or sub-agent carry on while the turn goes on. */
+  backgroundTask(turnId: string, toolUseId: string): Promise<void>
+  /** The sub-agents of a saved chat. */
+  listSubagents(sessionId: string, cwd?: string): Promise<SavedTask[]>
   /** The slash commands Claude Code offers for a folder (skills and commands of its own). */
   listCommands(cwd?: string): Promise<SlashCommandInfo[]>
   /** What `/usage` shows: the account's plan limits. */

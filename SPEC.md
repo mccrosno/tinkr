@@ -408,11 +408,21 @@ A built-in **Browser** panel for previewing local apps and for browsing. One pag
 
 **Keys.** While the page has focus Tinkr hears no keys, so `browser.rs` takes only the shortcuts Tinkr claims and forwards them.
 
-**Agents** can open an address, read the page's text and console, and take a picture (`browser_open`, `browser_read`, `browser_console`, `browser_screenshot`). No clicking or typing. **Every agent has them**: Claude from the in-process server, the others from Tinkr's local MCP server.
+**Agents** can open an address, read the page's text and console, and take a picture (`browser_open`, `browser_read`, `browser_console`, `browser_screenshot`). Since 2.0.0 they can also act (below). **Every agent has them**: Claude from the in-process server, the others from Tinkr's local MCP server.
 - **Tinkr asks, not the agent** (`gateBrowser` in `sidecar/src/browserTools.ts`, one path for all): before every call, in every mode, whatever allow rules or the agent's own settings say. For Claude it runs in the permission check and issues a one-time approval the tool needs; for the others, their server holds the call until the card is answered, and nothing runs if the turn stops or the agent gives up first.
 - "For this chat" is per tool and origin, kept by Tinkr, so it's offered for every agent. Opening a non-local address is asked every time.
 - A call is refused if the page moved to another origin after it was approved. Page text is capped at 50,000 characters and fenced with a random marker. It is untrusted input: labelling it lowers the risk of prompt injection but doesn't remove it.
 - The other agents may ask their own question about the call first, so the user can see two cards. Grok's hook lets these four through to Tinkr's card. The others aren't suppressed: telling for certain that a request is one of these calls needs live checks, and guessing wrong would pass something unasked. (Since 2026-12-04, Codex and Grok show one card; see "Reusable approvals".)
+
+**Acting on a page (2.0.0, protocol 28).** Asked for by the author, after Claude Desktop's browser: `browser_click`, `browser_type`, `browser_scroll`, `browser_js`, and a "Mark up" button.
+- `browser_read` also numbers what can be clicked or typed in; the other tools take that number.
+- Mouse and keys are real input over the DevTools protocol (`browser_devtools` in `browser.rs`, four methods only), so the user's pointer isn't touched. The cursor carries the agent's name (Claude, Codex, OpenCode, Grok or Gemini), set by the sidecar, not by the call. It also says what is being done (Clicking “…”, Typing in “…”, Scrolling down), written by Tinkr from the action, never including what is typed. The agent's cursor is drawn inside the page (`src/browser/control.ts`), because the native view covers Tinkr's HTML.
+- **Decided with the author:** any site, asking. Click, type and scroll share one "for this chat" permission per site, and the card names the element and text. In Bypass permissions they run unasked, like the other browser tools. JavaScript shows the code and is asked every time, bypass included.
+- Passwords (the author's decision: allowed, with explicit approval). Typing into a password field, or typing a value from an environment variable (`env` instead of `text`; the sidecar reads it, so the agent isn't told it), shows its own card every time, bypass included, and is never "for this chat". A field that becomes a password field after the card is refused. A script the user allows can still read or set anything.
+- Fixed here: `claudeSidecar.respondToPluginRequest` dropped `page`, so in a real chat every browser tool but `browser_open` answered that no page was open.
+- The page can lie to Tinkr's scripts, so an element's name on a card is the page's own claim.
+- **Not done:** Linux and macOS (no DevTools protocol), elements inside frames or shadow roots, key presses other than Enter.
+- **Checked** (Windows, dev copy, a local form, the app's tool code called directly): read, type, dropdown, checkbox, click, Enter, scroll, script, refusal for another site, cursor and Mark up. Not tried: a real agent turn, a public website.
 
 **Plugins** get `api.browser` (permission `browser`) to open and navigate; they can't read page content.
 
@@ -453,6 +463,41 @@ Notes every agent can save and read, through `memory_search`, `memory_read`, `me
 - **rename_chat** (`title`, optional `chat_id`: a session id or a `chat-N`): without an id, the asking chat. A chat with no saved session yet is titled when its first turn finishes (`Conversation.pendingTitle`).
 - **Asking:** both are change tools (`describeChange`). Starting a chat is asked about in Auto mode too (`askInAuto`: it spends the user's plan), renaming follows the mode; each can be allowed "for this chat". The spun-off chat's own tools are asked about by its own mode.
 - **Not tried:** a real agent turn using either tool; renaming a chat mid-turn for the other agents.
+
+## Nested chats, helpers and the history graph (2.0.0)
+Replaces "independent, no result" above for helpers.
+
+- **Tree:** links (child session id → parent) are kept in settings.json (`chat.tree`, with `chat.collapsed`, `chat.childOrder`; rules in `chat/tree.ts`), since the agents' saved chats have no place for them. Every chat has a status dot; a folded chat shows its hidden chats' dots. Depth is limited by `chat.maxDepth` (1 to 5, default 2; guarded). Rows are dragged before, into or after another; Alt+arrows do the same.
+- **Pinning** takes a chat out with everything under it and leaves its parent; it is listed only under Pinned.
+- **Deleting** asks in Tinkr's own dialog; with chats inside, whether to delete them or move them up.
+- **start_chat:** takes `chats` (1 to 5: title, prompt, and a `tier`, effort and reason), `nest` (default true), `report` (default false) and `then`. One card for all of them: a tab per chat with its instructions, a model and effort picker and room to add instructions, room to add some for all, and "Nest under this chat" and "Send replies back here". "Compact" (Settings, Chat) folds the tabs behind "Review instructions". It is asked every time: no "for this chat". Replies come back together as one message wrapped as not from the user (`chat/helperReply.ts`) once all have finished, noting any that failed or were stopped; nothing is sent if the user stopped them all or stopped the parent. Past the nesting limit a chat is placed beside, and the agent is told.
+- **Follow-ups:** `then` (up to 3 titles), with `report`, names chats the user asked to follow. The card lists them: "Start all" (or "Start both"), or "Only the first". An approved one starts without a card, once, if its title matches (the prompt isn't checked). They wait under the helper's card, can be cancelled, and are dropped when the chat or helper is stopped, a turn fails, or a reply's turn ends with nothing left to start them. In Bypass, with no card, `then` is taken as given.
+- **After a helper's reply:** in a turn the reply started, any other start_chat shows a card, and its `then` is ignored. Bypass asks nothing. A reply read in the middle of the user's own turn doesn't count.
+- **Do it here:** every start card has it; the agent is told to do the work in the same chat, and anything typed on the card is sent to it as a message.
+- **Models by what is at stake:** a mistake's cost decides, never the subject: Haiku for simple work with nothing at stake, Sonnet for ordinary work however large, Opus only if a mistake would really matter and be hard to undo or notice; the asking chat's model only when no tier is given. For other agents the user names a model per tier (Settings, Agents), else the chat's. The card shows the pick and its reason. Claude's own sub-agents get the same rules in its instructions; "Model for sub-agents" (Settings, Chat) fixes one instead, filled in by a PreToolUse hook when Claude names none.
+- **Wording:** "session", "chat" or "helper" means a Tinkr chat; "agents" or "sub-agents" means the agent's own background sub-agents.
+- **move_chat:** the agent rearranges the list when asked; a change tool like rename_chat.
+- **Cards:** a started chat has a card in the chat that started it (status, last reply, its permission cards). Cards aren't rebuilt when a chat is reopened from disk.
+- **History graph:** this branch and its upstream (`git/graph.ts`); a filled dot is a commit on no remote.
+- **Themes:** `--tk-tree-line`, `--tk-tree-width`, `--tk-status-*`, `--tk-graph-1` to `6`.
+- **Not tried:** a real agent starting a helper and getting its reply; dragging with a real mouse; histories with many branches.
+
+## Tasks panel redesign (2.0.0)
+
+- Tasks of every open chat, grouped by chat, then a Plugins group. A row: status, title, model, what it is doing, time. The Chat panel has only one counting line that opens the panel.
+- Opening a sub-agent shows its whole conversation like a chat, read-only: the prompt as the first message, its text, and each tool call with input and output (`forwardSubagentText`; text 40k, input 8k, output 20k characters, 300 steps). A reopened chat's are read from Claude Code's own transcripts (`sidecar/src/savedTasks.ts`; times aren't kept). "Widen", "Run again on…" (a chat with the same prompt) and "Convert to chat" (a chat with the prompt and result or progress; a running one asks whether to stop it).
+- **Send to background:** on a running command or sub-agent, in the chat and the panel (`Query.backgroundTasks`). It ends if the chat is stopped or Tinkr closes.
+- **Plugin tasks** start on the model plugin.json names, or Haiku, and run again one model up (to Opus) when the answer doesn't fit the schema or the plugin's `check` refuses it; what worked is remembered. The user can fix a model per task in the panel. Runs and their transcripts are kept until Tinkr closes.
+- **ACP sub-agents** (Codex, Gemini, Grok, OpenCode): Tinkr advertises `clientCapabilities.subagents` and reads `subagent_update`, child `session/update`s and child permission requests (`sidecar/src/acp/subagents.ts`), which go through the same checks and say who is asking. Stop only where the agent offers it. The turn waits up to 10 minutes for sub-agents still working after the reply. Not saved with the chat.
+- **Not tried with a real agent:** all of it. Which ACP agents send sub-agents is unverified; so is the hook's effect on the sub-agent model.
+
+## Agents running slash commands (2.0.0)
+`run_command` (`command`), a Tinkr tool for every agent, so "run /compact" can be asked for in words (the author's rule: any command the user can type, unless it is made the user's only).
+
+- **Asking:** the app checks the command first (`app/agentCommand.ts`), then a card shows the exact line. Every time, once only, in Auto and Bypass too (`keepsAsking`): something the agent read could have told it to. Refused while planning.
+- **Running:** held on the asking chat (`Conversation.pendingCommand`, one at a time) and run when its reply ends successfully, ahead of queued messages; dropped after a stop or an error. The message box isn't touched. The agent's own and `prompt` commands are sent to that chat; the app's commands and panels act on the chat on screen, so they are not run if the user has switched away.
+- **The user's only:** `/mode auto` (Bypass has no command), sign-in, permission and configuration commands of the agents (`USER_ONLY`), and any plugin command registered with `userOnly`. Cards can only be answered by the user.
+- **Not tried:** a real agent turn using it.
 
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
@@ -1041,10 +1086,11 @@ Themes and backgrounds.
 - Icons read from files (`.exe`, shortcuts, installer) are fixed, in the Tinkr Dark colors: `src-tauri/icons/icon.svg`, from which `bun run tauri icon src-tauri/icons/icon.svg` makes the rest (delete the `android`, `ios` and `64x64.png` it adds). `test/mark.test.ts` checks the SVG matches `mark.ts`.
 - Checked on Windows: both window icons change color with the theme. Not checked: how the taskbar shows a copy that is pinned to it.
 
-## Git (1.7.0)
+## Git (2.0.0)
 - **What:** a branch menu in the title bar and a Changes panel (`view.git`, Ctrl+Shift+G), laid out after VS Code's Source Control: stage, discard, commit, amend, push, force push with lease, fetch, pull (fast-forward only), stash, history with soft, mixed and hard reset and Undo, merge and rebase with conflict handling. The author asked for rebase and reset to be included: a Git view without them sends you elsewhere.
 - **How:** the user's own `git` through `run_program`, no Rust changes (`src/git/`, `src/stores/git.ts`, `src/components/git/`, `src/editor/conflicts.ts`). `core.fsmonitor` is off and paths are literal. Reading never runs hooks; what the user presses does. No prompt or editor can open.
 - **Safety:** discard, stash drop, hard reset and force push ask first. Amend and undo are offered only for unpushed commits. Merge and rebase use `--autostash`. "Ask Claude" only drafts a message.
+- **Plugins** (the author's request): `api.actions.register` takes the slots `git.commit`, `git.branch`, `browser.menu` and `browser.toolbar` (browser ones need the `browser` permission), and the Git UI has part names to style (`git*`, `titlebar.branch`). A commit's actions are in a ⋯ menu, like a branch's. Plugins still can't read a page's content.
 - **Not done:** blame, cherry-pick or revert from history (a stopped one can be continued or aborted), tags, choosing lines to stage, other remotes than `origin` for a first push.
 - **Checked:** `test/git.test.ts` on throwaway repositories, and the panel driven in a dev copy on Windows (commit, push, branch, merge conflict, discard, stash, reset and undo, refused switch). Rebase was only checked by the tests. Not tried: a server that asks for a login, hooks, a large repository, Linux, macOS.
 
@@ -1134,3 +1180,8 @@ How it works:
 - **Layout:** chat in the center; the file tree is a collapsible sidebar (Ctrl+B) that shows the open-folder screen when no folder is open; the editor panel opens on the right when a file opens and hides with its ⟩ button or Ctrl+Shift+E (default width 40% of the window); the terminal spans the bottom. The window itself never scrolls.
 - **Tests:** unit tests for the policy and helpers (sidecar), the chat store (text segments around tool calls, permission answers and cancellation, file events, references and prompt format), the review store (baselines across edits, no-op edits, accept/reject, created files, chunk accept, disk changes), line counts, and selection-to-reference. `e2e/review.e2e.ts` drives real Claude turns (about $0.60): layout, popup + Ctrl+L + right-click menu, a two-chunk edit shown as a diff with one chunk rejected and one accepted (checked on disk), a permission card for `mkdir` that runs on Allow, and a created file deleted on reject.
 - **Not done yet:** tracking changes made by shell commands (would need a git-based snapshot), and a per-hunk comment button (selecting the hunk covers it for now).
+
+### Task header and shown pages (2.0.0, decided 2026-12-07)
+
+- An open task's header is one row: back, status dot, its name, Stop (square and word, in the danger color) and a ⋯ menu (Send to background, Widen the panel, plugins' `tasks.menu` actions). Plugins are given the task's title, type and status only.
+- A page shown in the chat is as tall as it asks, up to a limit, has the theme's scroll bars unless it styles its own, and Expand opens it over the window with zoom (buttons or Ctrl+wheel). Its sandbox and content policy are unchanged; height, zoom and Escape travel as messages.

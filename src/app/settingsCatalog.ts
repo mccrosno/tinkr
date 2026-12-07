@@ -18,7 +18,7 @@ import { useSettings } from '../stores/settings'
 import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
@@ -232,11 +232,14 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.openLinks, 'Where web links in the chat and terminal open', LINK_TARGETS),
     choice(prefs.browserSearch, "The Browser panel's search engine", SEARCH_ENGINES),
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
+    choice(prefs.subagentModel, "Model for Claude's sub-agents", SUBAGENT_MODEL_OPTIONS),
+    choice(prefs.startCard, 'Layout of the card for starting chats (compact hides the instructions until asked)', START_CARD_LAYOUTS),
     number(prefs.chatFontSize, 'Chat text size'),
     flag(prefs.showCost, 'Show cost estimates'),
     flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
+    number(prefs.chatDepth, 'How many levels of chats can be nested under a chat (1 to 5)'),
     number(prefs.autoCompactWindow, "Tokens at which Claude compacts a chat by itself, for every model and chat (0 is Claude Code's own size; at least 100000 otherwise)"),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
     choice(prefs.acceptChanges, "Keep Claude's file changes without the Accept all step (they are already on disk; this only skips the review list)", ACCEPT_CHANGES),

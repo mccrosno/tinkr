@@ -121,6 +121,7 @@ describe('the store', () => {
     consoleCapture: async (on) => void calls.push(`capture ${on}`),
     text: async () => '{}',
     snapshot: async () => new ArrayBuffer(0),
+    devtools: async () => ({}),
     listen: async () => {},
   }
 

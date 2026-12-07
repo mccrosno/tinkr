@@ -163,7 +163,19 @@ export interface BackgroundApi {
    * minutes each, 40 until Tinkr is restarted. It uses the user's plan. Rejects if the
    * task isn't allowed.
    */
-  run(task: string, request: { plugin: string; prompt: string; schema: Record<string, unknown> }): Promise<BackgroundJob>
+  run(
+    task: string,
+    request: {
+      plugin: string
+      prompt: string
+      schema: Record<string, unknown>
+      /**
+       * Is this answer good enough? Tinkr starts with a small model; returning false (or
+       * an answer that doesn't fit `schema`) runs it again on the next one up.
+       */
+      check?: (result: unknown) => boolean
+    },
+  ): Promise<BackgroundJob>
   /** A file the task's `reads` or `writes` cover; null if there's none. */
   readFile(task: string, file: BackgroundFile): Promise<string | null>
   /** Write a file the task's `writes` cover, making folders as needed. Doesn't reload that plugin. */
@@ -276,6 +288,12 @@ export interface SlashCommandDefinition {
   run?(args: string, ctx: SlashContext): unknown
   prompt?(args: string): string
   /**
+   * Agents can run a command when the user asks them to, after a card the user approves.
+   * Set this to keep yours for the user alone: true, or a check of the arguments for a
+   * command only some of whose uses are risky. Since 2.0.0.
+   */
+  userOnly?: boolean | ((args: string) => boolean)
+  /**
    * Set by Tinkr's own commands that only report something, so plugins may run them with
    * that permission (none for null). Ignored from a plugin on disk.
    */
@@ -290,7 +308,21 @@ export interface SlashCommandDefinition {
  * - "chat-toolbar": an icon button in the message box.
  * - "selection": the menu for selected code (popup, right-click). Its `run` gets the selection.
  */
-export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection'
+/**
+ * Where an action goes. "git.commit" and "git.branch" are items in the ⋯ menu of a commit
+ * in the Changes panel's history and of a branch in the branch menu; "browser.menu" is the
+ * Browser panel's ⋯ menu and "browser.toolbar" its row of buttons. The two browser slots
+ * need the "browser" permission. "tasks.menu" is the ⋯ menu of an open task in the Tasks
+ * panel. The git, browser and tasks slots are new in 2.0.0.
+ */
+export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu'
+
+/** What an action in a menu is about: `kind` says which. */
+export type ActionTarget =
+  | { kind: 'commit'; id: string; short: string; subject: string; author: string; repository: string }
+  | { kind: 'branch'; name: string; remote: boolean; current: boolean; repository: string }
+  | { kind: 'page'; url: string; title: string }
+  | { kind: 'task'; title: string; type: 'agent' | 'command' | 'plugin'; status: string }
 
 /** What a "selection" action receives. */
 export interface SelectionInfo {
@@ -314,7 +346,8 @@ export interface ActionDefinition {
   icon?: string
   /** Lower comes first (default 100). */
   order?: number
-  run(selection?: SelectionInfo): unknown
+  /** `selection` for the "selection" slot; `target` for the git slots, "browser.menu" and "tasks.menu". */
+  run(selection?: SelectionInfo, target?: ActionTarget): unknown
   /** Shown pressed (a toggle that's on). Read on every redraw, so keep it cheap. */
   isActive?(): boolean
   /** False = greyed out. */
@@ -336,6 +369,16 @@ export type PartName =
   | 'window'
   | 'titlebar'
   | 'titlebar.search'
+  | 'titlebar.branch'
+  | 'git'
+  | 'git.message'
+  | 'git.commit'
+  | 'git.file'
+  | 'git.history'
+  | 'git.history.commit'
+  | 'git.stash'
+  | 'git.branches'
+  | 'git.branch'
   | 'window.controls'
   | 'rail'
   | 'rail.button'
@@ -377,6 +420,19 @@ export type PartName =
   | 'chat.permission'
   | 'chat.changes'
   | 'chat.list'
+  | 'chat.list.chat'
+  | 'chat.spawn'
+  | 'chat.spawn.next'
+  | 'chat.helperReply'
+  | 'chat.start'
+  | 'chat.tasksLine'
+  | 'chat.tool.background'
+  | 'tasks.header'
+  | 'tasks.group'
+  | 'tasks.row'
+  | 'tasks.transcript'
+  | 'chat.start.tab'
+  | 'confirm'
   | 'files.row'
   | 'search'
   | 'search.input'

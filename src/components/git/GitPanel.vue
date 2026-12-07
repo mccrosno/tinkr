@@ -99,14 +99,14 @@ async function force() {
     <span>Open a folder that is in one to see its changes. Git must be installed.</span>
     <span v-if="git.error">{{ git.error }}</span>
   </div>
-  <div v-else class="git-panel" data-testid="git-panel">
+  <div v-else class="git-panel" data-testid="git-panel" data-tk-part="git">
     <div v-if="!git.operation" class="compose">
-      <textarea v-model="message" class="tk-input" rows="1" placeholder="Message (Ctrl+Enter)" aria-label="Commit message" @keydown.ctrl.enter="go()" />
-      <button v-if="syncing" type="button" class="tk-button primary main" :disabled="git.busy" @click="sync">
+      <textarea v-model="message" class="tk-input" data-tk-part="git.message" rows="1" placeholder="Message (Ctrl+Enter)" aria-label="Commit message" @keydown.ctrl.enter="go()" />
+      <button v-if="syncing" type="button" class="tk-button primary main" data-tk-part="git.commit" :disabled="git.busy" @click="sync">
         Sync changes <span v-if="status.behind">↓{{ status.behind }}</span> <span v-if="status.ahead">↑{{ status.ahead }}</span>
       </button>
       <div v-else class="split">
-        <button type="button" class="tk-button primary main" :disabled="!ready" @click="go()">
+        <button type="button" class="tk-button primary main" data-tk-part="git.commit" :disabled="!ready" @click="go()">
           <AppIcon :icon="{ path: UI_ICONS.check }" :size="16" /> Commit
         </button>
         <button type="button" class="tk-button primary arrow" aria-label="More ways to commit" aria-haspopup="menu" @click="show($event, commitItems())">
@@ -136,7 +136,7 @@ async function force() {
           <span class="count">{{ g.files.length }}</span>
         </div>
         <template v-for="c in folded[g.key] ? [] : g.files" :key="c.path">
-          <div class="file">
+          <div class="file" data-tk-part="git.file" :data-tk-kind="c.kind">
             <button type="button" class="row" :title="c.from ? `${c.from} → ${c.path}` : c.path" @click="git.openChange(c, g.staged)">
               <span class="name" :class="{ gone: c.kind === 'D' }">{{ base(c.path) }}</span>
               <span class="folder">{{ folder(c.path) }}</span>

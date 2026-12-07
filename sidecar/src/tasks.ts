@@ -21,6 +21,14 @@ export class TaskTracker {
     return [...this.tasks.values()]
   }
 
+  /** Note the model a task's own messages name. Returns the task if that is news. */
+  ranOn(toolUseId: string, model: string | undefined): TaskInfo | null {
+    const task = model ? this.all.find((t) => t.toolUseId === toolUseId) : undefined
+    if (!task || task.model) return null
+    task.model = model
+    return { ...task }
+  }
+
   /** Take the next message. Returns the task it changed (a copy), or null if it changed none. */
   take(m: SDKMessage): TaskInfo | null {
     if (m.type !== 'system') return null

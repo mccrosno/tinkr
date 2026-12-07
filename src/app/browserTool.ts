@@ -4,6 +4,7 @@
 
 import type { BrowserAsk } from '@shared/protocol'
 import { originOf, webUrl } from '@shared/webAddress'
+import { click, elementLine, findElement, listElements, runScript, scroll, type } from '../browser/control'
 import { BROWSER_PANEL, useBrowser } from '../stores/browser'
 import { useLayout } from '../stores/layout'
 import type { Report } from './manage'
@@ -26,10 +27,13 @@ export function fromPage(text: string, marker = Math.random().toString(36).slice
 }
 
 /** Where the browser is now, for the question the user is asked. */
-export function browserPage(): Report & { page?: string } {
+export async function browserPage(ref?: number): Promise<Report & { page?: string; password?: boolean }> {
   const browser = useBrowser()
   if (!browser.supported) return failure(UNSUPPORTED)
-  return { ...done(''), page: browser.open && webUrl(browser.url) ? browser.url : '' }
+  const page = browser.open && webUrl(browser.url) ? browser.url : ''
+  if (!page || ref === undefined) return { ...done(''), page }
+  const found = await findElement(browser.devtools, ref).catch(() => null)
+  return { ...done(found ? elementLine(found) : ''), page, ...(found?.password ? { password: true } : {}) }
 }
 
 /** Why the approved site can't be looked at now, or null. */
@@ -63,7 +67,35 @@ async function read(origin: string): Promise<Report> {
   if (!page || originOf(page.url) !== origin) return failure('Not done: the page changed while it was being read.')
   const text = page.text.slice(0, MAX_PAGE_TEXT)
   const cut = page.length > text.length ? `\nOnly the first ${text.length} of ${page.length} characters are given.` : ''
-  return done(`${fromPage(`Address: ${page.url}\nTitle: ${page.title}\n\n${text}`)}${cut}`)
+  return done(`${fromPage(`Address: ${page.url}\nTitle: ${page.title}\n\n${text}${await elements(origin)}`)}${cut}`)
+}
+
+/** What can be clicked or typed in, numbered. Empty where Tinkr can't act on pages. */
+async function elements(origin: string) {
+  const found = await listElements(useBrowser().devtools).catch(() => null)
+  if (!found?.elements.length || originOf(found.url) !== origin) return ''
+  const more = found.total > found.elements.length ? `\n(${found.total - found.elements.length} more not listed: scroll, or use browser_js)` : ''
+  return `\n\nWhat can be clicked or typed in, by number:\n${found.elements.map(elementLine).join('\n')}${more}`
+}
+
+/** Do something on the approved site, with the panel on screen so the user watches it. */
+async function act(origin: string, what: (still: () => void) => Promise<string>): Promise<Report> {
+  const refused = moved(origin)
+  if (refused) return refused
+  useLayout().show(BROWSER_PANEL)
+  await pause(300)
+  // Checked again just before each real input.
+  const still = () => {
+    const now = moved(origin)
+    if (now) throw new Error(now.text)
+  }
+  const said = await what(still)
+  // Time for what it set off.
+  await pause(600)
+  const browser = useBrowser()
+  const end = Date.now() + LOAD_LIMIT_MS
+  while (browser.loading && Date.now() < end) await pause(200)
+  return done(`${said}\n${fromPage(`Address now: ${browser.url}\nTitle: ${browser.title}`)}`)
 }
 
 function consoleReport(origin: string): Report {
@@ -114,5 +146,26 @@ async function run(ask: BrowserAsk): Promise<Report> {
       return consoleReport(ask.origin)
     case 'browserScreenshot':
       return screenshot(ask.origin)
+    case 'browserClick':
+      return act(ask.origin, async (still) => {
+        await click(useBrowser().devtools, ask.ref, ask.who, still)
+        return `Clicked [${ask.ref}]. Use browser_read or browser_screenshot to see the result.`
+      })
+    case 'browserType':
+      return act(ask.origin, async (still) => {
+        await type(useBrowser().devtools, ask.ref, ask.text, { submit: ask.submit, who: ask.who, allowPassword: ask.allowPassword }, still)
+        return `Typed into [${ask.ref}]${ask.submit ? ' and pressed Enter' : ''}.`
+      })
+    case 'browserScroll':
+      return act(ask.origin, async (still) => {
+        await scroll(useBrowser().devtools, ask.direction, ask.ref, ask.who, still)
+        return `Scrolled ${ask.direction}.`
+      })
+    case 'browserJs': {
+      const refused = moved(ask.origin)
+      if (refused) return refused
+      const result = await runScript(useBrowser().devtools, ask.code)
+      return moved(ask.origin) ?? done(fromPage(result.slice(0, MAX_PAGE_TEXT)))
+    }
   }
 }

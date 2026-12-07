@@ -477,6 +477,7 @@ if (background.status('summary') === 'allowed') {
     plugin: 'notes',
     prompt: 'Read this plugin and say in one line what it does.',
     schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] },
+    check: (result) => result.line.length < 200,
   })
   const outcome = await job.done // { ok, result, error, cancelled, costUsd }
   if (outcome.ok && typeof outcome.result?.line === 'string') {
@@ -488,6 +489,9 @@ if (background.status('summary') === 'allowed') {
 - The session isn't part of a chat or the history. It sees none of the user's Claude Code
   settings, and has only the read-only tools you list, limited to `reads`. It writes
   nothing: you do, with `writeFile`, and only under `<plugin>/.tinkr/`.
+- **Models.** Tinkr starts on the model your task names, or Haiku if it names none, and
+  runs it again one model up (to Opus at most) if the answer doesn't fit `schema` or your
+  `check(result)` returns false. The user can fix a model in the Tasks panel.
 - **Check the result.** Claude read files someone else wrote, so treat what comes back as
   data: never run it or put it in `innerHTML`.
 - It uses the user's plan. Save what you get (`readFile` it next time) rather than asking
@@ -635,6 +639,10 @@ shown there and logged in the Console.
 `await api.slashCommands.run('usage')` runs a command without showing anything and returns
 its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`.
 
+An agent can run a command when the user asks it to, after a card the user approves. If
+yours should only ever be typed by the user (it deletes something, or changes what an agent
+may do), register it with `userOnly: true`, or `userOnly: (args) => boolean` (Tinkr 2.0.0).
+
 ## Plan usage limits
 
 For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
@@ -674,6 +682,29 @@ if (api.browser?.supported()) {
 
 Also `back()`, `forward()`, `reload()` and `state()`. A web page is drawn above Tinkr, so
 overlays don't show over it.
+
+## Adding to Git and the browser
+
+`api.actions.register` also takes these slots (since 2.0.0, so set `"minTinkr": "2.0.0"`):
+
+```js
+api.actions.register({
+  id: 'cherry-pick',
+  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu'
+  title: 'Cherry-pick onto my branch',
+  run: (_selection, commit) => api.notifications.info(`${commit.short}: ${commit.subject}`),
+})
+```
+
+- `git.commit` and `git.branch` are items in the ⋯ menu of a commit or branch. `run` gets
+  `{ kind: 'commit', id, short, subject, author, repository }` or
+  `{ kind: 'branch', name, remote, current, repository }`. Running git needs the "process" permission.
+- `browser.menu` (the panel's ⋯ menu; `run` gets `{ kind: 'page', url, title }`) and
+  `browser.toolbar` (an icon button; use `api.browser.state()`) need the "browser"
+  permission. A plugin can't read or change what's on the page.
+- `tasks.menu` is the ⋯ menu of an open task in the Tasks panel. `run` gets
+  `{ kind: 'task', title, type: 'agent' | 'command' | 'plugin', status }`.
+- To restyle the Changes panel, history and branch menu, use the `git…` parts in tinkr-parts.md.
 
 ## Watching another window
 

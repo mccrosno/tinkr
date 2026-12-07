@@ -4,10 +4,11 @@
 // a narrow panel); searching shows the matches from every section. "Plugin settings":
 // each plugin's own, like a game's mod menu.
 import { computed, onMounted, ref, watch } from 'vue'
+import type { SubagentModel } from '../../shared/subagentModel'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
-import { groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
+import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
@@ -115,7 +116,6 @@ function setNumber(pref: NumberPreference, e: Event) {
 }
 
 const defaultModeDescription = computed(() => CHAT_MODES.find((m) => m.value === chat.defaultMode)?.description)
-const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 /** The saved model may not be in the list (it isn't loaded yet, or is no longer offered). */
 const unlistedModel = computed(() => (chat.models.some((m) => m.value === chat.defaultModel) ? null : chat.defaultModel))
 const unlistedLabel = computed(() => {
@@ -250,6 +250,37 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="prefs.autoPluginEdits.reset()"
           >
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="auto-plugin-edits" :checked="prefs.autoPluginEdits.get()" @change="prefs.autoPluginEdits.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Model for sub-agents"
+            description="The model Claude’s background sub-agents run on. Auto picks by what a mistake would cost. A model you ask for in a message still wins. Applies from your next message."
+            :changed="!prefs.subagentModel.isDefault()"
+            @reset="prefs.subagentModel.reset()"
+          >
+            <select v-bind="bind" data-testid="subagent-model" :value="prefs.subagentModel.get()" @change="prefs.subagentModel.set(input($event).value as SubagentModel)">
+              <option v-for="o in SUBAGENT_MODEL_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Card for starting chats"
+            description="Tabs shows each chat’s instructions. Compact shows their names, with a button to review the instructions."
+            :changed="!prefs.startCard.isDefault()"
+            @reset="prefs.startCard.reset()"
+          >
+            <select v-bind="bind" data-testid="start-card" :value="prefs.startCard.get()" @change="prefs.startCard.set(input($event).value as StartCardLayout)">
+              <option v-for="o in START_CARD_LAYOUTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Deepest chat nesting"
+            description="How many levels of chats can be nested under a chat in the Chats list, from 1 to 5."
+            :changed="!prefs.chatDepth.isDefault()"
+            @reset="prefs.chatDepth.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="chat-depth" :min="prefs.chatDepth.min" :max="prefs.chatDepth.max" step="1" :value="prefs.chatDepth.get()" @change="setNumber(prefs.chatDepth, $event)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"

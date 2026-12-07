@@ -41,6 +41,9 @@ import type {
   TurnOutcome,
   UsageReport,
 } from '../agent/types'
+import { refusedCommand } from '../app/agentCommand'
+import { chatLinks, childOrder, closedChats } from '../app/chatTree'
+import { chatOrder } from '../app/pinnedChats'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
 import { blockNotes } from '../chat/blocks/registry'
@@ -48,11 +51,17 @@ import { LIMITS, formatSize, isImage, isMedia, mediaBase64, readAttachment, type
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { parseSlash } from '../chat/slash'
-import { applyStep, formatCompaction, isLive, taskTitle, upsertTask, type StepEntry } from '../chat/tasks'
+import { chatsToStart, followUpTitles, type ChatToStart, type Tier } from '../../shared/startChat'
+import { newStartForm, tierModel, withNotes, type StartForm, type TierModels } from '../chat/startForm'
+import { formatHelperReplies, type HelperReply } from '../chat/helperReply'
+import { MAX_ORDER, applyOrder, placePin } from '../chat/order'
+import { ancestors, cantMove, depthOf, lift, setParent } from '../chat/tree'
+import { applyStep, formatCompaction, upsertTask, type StepEntry } from '../chat/tasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
 import { useSettings } from './settings'
+import { useSlash } from './slash'
 
 export type ToolStatus = 'running' | 'done' | 'error'
 export type PermissionState = 'pending' | 'allowed' | 'allowedForChat' | 'denied' | 'cancelled'
@@ -86,7 +95,9 @@ const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export interface ChatMessage {
   id: number
-  role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission' | 'local' | 'artifact'
+  role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission' | 'local' | 'artifact' | 'spawn'
+  /** A chat started from this one: its card. `reply` and `done` are kept for when it's gone from memory. */
+  spawn?: { key: string; title: string; helper: boolean; sessionId?: string; done?: 'finished' | 'failed' | 'stopped'; reply?: string; then?: FollowUp[] }
   text: string
   /** artifact: a picture or page Claude showed (a screenshot, an image file, an HTML preview). */
   artifact?: Artifact
@@ -123,6 +134,10 @@ export interface ChatMessage {
     questions?: Question[]
     /** What the user answered `questions` with. */
     answers?: Answers
+    /** For chats about to be started: what the user chose on the card. */
+    start?: StartForm
+    /** The user answered "Do it here" to starting a chat. */
+    doHere?: boolean
     state: PermissionState
   }
 }
@@ -147,13 +162,29 @@ export interface ActivityDetail {
   thinkingTokens: number
   /** What the tool calls of this turn so far have done ("Read 3 files, ran 1 command"). */
   summary: string
-  /** Sub-agents running now, and what each is up to. */
-  agents: { id: string; title: string; doing: string }[]
 }
 
 /** A message written while Claude was working, until Claude has it. */
+export interface FollowUp {
+  title: string
+  state: 'waiting' | 'started' | 'dropped'
+}
+
+/** Chats started together, until all have replied. */
+export interface ReplyGroup {
+  waiting: number
+  replies: HelperReply[]
+  /** At least one finished properly. */
+  ok: boolean
+  /** The user stopped every one so far. */
+  stopped: boolean
+  then: FollowUp[]
+}
+
 export interface QueuedMessage {
   id: number
+  /** A helper's reply on its way to the chat that started it. */
+  fromHelper?: boolean
   text: string
   refs: CodeRef[]
   files: DraftAttachment[]
@@ -243,6 +274,8 @@ interface Conversation {
   /** Claude's thinking in the step it's on, and an estimate of how long it has been. */
   thinking: string
   thinkingTokens: number
+  /** A command the agent was allowed to run, waiting for its reply to end. */
+  pendingCommand: string | null
   /** Claude Code is compacting the chat right now. */
   compacting: boolean
   /** How full the context window was after the last turn (0 to 100); null if not known. */
@@ -273,6 +306,18 @@ interface Conversation {
   pendingTitle: string | null
   /** Another chat's Claude started it with `start_chat`. */
   spunOff: boolean
+  /** The session id this chat is to be listed under, until it has one of its own. */
+  nestUnder: string | null
+  /** The chat waiting for this helper's reply. */
+  reportTo: Conversation | null
+  /** The chats started with this one whose replies go back together. */
+  group: ReplyGroup | null
+  /** The card for this chat, in the chat that started it. */
+  card: ChatMessage['spawn'] | null
+  /** What the user chose on the cards for chats about to be started. */
+  startPicks: (StartForm & { onlyFirst: boolean })[]
+  /** The turn was started by a helper's reply, not by the user. */
+  afterReply: boolean
   /** File events from edits made while its folder isn't the open one, passed on when it is again. */
   heldFileEvents: FileEvent[]
 }
@@ -294,6 +339,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   thinking: '',
   thinkingTokens: 0,
   compacting: false,
+  pendingCommand: null,
   contextPercent: null,
   queue: [],
   startedTurnId: null,
@@ -307,6 +353,12 @@ const blankConversation = (folder: string | null): Conversation => ({
   unseen: false,
   pendingTitle: null,
   spunOff: false,
+  nestUnder: null,
+  reportTo: null,
+  group: null,
+  card: null,
+  startPicks: [],
+  afterReply: false,
   heldFileEvents: [],
 })
 
@@ -615,15 +667,47 @@ export const useChat = defineStore('chat', () => {
       thinking: thinkingSnippet(conv.thinking),
       thinkingTokens: conv.thinkingTokens,
       summary: tools.length ? summarizeTools(tools) : '',
-      agents: conv.tasks
-        .filter((t) => isLive(t) && (t.agentType || t.kind === 'local_agent'))
-        .map((t) => ({ id: t.id, title: taskTitle(t), doing: t.summary || (t.lastTool ? `Using ${t.lastTool}` : 'Starting') })),
     }
   })
 
   /** Tasks and sub-agents of the chat on screen, and what a sub-agent did. */
   const tasks = computed(() => current.value.tasks)
-  const stepsOf = (toolUseId: string | undefined) => (toolUseId ? (current.value.steps[toolUseId] ?? []) : [])
+  const conversationBy = (key?: string) => (key ? everyConversation().find((c) => c.key === key) : current.value)
+  const stepsOf = (toolUseId: string | undefined, key?: string) => (toolUseId ? (conversationBy(key)?.steps[toolUseId] ?? []) : [])
+  /** Every open chat's tasks, for the Tasks panel: the chat on screen first. */
+  const taskGroups = computed(() =>
+    everyConversation()
+      .filter((c) => c.tasks.length)
+      .map((c) => ({ key: c.key, title: titleOf(c), tasks: c.tasks, busy: !!c.activeTurnId, claude: agentOf(c) === 'claude' })),
+  )
+
+  /** A reopened chat's sub-agents are read from what Claude Code saved of them. */
+  async function loadSavedTasks() {
+    const conv = current.value
+    if (!provider.value || !conv.sessionId || conv.tasks.length || conv.activeTurnId || agentOf(conv) !== 'claude') return
+    try {
+      const saved = await provider.value.listSubagents(conv.sessionId, conv.folder ?? undefined)
+      if (conv.tasks.length) return
+      for (const { task, steps } of saved) conv.steps[task.toolUseId ?? task.id] = steps.reduce(applyStep, [] as StepEntry[])
+      conv.tasks = saved.map((s) => s.task)
+    } catch (e) {
+      addLog(`couldn't read the chat's sub-agents: ${errorText(e)}`)
+    }
+  }
+
+  /** The Tasks panel's "Run again" and "Convert to chat": a chat of its own for a task, which the user lands in. */
+  async function openAsChat(key: string, { title, prompt, model }: { title: string; prompt: string; model?: string }) {
+    const from = conversationBy(key)
+    if (!from || !provider.value) return
+    const conv = blankConversation(from.folder)
+    conv.agent = agentOf(from)
+    conv.draftModel = model ?? modelOf(from)
+    conv.pendingTitle = title.slice(0, 100)
+    const links = chatLinks.get()
+    if (from.sessionId && depthOf(links, from.sessionId) + 1 <= prefs.chatDepth.get()) conv.nestUnder = from.sessionId
+    showConversation(conv)
+    await dispatch(conv, { id: nextId++, text: prompt, refs: [], files: [] })
+  }
   const queue = computed(() => current.value.queue)
 
   function addLog(line: string) {
@@ -712,7 +796,7 @@ export const useChat = defineStore('chat', () => {
   function titleOf(conv: Conversation) {
     const listed = conv.sessionId ? chats.value.find((c) => c.sessionId === conv.sessionId)?.title : undefined
     const first = conv.messages.find((m) => m.role === 'user')?.text.replace(/\s+/g, ' ').trim()
-    const name = listed ?? first
+    const name = conv.pendingTitle ?? listed ?? first
     return name ? (name.length > 40 ? `${name.slice(0, 39)}…` : name) : 'A chat'
   }
 
@@ -741,7 +825,9 @@ export const useChat = defineStore('chat', () => {
     const prev = current.value
     if (prev !== next) {
       parked.value = parked.value.filter((c) => c !== next)
-      if (prev.activeTurnId || prev.queue.length || prev.resumeAt) parked.value.push(prev)
+      // Kept too while a helper still has a reply to bring it.
+      // And one with tasks, which the Tasks panel still lists.
+      if (prev.activeTurnId || prev.queue.length || prev.resumeAt || prev.tasks.length || parked.value.some((c) => c.reportTo === prev) || next.reportTo === prev) parked.value.push(prev)
       current.value = next
     }
     current.value.unseen = false
@@ -852,6 +938,7 @@ export const useChat = defineStore('chat', () => {
           const text = `${modeLabel(conv.sentMode)} mode isn't available here, so Claude Code is running this turn in ${modeLabel(e.mode)} mode.`
           push(conv, { role: 'notice', turnId: e.turnId, text })
         }
+        listUnder(conv)
         if (isNew) void refreshChats() // a new chat shows up in the list while it runs
         conv.startedTurnId = e.turnId
         // "Send now" was pressed before the turn could be stopped.
@@ -963,6 +1050,7 @@ export const useChat = defineStore('chat', () => {
         finishedTurns.add(e.turnId)
         if (!conv) break
         if (e.sessionId) conv.sessionId = e.sessionId
+        listUnder(conv)
         if (conv.pendingTitle && conv.sessionId) {
           const title = conv.pendingTitle
           conv.pendingTitle = null
@@ -987,14 +1075,28 @@ export const useChat = defineStore('chat', () => {
           tellAbout(conv, e.outcome === 'error' ? 'stopped with an error' : 'has finished')
         }
         void refreshChats() // a new chat appears in the list; a continued one moves to the top
+        // Stopping a chat also stops it waiting for its helpers: nothing restarts it.
+        if (e.outcome === 'aborted') for (const c of everyConversation()) if (c.reportTo === conv) c.reportTo = null
+        // Nothing left that could start them: stopped, failed, or a reply came and went.
+        if (e.outcome !== 'success' || (conv.afterReply && !conv.queue.some((q) => q.fromHelper) && !everyConversation().some((c) => c.reportTo === conv))) {
+          dropFollowUps(conv.messages.flatMap((m) => m.spawn?.then ?? []))
+        }
+        finishSpawned(conv, e.turnId, e.outcome)
         releaseQueue(conv)
-        // "Send now" interrupted it for one message. Otherwise, messages the turn never
-        // read go next; after a stop or an error they wait: the user decides.
+        // "Send now" interrupted it for one message. Otherwise, a command the agent was
+        // allowed to run goes first, then messages the turn never read; after a stop or an
+        // error the command is dropped and the messages wait: the user decides.
+        if (e.outcome !== 'success') conv.pendingCommand = null
         if (conv.sendNext !== null) {
           moveToFront(conv, conv.sendNext)
           conv.sendNext = null
           void sendNextQueued(conv)
-        } else if (e.outcome === 'success') void sendNextQueued(conv)
+        } else if (e.outcome === 'success') {
+          const done = conv
+          if (!done.pendingCommand) void sendNextQueued(done)
+          // A command that starts a turn leaves the queue for the end of that one.
+          else void runPendingCommand(done).then((started) => (started ? undefined : sendNextQueued(done)))
+        }
         break
       }
       case 'log':
@@ -1013,25 +1115,194 @@ export const useChat = defineStore('chat', () => {
   /** How many chats started by other chats may run at once, so a runaway chain can't fill the machine. */
   const MAX_SPUN_OFF_RUNNING = 5
 
-  /** Claude's start_chat: a new chat beside `from`, with `prompt` as its first message. */
-  async function startChatFrom(from: Conversation | null, ask: { prompt: string; agent?: AgentId; title?: string }) {
+  /** Save where a started chat belongs, once it has a session id to say it by. */
+  function listUnder(conv: Conversation) {
+    if (!conv.sessionId) return
+    if (conv.card) conv.card.sessionId = conv.sessionId
+    if (!conv.nestUnder) return
+    chatLinks.set(setParent(chatLinks.get(), conv.sessionId, conv.nestUnder))
+    conv.nestUnder = null
+  }
+
+  /** A started chat finished a turn: note it on its card, and send replies back once all are in. */
+  function finishSpawned(conv: Conversation, turnId: string, outcome: TurnOutcome) {
+    if (!conv.card) return
+    const text = conv.messages.filter((m) => m.role === 'assistant' && m.turnId === turnId && m.text).map((m) => m.text).join('\n\n')
+    conv.card.done = outcome === 'success' ? 'finished' : outcome === 'error' ? 'failed' : 'stopped'
+    conv.card.reply = text
+    const parent = conv.reportTo
+    const group = conv.group
+    conv.reportTo = null
+    conv.group = null
+    if (!parent || !group || !everyConversation().includes(parent)) return dropFollowUps(conv.card.then)
+    const said =
+      outcome === 'success'
+        ? text || '(It finished without saying anything.)'
+        : `${outcome === 'error' ? 'It stopped with an error.' : 'The user stopped it before it finished.'}${text ? `\n\n${text}` : ''}`
+    group.replies.push({ title: conv.card.title, text: said })
+    if (outcome === 'success') group.ok = true
+    if (outcome !== 'aborted') group.stopped = false
+    sendReplies(parent, group)
+  }
+
+  /** One chat of a group is done with; the last one sends what they all said. */
+  function sendReplies(parent: Conversation, group: ReplyGroup) {
+    if (--group.waiting > 0) return
+    if (!group.ok) dropFollowUps(group.then)
+    // Stopping them all is not a reason to start this chat up again.
+    if (group.stopped || !group.replies.length) return
+    const item: QueuedMessage = { id: nextId++, fromHelper: true, text: formatHelperReplies(group.replies), refs: [], files: [] }
+    if (parent.activeTurnId || parent.queue.length) {
+      parent.queue.push(item)
+      handOver(parent)
+    } else void dispatch(parent, item)
+  }
+
+  function dropFollowUps(steps: FollowUp[] | undefined) {
+    for (const s of steps ?? []) if (s.state === 'waiting') s.state = 'dropped'
+  }
+
+  /** Before start_chat asks the user: follow-ups they approved are used up and need no card. */
+  function checkStart(conv: Conversation | null, titles: string[]) {
+    const waiting = conv?.messages.flatMap((m) => m.spawn?.then ?? []).filter((s) => s.state === 'waiting') ?? []
+    const steps = titles.map((title) => {
+      const at = waiting.findIndex((s) => s.title.toLowerCase() === title.trim().toLowerCase())
+      return at < 0 ? null : waiting.splice(at, 1)[0]
+    })
+    const planned = steps.length > 0 && steps.every((s) => s !== null)
+    if (planned) for (const s of steps) s!.state = 'started'
+    const start = planned ? ('planned' as const) : conv?.afterReply ? ('afterReply' as const) : undefined
+    return { text: '', isError: false, ...(start ? { start } : {}) }
+  }
+
+  const tierModels = () => settings.appValue<TierModels>('chat.tierModels', {}) ?? {}
+  /** Name the model another agent uses for a tier of task; "" forgets it. */
+  function setTierModel(agent: AgentId, tier: Tier, model: string) {
+    const all = tierModels()
+    const { [tier]: _old, ...rest } = all[agent] ?? {}
+    settings.setAppValue('chat.tierModels', { ...all, [agent]: model ? { ...rest, [tier]: model } : rest })
+  }
+
+  /** The model a new chat gets unless the user picks one: by its tier, else the asking chat's. */
+  function startModel(from: Conversation | null, agent: AgentId, tier?: Tier) {
+    return tierModel(agent, modelsOf(agent), tier, tierModels()) ?? (from && agentOf(from) === agent ? modelOf(from) : 'default')
+  }
+
+  /** For the card: which agent and model a chat asked for there would get. */
+  function startModelFor(requestId: string, tier?: Tier, wanted?: AgentId) {
+    const from = everyConversation().find((c) => c.messages.some((m) => m.permission?.requestId === requestId)) ?? current.value
+    const agent = wanted ?? agentOf(from)
+    return { agent, model: startModel(from, agent, tier) }
+  }
+
+  /** Claude's start_chat: new chats with their prompts as first messages. */
+  async function startChatFrom(from: Conversation | null, ask: { chats: ChatToStart[]; agent?: AgentId; nest?: boolean; report?: boolean; then?: string[] }) {
     if (!provider.value) return { text: 'The agent is not connected.', isError: true }
-    if (everyConversation().filter((c) => c.spunOff && c.activeTurnId).length >= MAX_SPUN_OFF_RUNNING) {
-      return { text: `Not started: ${MAX_SPUN_OFF_RUNNING} chats started this way are already running. Wait for one to finish.`, isError: true }
+    // The user's choices on the card win over the agent's.
+    const pick = from?.startPicks.shift()
+    const list = chatsToStart(ask.chats)
+    if (!list.length) return { text: 'Not started: give at least one chat with a prompt.', isError: true }
+    const running = everyConversation().filter((c) => c.spunOff && c.activeTurnId).length
+    if (running + list.length > MAX_SPUN_OFF_RUNNING) {
+      return { text: `Not started: at most ${MAX_SPUN_OFF_RUNNING} chats started this way run at once, and ${running} are running. Wait for one to finish, or ask for fewer.`, isError: true }
     }
-    const conv = blankConversation(from?.folder ?? projectRoot.value)
-    conv.agent = ask.agent ?? (from ? agentOf(from) : null)
-    conv.spunOff = true
-    conv.pendingTitle = ask.title?.trim() || null
-    // It runs behind the chat on screen; the user opens it from the chat list or the notice.
-    parked.value.push(conv)
-    conv.unseen = true
-    await dispatch(conv, { id: nextId++, text: ask.prompt, refs: [], files: [] })
-    if (conv.messages.some((m) => m.role === 'error')) {
-      parked.value = parked.value.filter((c) => c !== conv)
-      return { text: `The chat couldn't be started: ${conv.messages.find((m) => m.role === 'error')?.text ?? 'unknown error'}`, isError: true }
+    const report = !!from?.sessionId && (pick?.report ?? ask.report === true)
+    let nest = !!from?.sessionId && (pick?.nest ?? ask.nest !== false)
+    // Only a message from the user can line up more chats, so a chain can't extend itself.
+    const then = report && !from!.afterReply && !pick?.onlyFirst ? followUpTitles(ask.then) : []
+    const links = chatLinks.get()
+    const max = prefs.chatDepth.get()
+    // A chat still waiting to be listed counts from where it will be.
+    const depth = from ? (from.nestUnder ? depthOf(links, from.nestUnder) + 1 : from.sessionId ? depthOf(links, from.sessionId) : 0) : 0
+    const tooDeep = nest && depth + 1 > max
+    if (tooDeep) nest = false
+    const agent = ask.agent ?? (from ? agentOf(from) : null) ?? defaultAgent.value
+    await loadModels(agent)
+    const group: ReplyGroup | null = report ? { waiting: list.length, replies: [], ok: false, stopped: true, then: [] } : null
+    const started: string[] = []
+    const failed: string[] = []
+    for (const [index, wanted] of list.entries()) {
+      const choice = pick?.chats[index]
+      const conv = blankConversation(from?.folder ?? projectRoot.value)
+      conv.agent = agent
+      conv.draftModel = choice?.model ?? startModel(from, agent, wanted.tier)
+      conv.draftEffort = choice?.effort ?? wanted.effort ?? 'default'
+      conv.spunOff = true
+      conv.pendingTitle = wanted.title
+      // Under the chat that asked, or beside it.
+      conv.nestUnder = nest ? from!.sessionId : ((from?.sessionId && links[from.sessionId]) || null)
+      conv.reportTo = report ? from : null
+      conv.group = group
+      if (from) {
+        const steps = index === 0 && then.length ? { then: then.map((title) => ({ title, state: 'waiting' as const })) } : {}
+        const card = push(from, { role: 'spawn', text: '', turnId: from.activeTurnId ?? undefined, spawn: { key: conv.key, title: wanted.title, helper: report, ...steps } })
+        conv.card = card.spawn!
+        if (group && index === 0) group.then = card.spawn!.then ?? []
+      }
+      // It runs behind the chat on screen; the user opens it from the chat list or its card.
+      parked.value.push(conv)
+      conv.unseen = true
+      await dispatch(conv, { id: nextId++, text: withNotes(wanted.prompt, pick?.note ?? '', choice?.note ?? ''), refs: [], files: [] })
+      const error = conv.messages.find((m) => m.role === 'error')
+      if (error) {
+        parked.value = parked.value.filter((c) => c !== conv)
+        if (conv.card) conv.card.done = 'failed'
+        failed.push(`"${wanted.title}" couldn't be started: ${error.text}`)
+        conv.reportTo = null
+        conv.group = null
+        // If none starts, nothing is sent: the error below says why.
+        if (group) {
+          group.replies.push({ title: wanted.title, text: `It couldn't be started: ${error.text}` })
+          sendReplies(from!, group)
+        }
+      } else started.push(`${conv.key} "${wanted.title}"`)
     }
-    return { text: `Started chat ${conv.key} (${AGENT_LABELS[agentOf(conv)]}). It runs on its own and you won't get its result here; the user can open it from the chat list.`, isError: false }
+    if (!started.length) {
+      dropFollowUps(group?.then)
+      return { text: failed.join(' '), isError: true }
+    }
+    const several = list.length > 1
+    const after = report
+      ? `${several ? 'Their first replies will be sent to you together, once all have finished' : 'Its first reply will be sent to you here when it finishes'}, so end your reply if you have nothing else to do meanwhile.`
+      : `${several ? 'They run on their own' : 'It runs on its own'} and you won't get the result here.`
+    const moved = tooDeep ? ` Placed beside this chat, not under it: nesting stops at ${max} (Settings).` : ''
+    const next = then.length ? ` Approved to follow: when the reply arrives, start each with exactly this title: ${then.map((t) => `"${t}"`).join(', ')}.` : ''
+    const label = AGENT_LABELS[agent]
+    return { text: `Started ${several ? `${started.length} chats` : 'chat'} (${label}): ${started.join(', ')}. ${after}${moved}${next}${failed.length ? ` ${failed.join(' ')}` : ''} The user can open ${several ? 'them' : 'it'} from the chat list.`, isError: false }
+  }
+
+  /** The chat on screen or behind it that a card is about; undefined once it's only on disk. */
+  const startedChat = (key: string) => everyConversation().find((c) => c.key === key)
+
+  /** Put a chat under another (null: the top level), before `before` among its new neighbours. */
+  function moveChat(id: string, parent: string | null, before: string | null = null) {
+    const links = chatLinks.get()
+    const refused = cantMove(links, id, parent, prefs.chatDepth.get())
+    if (refused) return refused
+    chatLinks.set(setParent(links, id, parent))
+    if (parent) {
+      const next = setParent(links, id, parent)
+      const neighbours = applyOrder(Object.keys(next).filter((c) => next[c] === parent).map((sessionId) => ({ sessionId })), childOrder.get()).map((c) => c.sessionId)
+      childOrder.set([...childOrder.get().filter((c) => !neighbours.includes(c)), ...placePin(neighbours, id, before, MAX_ORDER)])
+      closedChats.set(closedChats.get().filter((c) => c !== parent))
+    }
+    return null
+  }
+
+  /** The agent's move_chat. Chats are named by session id, or the id start_chat returned. */
+  function moveChatFor(from: Conversation | null, ask: { chatId?: string; under?: string; before?: string }) {
+    const find = (name: string) => everyConversation().find((c) => c.key === name || c.sessionId === name)?.sessionId ?? chats.value.find((c) => c.sessionId === name)?.sessionId
+    const id = ask.chatId ? find(ask.chatId) : from?.sessionId
+    if (!id) return { text: 'There is no saved chat with that id. Use chats_search to find one.', isError: true }
+    const before = ask.before ? find(ask.before) : null
+    // `under` left out keeps it where it is when only reordering; "" is the top level.
+    const under = ask.under === undefined ? (before ? (chatLinks.get()[before] ?? '') : '') : ask.under
+    const parent = under ? find(under) : null
+    if (parent === undefined || before === undefined) return { text: 'There is no saved chat with that id. Use chats_search to find one.', isError: true }
+    const refused = moveChat(id, parent, before)
+    if (refused) return { text: refused, isError: true }
+    if (!parent && before) chatOrder.set(placePin(applyOrder(chats.value.filter((c) => !chatLinks.get()[c.sessionId]), chatOrder.get()).map((c) => c.sessionId), id, before, MAX_ORDER))
+    return { text: parent ? 'Moved under that chat.' : 'Moved to the top level.', isError: false }
   }
 
   /** Claude's rename_chat. `chatId` is a session id or a chat id from start_chat; without it, `from` is renamed. */
@@ -1053,11 +1324,63 @@ export const useChat = defineStore('chat', () => {
     return { text: `Renamed to "${name}".`, isError: false }
   }
 
+  /** The agent's run_command: checked before the user is asked, and held until the reply ends. */
+  function commandFor(from: Conversation | null, command: string, run: boolean) {
+    if (!from) return { text: 'There is no chat to run it in.', isError: true }
+    const refused = refusedCommand(command, agentOf(from))
+    if (refused) return { text: refused, isError: true }
+    if (from.pendingCommand) return { text: `${from.pendingCommand} is already waiting to run. One command at a time.`, isError: true }
+    if (!run) return { text: 'ok', isError: false }
+    from.pendingCommand = command.trim()
+    return { text: `${from.pendingCommand} will run when your reply ends, so finish the reply now. You won't see its output.`, isError: false }
+  }
+
+  /** Run the command `conv` was holding. True if it started a turn. */
+  async function runPendingCommand(conv: Conversation): Promise<boolean> {
+    const line = conv.pendingCommand
+    if (!line) return false
+    conv.pendingCommand = null
+    const say = (text: string) => void push(conv, { role: 'local', text, command: line })
+    const refused = refusedCommand(line, agentOf(conv))
+    if (refused) {
+      say(refused)
+      return false
+    }
+    const parsed = parseSlash(line)!
+    const found = useSlash().resolve(parsed.name, agentOf(conv))!
+    const send = async (text: string) => {
+      await dispatch(conv, { id: nextId++, text, refs: [], files: [] })
+      return true
+    }
+    // The agent's own commands and prompt commands are messages, so they can go to any chat.
+    if (found.kind === 'claude') return send(line)
+    try {
+      if (found.kind === 'local' && found.command.prompt) return await send(found.command.prompt(parsed.args))
+      // The rest act on whatever chat is on screen.
+      if (conv !== current.value) {
+        say(`Not run: you had switched chats, and \`/${parsed.name}\` acts on the chat on screen. Type it here to run it.`)
+        return false
+      }
+      if (found.kind === 'panel') (await import('./layout')).useLayout().show(found.id)
+      else {
+        const result = await found.command.run!(parsed.args, { reply: (markdown) => void addLocal(markdown, line) })
+        if (typeof result === 'string' && result) addLocal(result, line)
+      }
+    } catch (e) {
+      say(`/${parsed.name} failed: ${errorText(e)}`)
+    }
+    // /plan with text sends a message itself.
+    return !!conv.activeTurnId
+  }
+
   async function answerPluginRequest({ type: _type, turnId, requestId, ...ask }: Extract<AgentEvent, { type: 'pluginRequest' }>) {
     let report: Awaited<ReturnType<PluginRequestHandler>>
     try {
       if (ask.action === 'startChat') report = await startChatFrom(conversationOf(turnId), ask)
+      else if (ask.action === 'checkStartChat') report = checkStart(conversationOf(turnId), ask.titles)
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')
       else {
         if (!pluginRequestHandler) throw new Error('plugins are not available')
         report = await pluginRequestHandler(ask)
@@ -1152,6 +1475,7 @@ export const useChat = defineStore('chat', () => {
   async function dispatch(conv: Conversation, item: QueuedMessage) {
     if (!provider.value) return
     const { text, refs, files } = item
+    conv.afterReply = !!item.fromHelper
     // The first message fixes the chat's agent, whatever the default becomes later.
     const id = (conv.agent ??= agentOf(conv))
     // An id to fork or rewind at, which only saved history can do.
@@ -1188,6 +1512,7 @@ export const useChat = defineStore('chat', () => {
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
         autoCompactWindow: prefs.autoCompactWindow.get() || undefined,
+        subagentModel: prefs.subagentModel.isDefault() ? undefined : prefs.subagentModel.get(),
         shared: sharedAccess(id),
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
@@ -1415,8 +1740,13 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** Stop a task or sub-agent that's running in this chat's turn. */
-  async function stopTask(taskId: string) {
-    const turn = current.value.activeTurnId
+  async function backgroundTool(toolUseId: string, key?: string) {
+    const turn = conversationBy(key)?.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.backgroundTask(turn, toolUseId)
+  }
+
+  async function stopTask(taskId: string, key?: string) {
+    const turn = conversationBy(key)?.activeTurnId
     if (turn && turn !== 'pending') await provider.value?.stopTask(turn, taskId)
   }
 
@@ -1449,12 +1779,23 @@ export const useChat = defineStore('chat', () => {
   /** After a limit reset, what was read before is wrong. */
   const forgetAgentUsage = (id: AgentId) => void agentLimits.delete(id)
 
-  async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
+  async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, onlyFirst = false) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
-    m.permission.state = decision === 'deny' ? 'denied' : decision === 'allowForChat' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
+    m.permission.doHere = decision === 'doHere'
+    m.permission.state = decision === 'deny' || decision === 'doHere' ? 'denied' : decision === 'allowForChat' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
     m.permission.answers = answers
+    const asked = m.permission.appChange?.startChat
+    const conv = asked ? everyConversation().find((c) => c.messages.includes(m)) : undefined
+    const form = asked ? (m.permission.start ?? newStartForm(asked)) : null
+    if (form && conv && decision !== 'deny' && decision !== 'doHere') conv.startPicks.push({ ...form, onlyFirst })
+    // What they typed on the card still counts when the work stays in this chat.
+    const note = form && decision === 'doHere' ? [form.note, ...form.chats.map((c) => c.note)].map((n) => n.trim()).filter(Boolean).join('\n\n') : ''
     await provider.value?.respondToPermission(requestId, decision, answers)
+    if (note && conv) {
+      conv.queue.push({ id: nextId++, text: note, refs: [], files: [] })
+      handOver(conv)
+    }
   }
 
   /** Add a code reference to the composer and focus it ("Ask Claude" / "Request changes"). */
@@ -1649,14 +1990,27 @@ export const useChat = defineStore('chat', () => {
   }
 
   /** Delete a past chat for good (Claude Code's transcript too). Not while it's replying. */
-  async function deleteChat(id: string) {
-    if (!provider.value || everyConversation().some((c) => c.sessionId === id && c.activeTurnId)) return
+  /** Delete a chat. Chats nested under it go with it, or move up to where it was. */
+  async function deleteChat(id: string, nested: 'keep' | 'delete' = 'keep') {
+    const running = (chat: string) => everyConversation().some((c) => c.sessionId === chat && c.activeTurnId)
+    if (!provider.value || running(id)) return
+    if (nested === 'delete') {
+      const links = chatLinks.get()
+      const below = Object.keys(links).filter((c) => ancestors(links, c).includes(id))
+      if (below.some(running)) {
+        chatsError.value = "A chat inside it is still running. Stop it first."
+        return
+      }
+      // Deepest first, so a failure part way leaves what is left still nested.
+      for (const child of below.sort((a, b) => depthOf(links, b) - depthOf(links, a))) await deleteChat(child)
+    }
     try {
       await provider.value.deleteChat(id, folderArg(id))
     } catch (e) {
       chatsError.value = `Couldn't delete that chat: ${errorText(e)}`
       return
     }
+    chatLinks.set(lift(chatLinks.get(), id))
     parked.value = parked.value.filter((c) => c.sessionId !== id)
     if (id === current.value.sessionId) showConversation(blankConversation(projectRoot.value))
     saveMode(id, undefined)
@@ -1772,7 +2126,7 @@ export const useChat = defineStore('chat', () => {
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
-    liveStatus, liveChats, stopChat,
-    branching, branchAt, agent, activityDetail, tasks, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    liveStatus, liveChats, stopChat, startedChat, moveChat, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
+    branching, branchAt, agent, activityDetail, tasks, taskGroups, loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

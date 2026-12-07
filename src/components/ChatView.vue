@@ -6,7 +6,7 @@ import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
 import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../chat/mention'
-import { groupModels, modelLabel, turnModelName } from '../chat/models'
+import { turnModelName, EFFORT_LABELS, modelPickerOptions } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
@@ -31,11 +31,15 @@ import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import GrantsMenu from './GrantsMenu.vue'
 import PickerMenu from './PickerMenu.vue'
+import { isLive } from '../chat/tasks'
+import { useLayout } from '../stores/layout'
 import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
+import SpawnCard from './SpawnCard.vue'
+import { parseHelperReplies } from '../chat/helperReply'
 import TodoCard from './TodoCard.vue'
 import { continueList } from '../chat/composerMarkdown'
 import ComposerInput from './ComposerInput.vue'
@@ -122,8 +126,6 @@ function setUpAgents() {
 }
 const pickAgent = (value: string) => (value === SET_UP ? setUpAgents() : chat.setAgent(value as AgentId))
 
-const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
-
 const modeOptions = computed(() =>
   CHAT_MODES.filter((m) => offersMode(m.value, chat.features.allModes)).map((m) => {
     const unavailable = m.value === 'auto' && chat.features.allModes && !chat.autoAvailable
@@ -131,15 +133,15 @@ const modeOptions = computed(() =>
     return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable, warning: m.value === 'bypass' }
   }),
 )
-// Two steps: a family, then one of its versions. "Default", and a family with a single
-// choice, are picked directly.
-const modelOptions = computed(() => {
-  const picked = chat.modelOption
-  const listed = !picked || chat.chatModels.some((m) => m.value === picked.value)
-  const option = (m: (typeof chat.chatModels)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
-  return groupModels(listed ? chat.chatModels : [...chat.chatModels, picked]).map(({ family, models }) =>
-    family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
-  )
+const modelOptions = computed(() => modelPickerOptions(chat.chatModels, chat.modelOption))
+
+const layout = useLayout()
+/** One line for this chat's tasks; the Tasks panel has the rest. */
+const taskLine = computed(() => {
+  const running = chat.tasks.filter(isLive).length
+  const finished = chat.tasks.length - running
+  if (!chat.tasks.length) return ''
+  return [running && `${running} ${running === 1 ? 'task' : 'tasks'} running`, finished && `${finished} finished`].filter(Boolean).join(', ')
 })
 const effortOptions = computed(() => [
   { value: '', label: 'Default effort' },
@@ -435,7 +437,13 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           :data-tk-key="m.id"
           :data-tk-state="m.id === chat.streamingId ? 'streaming' : undefined"
         >
-          <template v-if="m.role === 'user'">
+          <template v-if="m.role === 'user' && parseHelperReplies(m.text).length">
+            <details v-for="(reply, i) in parseHelperReplies(m.text)" :key="i" class="helper-reply" data-tk-part="chat.helperReply">
+              <summary>Reply from the chat <b>{{ reply.title }}</b></summary>
+              <MessageBody :text="reply.text" />
+            </details>
+          </template>
+          <template v-else-if="m.role === 'user'">
             <div v-if="m.attachments" class="refs"><AttachmentChip v-for="(a, i) in m.attachments" :key="i" :file="a" /></div>
             <div v-if="m.refs" class="refs"><RefChip v-for="(r, i) in m.refs" :key="i" :ref-data="r" /></div>
             <div v-if="m.text" class="bubble" data-tk-part="chat.bubble"><MessageBody :text="m.text" own /></div>
@@ -478,6 +486,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <ToolLine v-else-if="m.role === 'tool' && m.tool" :message="m" />
           <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
+          <SpawnCard v-else-if="m.role === 'spawn' && m.spawn" :spawn="m.spawn" />
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
           <MemoryLine v-else-if="m.role === 'artifact' && m.artifact?.kind === 'memory'" :artifact="m.artifact" />
           <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact && m.artifact.kind !== 'memory'" :artifact="m.artifact" />
@@ -494,6 +503,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </template>
         </template>
         <TodoCard v-if="chat.todos.length" :items="chat.todos" />
+        <button v-if="chat.activity && taskLine" type="button" class="task-line" data-tk-part="chat.tasksLine" @click="layout.show('tasks')">{{ taskLine }} · <u>Open Tasks</u></button>
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>
@@ -632,6 +642,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 </template>
 
 <style scoped>
+.task-line { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
+.task-line:hover { color: var(--tk-text); }
+.helper-reply { padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
+.helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12.5px; }
 .agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: 12.5px; }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }

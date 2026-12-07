@@ -103,17 +103,20 @@ export interface Commit {
   subject: string
   when: string
   author: string
+  parents: string[]
+  /** The branches and tags pointing here, as git decorates them ("HEAD -> main", "origin/main"). */
+  refs: string[]
 }
 
-export const LOG_FORMAT = '%H%x00%h%x00%s%x00%cr%x00%an'
+export const LOG_FORMAT = '%H%x00%h%x00%s%x00%cr%x00%an%x00%P%x00%D'
 
 export const parseLog = (output: string): Commit[] =>
   output
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [id = '', short = '', subject = '', when = '', author = ''] = line.split('\0')
-      return { id, short, subject, when, author }
+      const [id = '', short = '', subject = '', when = '', author = '', parents = '', refs = ''] = line.split('\0')
+      return { id, short, subject, when, author, parents: parents.split(' ').filter(Boolean), refs: refs.split(', ').filter(Boolean) }
     })
 
 export interface Stash {

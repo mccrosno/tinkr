@@ -182,6 +182,7 @@ export const useBrowser = defineStore('browser', () => {
 
   /** The page's address, title and text as JSON, for Claude's `browser_read`. */
   const readText = () => host.text()
+  const devtools = (method: string, params: object) => host.devtools(method, params)
   /** A PNG of the page, for `browser_screenshot`. */
   async function picture() {
     sync()
@@ -293,6 +294,6 @@ export const useBrowser = defineStore('browser', () => {
   return {
     supported, open, url, title, loading, canBack, canForward, crashed, notice, entries,
     errorCount, capturing, captureAnyway, addressFocus,
-    attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture,
+    attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture, devtools,
   }
 })

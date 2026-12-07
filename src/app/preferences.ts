@@ -8,6 +8,7 @@
 // shortcuts (stores/keybindings.ts).
 
 import { AGENT_IDS, type AgentId } from '@shared/agents'
+import type { SubagentModel } from '../../shared/subagentModel'
 import type { SearchEngine } from '../browser/address'
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
@@ -118,6 +119,20 @@ export const INDENT_SIZES: Option<number>[] = [
 /** Which key sends a chat message; the other starts a new line. */
 export type SendKey = 'enter' | 'ctrlEnter'
 
+export type StartCardLayout = 'tabs' | 'compact'
+export const START_CARD_LAYOUTS: Option<StartCardLayout>[] = [
+  { value: 'tabs', label: 'Tabs' },
+  { value: 'compact', label: 'Compact' },
+]
+
+export const SUBAGENT_MODEL_OPTIONS: Option<SubagentModel>[] = [
+  { value: 'auto', label: 'Auto (by what is at stake)' },
+  { value: 'chat', label: 'Same as the chat' },
+  { value: 'haiku', label: 'Haiku' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'opus', label: 'Opus' },
+]
+
 export const SEND_KEYS: Option<SendKey>[] = [
   { value: 'enter', label: 'Enter' },
   { value: 'ctrlEnter', label: 'Ctrl+Enter' },
@@ -146,6 +161,11 @@ export const prefs = {
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
   showCost: flag('chat.showCost', true),
+  /** How many levels of chats may be nested under a chat. */
+  chatDepth: numberBetween('chat.maxDepth', 2, 1, 5),
+  subagentModel: oneOf<SubagentModel>('chat.subagentModel', SUBAGENT_MODEL_OPTIONS, 'auto'),
+  /** How the card for starting chats is laid out. */
+  startCard: oneOf<StartCardLayout>('chat.startCard', START_CARD_LAYOUTS, 'tabs'),
   /** Show Claude's questions one at a time, not all on one card (QuestionCard.vue). */
   pagedQuestions: flag('chat.pagedQuestions', true),
   /** Say what Claude is doing step by step: the file it's reading, its thinking, sub-agents, and tool calls grouped. */

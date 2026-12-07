@@ -18,6 +18,7 @@ import { expandHome, decide, isInside, isOrdinaryPluginFile, readBaseline, cover
 import { acpReadsOutside, grokReadsOutside, type OutsideFlag } from '../outsideContent'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
+import { Subagents, type ChildChange } from './subagents'
 
 export interface AcpTurnInput {
   turnId: string
@@ -93,6 +94,8 @@ export function modeValue(options: ConfigOption[], mode: ChatMode): { id: string
   return value ? { id: option.id, value } : null
 }
 
+/** How long sub-agents may carry on after the agent's reply ends. */
+const SUBAGENT_WAIT_MS = 10 * 60_000
 /** How long an agent gets to wind up after a cancel before it's stopped. */
 const CANCEL_GRACE_MS = 5_000
 
@@ -131,6 +134,33 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   const hooked = new Set<string>()
   /** Edits a baseline was sent for, by tool call id. */
   const editing = new Map<string, string[]>()
+  const subagents = new Subagents()
+  /** Takes back a sub-agent's open permission cards when it's stopped. */
+  const stopping = new Map<string, AbortController>()
+  const stopperOf = (child: string) => stopping.get(child) ?? stopping.set(child, new AbortController()).get(child)!
+  /** Waits, after the reply ends, for sub-agents still at work. */
+  let childrenDone: (() => void) | null = null
+  const idsWithin = (session: string, id: unknown) => (subagents.has(session) ? `${session}:${id}` : String(id))
+
+  function report(change: ChildChange, child: string) {
+    if (change.task) emit({ type: 'task', turnId, task: change.task })
+    if (change.step) emit({ type: 'subagentStep', turnId, toolUseId: child, step: change.step })
+    if (!subagents.running()) childrenDone?.()
+  }
+
+  /** A sub-agent's update: shown as its own, with its edits and reads checked like any other. */
+  function childUpdate(child: string, u: any) {
+    if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') {
+      const id = `${child}:${u.toolCallId}`
+      tools.set(id, { ...tools.get(id), ...u })
+      if (u.status === 'completed' || u.status === 'failed') {
+        note(tools.get(id))
+        for (const path of editing.get(id) ?? []) emit({ type: 'fileChanged', turnId, toolUseId: id, path })
+        editing.delete(id)
+      }
+    }
+    report(subagents.take(child, u), child)
+  }
 
   /** Would this call, as described so far, have read from outside the folder? */
   function readsOutside(call: unknown) {
@@ -385,7 +415,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
    */
   async function permission(params: any) {
     const asked = params?.toolCall ?? {}
-    const id = String(asked.toolCallId)
+    const child = subagents.has(params?.sessionId) ? String(params.sessionId) : null
+    const id = idsWithin(String(params?.sessionId), asked.toolCallId)
     const call = { ...tools.get(id), ...asked }
     note(call)
     const options: any[] = params?.options ?? []
@@ -407,7 +438,8 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     const decision = await decideCall({
       id,
       toolName: String(call.kind ?? 'tool'),
-      title: String(call.title ?? ''),
+      title: child ? `${subagents.title(child)} (sub-agent): ${call.title ?? call.kind ?? 'tool'}` : String(call.title ?? ''),
+      withdrawn: child ? stopperOf(child).signal : undefined,
       detail: shown(call),
       candidate: input.grants && input.agent ? candidateFor(input.agent, asked, call, options, input.folder ?? null) : null,
       files,
@@ -419,7 +451,13 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   const connection = new Connection(transport, {
     notification: (method, params) => {
-      if (live && method === 'session/update' && params?.sessionId === sessionId) update(params.update)
+      if (!live || method !== 'session/update') return
+      const from = String(params?.sessionId)
+      // A sub-agent is announced in the session that started it: ours, or another sub-agent's.
+      if (params.update?.sessionUpdate === 'subagent_update') {
+        if (from === sessionId || subagents.has(from)) report(subagents.announce(params.update, from), String(params.update.sessionId))
+      } else if (from === sessionId) update(params.update)
+      else if (subagents.has(from)) childUpdate(from, params.update)
     },
     request: async (method, params) => {
       if (method === 'session/request_permission') return permission(params)
@@ -447,7 +485,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   }
 
   async function run() {
-    const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } } })
+    const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, subagents: {} } })
     const hooks = { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: HOOK_TIMEOUT_S }] } }
     const where = { cwd: input.cwd, mcpServers: input.mcpServers ?? [], ...(input.grokHooks ? { _meta: hooks } : {}) }
     let session: any
@@ -479,7 +517,18 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     live = true
     const text = promptText(input.text, input.commands ?? [], input.instructions, input.prompts)
     if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
-    return connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+    const result = await connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+    // The reply ending doesn't mean its sub-agents have: closing now would cut them off.
+    if (!aborted && subagents.running()) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await new Promise<void>((resolve) => {
+        childrenDone = resolve
+        timer = setTimeout(resolve, SUBAGENT_WAIT_MS)
+      })
+      clearTimeout(timer)
+      childrenDone = null
+    }
+    return result
   }
 
   const done = (async () => {
@@ -497,6 +546,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     if (command && !said && outcome === 'success') emit({ type: 'textDelta', turnId, text: `The agent accepted ${command} and replied with nothing.` })
     for (const resolve of asking.values()) resolve(null)
     asking.clear()
+    for (const task of subagents.settle()) emit({ type: 'task', turnId, task })
     emit({ type: 'turnFinished', turnId, sessionId, outcome, durationMs: Date.now() - started, message })
     connection.close()
   })()
@@ -520,12 +570,19 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     modeChanged() {
       if (live) void applyMode().catch((e) => emit({ type: 'error', message: `couldn't change the agent's mode: ${e instanceof Error ? e.message : String(e)}` }))
     },
+    /** Stop one sub-agent, if the agent offers that. */
+    stopTask(child: string) {
+      if (!subagents.canCancel(child)) return
+      connection.notify('session/cancel', { sessionId: child })
+      stopperOf(child).abort()
+    },
     respond(requestId: string, decision: PermissionDecision) {
       asking.get(requestId)?.(decision)
       asking.delete(requestId)
     },
     abort() {
       aborted = true
+      childrenDone?.()
       for (const resolve of asking.values()) resolve(null)
       asking.clear()
       if (live) connection.notify('session/cancel', { sessionId })

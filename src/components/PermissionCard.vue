@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import { useChat, type ChatMessage } from '../stores/chat'
 import MessageBody from './MessageBody.vue'
+import StartChatCard from './StartChatCard.vue'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
@@ -68,7 +69,7 @@ const outcome = computed(() => {
     case 'allowedForChat':
       return isPlan.value ? 'Approved, with edits allowed' : 'Allowed for this chat'
     case 'denied':
-      return isPlan.value ? 'Kept planning' : 'Denied'
+      return isPlan.value ? 'Kept planning' : props.request.doHere ? 'Done here instead' : 'Denied'
     case 'cancelled':
       return 'Not answered (stopped)'
     default:
@@ -87,7 +88,8 @@ const subject = computed(() => {
 </script>
 
 <template>
-  <div v-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
+  <StartChatCard v-if="request.state === 'pending' && request.appChange?.startChat" :request="request" />
+  <div v-else-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
     <!-- Pending card: full detail with actions -->
     <div class="head">
       <span>{{ chat.agentLabel }} wants to <strong>{{ verb }}</strong></span>

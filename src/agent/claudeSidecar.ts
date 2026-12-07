@@ -1,14 +1,15 @@
 // AgentProvider for Claude, backed by the Bun sidecar that Rust starts and relays.
 // Rust events: "sidecar://line" (one protocol line), "sidecar://log" (stderr), "sidecar://exit" (pid).
 
+import type { SavedTask } from '@shared/protocol'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
+import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, StartCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest } from '@shared/protocol'
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' | 'subagentList' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset', 'subagentList'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -57,6 +58,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'commandList':
     case 'usageReport':
     case 'sideAnswer':
+    case 'subagentList':
     case 'backgroundResult':
     case 'backgroundFileResult':
     case 'account':
@@ -228,6 +230,15 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return r.type === 'sideAnswer' ? r.text : ''
   }
 
+  backgroundTask(turnId: string, toolUseId: string) {
+    return this.request({ type: 'backgroundTask', turnId, toolUseId })
+  }
+
+  async listSubagents(sessionId: string, cwd?: string): Promise<SavedTask[]> {
+    const r = await this.ask({ type: 'subagents', sessionId, cwd })
+    return r.type === 'subagentList' ? r.tasks : []
+  }
+
   stopTask(turnId: string, taskId: string) {
     return this.request({ type: 'stopTask', turnId, taskId })
   }
@@ -256,8 +267,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'revokeGrant', sessionId, grantId })
   }
 
-  respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck }) {
-    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}) })
+  respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check, page, password, start }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck }) {
+    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}), ...(page !== undefined ? { page } : {}), ...(password ? { password } : {}), ...(start ? { start } : {}) })
   }
 
   async getAgentAccount(agent: AgentId) {

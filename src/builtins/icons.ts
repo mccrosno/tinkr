@@ -24,6 +24,7 @@ export const UI_ICONS = {
   volumeOff: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5',
   plus: 'M12 5v14M5 12h14',
   chevronDown: 'M6 9l6 6 6-6',
+  back: 'M15 6l-6 6 6 6',
   collapseLeft: 'M13 6l-6 6 6 6M19 6l-6 6 6 6',
   rail: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16',
   layout: 'M3 3h8v18H3zM14 3h7v8h-7zM14 14h7v7h-7z',

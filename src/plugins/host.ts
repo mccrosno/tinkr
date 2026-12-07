@@ -370,7 +370,12 @@ export function createApi(
     },
 
     actions: {
-      register: (def) => register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => {
+        // They are told the address and title of the page, like `api.browser.state()`.
+        if (String(def.slot).startsWith('browser.') && !plugin.builtIn && !granted.has('browser'))
+          throw new Error(`the "${def.slot}" slot needs the "browser" permission in plugin.json`)
+        return register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl))
+      },
     },
 
     browser: {

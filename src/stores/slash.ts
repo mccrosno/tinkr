@@ -6,7 +6,7 @@
 //      as typed (Claude Code expands a skill itself).
 // Nothing here talks to Claude except by sending the text of a Claude Code command.
 
-import { AGENT_COMMANDS } from '@shared/agents'
+import { AGENT_COMMANDS, type AgentId } from '@shared/agents'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 import type { SlashCommandInfo } from '../agent/types'
@@ -26,6 +26,8 @@ export interface SlashCommandDefinition {
    * (`api.slashCommands.run`), with that permission, or none for null.
    */
   pluginAccess?: 'usage' | null
+  /** No agent may have it run (the run_command tool): always, or for these arguments. */
+  userOnly?: boolean | ((args: string) => boolean)
   /** Without the slash: letters, digits and `_ - . :`. */
   name: string
   description?: string
@@ -71,8 +73,7 @@ export const useSlash = defineStore('slash', () => {
   }
 
   /** The chat's agent's own commands: Claude Code's, or the listed ones of another agent. */
-  const offered = (): SlashCommandInfo[] => {
-    const id = useChat().agentId
+  const offered = (id = useChat().agentId): SlashCommandInfo[] => {
     return id === 'claude' ? claude.value : AGENT_COMMANDS[id].map((c) => ({ ...c, argumentHint: '', aliases: [] }))
   }
 
@@ -95,14 +96,14 @@ export const useSlash = defineStore('slash', () => {
     return out
   })
 
-  /** What `/name` runs, or null if nothing has that name. */
-  function resolve(name: string): Resolved | null {
+  /** What `/name` runs in a chat of `agent` (the one on screen), or null if nothing has that name. */
+  function resolve(name: string, agent?: AgentId): Resolved | null {
     const n = name.toLowerCase()
     const command = local.value.find((c) => namesOf(c).includes(n))
     if (command) return { kind: 'local', command }
     const panel = [...usePlugins().panels.keys()].find((id) => id.toLowerCase() === n)
     if (panel) return { kind: 'panel', id: panel }
-    const info = offered().find((c) => namesOf(c).includes(n))
+    const info = offered(agent).find((c) => namesOf(c).includes(n))
     return info ? { kind: 'claude', info } : null
   }
 

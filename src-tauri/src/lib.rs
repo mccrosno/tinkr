@@ -142,6 +142,7 @@ pub fn run() {
             browser::browser_close,
             browser::browser_text,
             browser::browser_snapshot,
+            browser::browser_devtools,
             browser::browser_console_capture,
             window_icon::set_window_icon
         ])

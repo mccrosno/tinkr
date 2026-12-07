@@ -35,12 +35,12 @@ describe('what a card says', () => {
 /** A Claude turn, with an app that answers where the browser is. */
 function claude(mode: ChatMode = 'default') {
   const events: SidecarEvent[] = []
-  const app = { page: LOCAL }
+  const app = { page: LOCAL, password: false }
   const agent = new Agent(
     () => '/claude',
     (e) => {
       events.push(e)
-      if (e.type === 'pluginRequest' && e.action === 'browserPage') queueMicrotask(() => agent.answerPluginRequest(e.requestId, { text: '', isError: false, page: app.page }))
+      if (e.type === 'pluginRequest' && e.action === 'browserPage') queueMicrotask(() => agent.answerPluginRequest(e.requestId, { text: '', isError: false, page: app.page, password: app.password }))
     },
   )
   const options = agent.turnOptions('t1', '/claude', undefined, PLUGINS, () => 's1', mode)
@@ -88,6 +88,46 @@ describe('Claude', () => {
     t.app.page = LOCAL
     expect((await t.call('browser_console', 'deny')).behavior).toBe('deny')
     expect(t.cards()).toHaveLength(3)
+  })
+
+  test('clicking and typing share one permission per site, and the card says what', async () => {
+    const t = claude()
+    await t.call('browser_click', 'allowForChat', { ref: 3 })
+    const typed = await t.call('browser_type', undefined, { ref: 4, text: 'hi' })
+    expect(t.cards()).toHaveLength(1)
+    expect(t.agent.takePage('t1', typed.updatedInput.approval, 'browser_type')).toEqual({ action: 'browserType', origin: 'http://localhost:3000', ref: 4, text: 'hi', submit: false, who: 'Claude', allowPassword: false })
+    t.app.page = 'https://bank.example/'
+    expect((await t.call('browser_click', 'deny', { ref: 1 })).behavior).toBe('deny')
+    expect(describeBrowserCall('browser_type', 'https://bank.example/', { ref: 1, text: 'x' }, '[1] text field "Amount"')).toMatchObject({ line: expect.stringContaining('Type "x" into [1] text field "Amount"'), appChange: { note: expect.stringContaining('acts as you') } })
+  })
+
+  test('JavaScript is asked every time, bypass or not, and shows the code', async () => {
+    expect(describeBrowserCall('browser_js', LOCAL, { code: 'document.title' })).toMatchObject({ grant: null, appChange: { once: true }, line: expect.stringContaining('document.title') })
+    for (const mode of ['default', 'bypass'] as const) {
+      const t = claude(mode)
+      await t.call('browser_js', 'allow', { code: '1' })
+      await t.call('browser_js', 'allow', { code: '1' })
+      expect(t.cards()).toHaveLength(2)
+    }
+  })
+
+  test('a password field or a variable is asked every time, bypass or not', async () => {
+    process.env.TINKR_TEST_SECRET = 'hunter2'
+    for (const mode of ['default', 'bypass'] as const) {
+      const t = claude(mode)
+      t.app.password = true
+      const first = await t.call('browser_type', 'allow', { ref: 4, env: 'TINKR_TEST_SECRET' })
+      await t.call('browser_type', 'allow', { ref: 4, env: 'TINKR_TEST_SECRET' })
+      expect(t.cards()).toHaveLength(2)
+      // The value goes to the app, not onto the card or back to the agent.
+      expect(JSON.stringify([t.cards(), first])).not.toContain('hunter2')
+      expect(t.agent.takePage('t1', first.updatedInput.approval, 'browser_type')).toMatchObject({ text: 'hunter2', allowPassword: true })
+    }
+    const t = claude()
+    await t.call('browser_click', 'allowForChat', { ref: 1 })
+    expect((await t.call('browser_type', 'deny', { ref: 2, env: 'TINKR_TEST_SECRET' })).behavior).toBe('deny')
+    expect((await t.call('browser_type', undefined, { ref: 2, env: 'TINKR_NOT_SET' })).message).toContain("isn't set")
+    delete process.env.TINKR_TEST_SECRET
   })
 
   test('nothing to ask about: no page, or not a web address', async () => {
@@ -147,6 +187,7 @@ async function acp(calls: { name: string; args?: object }[], decisions: Permissi
   const env: Env = { platform: 'win32', home: '/home', which: () => '/bin/x', exists: () => true }
   const events: SidecarEvent[] = []
   const asked: string[] = []
+  const sent: any[] = []
   let finished = () => {}
   const done = new Promise<void>((resolve) => (finished = resolve))
   const chats = new ChatStore(dir)
@@ -155,6 +196,7 @@ async function acp(calls: { name: string; args?: object }[], decisions: Permissi
       events.push(e)
       if (e.type === 'pluginRequest') {
         asked.push(e.action)
+        sent.push(e)
         const report =
           e.action === 'browserPage'
             ? { text: '', isError: false, page: LOCAL }
@@ -172,13 +214,18 @@ async function acp(calls: { name: string; args?: object }[], decisions: Permissi
   await done
   const saved = await chats.read('s1')
   await rm(dir, { recursive: true, force: true })
-  return { results, listed, events, asked, saved, cards: events.filter((e) => e.type === 'permissionRequest') }
+  return { results, listed, events, asked, sent, saved, cards: events.filter((e) => e.type === 'permissionRequest') }
 }
 
 describe('the other agents', () => {
+  test("a click carries the agent's own name, whatever the call says", async () => {
+    const t = await acp([{ name: 'browser_click', args: { ref: 2, who: 'Claude' } }], ['allow'])
+    expect(t.sent.find((a) => a.action === 'browserClick')).toMatchObject({ ref: 2, who: 'Codex' })
+  })
+
   test('are offered the same tools, and Tinkr asks before each runs', async () => {
     const t = await acp([{ name: 'browser_open', args: { url: LOCAL } }, { name: 'browser_read' }], ['allow', 'deny'])
-    expect(t.listed).toEqual(['tinkr_help', 'show', ...BROWSER_TOOL_NAMES])
+    expect(t.listed).toEqual(['tinkr_help', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
     expect(t.cards).toHaveLength(2)
     expect(t.cards[0]).toMatchObject({ toolName: 'mcp__tinkr__browser_open', summary: LOCAL, appChange: { verb: 'open a page on this computer', kept: true } })
     expect(t.results[0]).toEqual({ content: [{ type: 'text', text: 'did browserOpen' }] })

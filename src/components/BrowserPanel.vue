@@ -2,10 +2,14 @@
 // The Browser panel: the toolbar, messages and console. The page itself isn't an element
 // here: it's a native view that the browser store keeps over `.view`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ActionSlot from './ActionSlot.vue'
 import PopupBox from './PopupBox.vue'
 import { isLocalUrl } from '../browser/address'
 import type { PanelContext } from '../plugins/api'
+import { slotItems } from '../plugins/menuActions'
+import { toBase64 } from '../app/screenshot'
 import { useBrowser } from '../stores/browser'
+import { imageItem, useViewer } from '../stores/viewer'
 
 const props = defineProps<{ ctx: PanelContext }>()
 const browser = useBrowser()
@@ -17,6 +21,20 @@ const editing = ref(false)
 const consoleOpen = ref(false)
 const menu = ref<{ x: number; y: number } | null>(null)
 const moreButton = ref<HTMLButtonElement>()
+
+const picturing = ref(false)
+/** A still of the page in the picture viewer, where it can be drawn on and added to a message. */
+async function markUp() {
+  picturing.value = true
+  try {
+    const png = new Uint8Array(await browser.picture())
+    useViewer().open(imageItem({ src: `data:image/png;base64,${toBase64(png)}`, title: browser.title || 'Web page' }, 'tinkr'))
+  } catch (e) {
+    browser.notice = { text: `Couldn't take a picture of the page: ${e instanceof Error ? e.message : String(e)}`, url: '' }
+  } finally {
+    picturing.value = false
+  }
+}
 
 const shownUrl = computed(() => (browser.url === 'about:blank' ? '' : browser.url))
 watch(shownUrl, (url) => { if (!editing.value) draft.value = url }, { immediate: true })
@@ -65,6 +83,7 @@ function openMenu() {
   const r = moreButton.value!.getBoundingClientRect()
   menu.value = menu.value ? null : { x: r.right - 200, y: r.bottom + 4 }
 }
+const pluginItems = computed(() => (menu.value ? slotItems('browser.menu', { kind: 'page', url: shownUrl.value, title: browser.title }) : []))
 function choose(run: () => unknown) {
   menu.value = null
   void run()
@@ -117,6 +136,10 @@ function choose(run: () => unknown) {
       >
         {{ browser.errorCount ? `${browser.errorCount} error${browser.errorCount === 1 ? '' : 's'}` : 'Console' }}
       </button>
+      <button class="tk-icon-button" title="Mark up a picture of the page" aria-label="Mark up the page" data-testid="browser-markup" :disabled="!browser.open || picturing" @click="markUp">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2 2 0 0 0-3-3L5 17v3M14 8l3 3" /></svg>
+      </button>
+      <ActionSlot slot-name="browser.toolbar" />
       <button ref="moreButton" class="tk-icon-button" title="More" aria-label="More" aria-haspopup="menu" @click="openMenu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
       </button>
@@ -157,6 +180,10 @@ function choose(run: () => unknown) {
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action('devtools'))">Developer tools</button>
       <button class="tk-menu-item" role="menuitem" :disabled="!shownUrl" @click="choose(() => browser.openOutside())">Open in system browser</button>
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.supported" @click="choose(browser.clearData)">Clear browsing data</button>
+      <template v-for="item in pluginItems" :key="item.action">
+        <div v-if="item.separator" class="tk-menu-sep" role="separator" />
+        <button class="tk-menu-item" role="menuitem" :data-action="item.action" :title="item.title" :disabled="item.disabled" @click="choose(item.run!)">{{ item.label }}</button>
+      </template>
     </PopupBox>
   </div>
 </template>

@@ -10,7 +10,8 @@ import { gateDataTool, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, RECORD_TOOL, RENAME_CHAT_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, RECORD_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { chatsToStart } from '../../shared/startChat'
 import { CHANGE_TOOLS } from './pluginTools'
 import { decide, describeChange, describePluginCall } from './tools'
 
@@ -129,6 +130,8 @@ export class AppRequests {
 /** What asking about a tool needs, from whichever agent's turn the call is in. */
 export interface ToolGate {
   turnId: string
+  /** The agent's name, for its cursor in the Browser panel. */
+  who: string
   askApp(ask: PluginAsk, timeoutMs?: number): Promise<PluginReport>
   /** Put a permission card up in the chat. */
   askUser(card: { toolName: string; summary: string; detail: string; appChange: AppChange }): Promise<PermissionDecision | 'cancelled'>
@@ -149,24 +152,32 @@ export interface ToolGate {
 /**
  * Asked about even in bypass: Tinkr's own guarded settings, which decide what later chats
  * and plugins may do, so a change would outlast the chat the user turned bypass on for.
+ * And a script for a web page, which can do anything there as the signed-in user. And a
+ * slash command, which acts as the user's own typing.
  */
 const keepsAsking = (toolName: string, input: Record<string, unknown>) =>
-  toolName === SET_SETTING && typeof input.plugin !== 'string' && GUARDED_SETTINGS.includes(String(input.key))
+  toolName === 'mcp__tinkr__browser_js' || toolName === RUN_COMMAND_TOOL || (toolName === SET_SETTING && typeof input.plugin !== 'string' && GUARDED_SETTINGS.includes(String(input.key)))
 
 /** `input` is what the tool is to be run with, which may not be what the agent sent. */
 export type Gated = { input: Record<string, unknown> } | { refused: string } | { stopped: true }
 
 const DECLINED = 'The user declined this in Tinkr.'
 const SET_SETTING = 'mcp__tinkr__change_setting'
+const AFTER_REPLY = "Not part of what you approved: this is asked after a helper's reply, not a message from you."
+const DO_HERE = 'The user wants this done here instead. Do not start another chat for it: do the work yourself in this chat.'
 
 /**
  * A change to a setting, the layout or whether a plugin is on, or a picture of the window.
  * Pictures, recordings, layout changes, pointer moves and setting changes are each allowed
  * "for this chat" on their own; a guarded change is asked about every time.
  */
-async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
-  const { appChange, line } = await describeChange(toolName, input, gate.pluginsDir)
-  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : 'settings'
+async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate, afterReply = false): Promise<Gated> {
+  const described = await describeChange(toolName, input, gate.pluginsDir)
+  const { line } = described
+  // A chat asked for after a helper's reply wasn't asked for by the user just now, so
+  // "for this chat" doesn't cover it, and it can't line up more.
+  const appChange: AppChange = afterReply ? { ...described.appChange, followUps: undefined, note: AFTER_REPLY } : described.appChange
+  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : toolName === MOVE_CHAT_TOOL ? 'moveChat' : 'settings'
   if (gate.auto && CHANGE_TOOLS.has(toolName) && !appChange.once && !appChange.askInAuto) return { input }
   const key = `app:${kind}`
   const session = gate.session() ?? ''
@@ -174,11 +185,37 @@ async function gateChange(toolName: string, input: Record<string, unknown>, gate
   const answer = await gate.askUser({ toolName, summary: line, detail: line, appChange })
   if (answer === 'cancelled') return { stopped: true }
   if (answer === 'deny') return { refused: DECLINED }
+  if (answer === 'doHere') return { refused: DO_HERE }
   if (!appChange.once && answer === 'allowForChat') {
-    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats', renameChat: 'Rename chats', settings: 'Change ordinary settings' }
+    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats' /* never offered: always asked */, renameChat: 'Rename chats', moveChat: 'Rearrange chats', settings: 'Change ordinary settings' }
     gate.grants.add(session, { kind: 'tinkr', key, label: labels[kind] })
   }
   return { input }
+}
+
+/** A chat to start. One the user already approved as a follow-up starts without a card. */
+async function gateStartChat(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const titles = chatsToStart(input.chats).map((c) => c.title)
+  if (!titles.length) return { refused: 'Give at least one chat with a prompt.' }
+  const report = await gate.askApp({ action: 'checkStartChat', titles }, CHECK_TIMEOUT_MS)
+  if (report.isError) return { refused: report.text }
+  if (report.start === 'planned') return { input }
+  return gateChange(START_CHAT_TOOL, input, gate, report.start === 'afterReply')
+}
+
+/**
+ * A slash command. Checked by the app first, so the user is never asked about one that
+ * can't run, then asked about every time: something the agent read could have told it to.
+ */
+async function gateCommand(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const command = String(input.command ?? '').trim()
+  const report = await gate.askApp({ action: 'checkCommand', command }, CHECK_TIMEOUT_MS)
+  if (report.isError) return { refused: report.text }
+  const { appChange, line } = await describeChange(RUN_COMMAND_TOOL, { command }, gate.pluginsDir)
+  const answer = await gate.askUser({ toolName: RUN_COMMAND_TOOL, summary: line, detail: line, appChange })
+  if (answer === 'cancelled') return { stopped: true }
+  if (answer === 'deny') return { refused: DECLINED }
+  return { input: { command } }
 }
 
 /**
@@ -218,12 +255,14 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
   if ('browser' in policy) {
     const name = browserToolName(toolName)
     if (!name) return { refused: 'Unknown browser tool.' }
-    const gated = await gateBrowser(name, input, gate)
+    const gated = await gateBrowser(name, input, { ...gate, insist: asked.askUser })
     if (!('ask' in gated)) return gated
     const approval = gate.approvals.page(gate.turnId, name, gated.ask)
     return { input: { ...(gated.ask.action === 'browserOpen' ? { url: gated.ask.url } : {}), approval } }
   }
   if ('pluginCall' in policy) return gatePluginCall(input, gate)
+  if (toolName === RUN_COMMAND_TOOL) return gateCommand(input, gate)
+  if (toolName === START_CHAT_TOOL) return gateStartChat(input, gate)
   if (policy.appChange) return gateChange(toolName, input, gate)
   return { refused: "That isn't one of Tinkr's tools." }
 }

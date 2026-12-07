@@ -2,11 +2,13 @@
 // The agents besides Claude: which are installed, how to get the rest, and which one new
 // chats start with. Tinkr installs nothing and signs in to nothing itself: it shows each
 // vendor's own command, and can type it into a terminal for the user to run.
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { homeDir } from '@tauri-apps/api/path'
 import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import type { AgentId } from '../../agent/types'
 import { useChat } from '../../stores/chat'
+import { TIERS, type Tier } from '@shared/startChat'
+import { modelLabel } from '../../chat/models'
 import { useLayout } from '../../stores/layout'
 import { useTerminal } from '../../stores/terminal'
 import { useWorkspace } from '../../stores/workspace'
@@ -21,6 +23,13 @@ const layout = useLayout()
 const ws = useWorkspace()
 
 onMounted(() => void chat.loadAgents())
+// The other agents' models, to name one for each kind of task.
+watch(
+  () => chat.agents,
+  (list) => list?.forEach((a) => a.installed && void chat.loadModels(a.id)),
+  { immediate: true },
+)
+const TIER_LABELS: Record<Tier, string> = { low: 'Simple tasks', mid: 'Ordinary tasks', high: 'High stakes' }
 
 /** Open a terminal with `command` typed in, not run: pressing Enter is the user's. */
 async function toTerminal(command: string) {
@@ -63,6 +72,16 @@ async function toTerminal(command: string) {
       <CopyButton :text="step.command" :label="`Copy the ${AGENT_LABELS[a.id]} command`" />
       <button type="button" class="tk-button" title="Open a terminal with the command typed in. Press Enter there to run it." @click="toTerminal(step.command)">To terminal</button>
     </div>
+    <div v-if="a.installed && chat.modelsOf(a.id).length" class="tiers">
+      <span class="about">Models for chats an agent starts. Left on "Same as the chat" unless you name one.</span>
+      <label v-for="tier in TIERS" :key="tier">
+        {{ TIER_LABELS[tier] }}
+        <select :data-tier="tier" :value="chat.tierModels()[a.id]?.[tier] ?? ''" @change="chat.setTierModel(a.id, tier, ($event.target as HTMLSelectElement).value)">
+          <option value="">Same as the chat</option>
+          <option v-for="m in chat.modelsOf(a.id)" :key="m.value" :value="m.value">{{ modelLabel(m) }}</option>
+        </select>
+      </label>
+    </div>
   </div>
   <div><button type="button" class="tk-button" @click="chat.loadAgents()">Check again</button></div>
 
@@ -80,6 +99,9 @@ async function toTerminal(command: string) {
 </template>
 
 <style scoped>
+.tiers { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 6px; border-top: 1px solid var(--tk-border); }
+.tiers .about { flex-basis: 100%; color: var(--tk-text-muted); font-size: 12.5px; }
+.tiers label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .hint { margin: 8px 0; color: var(--tk-text-muted); }
 .agent { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

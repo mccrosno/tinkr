@@ -58,6 +58,18 @@
   --tk-term-bright-white: #f2f3f5;
 
   /* Single pieces, for restyling one without the rest. By default they follow the colors above. */
+  /* The lines and dots of the chat tree and the Git history graph. */
+  --tk-tree-line: color-mix(in srgb, var(--tk-text-muted) 70%, var(--tk-surface));
+  --tk-tree-width: 2.5px;
+  --tk-status-waiting: var(--tk-warn);
+  --tk-status-running: var(--tk-ok);
+  --tk-status-unseen: var(--tk-accent);
+  --tk-graph-1: var(--tk-accent);
+  --tk-graph-2: var(--tk-chart-3);
+  --tk-graph-3: var(--tk-chart-2);
+  --tk-graph-4: var(--tk-chart-4);
+  --tk-graph-5: var(--tk-chart-5);
+  --tk-graph-6: var(--tk-chart-1);
   --tk-send-bg: var(--tk-accent);
   --tk-send-bg-hover: var(--tk-accent-hover);
   --tk-send-text: var(--tk-on-accent);

@@ -27,6 +27,8 @@ const props = defineProps<{
   title?: string
   /** Never cut its label short, however narrow the message box is. */
   fixed?: boolean
+  /** Open the list under the button, for a picker away from the bottom of the window. */
+  below?: boolean
 }>()
 const emit = defineEmits<{ pick: [value: string] }>()
 
@@ -56,7 +58,7 @@ const back = () => step(null, openedValue.value ?? undefined)
 function open() {
   openedValue.value = null
   const r = button.value!.getBoundingClientRect()
-  at.value = { x: r.left, y: r.top - 4 }
+  at.value = { x: r.left, y: props.below ? r.bottom + 4 : r.top - 4 }
 }
 const close = () => (at.value = null)
 const toggle = () => (at.value ? close() : open())
@@ -88,9 +90,9 @@ function pick(option: PickerOption) {
   >
     <span v-if="warned" aria-hidden="true">⚠</span>
     <span class="current">{{ current }}</span>
-    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path :d="below ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'" /></svg>
   </button>
-  <PopupBox v-if="at" v-bind="at" above class="picker-popup" :label="label" :anchor="button" @close="close">
+  <PopupBox v-if="at" v-bind="at" :above="!below" class="picker-popup" :label="label" :anchor="button" @close="close">
     <div ref="list" class="list" @keydown.left="opened && back()">
       <button v-if="opened" type="button" class="tk-menu-item choice back" role="menuitem" :aria-label="`Back from ${opened.label}`" @click="back">
         <span class="check" aria-hidden="true">‹</span>

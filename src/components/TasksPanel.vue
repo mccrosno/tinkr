@@ -1,160 +1,238 @@
 <script setup lang="ts">
-// The Tasks panel: the background tasks and sub-agents of the chat on screen. Each row
-// shows what it is, how it's going and its numbers; clicking one "peeks" into it: its
-// prompt, and a sub-agent's steps (the tools it called and what it said), live.
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { formatDuration, formatTokens, isLive, statusLabel, taskKind, taskTitle } from '../chat/tasks'
+// The Tasks panel: background commands and sub-agents, grouped by the chat that started
+// them. A row shows what it is, its model, what it's doing and how long. Opening one
+// shows its whole conversation like a chat, with ways to carry it on.
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { type StepEntry, carryOnPrompt, formatDuration, formatTokens, isAgentTask, isLive, statusLabel, taskKind, taskModel, taskTitle } from '../chat/tasks'
+import { modelLabel, modelPickerOptions } from '../chat/models'
+import type { TaskInfo } from '../agent/types'
 import { useChat } from '../stores/chat'
+import { useLayout } from '../stores/layout'
+import { chooseModel, chosenModel, runHistory, backgroundRuns, MODEL_LADDER } from '../plugins/backgroundTasks'
+import { UI_ICONS } from '../builtins/icons'
+import { slotItems } from '../plugins/menuActions'
+import type { ActionTarget } from '../plugins/api'
 import AppIcon from './AppIcon.vue'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
+import PickerMenu from './PickerMenu.vue'
+import TaskTranscript from './TaskTranscript.vue'
 
 const chat = useChat()
+const layout = useLayout()
 
-/** The task being looked at (its id), or null for the list. */
-const peeked = ref<string | null>(null)
+// A reopened chat's sub-agents are read from disk when it comes on screen.
+watch(() => chat.sessionId, () => void chat.loadSavedTasks(), { immediate: true })
+
 const now = ref(Date.now())
 const timer = setInterval(() => (now.value = Date.now()), 1000)
 onBeforeUnmount(() => clearInterval(timer))
 
-// Split into running and finished groups
-const running = computed(() =>
-  chat.tasks.filter((t) => isLive(t)).sort((a, b) => b.startedAt - a.startedAt),
-)
-const finished = computed(() =>
-  chat.tasks.filter((t) => !isLive(t)).sort((a, b) => b.startedAt - a.startedAt),
-)
+const groups = computed(() => chat.taskGroups.map((g) => ({ ...g, tasks: [...g.tasks].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt) })))
 
-const task = computed(() => chat.tasks.find((t) => t.id === peeked.value) ?? null)
-const steps = computed(() => chat.stepsOf(task.value?.toolUseId))
+/** The task being looked at, or null for the list. */
+const open = ref<{ key: string; id: string } | null>(null)
+const group = computed(() => groups.value.find((g) => g.key === open.value?.key))
+const task = computed(() => group.value?.tasks.find((t) => t.id === open.value?.id) ?? null)
+const steps = computed(() => chat.stepsOf(task.value?.toolUseId, open.value?.key))
 
-const took = (t: (typeof chat.tasks)[number]) => formatDuration((t.endedAt ?? now.value) - t.startedAt)
-const numbers = (t: (typeof chat.tasks)[number]) =>
+// A time of 0 is a saved task, whose times weren't kept.
+const took = (t: TaskInfo) => (t.startedAt ? formatDuration((t.endedAt ?? now.value) - t.startedAt) : '')
+const numbers = (t: TaskInfo) =>
   [took(t), t.toolUses ? `${t.toolUses} tool ${t.toolUses === 1 ? 'call' : 'calls'}` : null, t.tokens ? formatTokens(t.tokens) : null].filter(Boolean).join(' · ')
-/** Only a turn that is still running can stop one of its tasks. */
-const canStop = (t: (typeof chat.tasks)[number]) => isLive(t) && chat.busy
+const doing = (t: TaskInfo) => t.summary || (isLive(t) ? (t.lastTool ? `Using ${t.lastTool}` : 'Starting') : statusLabel(t))
+
+/** Only a turn that is still running can stop or move one of its tasks. */
+const canStop = computed(() => !!task.value && isLive(task.value) && !!group.value?.busy && !task.value.noStop)
+const canBackground = computed(() => canStop.value && !task.value!.background && !!task.value!.toolUseId && !!group.value?.claude)
+
+const wide = ref(false)
+function widen() {
+  wide.value = !wide.value
+  layout.resize('tasks', 'width', wide.value ? Math.round(window.innerWidth * 0.55) : 340)
+}
+
+// The ⋯ menu of the task or plugin run that is open. Plugins add to it ("tasks.menu").
+const more = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
+const moreButton = ref<HTMLElement | null>(null)
+function toggleMore(e: MouseEvent, target: ActionTarget) {
+  if (more.value) return void (more.value = null)
+  moreButton.value = e.currentTarget as HTMLElement
+  const r = moreButton.value.getBoundingClientRect()
+  const items: MenuItem[] = []
+  if (target.kind === 'task' && target.type !== 'plugin' && canBackground.value) {
+    const id = task.value!.toolUseId!
+    const key = open.value!.key
+    items.push({ label: 'Send to background', title: 'Claude carries on without waiting, and is told when it finishes', action: 'background', run: () => void chat.backgroundTool(id, key) })
+  }
+  items.push({ label: wide.value ? 'Narrow the panel' : 'Widen the panel', action: 'widen', run: widen })
+  items.push(...slotItems('tasks.menu', target))
+  more.value = { x: r.right - 200, y: r.bottom + 4, items }
+}
+
+// Carrying a sub-agent on in a chat of its own.
+const claudeModels = computed(() => modelPickerOptions(chat.modelsOf('claude'), null))
+const converting = ref(false)
+watch(open, () => (converting.value = false))
+function runAgain(model: string) {
+  const t = task.value!
+  void chat.openAsChat(open.value!.key, { title: t.description, prompt: t.prompt ?? t.description, model })
+  layout.show('chat')
+}
+async function convert(stopOriginal: boolean) {
+  const t = task.value!
+  const key = open.value!.key
+  // Left running, the original is still on it; stopped, the new chat takes over.
+  const prompt = carryOnPrompt(t, steps.value, isLive(t) && !stopOriginal)
+  converting.value = false
+  if (stopOriginal) await chat.stopTask(t.id, key)
+  await chat.openAsChat(key, { title: t.description, prompt })
+  layout.show('chat')
+}
+// Plugins' runs, apart from any chat.
+const openRun = ref<number | null>(null)
+const run = computed(() => runHistory.find((r) => r.key === openRun.value) ?? null)
+const runTook = (r: (typeof runHistory)[number]) => formatDuration((r.endedAt ?? now.value) - r.startedAt)
+const RUN_STATUS = { running: 'Running', completed: 'Done', failed: 'Failed', stopped: 'Stopped' }
+const familyName = (m: string) => (MODEL_LADDER.includes(m) ? m[0]!.toUpperCase() + m.slice(1) : m)
+const runModels = [{ value: '', label: 'Auto model' }, ...MODEL_LADDER.map((m) => ({ value: m, label: familyName(m) }))]
+const stopRun = (key: number) => backgroundRuns.find((r) => r.key === key)?.stop()
+const modelName = (t: TaskInfo) => {
+  const listed = chat.modelsOf('claude').find((m) => m.resolvedModel === t.model)
+  return listed ? modelLabel(listed).replace(' (latest)', '') : taskModel(t)
+}
 </script>
 
 <template>
   <section class="tasks" data-tk-part="tasks" data-testid="tasks">
-    <template v-if="task">
-      <header class="bar">
-        <button class="tk-button" data-testid="tasks-back" @click="peeked = null">‹ All tasks</button>
-        <span class="spacer" />
-        <button v-if="canStop(task)" class="tk-button" @click="chat.stopTask(task.id)">Stop</button>
+    <template v-if="run">
+      <header class="bar" data-tk-part="tasks.header">
+        <button type="button" class="tk-icon-button" aria-label="All tasks" title="All tasks" @click="openRun = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="18" /></button>
+        <span class="dot" :class="run.status" aria-hidden="true" />
+        <h2 :title="run.title">{{ run.title }}</h2>
+        <button v-if="run.status === 'running'" type="button" class="tk-button stop" @click="stopRun(run.key)"><span class="square" aria-hidden="true" />Stop</button>
+        <button type="button" class="tk-icon-button" aria-label="Task options" title="Task options" aria-haspopup="menu" :aria-expanded="!!more" @click="toggleMore($event, { kind: 'task', title: run.title, type: 'plugin', status: run.status })"><AppIcon :icon="{ path: UI_ICONS.more }" :size="18" /></button>
       </header>
       <div class="detail">
-        <h2 :title="taskTitle(task)">{{ taskTitle(task) }}</h2>
-        <p class="meta">
-          {{ taskKind(task) }} · <span :class="['state', task.status]">{{ statusLabel(task) }}</span> · {{ numbers(task) }}
-          <template v-if="!task.background && isLive(task)"> · Claude is waiting for it</template>
-        </p>
-        <p v-if="task.summary" class="summary">{{ task.summary }}</p>
-        <p v-if="task.error" class="error">{{ task.error }}</p>
-        <details v-if="task.prompt" class="prompt">
-          <summary>What it was asked</summary>
-          <pre>{{ task.prompt }}</pre>
-        </details>
-        <h3>What it did</h3>
-        <ol v-if="steps.length" class="steps">
-          <li v-for="s in steps" :key="s.id" :class="[s.kind, s.status]">
-            <template v-if="s.kind === 'tool'">
-              <span class="dot" aria-hidden="true" />
-              <span class="name">{{ s.name }}</span>
-              <span class="what">{{ s.summary }}</span>
-            </template>
-            <template v-else>
-              <span class="said">{{ s.summary }}</span>
-            </template>
-          </li>
-        </ol>
-        <p v-else class="empty">
-          {{ task.toolUseId ? 'Nothing yet.' : "This kind of task doesn't report steps." }}
-          <template v-if="task.kind !== 'local_agent' && !task.agentType"> Its result comes back to Claude when it ends.</template>
-        </p>
+        <p class="meta">Plugin {{ run.plugin }}, about {{ run.about }} · {{ familyName(run.model) }} · <span :class="['state', run.status]">{{ RUN_STATUS[run.status] }}</span> · {{ runTook(run) }}</p>
+        <p v-if="run.error" class="error">{{ run.error }}</p>
+        <TaskTranscript :prompt="run.prompt" :from="`The plugin ${run.plugin}`" :steps="[...(run.steps as StepEntry[]), ...(run.answer ? [{ id: 'answer', kind: 'text' as const, summary: '```json\n' + run.answer + '\n```' }] : [])]" :live="run.status === 'running'" />
       </div>
+      <footer class="foot">
+        <span class="meta">Model for this task from now on</span>
+        <PickerMenu label="Model for this task" :value="chosenModel(run.plugin, run.task)" :options="runModels" @pick="chooseModel(run.plugin, run.task, $event)" />
+      </footer>
     </template>
 
-    <template v-else>
-      <div v-if="running.length || finished.length" class="groups">
-        <div v-if="running.length" class="group">
-          <h2 class="group-title">Running</h2>
-          <ul class="list">
-            <li v-for="t in running" :key="t.id" :data-task="t.id" :class="t.status">
-              <button class="row" @click="peeked = t.id" :title="taskTitle(t)">
-                <span class="dot" aria-hidden="true" />
-                <span class="main">
-                  <span class="title">{{ taskTitle(t) }}</span>
-                  <span class="sub">{{ taskKind(t) }} · {{ statusLabel(t) }} · {{ numbers(t) }}</span>
-                  <span v-if="t.summary || t.lastTool" class="doing">{{ t.summary || `Using ${t.lastTool}` }}</span>
-                </span>
-                <AppIcon :icon="{ path: 'M9 6l6 6-6 6' }" :size="14" />
-              </button>
-              <button v-if="canStop(t)" class="tk-button stop" @click="chat.stopTask(t.id)">Stop</button>
-            </li>
-          </ul>
-        </div>
-        <div v-if="finished.length" class="group">
-          <h2 class="group-title">Finished</h2>
-          <ul class="list">
-            <li v-for="t in finished" :key="t.id" :data-task="t.id" :class="t.status">
-              <button class="row" @click="peeked = t.id" :title="taskTitle(t)">
-                <span class="dot" aria-hidden="true" />
-                <span class="main">
-                  <span class="title">{{ taskTitle(t) }}</span>
-                  <span class="sub">{{ taskKind(t) }} · {{ statusLabel(t) }} · {{ numbers(t) }}</span>
-                </span>
-                <AppIcon :icon="{ path: 'M9 6l6 6-6 6' }" :size="14" />
-              </button>
-            </li>
-          </ul>
-        </div>
+    <template v-else-if="task">
+      <header class="bar" data-tk-part="tasks.header">
+        <button type="button" class="tk-icon-button" data-testid="tasks-back" aria-label="All tasks" title="All tasks" @click="open = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="18" /></button>
+        <span class="dot" :class="task.status" aria-hidden="true" />
+        <h2 :title="taskTitle(task)">{{ taskTitle(task) }}</h2>
+        <button v-if="canStop" type="button" class="tk-button stop" data-testid="task-stop" @click="chat.stopTask(task.id, open!.key)"><span class="square" aria-hidden="true" />Stop</button>
+        <button type="button" class="tk-icon-button" data-testid="task-menu" aria-label="Task options" title="Task options" aria-haspopup="menu" :aria-expanded="!!more" @click="toggleMore($event, { kind: 'task', title: taskTitle(task), type: isAgentTask(task) ? 'agent' : 'command', status: task.status })"><AppIcon :icon="{ path: UI_ICONS.more }" :size="18" /></button>
+      </header>
+      <div class="detail">
+        <p class="meta">
+          {{ taskKind(task) }}<template v-if="task.model"> · {{ modelName(task) }}</template> · <span :class="['state', task.status]">{{ statusLabel(task) }}</span>
+          <template v-if="numbers(task)"> · {{ numbers(task) }}</template>
+          <template v-if="!task.background && isLive(task)"> · Claude is waiting for it</template>
+        </p>
+        <p v-if="task.error" class="error">{{ task.error }}</p>
+        <TaskTranscript v-if="isAgentTask(task)" :prompt="task.prompt" :from="`${chat.agentLabel}, from ${group!.title}`" :steps="steps" :live="isLive(task)" />
+        <template v-else>
+          <pre v-if="task.prompt" class="command">{{ task.prompt }}</pre>
+          <p class="meta">{{ task.summary || 'Its output goes back to the chat when it ends.' }}</p>
+        </template>
       </div>
-      <div v-else class="tk-empty">
-        <span>Background commands and sub-agents appear here as they work.</span>
-      </div>
+      <footer v-if="isAgentTask(task) && task.prompt" class="foot">
+        <template v-if="converting">
+          <span class="meta">It is still running. Stop it?</span>
+          <button type="button" class="tk-button primary" @click="convert(true)">Stop it and convert</button>
+          <button type="button" class="tk-button" @click="convert(false)">Keep it running</button>
+          <button type="button" class="tk-button" @click="converting = false">Cancel</button>
+        </template>
+        <template v-else>
+          <PickerMenu v-if="group!.claude && claudeModels.length" label="Run again on" value="" :options="[{ value: '', label: 'Run again on…', disabled: true }, ...claudeModels]" title="Start a chat with the same instructions" @pick="runAgain" />
+          <span class="spacer" />
+          <button type="button" class="quiet" title="Open a chat that has its instructions and what it did" @click="canStop ? (converting = true) : convert(false)">Convert to chat</button>
+        </template>
+      </footer>
     </template>
+
+    <div v-else-if="groups.length || runHistory.length" class="groups">
+      <div v-for="g in groups" :key="g.key" class="group" data-tk-part="tasks.group">
+        <h2 class="group-title" :title="g.title">{{ g.title }}</h2>
+        <button v-for="t in g.tasks" :key="t.id" type="button" class="row" :class="t.status" :data-task="t.id" data-tk-part="tasks.row" :data-tk-state="t.status" :title="taskTitle(t)" @click="open = { key: g.key, id: t.id }">
+          <span class="dot" aria-hidden="true" />
+          <span class="main">
+            <span class="line">
+              <span class="title">{{ taskTitle(t) }}</span>
+              <span v-if="t.model" class="tk-chip">{{ modelName(t) }}</span>
+            </span>
+            <span class="doing">{{ doing(t) }}</span>
+          </span>
+          <span class="time">{{ took(t) }}</span>
+        </button>
+      </div>
+      <div v-if="runHistory.length" class="group" data-tk-part="tasks.group">
+        <h2 class="group-title">Plugins</h2>
+        <button v-for="r in runHistory" :key="r.key" type="button" class="row" :class="r.status" data-tk-part="tasks.row" :data-tk-state="r.status" @click="openRun = r.key">
+          <span class="dot" aria-hidden="true" />
+          <span class="main">
+            <span class="line">
+              <span class="title">{{ r.title }}</span>
+              <span class="tk-chip">{{ familyName(r.model) }}</span>
+            </span>
+            <span class="doing">{{ r.plugin }} · {{ RUN_STATUS[r.status] }}</span>
+          </span>
+          <span class="time">{{ runTook(r) }}</span>
+        </button>
+      </div>
+    </div>
+    <div v-else class="tk-empty">
+      <span>Background commands and sub-agents appear here as they work.</span>
+    </div>
+    <ContextMenu v-if="more" v-bind="more" :anchor="moreButton" @close="more = null" />
   </section>
 </template>
 
 <style scoped>
-.tasks { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; font-size: 13px; }
-.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--tk-border); }
+.tasks { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.bar, .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; }
+.bar { flex-wrap: nowrap; padding-bottom: 12px; border-bottom: 1px solid var(--tk-border); }
+.bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.bar .dot { margin: 0; }
+.dot.running, .dot.paused { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.dot.completed { background: var(--tk-ok); }
+.dot.failed { background: var(--tk-danger); }
+.stop { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 0; height: 22px; padding: 0 9px; font-size: 12px; color: var(--tk-danger); border-color: color-mix(in srgb, var(--tk-danger) 45%, transparent); }
+.square { width: 7px; height: 7px; border-radius: 2px; background: currentColor; }
+.quiet { padding: 2px 4px; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
+.quiet:hover { color: var(--tk-text); }
+.foot { border-top: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
-.groups { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; }
-.group { display: flex; flex-direction: column; gap: 4px; }
-.group-title { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); padding: 0 4px; }
-.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.list li { display: flex; align-items: center; gap: 4px; min-width: 0; border-radius: var(--tk-radius-sm); }
-.list li:hover { background: var(--tk-surface-2); }
-.row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; background: none; color: inherit; text-align: left; font-size: inherit; }
+.groups { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 10px; }
+.group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.group-title { margin: 0; padding: 0 6px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; font-weight: 600; }
+.row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
+.row:hover { background: var(--tk-surface-2); }
+.dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--tk-text-muted); }
+.running .dot, .paused .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.completed .dot { background: var(--tk-ok); }
+.failed .dot { background: var(--tk-danger); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.title { color: var(--tk-text); overflow-wrap: anywhere; }
-.sub, .doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--tk-text-muted); }
-.doing { font-style: italic; }
-.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tk-text-muted); }
-li.running .dot, li.paused .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
-li.completed .dot { background: var(--tk-ok); }
-li.failed .dot { background: var(--tk-danger); }
-.stop { flex: none; margin-right: 6px; }
-.detail { padding: 10px 12px 16px; min-width: 0; overflow: auto; }
-.detail h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
-.detail h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tk-text-muted); }
-.meta, .summary { margin: 2px 0; color: var(--tk-text-muted); font-size: 12px; }
+.line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.title, .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line .tk-chip { flex: none; }
+.doing, .time, .meta { color: var(--tk-text-muted); font-size: 12px; }
+.time { flex: none; margin-top: 2px; }
+.meta { margin: 0; }
+.detail { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
+.detail > * { flex: none; }
 .state.running { color: var(--tk-accent); }
 .state.completed { color: var(--tk-ok); }
-.state.failed { color: var(--tk-danger); }
-.error { color: var(--tk-danger); font-size: 12px; }
-.prompt { margin-top: 8px; }
-.prompt summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12px; }
-.prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); padding: 8px; font-size: 12px; max-height: 240px; overflow: auto; }
-.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.steps li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.steps li.tool { font-size: 12.5px; color: var(--tk-text-muted); }
-.steps li.tool .dot { width: 6px; height: 6px; background: var(--tk-ok); }
-.steps li.tool.running .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
-.steps li.tool.error .dot { background: var(--tk-danger); }
-.steps .name { color: var(--tk-text); }
-.steps .what { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps li.text { padding: 4px 8px; border-left: 2px solid var(--tk-border); color: var(--tk-text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-.empty { color: var(--tk-text-muted); padding: 10px; }
+.state.failed, .error { color: var(--tk-danger); }
+.error { margin: 0; }
+.command { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 @keyframes pulse { to { opacity: 0.3; } }
 </style>

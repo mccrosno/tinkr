@@ -127,7 +127,7 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
         <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
       </button>
       <ContextMenu v-if="projectAt" v-bind="projectAt" title="Folder" :items="projectItems" :anchor="projectButton" @close="projectAt = null" />
-      <button v-if="git.label || branch" ref="branchButton" type="button" class="branch" title="Switch or create a branch" :aria-expanded="!!branchAt" data-testid="branch-menu" @click="toggleBranches">
+      <button v-if="git.label || branch" ref="branchButton" type="button" class="branch" data-tk-part="titlebar.branch" title="Switch or create a branch" :aria-expanded="!!branchAt" data-testid="branch-menu" @click="toggleBranches">
         {{ git.label ?? branch }}{{ git.changed ? '*' : '' }}{{ git.status?.behind ? ` ↓${git.status.behind}` : '' }}{{ git.status?.ahead ? ` ↑${git.status.ahead}` : '' }} ▾
       </button>
       <BranchMenu v-if="branchAt" v-bind="branchAt" :anchor="branchButton" @close="branchAt = null" />

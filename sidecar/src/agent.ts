@@ -1,6 +1,9 @@
 // Runs Claude Agent SDK turns and reports them as protocol events.
 
+import { STEP_LIMITS, stepInput } from './steps'
+import { resultOf } from './savedTasks'
 import { type UUID } from 'node:crypto'
+import { subagentModelFor, subagentPrompt, type SubagentModel } from '../../shared/subagentModel'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -124,6 +127,7 @@ interface RunningTurn {
   abort: () => void
   setMode: (mode: ChatMode) => Promise<void>
   stopTask: (taskId: string) => Promise<void>
+  background: (toolUseId: string) => Promise<boolean>
   steering: Steering
   /** Another message is going to Claude: it may bring in outside content. */
   note: (text: string, attachments: number) => void
@@ -154,6 +158,8 @@ export interface TurnInput {
   autoCompactWindow?: number
   /** Reply blocks plugins added. */
   blocks?: BlockNote[]
+  /** Which model sub-agents run on; omitted = Claude picks by what is at stake. */
+  subagentModel?: SubagentModel
   /** The app's UUID for the message, stored with it in the transcript. */
   messageId?: string
   /** Resume the chat from this entry, dropping what came after (a rewind). */
@@ -221,7 +227,7 @@ export class Agent {
   }
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks, subagentModel = 'auto' } = input
     const shared = sharedAccess(input.shared)
     const started = Date.now()
     const tasks = new TaskTracker()
@@ -297,10 +303,12 @@ export class Agent {
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }),
         includePartialMessages: true,
         // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
         agentProgressSummaries: true,
+        // And their whole conversation, which the panel shows like a chat.
+        forwardSubagentText: true,
         abortController,
         // Makes the CLI report when it is idle, which is how a turn with background work is
         // told from a finished one (see `TurnEnd`).
@@ -332,6 +340,7 @@ export class Agent {
       },
       setMode: (next) => q.setPermissionMode(sdkMode(next)),
       stopTask: (taskId) => q.stopTask(taskId),
+      background: (toolUseId) => q.backgroundTasks(toolUseId),
       note: (more, files) => {
         if (data && messageReadsOutside(more, files, cwd)) data.outside.mark()
       },
@@ -421,11 +430,13 @@ ${ev.delta.text}` : ev.delta.text
         } else if (m.type === 'assistant' && m.parent_tool_use_id !== null) {
           // A sub-agent's work: kept as steps of its task, so the Tasks panel can show it.
           const parent = m.parent_tool_use_id
+          const ran = tasks.ranOn(parent, m.message.model)
+          if (ran) this.emit({ type: 'task', turnId, task: ran })
           m.message.content.forEach((block, i) => {
             if (block.type === 'tool_use') {
-              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: block.id, kind: 'tool', name: block.name, summary: describeTool(block.name, block.input, cwd), status: 'running' } })
+              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: block.id, kind: 'tool', name: block.name, summary: describeTool(block.name, block.input, cwd), input: stepInput(block.input), status: 'running' } })
             } else if (block.type === 'text' && block.text.trim()) {
-              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: `${m.uuid}-${i}`, kind: 'text', summary: block.text.slice(0, 4000) } })
+              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: `${m.uuid}-${i}`, kind: 'text', summary: block.text.slice(0, STEP_LIMITS.text) } })
             }
           })
         } else if (m.type === 'user' && Array.isArray(m.message.content)) {
@@ -450,7 +461,7 @@ ${ev.delta.text}` : ev.delta.text
             if (m.parent_tool_use_id === null) {
               this.emit({ type: 'toolResult', turnId, toolUseId: block.tool_use_id, isError: block.is_error === true })
             } else {
-              this.emit({ type: 'subagentStep', turnId, toolUseId: m.parent_tool_use_id, step: { id: block.tool_use_id, status: block.is_error === true ? 'error' : 'done' } })
+              this.emit({ type: 'subagentStep', turnId, toolUseId: m.parent_tool_use_id, step: { id: block.tool_use_id, status: block.is_error === true ? 'error' : 'done', output: resultOf(block.content) } })
             }
           }
         } else if (m.type === 'result') {
@@ -530,6 +541,15 @@ ${ev.delta.text}` : ev.delta.text
       await this.running.get(turnId)?.stopTask(taskId)
     } catch (e) {
       this.emit({ type: 'error', message: `couldn't stop task ${taskId}: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
+
+  /** Let one running command or sub-agent carry on without the turn waiting for it. */
+  async backgroundTask(turnId: string, toolUseId: string) {
+    try {
+      if ((await this.running.get(turnId)?.background(toolUseId)) === false) this.emit({ type: 'error', message: "couldn't send it to the background: it isn't waiting on it any more" })
+    } catch (e) {
+      this.emit({ type: 'error', message: `couldn't send it to the background: ${e instanceof Error ? e.message : String(e)}` })
     }
   }
 
@@ -645,6 +665,7 @@ ${ev.delta.text}` : ev.delta.text
     autoPluginEdits = false,
     blocks?: BlockNote[],
     data?: TurnData,
+    subagents: { setting: SubagentModel; chatModel?: string } = { setting: 'auto' },
   ): Options {
     const cwd = chatFolder(project)
     const config = configDir(pluginsDir)
@@ -708,6 +729,7 @@ ${ev.delta.text}` : ev.delta.text
     const askTinkr = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const gated = await gateTinkrTool(toolName, input, {
         turnId,
+        who: 'Claude',
         askApp: (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
         askUser: async (card) => (await this.askUser(turnId, signal, card)).decision,
         approvals: this.app.approvals,
@@ -935,6 +957,15 @@ ${ev.delta.text}` : ev.delta.text
       return {}
     }
 
+    // The user's choice of model for sub-agents, for a call that names none.
+    const setSubagentModel: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse') return {}
+      const given = input.tool_input as Record<string, unknown>
+      const model = subagentModelFor(subagents.setting, subagents.chatModel)
+      if (!model || given.model) return {}
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...given, model } } }
+    }
+
     return {
       ...baseOptions(cliPath, cwd),
       tools: { type: 'preset', preset: 'claude_code' },
@@ -945,6 +976,7 @@ ${ev.delta.text}` : ev.delta.text
         preset: 'claude_code',
         append: [
           TINKR_PROMPT,
+          subagentPrompt(subagents.setting),
           CLAUDE_BLOCKS_PROMPT,
           pluginBlocksPrompt(blocks),
           pluginsDir ? pluginPrompt(pluginsDir) : '',
@@ -963,6 +995,7 @@ ${ev.delta.text}` : ev.delta.text
       hooks: {
         PreToolUse: [
           { matcher: [...EDIT_TOOLS].join('|'), hooks: [beforeEdit] },
+          { matcher: 'Agent|Task', hooks: [setSubagentModel] },
           ...(pluginsDir
             ? [
                 { matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] },

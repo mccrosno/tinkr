@@ -255,7 +255,7 @@ Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
 A fenced code block in a reply whose language is a **block name** is drawn instead of
 shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`,
-`math` and `next` (buttons for the user's next message). A plugin adds its own, or replaces one of these by registering the same name,
+`math` and `next` (choices for the user's next message). A plugin adds its own, or replaces one of these by registering the same name,
 with `api.chat.registerBlock` (needs the `ui` permission and `"minTinkr": "1.1.0"`):
 
 ```js

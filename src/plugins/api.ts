@@ -1453,7 +1453,8 @@ export interface ReplyBlockContext {
   reply(text: string): Promise<boolean>
   /**
    * Hear whether replying makes sense: `onChange(true)` while this block is in the last
-   * message of the chat, nothing is running and the message box holds no files; it is
+   * message of the chat, nothing is running (background tasks aside) and the message box
+   * holds no files; it is
    * called at once, then on each change. Since 1.6.0.
    */
   canReply(onChange: (can: boolean) => void): void

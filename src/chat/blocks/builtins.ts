@@ -7,52 +7,15 @@ import { drawChart } from './chart'
 import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
+import { drawNext } from './nextCard'
 import { compileFormula, formatNumber, withUnit } from './formula'
-import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseNextBlock, parseStats, parseSteps } from './parse'
+import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from './parse'
 
 export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   {
     name: 'next',
     frame: 'none',
-    render(host, block) {
-      const { summary, options } = parseNextBlock(block.source)
-      // What was pressed is kept, so the choice is still marked when the chat is reopened.
-      const kept = block.state.get()
-      let picked = typeof kept === 'number' && kept >= 0 && kept < options.length ? kept : -1
-      let can = false
-      const buttons = options.map((option, i) => {
-        // The first choice is the one Claude recommends: it gets the accent color.
-        const button = el('button', { type: 'button', class: `tk-button tkb-next-option${i === 0 ? ' primary' : ''}`, title: option.message === option.label ? undefined : option.message }, option.label)
-        if (i === 0) button.dataset.recommended = 'true'
-        button.addEventListener('click', async () => {
-          if (picked >= 0 || !can) return
-          picked = i
-          update()
-          if (await block.reply(option.message)) block.state.set(i)
-          else {
-            picked = -1
-            update()
-          }
-        })
-        return button
-      })
-      const update = () => {
-        buttons.forEach((button, i) => {
-          button.disabled = picked >= 0 || !can
-          button.setAttribute('aria-pressed', String(i === picked))
-          // The recommended choice is only picked out until something is chosen; after that the one chosen is.
-          button.classList.toggle('primary', i === 0 && picked < 0)
-        })
-      }
-      block.canReply((now) => {
-        can = now
-        update()
-      })
-      const card = el('div', { class: 'tkb-next' })
-      if (summary) card.append(el('p', { class: 'tkb-next-summary' }, summary))
-      card.append(el('div', { class: 'tkb-next-options' }, ...buttons))
-      host.append(card)
-    },
+    render: drawNext,
   },
   {
     name: 'stats',

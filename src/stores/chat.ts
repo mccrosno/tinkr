@@ -586,6 +586,9 @@ export const useChat = defineStore('chat', () => {
     activityKind.value === 'tool' ? messages.value.findLast((m) => m.turnId === activeTurnId.value && m.tool?.status === 'running')?.tool?.name : undefined,
   )
 
+  /** How many background tasks the running turn has alive. */
+  const backgroundTasks = computed(() => current.value.backgroundTasks)
+
   /** For the working indicator; null when no turn is running. */
   const activity = computed<Activity | null>(() => {
     if (!busy.value) return null
@@ -1764,7 +1767,7 @@ export const useChat = defineStore('chat', () => {
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, turnStartedAt, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,
-    blocker, busy, canSend, pendingPermissions, streamingId, activity,
+    blocker, busy, backgroundTasks, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,

@@ -28,5 +28,6 @@ test('the next block is described as a fenced block with one choice per line, an
   expect(example).toBeDefined()
   const card = parseNextBlock(example!)
   expect(card.options).toHaveLength(2)
-  expect(card.options[0].label).toBe('Build the body')
+  expect(card.options[0].text).toBe('Build the body.')
+  expect(card.extras).toHaveLength(1)
 })

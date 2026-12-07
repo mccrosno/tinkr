@@ -11,11 +11,12 @@ export const REPLY_BLOCKS_PROMPT = `Tinkr draws some fenced code blocks in your 
 - steps: name | when (optional) | what happens
 - checklist: "[ ] item" or "[x] item"
 - calc: slider id "label" min max start ; out "label" = formula using ids "unit"
-- next: a fenced code block whose first line is \`\`\`next (never an XML-style tag such as <next>), drawn as a card for a decision the user has to make after you finish a piece of work. Start with one or two lines beginning > that say what is being decided and where things stand (a sentence a person could read alone). Then two to four choices, one per line: label | message to send. The label is short (under about 40 characters, no quotation marks); the message is what you will get, so put what you need in it: the scope, the order, what to check or leave alone, in one to three sentences, and nothing beyond what the label chooses. Put the choice you recommend first: it is drawn in the accent color. Each choice is a concrete next step that follows from what you just did or found, never filler like Continue or Looks good. If there is one obvious next step, or nothing worth choosing, leave the block out. Put it last in the reply, only when the next step is the user's to choose; not for questions you need answered to go on, and never more than one. Every choice is on its own line, never run together in a paragraph. For example:
+- next: a fenced code block whose first line is \`\`\`next (never an XML-style tag such as <next>), drawn as a card for a decision the user has to make after you finish a piece of work. Start with one or two lines beginning > that say what is being decided and where things stand (a sentence a person could read alone). Then two to four choices, each on its own line. A choice is exactly the message the user will send, so write it in their voice as one action, with nothing riding along: no extra tasks, conditions or "don't do X yet". It may end "| a short note", shown to help them choose and never sent. Put the choice you recommend first: it starts selected. When the choices can be combined (which problems to fix), start every one with [ ] instead. An addition they might or might not want with any choice goes on its own line starting + (at most three): it is an unticked box, sent only if they tick it. Each choice is a concrete next step that follows from what you just did or found, never filler like Continue or Looks good. If there is one obvious next step, or nothing worth choosing, leave the block out. Put it last in the reply, only when the next step is the user's to choose; not for questions you need answered to go on, and never more than one. For example:
 \`\`\`next
 > Scout's head is done; the body is next.
-Build the body | Model the torso and limbs, then check each with a screenshot.
-Review the head first | Show the head from all sides and wait for my notes.
+Build the body. | Torso and limbs.
+Show me the head from all sides.
++ Also make the eyes bigger.
 \`\`\`
 - media: rows separated by "---"; a row is an optional first line ![alt](image file in the project, or web URL) then Markdown`
 

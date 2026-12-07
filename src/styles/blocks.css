@@ -28,12 +28,19 @@
 .tkb-meter i { display: block; height: 100%; border-radius: 4px; background: var(--tk-accent); }
 
 .tkb-count { margin-bottom: 4px; font-size: 12px; color: var(--tk-text-muted); }
-.tkb-next { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--tk-border); border-radius: 12px; background: var(--tk-surface); }
-.tkb-next-summary { margin: 0 0 10px; color: var(--tk-text); white-space: pre-wrap; }
-.tkb-next-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.tkb-next-option { min-width: 0; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
-.tkb-next-option[aria-pressed='true'] { background: var(--tk-accent); border-color: var(--tk-accent); color: var(--tk-on-accent); }
-.tkb-next-option:disabled:not([aria-pressed='true']) { opacity: 0.5; }
+/* The "next" card, styled like the question card (components/QuestionCard.vue). */
+.tkb-next { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow-wrap: anywhere; }
+.tkb-next-live { border-color: var(--tk-accent); }
+.tkb-next small { display: block; font-size: 12.5px; color: var(--tk-text-muted); }
+.tkb-next p.tkb-next-summary { margin: 0 0 4px; white-space: pre-wrap; }
+.tkb-next-option { display: flex; align-items: baseline; gap: 9px; padding: 4px 6px; border-radius: var(--tk-radius-sm); }
+.tkb-next-live .tkb-next-option { cursor: pointer; }
+.tkb-next-live .tkb-next-option:hover { background: var(--tk-surface-2); }
+.tkb-next-option input { flex: none; margin: 0; accent-color: var(--tk-accent); }
+.tkb-next-extras { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--tk-border); }
+.tkb-next-extras > small { padding: 0 6px; }
+.tkb-next .tk-button { margin-top: 6px; }
+.tkb-next kbd { margin-left: 8px; font: 11px var(--tk-font); opacity: 0.7; }
 .tkb-check { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; cursor: pointer; }
 .tkb-check input { accent-color: var(--tk-accent); }
 .tkb-check input:checked + span { text-decoration: line-through; color: var(--tk-text-muted); }

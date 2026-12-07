@@ -1,29 +1,43 @@
 // The "next" block: reading its choices, and when its buttons may be pressed.
 
 import { describe, expect, test } from 'bun:test'
-import { isLastReply } from '../src/chat/blocks/next'
-import { parseNext } from '../src/chat/blocks/parse'
+import { isLastReply, onlyWaiting } from '../src/chat/blocks/next'
+import { parseNextBlock } from '../src/chat/blocks/parse'
 
-describe('parseNext', () => {
-  test('a label alone is also what is sent; "label | message" sends the message', () => {
-    expect(parseNext("Continue with the next part\nI'll review first | I'll review this first, so wait for me")).toEqual([
-      { label: 'Continue with the next part', message: 'Continue with the next part' },
-      { label: "I'll review first", message: "I'll review this first, so wait for me" },
-    ])
+describe('parseNextBlock', () => {
+  test('a choice is what is sent; the note after the bar is only shown', () => {
+    expect(parseNextBlock('> Done.\n> Tests pass.\nCommit it. | Pushes too | later\nShow me the diff.')).toEqual({
+      summary: 'Done.\nTests pass.',
+      several: false,
+      options: [
+        { text: 'Commit it.', note: 'Pushes too | later' },
+        { text: 'Show me the diff.', note: '' },
+      ],
+      extras: [],
+    })
   })
 
-  test('a message may hold a bar; empty lines are skipped', () => {
-    expect(parseNext('\nA | x | y\n\nB')).toEqual([
-      { label: 'A', message: 'x | y' },
-      { label: 'B', message: 'B' },
-    ])
+  test('+ lines are extras, kept apart from the choices', () => {
+    const block = parseNextBlock('Long arms\nShort arms\n+ Make the hands bigger')
+    expect(block.options.map((o) => o.text)).toEqual(['Long arms', 'Short arms'])
+    expect(block.extras.map((o) => o.text)).toEqual(['Make the hands bigger'])
+  })
+
+  test('[ ] choices can be combined', () => {
+    const block = parseNextBlock('[ ] Fix the path\n[ ] Fix the crash')
+    expect(block.several).toBe(true)
+    expect(block.options.map((o) => o.text)).toEqual(['Fix the path', 'Fix the crash'])
+  })
+
+  test('stray quotation marks are dropped; apostrophes stay', () => {
+    expect(parseNextBlock('"Build it\nI\'ll review').options.map((o) => o.text)).toEqual(['Build it', "I'll review"])
   })
 
   test('long text is cut, and no choices or too many are refused', () => {
-    expect(parseNext('a'.repeat(150))[0]!.label).toHaveLength(100)
-    expect(() => parseNext('  \n')).toThrow(/no choices/)
-    expect(() => parseNext('1\n2\n3\n4\n5')).toThrow(/at most 4/)
-    expect(() => parseNext(' | only a message')).toThrow(/no label/)
+    expect(parseNextBlock('a'.repeat(400)).options[0]!.text).toHaveLength(300)
+    expect(() => parseNextBlock('+ only an extra')).toThrow(/no choices/)
+    expect(() => parseNextBlock('1\n2\n3\n4\n5')).toThrow(/at most 4/)
+    expect(() => parseNextBlock('a\n+ 1\n+ 2\n+ 3\n+ 4')).toThrow(/at most 3/)
   })
 })
 
@@ -47,23 +61,14 @@ describe('isLastReply', () => {
   })
 })
 
-describe('parseNextBlock', () => {
-  test('lines starting with > are a summary above the choices', async () => {
-    const { parseNextBlock } = await import('../src/chat/blocks/parse')
-    expect(parseNextBlock('> Done: two files changed.\n> Tests pass.\nReview the diff\nShip it | Go ahead and commit')).toEqual({
-      summary: 'Done: two files changed.\nTests pass.',
-      options: [
-        { label: 'Review the diff', message: 'Review the diff' },
-        { label: 'Ship it', message: 'Go ahead and commit' },
-      ],
-    })
+describe('onlyWaiting', () => {
+  test('a turn held open by background work can be replied to', () => {
+    expect(onlyWaiting([{ tool: { status: 'done' } }, {}], 1)).toBe(true)
   })
 
-  test('stray quotation marks, even unmatched ones, are dropped; apostrophes stay', () => {
-    expect(parseNext('"Build a carousel\n"Make it a plugin | "Make a plugin"\nI\'ll review')).toEqual([
-      { label: 'Build a carousel', message: 'Build a carousel' },
-      { label: 'Make it a plugin', message: 'Make a plugin' },
-      { label: "I'll review", message: "I'll review" },
-    ])
+  test('not while Claude is working, or is asking something', () => {
+    expect(onlyWaiting([], 0)).toBe(false)
+    expect(onlyWaiting([{ tool: { status: 'running' } }], 1)).toBe(false)
+    expect(onlyWaiting([{ permission: { state: 'pending' } }], 1)).toBe(false)
   })
 })

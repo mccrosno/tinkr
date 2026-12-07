@@ -12,6 +12,7 @@ import ChatView from '../components/ChatView.vue'
 import ConsolePanel from '../components/ConsolePanel.vue'
 import EditorPanel from '../components/EditorPanel.vue'
 import FilesPanel from '../components/FilesPanel.vue'
+import GitPanel from '../components/git/GitPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
 import SearchPanel from '../components/SearchPanel.vue'
 import SettingsPanel from '../components/SettingsPanel.vue'
@@ -25,6 +26,7 @@ import { isThemePlugin } from '../plugins/themePlugins'
 import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
+import { useGit } from '../stores/git'
 import { usePlugins } from '../stores/plugins'
 import { useSettingsView } from '../stores/settingsView'
 import { useWorkspace } from '../stores/workspace'
@@ -67,6 +69,11 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   }),
   builtIn('files', 'Files', (api) => {
     api.panels.register({ id: 'files', title: 'Files', location: 'left', icon: icon.files, mount: vueMount(FilesPanel) })
+  }),
+  builtIn('git', 'Changes', (api) => {
+    const badge = () => !!useGit().status?.conflicts.length
+    api.panels.register({ id: 'git', title: 'Changes', location: 'left', icon: icon.git, badge, mount: vueMount(GitPanel) })
+    api.commands.register({ id: 'view.git', title: 'View: Changes (Git)', keybinding: 'Ctrl+Shift+G', run: () => api.layout.show('git') })
   }),
   builtIn('search', 'Search', (api) => {
     api.panels.register({ id: 'search', title: 'Search', location: 'left', icon: icon.search, mount: vueMount(SearchPanel, { run: api.programs.run }) })

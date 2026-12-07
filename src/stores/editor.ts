@@ -265,7 +265,19 @@ export const useEditor = defineStore('editor', () => {
     tab.revision++
   }
 
+  /** Files opened from the Changes panel: the text each is compared with. */
+  const compare = ref<Record<string, string>>({})
+  function setCompare(path: string, before: string) {
+    compare.value = { ...compare.value, [find(path)?.path ?? path]: before }
+  }
+  /** Stop marking changes in files that no longer have any. */
+  function keepCompared(paths: string[]) {
+    const kept = Object.entries(compare.value).filter(([path]) => paths.some((p) => samePath(p, path)))
+    if (kept.length !== Object.keys(compare.value).length) compare.value = Object.fromEntries(kept)
+  }
+
   return {
+    compare, setCompare, keepCompared,
     tabs, activePath, active, lastError, dirtyCount, panelOpen, reveal,
     isDirty, newFile, onRenamed, open, updateText, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
   }

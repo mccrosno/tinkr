@@ -32,6 +32,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, and take pictures, asking you first each time. Windows and Linux (macOS untested).
 - A Window view panel that shows another window live, such as a 3D app or a running game. You pick it in your system's picker; it's view only.
 - A file tree, a CodeMirror editor, project-wide search and replace, and a built-in terminal.
+- Git: switch, create, merge and rebase branches from the title bar, and stage, commit, push, stash and reset in the Changes panel. Diffs and merge conflicts open in the editor, and Claude can help resolve a conflict.
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
@@ -117,6 +118,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 | Ctrl+Alt+B | Show or hide the browser |
 | Ctrl+L | Ask Claude about the selected code |
 | Ctrl+Shift+F | Search in files |
+| Ctrl+Shift+G | Changes (Git) |
 | Ctrl+, | Settings, where shortcuts can be changed |
 | Ctrl+Alt+Shift+S | Safe mode: turn plugins off |
 

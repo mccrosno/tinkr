@@ -1,10 +1,20 @@
 // Reading a ```diff block: a unified diff, or just lines starting with + and -.
 
+import type { ReplyBlockContext } from '../../plugins/api'
+
+/** What Tinkr's own diff block gets besides the plugin API. */
+export interface DiffContext extends ReplyBlockContext {
+  /** Open a file named in the reply, at a line if one is given. */
+  openFile?(path: string, line: number | null): void
+}
+
 export interface DiffRow {
   type: 'hunk' | 'same' | 'add' | 'del'
   text: string
   oldNo?: number
   newNo?: number
+  /** The line to open in the file as it is after the change; unset if the diff gives no numbers. */
+  line?: number
   /** Set on a changed line that has a counterpart: its text in pieces, to mark what differs. */
   parts?: { text: string; changed: boolean }[]
 }
@@ -74,6 +84,8 @@ export function parseDiff(source: string): DiffFile[] {
     const row: DiffRow = { type, text: type !== 'same' || line.startsWith(' ') ? line.slice(1) : line }
     if (type === 'add') current.added++
     if (type === 'del') current.removed++
+    // A removed line is no longer there: open where it was, which is the next new line.
+    row.line = newNo
     if (type !== 'add') {
       if (oldNo !== undefined) row.oldNo = oldNo++
       oldLeft--

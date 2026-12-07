@@ -16,6 +16,12 @@ describe('reading a diff block', () => {
     ])
   })
 
+  test('each line knows where to open; a removed one opens where it was', () => {
+    const [file] = parseDiff('--- a/x\n+++ b/x\n@@ -3,3 +3,2 @@\n a\n-b\n c')
+    expect(file!.rows.slice(1).map((r) => r.line)).toEqual([3, 4, 4])
+    expect(parseDiff('- a')[0]!.rows[0]!.line).toBeUndefined()
+  })
+
   test('a plain diff of two files, without "diff --git" lines', () => {
     const files = parseDiff('--- a/one\n+++ b/one\n@@ -1 +1 @@\n-a\n+b\n--- a/two\n+++ b/two\n@@ -1 +1 @@\n-c\n+d')
     expect(files.map((f) => [f.name, f.added, f.removed])).toEqual([

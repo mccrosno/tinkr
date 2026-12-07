@@ -377,6 +377,7 @@ Claude can show information as more than prose without making an HTML page. Deci
 - **Formats** are line-based and parsed in `parse.ts`. Claude's description of them is `sidecar/src/replyBlocks.ts`, appended to the system prompt (about 250 tokens); a test checks each built-in is named there.
 - **Plugins:** `api.chat.registerBlock` (`ui` permission). The last registration of a name wins, so a plugin can replace a built-in. A `claude` description needs `agent:tools`, is sent with each message (`blocks`, protocol 19), capped, and labelled in the prompt as written by plugins.
 - **Safety:** block text only ever goes into the page as text; `calc` formulas are parsed, never evaluated as code; pictures must be image files inside the open folder or `data:`, and a web picture loads only when pressed.
+- **Diffs** open in the editor: hovering a line shows Open, and the file name opens the file. Paths are resolved as for a file link in a reply. Line numbers are the diff's, so an old diff can land a few lines off.
 - **State** (ticks, sliders) is kept in the webview's `localStorage`, keyed by the block's text, 200 at most. So two identical blocks share it.
 - **Not done:** blocks that read data from a project file (to avoid Claude retyping large sets), forms that send an answer back to Claude, and Mermaid (`flow` is Tinkr's own simple layout).
 - **Checked** with unit tests, the typecheck, a production build, and the real components in headless Edge with Tauri faked (dark, light, narrow; streaming, state, sorting, plugin override).

@@ -27,6 +27,8 @@ import VolumeButton from './VolumeButton.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import LayoutMenu from './LayoutMenu.vue'
 import WindowControls from './WindowControls.vue'
+import BranchMenu from './git/BranchMenu.vue'
+import { useGit } from '../stores/git'
 
 const plugins = usePlugins()
 const keys = useKeybindings()
@@ -64,6 +66,17 @@ function toggleProject() {
   if (projectAt.value) return void (projectAt.value = null)
   const r = projectButton.value!.getBoundingClientRect()
   projectAt.value = { x: r.left, y: r.bottom + 4 }
+}
+
+// The branch name is its own button, opening the branch menu.
+const git = useGit()
+git.start()
+const branchButton = ref<HTMLButtonElement>()
+const branchAt = ref<{ x: number; y: number } | null>(null)
+function toggleBranches() {
+  if (branchAt.value) return void (branchAt.value = null)
+  const r = branchButton.value!.getBoundingClientRect()
+  branchAt.value = { x: r.left, y: r.bottom + 4 }
 }
 
 /** The open folder's git branch, read again when the folder or its HEAD changes. */
@@ -111,10 +124,13 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
       </template>
       <button ref="projectButton" type="button" class="project" :title="ws.root ?? 'No folder open'" aria-haspopup="menu" :aria-expanded="!!projectAt" data-testid="project-menu" @click="toggleProject">
         <span class="name">{{ ws.name ?? 'No folder' }}</span>
-        <span v-if="branch" class="branch" :title="`Git branch: ${branch}`">{{ branch }}</span>
         <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
       </button>
       <ContextMenu v-if="projectAt" v-bind="projectAt" title="Folder" :items="projectItems" :anchor="projectButton" @close="projectAt = null" />
+      <button v-if="git.label || branch" ref="branchButton" type="button" class="branch" title="Switch or create a branch" :aria-expanded="!!branchAt" data-testid="branch-menu" @click="toggleBranches">
+        {{ git.label ?? branch }}{{ git.changed ? '*' : '' }}{{ git.status?.behind ? ` ↓${git.status.behind}` : '' }}{{ git.status?.ahead ? ` ↑${git.status.ahead}` : '' }} ▾
+      </button>
+      <BranchMenu v-if="branchAt" v-bind="branchAt" :anchor="branchButton" @close="branchAt = null" />
     </div>
     <button type="button" class="search" data-testid="command-search" data-tk-part="titlebar.search" @click="run('commands.palette')">
       <span class="what">{{ ws.root ? 'Search commands, files and chats' : 'Search commands and chats' }}</span>
@@ -149,7 +165,7 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 .project:hover { background: var(--tk-surface-2); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Gives up its room long before the folder's name does. */
-.branch { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
+.branch { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border: 0; cursor: pointer; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
 .search { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 26px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-bg); color: var(--tk-text-muted); font-size: 12px; white-space: nowrap; }
 .search:hover { border-color: var(--tk-text-muted); }
 .what { overflow: hidden; text-overflow: ellipsis; }

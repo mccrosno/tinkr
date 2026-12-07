@@ -13,6 +13,8 @@ import { indentWithTab } from '@codemirror/commands'
 import { getOriginalDoc, goToNextChunk, unifiedMergeView, updateOriginalDoc } from '@codemirror/merge'
 import { prefs } from '../app/preferences'
 import { askClaude, selectionRef } from '../editor/askClaude'
+import { conflictChoices } from '../editor/conflicts'
+import { useGit } from '../stores/git'
 import { loadLanguage } from '../editor/languages'
 import { editorPreferences, editorShortcuts } from '../editor/settings'
 import { tinkrTheme } from '../editor/theme'
@@ -33,6 +35,7 @@ const editor = useEditor()
 const plugins = usePlugins()
 const keys = useKeybindings()
 const review = useReview()
+const git = useGit()
 const chat = useChat()
 const ws = useWorkspace()
 const host = ref<HTMLElement>()
@@ -54,6 +57,13 @@ const menu = ref<{ x: number; y: number } | null>(null)
 function diffFor(baseline: string | null | undefined): Extension {
   if (baseline === undefined) return []
   return unifiedMergeView({ original: baseline ?? '', mergeControls: true, gutter: true, syntaxHighlightDeletions: true })
+}
+
+/** What has changed since git last saw the file. Review of Claude's edits comes first. */
+const gitDiff = new Compartment()
+function comparison(path: string): Extension {
+  const found = review.find(path) ? undefined : Object.entries(editor.compare).find(([p]) => samePath(p, path))
+  return found ? unifiedMergeView({ original: found[1], mergeControls: false, gutter: true, syntaxHighlightDeletions: true }) : []
 }
 
 /** Send the selection (or the cursor's line) to the chat composer. */
@@ -84,6 +94,8 @@ function extensionsFor(at: { path: string }): Extension[] {
     preferences.of(editorPreferences()),
     language.of([]),
     reviewDiff.of(diffFor(underReview ? underReview.baseline : undefined)),
+    gitDiff.of(comparison(at.path)),
+    conflictChoices({ sides: () => git.sides, ask: () => git.askClaude(relativeTo(ws.root, at.path)) }),
     tinkrTheme,
     askClaude({
       ask,
@@ -182,6 +194,9 @@ onMounted(() => {
 onBeforeUnmount(() => view?.destroy())
 
 watch(() => editor.active, (tab) => show(tab))
+watch([() => editor.compare, () => review.find(editor.activePath ?? '')], () => {
+  for (const tab of editor.tabs) reconfigure(tab.path, gitDiff.reconfigure(comparison(tab.path)))
+})
 // 'post': after the watch above has put the right document in the view.
 watch(() => editor.reveal, followReveal, { flush: 'post' })
 

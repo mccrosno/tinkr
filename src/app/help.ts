@@ -109,6 +109,15 @@ const ARTICLES: Record<string, Article> = {
       `- Select code in the editor and use the popup or right-click: "Ask Claude" (${key('editor.askClaude')}) or "Request changes" (${key('editor.requestChanges')}).`,
     ],
   },
+  git: {
+    title: 'Git: branches, changes, commits and merge conflicts',
+    body: (key) => [
+      '- The branch name in the title bar opens the branch menu: switch, create, fetch and pull. The \u22ef beside a branch merges it into yours, or rebases yours onto it.',
+      `- The Changes panel (${key('view.git')}) stages, commits, pushes, stashes, and shows history with reset. Clicking a file opens its changes in the editor.`,
+      '- On a conflict, the file in the editor has buttons to keep either side or both. Save it, then "Mark resolved". "Ask Claude" only fills in the message box.',
+      '- Hooks run for what you press, as in a terminal, but not while Tinkr only reads the repository. Passwords can\'t be typed in: use a saved login.',
+    ],
+  },
   panels: {
     title: 'Panels, the side bar and layouts',
     body: (key) => [

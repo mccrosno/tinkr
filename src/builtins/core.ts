@@ -108,6 +108,15 @@ function activate(api: TinkrApi) {
     },
   })
   command({
+    id: 'chat.focus',
+    title: 'Focus the message box',
+    keybinding: 'Shift+Escape',
+    run: () => {
+      layout.show('chat')
+      chat.focusRequests++
+    },
+  })
+  command({
     id: 'chat.open',
     title: 'Open a chat',
     hidden: true,

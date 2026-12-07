@@ -108,6 +108,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 |---|---|
 | Ctrl+Shift+P | Command palette: commands, files and past chats |
 | Ctrl+N | New chat |
+| Shift+Esc | Focus the message box |
 | Ctrl+O | Open a folder |
 | Ctrl+Alt+N | New file |
 | Ctrl+B | Show or hide Chats and Files |

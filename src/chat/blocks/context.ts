@@ -1,11 +1,13 @@
 // What a block's renderer is given besides its element: its text, a way to draw Markdown
 // and pictures safely, and somewhere to keep what the user changed.
 
-import type { ReplyBlockContext } from '../../plugins/api'
 import { pictureSites } from '../../app/pictureSites'
 import { useChat } from '../../stores/chat'
 import { imageItem, useViewer, webImageItem } from '../../stores/viewer'
 import { useWorkspace } from '../../stores/workspace'
+import { openInEditor, openOutsideFile } from '../../app/openFile'
+import { replyLink } from '../links'
+import type { DiffContext } from './diff'
 import { tauriFs } from '../../workspace/fs'
 import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
@@ -15,7 +17,7 @@ import { isAllowedSite } from './sites'
 import { shownPicture } from './shown'
 import { blockState } from './state'
 
-export function blockContext(name: string, title: string, source: string, onCleanup: (cleanup: () => void) => void): ReplyBlockContext {
+export function blockContext(name: string, title: string, source: string, onCleanup: (cleanup: () => void) => void): DiffContext {
   return {
     source,
     title,
@@ -29,6 +31,12 @@ export function blockContext(name: string, title: string, source: string, onClea
       const chat = useChat()
       const can = () => !chat.busy && !chat.blocker && !chat.draftAttachments.length && !chat.draftRefs.length && isLastReply(chat.messages, source)
       onCleanup(watch(can, onChange, { immediate: true, flush: 'post' }))
+    },
+    openFile(path, line) {
+      // As for a file link in a reply: one outside the open folder is asked about first.
+      const link = replyLink(line ? `${path}:${line}` : path, useWorkspace().root)
+      if (link.kind === 'file') void openInEditor(link.path, link.line)
+      else if (link.kind === 'outside') void openOutsideFile(link.path, link.line)
     },
     picture(el, address, alt = '') {
       const files = {

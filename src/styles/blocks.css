@@ -54,6 +54,27 @@
 .tkb-field b { min-width: 48px; text-align: right; }
 .tkb-results { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tk-border); }
 
+/* A diff goes to the card's edges; its lines wrap rather than scroll sideways. */
+.reply-block.framed[data-tk-kind='diff'] > .body { padding: 0; }
+.tkb-diff { max-height: 70vh; overflow: auto; font: 12px/1.55 var(--tk-font-mono); }
+.tkb-diff-file { position: sticky; top: 0; display: flex; gap: 10px; padding: 5px 10px; background: var(--tk-surface-2); border-bottom: 1px solid var(--tk-border); }
+.tkb-diff button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tkb-diff button.tkb-diff-name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; font-weight: 600; }
+.tkb-diff button.tkb-diff-name:hover { text-decoration: underline; }
+.tkb-diff-plus { color: var(--tk-ok); }
+.tkb-diff-minus { color: var(--tk-danger); }
+.tkb-diff-hunk { padding: 3px 10px; color: var(--tk-text-muted); border-bottom: 1px dashed var(--tk-border); }
+.tkb-diff button.tkb-diff-open { position: absolute; top: 0; right: 8px; padding: 0 8px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); font-size: 11px; opacity: 0; pointer-events: none; }
+.tkb-diff-line:hover > .tkb-diff-open { opacity: 1; pointer-events: auto; }
+.tkb-diff-line { position: relative; display: grid; grid-template-columns: 4ch 4ch 1ch minmax(0, 1fr); column-gap: 8px; padding: 0 8px; }
+.tkb-diff-line > span { text-align: right; color: var(--tk-text-muted); user-select: none; }
+.tkb-diff-line > .tkb-diff-text { text-align: left; color: var(--tk-text); user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tkb-diff-add { background: var(--tk-diff-added-bg); }
+.tkb-diff-del { background: var(--tk-diff-removed-bg); }
+.tkb-diff mark { border-radius: 2px; color: inherit; }
+.tkb-diff-add mark { background: var(--tk-diff-added-strong); }
+.tkb-diff-del mark { background: var(--tk-diff-removed-strong); }
+
 .tkb .math-block { overflow-x: auto; overflow-y: hidden; }
 
 .tkb-media { container-type: inline-size; }

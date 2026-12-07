@@ -4,6 +4,7 @@
 
 import type { ReplyBlockDefinition } from '../../plugins/api'
 import { drawChart } from './chart'
+import { parseDiff, type DiffContext } from './diff'
 import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
@@ -139,6 +140,45 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
       }
       update()
       host.append(el('div', { class: 'tkb-stats tkb-results' }, ...results.map((r) => el('div', { class: 'tkb-stat' }, el('small', {}, r.label), r.shown))))
+    },
+  },
+  {
+    name: 'diff',
+    title: 'Changes',
+    render(host, block: DiffContext) {
+      const opener = (name: string, line: number | null, attrs: Record<string, string | number>, ...kids: (Node | string)[]) => {
+        const button = el('button', { type: 'button', ...attrs }, ...kids)
+        button.addEventListener('click', () => block.openFile?.(name, line))
+        return button
+      }
+      const files = parseDiff(block.source).map((file) => {
+        const section = el('div')
+        if (file.name) {
+          section.append(el('div', { class: 'tkb-diff-file' }, opener(file.name, file.rows.find((r) => r.line)?.line ?? null, { class: 'tkb-diff-name', title: 'Open in the editor' }, file.name), el('b', { class: 'tkb-diff-plus' }, `+${file.added}`), el('b', { class: 'tkb-diff-minus' }, `−${file.removed}`)))
+        }
+        for (const row of file.rows) {
+          if (row.type === 'hunk') {
+            section.append(el('div', { class: 'tkb-diff-hunk' }, row.text))
+            continue
+          }
+          const text = row.parts ? row.parts.map((p) => (p.changed ? el('mark', {}, p.text) : p.text)) : [row.text]
+          // Out of the Tab order: a long diff would have hundreds of stops. The file name is in it.
+          const open = file.name && row.line ? [opener(file.name, row.line, { class: 'tkb-diff-open', title: `Open line ${row.line} in the editor`, 'aria-label': `Open line ${row.line} in the editor`, tabindex: -1 }, 'Open ↗')] : []
+          section.append(
+            el(
+              'div',
+              { class: `tkb-diff-line tkb-diff-${row.type}` },
+              el('span', {}, String(row.oldNo ?? '')),
+              el('span', {}, String(row.newNo ?? '')),
+              el('span', {}, row.type === 'add' ? '+' : row.type === 'del' ? '−' : ''),
+              el('span', { class: 'tkb-diff-text' }, ...text),
+              ...open,
+            ),
+          )
+        }
+        return section
+      })
+      host.append(el('div', { class: 'tkb-diff' }, ...files))
     },
   },
   {

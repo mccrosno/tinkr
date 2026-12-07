@@ -1041,6 +1041,13 @@ Themes and backgrounds.
 - Icons read from files (`.exe`, shortcuts, installer) are fixed, in the Tinkr Dark colors: `src-tauri/icons/icon.svg`, from which `bun run tauri icon src-tauri/icons/icon.svg` makes the rest (delete the `android`, `ios` and `64x64.png` it adds). `test/mark.test.ts` checks the SVG matches `mark.ts`.
 - Checked on Windows: both window icons change color with the theme. Not checked: how the taskbar shows a copy that is pinned to it.
 
+## Git (1.7.0)
+- **What:** a branch menu in the title bar and a Changes panel (`view.git`, Ctrl+Shift+G), laid out after VS Code's Source Control: stage, discard, commit, amend, push, force push with lease, fetch, pull (fast-forward only), stash, history with soft, mixed and hard reset and Undo, merge and rebase with conflict handling. The author asked for rebase and reset to be included: a Git view without them sends you elsewhere.
+- **How:** the user's own `git` through `run_program`, no Rust changes (`src/git/`, `src/stores/git.ts`, `src/components/git/`, `src/editor/conflicts.ts`). `core.fsmonitor` is off and paths are literal. Reading never runs hooks; what the user presses does. No prompt or editor can open.
+- **Safety:** discard, stash drop, hard reset and force push ask first. Amend and undo are offered only for unpushed commits. Merge and rebase use `--autostash`. "Ask Claude" only drafts a message.
+- **Not done:** blame, cherry-pick or revert from history (a stopped one can be continued or aborted), tags, choosing lines to stage, other remotes than `origin` for a first push.
+- **Checked:** `test/git.test.ts` on throwaway repositories, and the panel driven in a dev copy on Windows (commit, push, branch, merge conflict, discard, stash, reset and undo, refused switch). Rebase was only checked by the tests. Not tried: a server that asks for a login, hooks, a large repository, Linux, macOS.
+
 ## Milestone 7 notes
 The plugin system; the built-in panels moved onto it.
 

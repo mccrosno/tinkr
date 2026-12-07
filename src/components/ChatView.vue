@@ -285,7 +285,7 @@ function onKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter' && !e.isComposing && !e.altKey && continueListAtCaret()) {
     // A new line inside a list carries the list on (1. gives 2., - gives -).
     e.preventDefault()
-  } else if (e.key === 'Escape' && chat.busy) {
+  } else if (e.key === 'Escape' && !e.shiftKey && chat.busy) {
     chat.stop()
   }
 }

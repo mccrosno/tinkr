@@ -10,6 +10,7 @@ export const REPLY_BLOCKS_PROMPT = `Tinkr draws some fenced code blocks in your 
 - flow: "A -> B" (chains allowed)
 - steps: name | when (optional) | what happens
 - checklist: "[ ] item" or "[x] item"
+- diff: a unified diff, or lines starting + and -, to show a change to code
 - calc: slider id "label" min max start ; out "label" = formula using ids "unit"
 - next: a fenced code block whose first line is \`\`\`next (never an XML-style tag such as <next>), drawn as a card for a decision the user has to make after you finish a piece of work. Start with one or two lines beginning > that say what is being decided and where things stand (a sentence a person could read alone). Then two to four choices, one per line: label | message to send. The label is short (under about 40 characters, no quotation marks); the message is what you will get, so put what you need in it: the scope, the order, what to check or leave alone, in one to three sentences, and nothing beyond what the label chooses. Put the choice you recommend first: it is drawn in the accent color. Each choice is a concrete next step that follows from what you just did or found, never filler like Continue or Looks good. If there is one obvious next step, or nothing worth choosing, leave the block out. Put it last in the reply, only when the next step is the user's to choose; not for questions you need answered to go on, and never more than one. Every choice is on its own line, never run together in a paragraph. For example:
 \`\`\`next

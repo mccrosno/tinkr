@@ -4,6 +4,7 @@
 
 import type { ReplyBlockDefinition } from '../../plugins/api'
 import { drawChart } from './chart'
+import { parseDiff } from './diff'
 import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
@@ -139,6 +140,37 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
       }
       update()
       host.append(el('div', { class: 'tkb-stats tkb-results' }, ...results.map((r) => el('div', { class: 'tkb-stat' }, el('small', {}, r.label), r.shown))))
+    },
+  },
+  {
+    name: 'diff',
+    title: 'Changes',
+    render(host, block) {
+      const files = parseDiff(block.source).map((file) => {
+        const section = el('div')
+        if (file.name) {
+          section.append(el('div', { class: 'tkb-diff-file' }, el('span', {}, file.name), el('b', { class: 'tkb-diff-plus' }, `+${file.added}`), el('b', { class: 'tkb-diff-minus' }, `−${file.removed}`)))
+        }
+        for (const row of file.rows) {
+          if (row.type === 'hunk') {
+            section.append(el('div', { class: 'tkb-diff-hunk' }, row.text))
+            continue
+          }
+          const text = row.parts ? row.parts.map((p) => (p.changed ? el('mark', {}, p.text) : p.text)) : [row.text]
+          section.append(
+            el(
+              'div',
+              { class: `tkb-diff-line tkb-diff-${row.type}` },
+              el('span', {}, String(row.oldNo ?? '')),
+              el('span', {}, String(row.newNo ?? '')),
+              el('span', {}, row.type === 'add' ? '+' : row.type === 'del' ? '−' : ''),
+              el('code', {}, ...text),
+            ),
+          )
+        }
+        return section
+      })
+      host.append(el('div', { class: 'tkb-diff' }, ...files))
     },
   },
   {

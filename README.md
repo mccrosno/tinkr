@@ -24,7 +24,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings. Buttons there open each vendor's page for adding usage credits (Tinkr buys nothing itself), and Codex's free limit resets can be used from its card.
 - Slash commands, `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents and background work.
-- Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, colored code and sortable tables, all following your theme. Plugins can add more kinds.
+- Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.

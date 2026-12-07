@@ -11,13 +11,14 @@ import type { DiffContext } from './diff'
 import { tauriFs } from '../../workspace/fs'
 import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
-import { isLastReply } from './next'
+import { isLastReply, onlyWaiting } from './next'
+import type { BuiltInContext } from './nextCard'
 import { loadPicture } from './picture'
 import { isAllowedSite } from './sites'
 import { shownPicture } from './shown'
 import { blockState } from './state'
 
-export function blockContext(name: string, title: string, source: string, onCleanup: (cleanup: () => void) => void): DiffContext {
+export function blockContext(name: string, title: string, source: string, onCleanup: (cleanup: () => void) => void): BuiltInContext & DiffContext {
   return {
     source,
     title,
@@ -29,7 +30,8 @@ export function blockContext(name: string, title: string, source: string, onClea
     reply: (text) => useChat().send(text),
     canReply(onChange) {
       const chat = useChat()
-      const can = () => !chat.busy && !chat.blocker && !chat.draftAttachments.length && !chat.draftRefs.length && isLastReply(chat.messages, source)
+      const free = () => !chat.busy || onlyWaiting(chat.messages, chat.backgroundTasks)
+      const can = () => free() && !chat.blocker && !chat.draftAttachments.length && !chat.draftRefs.length && isLastReply(chat.messages, source)
       onCleanup(watch(can, onChange, { immediate: true, flush: 'post' }))
     },
     openFile(path, line) {
@@ -37,6 +39,21 @@ export function blockContext(name: string, title: string, source: string, onClea
       const link = replyLink(line ? `${path}:${line}` : path, useWorkspace().root)
       if (link.kind === 'file') void openInEditor(link.path, link.line)
       else if (link.kind === 'outside') void openOutsideFile(link.path, link.line)
+    },
+    onSendKey(press) {
+      const chat = useChat()
+      const listen = (e: KeyboardEvent) => {
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat || e.isComposing) return
+        // Anything typed is what Ctrl+Enter is for, and elsewhere (editor, terminal) it isn't ours.
+        const target = e.target as Element
+        if (chat.draft.trim() || (target !== document.body && !target.closest('[data-tk-part~="chat"]'))) return
+        if (!press()) return
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      // Capture, so the empty message box doesn't take the key first.
+      window.addEventListener('keydown', listen, true)
+      onCleanup(() => window.removeEventListener('keydown', listen, true))
     },
     picture(el, address, alt = '') {
       const files = {

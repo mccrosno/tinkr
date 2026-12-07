@@ -138,45 +138,53 @@ export function parseChecklist(source: string): Check[] {
 }
 
 export interface NextOption {
-  /** On the button. */
-  label: string
-  /** What is sent when it's pressed. */
-  message: string
+  /** Shown on the row, and exactly what is sent. */
+  text: string
+  /** Helps the user choose. Never sent. */
+  note: string
 }
 
 export const MAX_NEXT_OPTIONS = 4
-export const MAX_NEXT_LABEL = 100
-export const MAX_NEXT_MESSAGE = 500
+export const MAX_NEXT_EXTRAS = 3
+export const MAX_NEXT_TEXT = 300
+export const MAX_NEXT_NOTE = 200
 
-/** A choice written with quotes around it (`"label" | "message"`, even with one missing) loses them. */
+/** A choice written with quotes around it (even with one missing) loses them. */
 const unquote = (s: string) => s.replace(/^["“]+/, '').replace(/["”]+$/, '').trim()
 
-/** A next block: an optional summary, then the choices. */
 export interface NextBlock {
   summary: string
+  /** True when several choices can be ticked together. */
+  several: boolean
   options: NextOption[]
+  /** Optional additions, sent only if ticked. */
+  extras: NextOption[]
 }
 
 /**
- * Lines starting with `>` are a summary shown above the choices. Every other line is one
- * choice: `label`, or `label | message to send`. Two to four of them.
+ * Lines starting with `>` are a summary above the choices. `+ text` is an optional extra,
+ * `[ ] text` a choice that can be combined with others, and any other line a choice of
+ * which one is picked. Either may end `| note`.
  */
 export function parseNextBlock(source: string): NextBlock {
   const all = lines(source)
   const summary = all.filter((l) => l.startsWith('>')).map((l) => l.replace(/^>\s?/, '')).join('\n').trim()
-  const options = some(all.filter((l) => !l.startsWith('>')), 'choices').map((line) => {
+  const option = (line: string): NextOption => {
     const [first, ...rest] = cells(line)
-    const label = unquote(first ?? '')
-    if (!label) throw new Error(`"${line}" has no label.`)
-    const message = unquote(rest.join(' | ')) || label
-    return { label: label.slice(0, MAX_NEXT_LABEL), message: message.slice(0, MAX_NEXT_MESSAGE) }
-  })
+    const text = unquote(first ?? '')
+    if (!text) throw new Error(`"${line}" has no text to send.`)
+    return { text: text.slice(0, MAX_NEXT_TEXT), note: unquote(rest.join(' | ')).slice(0, MAX_NEXT_NOTE) }
+  }
+  const rows = all.filter((l) => !l.startsWith('>'))
+  const box = /^\[[ x]?\]\s*/i
+  const extras = rows.filter((l) => l.startsWith('+ ')).map((l) => option(l.slice(2)))
+  const choices = rows.filter((l) => !l.startsWith('+ '))
+  const several = choices.some((l) => box.test(l))
+  const options = some(choices, 'choices').map((l) => option(l.replace(box, '')))
   if (options.length > MAX_NEXT_OPTIONS) throw new Error(`A next block takes at most ${MAX_NEXT_OPTIONS} choices.`)
-  return { summary, options }
+  if (extras.length > MAX_NEXT_EXTRAS) throw new Error(`A next block takes at most ${MAX_NEXT_EXTRAS} extras.`)
+  return { summary, several, options, extras }
 }
-
-/** The choices alone. */
-export const parseNext = (source: string): NextOption[] => parseNextBlock(source).options
 
 export interface Step {
   name: string

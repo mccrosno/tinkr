@@ -5,6 +5,7 @@
 // panel or the system browser (Ctrl or middle click) and links to the folder's files open in
 // the editor; every code block has a button that copies it, and a table's headings sort it.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { prefs } from '../app/preferences'
 import { blockFor } from '../chat/blocks/registry'
 import { splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
@@ -114,7 +115,7 @@ function onAuxClick(e: MouseEvent) {
 </script>
 
 <template>
-  <div ref="root" class="md" :class="{ streaming }" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown">
+  <div ref="root" class="md" :class="{ streaming }" :data-cursor="streaming ? prefs.replyCursor.get() : undefined" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown">
     <template v-for="(part, i) in parts" :key="i">
       <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
       <div v-if="part.kind === 'html'" class="md-part" v-html="part.html" />
@@ -156,6 +157,15 @@ function onAuxClick(e: MouseEvent) {
 /* The typing cursor: after the last thing written, inside it if that's a code block. A
    block being written says so itself. */
 .streaming > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
-.streaming > .md-part:last-child :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1s steps(2) infinite; }
+.streaming > .md-part:last-child :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1.2s steps(1) infinite; }
+/* The other cursor styles (Settings > Chat > Reply cursor); every one keeps the block. */
+.streaming[data-cursor='pulse'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
+.streaming[data-cursor='pulse'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink 1s steps(2) infinite; }
+.streaming[data-cursor='smooth'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
+.streaming[data-cursor='smooth'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink 1.2s ease-in-out infinite; }
+.streaming[data-cursor='steady'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
+.streaming[data-cursor='steady'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: none; }
+.streaming[data-cursor='off'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
+.streaming[data-cursor='off'] > .md-part:last-child :deep(> .code-block:last-child code)::after { content: none; }
 @keyframes blink { 50% { opacity: 0; } }
 </style>

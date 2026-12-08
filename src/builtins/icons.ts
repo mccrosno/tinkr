@@ -60,6 +60,13 @@ export const UI_ICONS = {
   // The same arrow with two heads, as "always" is two ticks.
   replaceAll: 'M5 6h10a5 5 0 0 1 0 10H6M10 12l-4 4 4 4M15 12l-4 4 4 4',
   chevronRight: 'M9 6l6 6-6 6',
+  expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  taller: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
+  shorter: 'M12 3v6M8 5l4 4 4-4M12 21v-6M8 19l4-4 4 4',
+  chevronLeft: 'M15 6l-6 6 6 6',
+  pause: 'M9 6v12M15 6v12',
+  code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+  image: 'M5 5h14v14H5zM5 16l4-4 4 4 3-3 3 3M9 9h.01',
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h.01M10 14h7',
   allFolders: 'M3 9h5l2 2h8v9H3zM7 9V5h5l2 2h7v9h-3',

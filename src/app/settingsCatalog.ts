@@ -19,7 +19,7 @@ import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { PANEL_ROWS } from './panelSettings'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
@@ -237,6 +237,8 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.openLinks, 'Where web links in the chat and terminal open', LINK_TARGETS),
     choice(prefs.browserSearch, "The Browser panel's search engine", SEARCH_ENGINES),
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
+    choice(prefs.replyCursor, 'The block cursor at the end of a reply being written', CURSOR_STYLES),
+    choice(prefs.composerCursor, 'The cursor in the message box', CURSOR_STYLES),
     choice(prefs.subagentModel, "Model for Claude's sub-agents", SUBAGENT_MODEL_OPTIONS),
     choice(prefs.startCard, 'Layout of the card for starting chats (compact hides the instructions until asked)', START_CARD_LAYOUTS),
     number(prefs.chatFontSize, 'Chat text size'),

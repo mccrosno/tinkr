@@ -11,9 +11,18 @@ import { useNotifications } from '../stores/notifications'
 import { imageItem, useViewer } from '../stores/viewer'
 import { PAGE_HEIGHTS, mountPage, pageDocument, pageHeight, scrollColors } from '../app/pageView'
 import AppIcon from './AppIcon.vue'
+import SoundList from './SoundList.vue'
+import SoundRow from './SoundRow.vue'
+import SoundVolume from './SoundVolume.vue'
 import { UI_ICONS } from '../builtins/icons'
 
-const props = defineProps<{ artifact: Exclude<Artifact, { kind: 'memory' }> }>()
+const props = defineProps<{
+  artifact: Exclude<Artifact, { kind: 'memory' }>
+  /** In a gallery: the width over height the card keeps, whatever it shows. */
+  stage?: number
+  /** In a gallery: show it large. */
+  open?: () => void
+}>()
 
 const tall = ref(false)
 /** The picture's width over its height, known once it has loaded. The card is sized from it so it hugs the picture. */
@@ -23,7 +32,10 @@ function loaded(e: Event) {
   if (img.naturalHeight) ratio.value = img.naturalWidth / img.naturalHeight
 }
 /** As wide as the chat allows, but no wider than a picture of this shape can be at 70% of the window's height. */
-const cardStyle = computed(() => (props.artifact.kind === 'image' && shape.value ? { width: `min(100%, calc(70vh * ${shape.value}))` } : {}))
+const cardStyle = computed(() => {
+  const of = props.stage ?? (props.artifact.kind === 'image' ? shape.value : 0)
+  return of ? { width: `min(100%, calc(70vh * ${of}))` } : {}
+})
 /** A reopened chat's picture, sound or video that hasn't been fetched yet. */
 const later = computed(() => ('later' in props.artifact ? props.artifact.later : undefined))
 /** Until it has loaded, the shape its size says, so it takes the room it will need. */
@@ -36,6 +48,16 @@ const copied = ref(false)
 const src = computed(() => (props.artifact.kind === 'image' ? `data:${props.artifact.mediaType};base64,${props.artifact.data}` : ''))
 const srcdoc = computed(() => (props.artifact.kind === 'html' ? pageDocument(props.artifact.html, scrollColors()) : ''))
 
+// A gallery changes what the card shows.
+watch(
+  () => props.artifact.id,
+  () => {
+    ratio.value = 0
+    wanted.value = 0
+    tall.value = false
+  },
+)
+
 // The frame is as tall as the page says it is, within limits.
 const frame = ref<HTMLIFrameElement>()
 const wanted = ref(0)
@@ -47,22 +69,23 @@ onBeforeUnmount(() => window.removeEventListener('message', heard))
 
 /** Show the page over the panels, where it can be zoomed. */
 function expand() {
+  if (props.open) return props.open()
   if (props.artifact.kind !== 'html') return
   const { html, title } = props.artifact
   useViewer().open({ title: title || 'Page', owner: 'tinkr', size: 'fill', mount: (el) => mountPage(el, html, title, () => useViewer().close('tinkr')) })
 }
 
 /**
- * A sound or video plays from a blob URL rather than a data URL: a long base64 string in `src` is
+ * A video plays from a blob URL rather than a data URL: a long base64 string in `src` is
  * slow to seek in. Made when the data is there (a reopened chat's comes later) and released with the card.
  */
 const mediaSrc = ref('')
 const release = () => mediaSrc.value && URL.revokeObjectURL(mediaSrc.value)
 watch(
-  () => (props.artifact.kind === 'audio' || props.artifact.kind === 'video' ? props.artifact.data : ''),
+  () => (props.artifact.kind === 'video' ? props.artifact.data : ''),
   (data) => {
     release()
-    mediaSrc.value = data && (props.artifact.kind === 'audio' || props.artifact.kind === 'video') ? blobUrl(data, props.artifact.mediaType) : ''
+    mediaSrc.value = data && props.artifact.kind === 'video' ? blobUrl(data, props.artifact.mediaType) : ''
   },
   { immediate: true },
 )
@@ -77,6 +100,7 @@ const canCopy = computed(() => props.artifact.kind === 'image' && props.artifact
 
 /** Show the picture large, over the panels (see ViewerOverlay.vue). */
 function enlarge() {
+  if (props.open) return props.open()
   if (props.artifact.kind !== 'image') return
   useViewer().open(imageItem({ src: src.value, title: props.artifact.title, ...(props.artifact.savedTo ? { note: props.artifact.savedTo } : {}) }, 'tinkr'))
 }
@@ -94,33 +118,42 @@ async function copyImage() {
 </script>
 
 <template>
-  <figure class="artifact" :style="cardStyle" data-tk-part="chat.artifact" :data-tk-kind="artifact.kind" data-testid="artifact">
-    <div v-if="later" class="later" :class="artifact.kind" :style="artifact.kind === 'audio' ? {} : { aspectRatio: shape || 16 / 9 }" role="status">
-      {{ later.failed ? "Couldn't load this" : 'Loading…' }}
+  <SoundList v-if="artifact.kind === 'audio' && !stage" :sounds="[artifact]" />
+  <figure v-else class="artifact" :style="cardStyle" data-tk-part="chat.artifact" :data-tk-kind="artifact.kind" data-testid="artifact">
+    <div class="body" :class="{ staged: stage }" :style="stage ? { aspectRatio: stage } : {}">
+      <div v-if="later" class="later" :class="artifact.kind" :style="stage || artifact.kind === 'audio' ? {} : { aspectRatio: shape || 16 / 9 }" role="status">
+        {{ later.failed ? "Couldn't load this" : 'Loading…' }}
+      </div>
+      <button v-else-if="artifact.kind === 'image'" :key="artifact.id" class="picture" title="View larger" aria-label="View the picture larger" @click="enlarge">
+        <img :src="src" :alt="artifact.title" @load="loaded" />
+      </button>
+      <SoundRow v-else-if="artifact.kind === 'audio'" :key="artifact.id" :sound="artifact" />
+      <video v-else-if="artifact.kind === 'video'" :key="artifact.id" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
+      <iframe
+        v-else
+        :key="artifact.id"
+        ref="frame"
+        class="page"
+        :style="stage ? {} : { height: `${pageHeight(wanted, tall)}px` }"
+        sandbox="allow-scripts"
+        referrerpolicy="no-referrer"
+        :srcdoc="srcdoc"
+        :title="artifact.title"
+      />
     </div>
-    <button v-else-if="artifact.kind === 'image'" class="picture" title="View larger" aria-label="View the picture larger" @click="enlarge">
-      <img :src="src" :alt="artifact.title" @load="loaded" />
-    </button>
-    <audio v-else-if="artifact.kind === 'audio'" class="sound" controls preload="metadata" :src="mediaSrc" :aria-label="artifact.title" />
-    <video v-else-if="artifact.kind === 'video'" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
-    <iframe
-      v-else
-      ref="frame"
-      class="page"
-      :style="{ height: `${pageHeight(wanted, tall)}px` }"
-      sandbox="allow-scripts"
-      referrerpolicy="no-referrer"
-      :srcdoc="srcdoc"
-      :title="artifact.title"
-    />
     <figcaption>
-      <span class="title">{{ artifact.title }}</span>
-      <span v-if="(artifact.kind === 'image' || artifact.kind === 'video') && artifact.savedTo" class="saved" :title="artifact.savedTo">saved as {{ artifact.savedTo }}</span>
-      <span v-if="artifact.kind === 'audio' && artifact.savedTo && artifact.savedTo !== artifact.title" class="saved" :title="artifact.savedTo">{{ artifact.savedTo }}</span>
+      <span class="title" :title="'savedTo' in artifact && artifact.savedTo ? `${artifact.title}, saved as ${artifact.savedTo}` : artifact.title">{{ artifact.title }}</span>
+      <span v-if="!stage && (artifact.kind === 'image' || artifact.kind === 'video') && artifact.savedTo" class="saved" :title="artifact.savedTo">saved as {{ artifact.savedTo }}</span>
       <span class="spacer" />
-      <button v-if="artifact.kind === 'html' && wanted > PAGE_HEIGHTS.fit" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
-      <button v-if="artifact.kind === 'html'" class="tk-button small" data-testid="expand-page" @click="expand">Expand</button>
-      <button v-if="canCopy" :disabled="!!later" class="tk-button small icon-only" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
+      <slot name="nav" />
+      <button v-if="!stage && artifact.kind === 'html' && wanted > PAGE_HEIGHTS.fit" class="tk-icon-button copy" :title="tall ? 'Shorter' : 'Taller'" :aria-label="tall ? 'Shorter' : 'Taller'" :aria-pressed="tall" @click="tall = !tall">
+        <AppIcon :icon="{ path: tall ? UI_ICONS.shorter : UI_ICONS.taller }" :size="14" />
+      </button>
+      <button v-if="artifact.kind === 'html'" class="tk-icon-button copy" data-testid="expand-page" title="Expand" aria-label="Expand the page" @click="expand">
+        <AppIcon :icon="{ path: UI_ICONS.expand }" :size="14" />
+      </button>
+      <SoundVolume v-if="artifact.kind === 'audio'" />
+      <button v-if="canCopy" :disabled="!!later" class="tk-icon-button copy" :title="copied ? 'Copied' : 'Copy the picture'" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
       </button>
     </figcaption>
@@ -135,14 +168,18 @@ async function copyImage() {
 .later { display: flex; align-items: center; justify-content: center; width: 100%; max-height: 70vh; background: var(--tk-code-bg); color: var(--tk-text-muted); font-size: 12px; }
 .later.audio { height: 70px; }
 .video { display: block; width: 100%; max-height: 70vh; background: var(--tk-code-bg); }
-/* The player is the card: as wide as the chat, its height the webview's own. */
-.sound { display: block; width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; background: var(--tk-code-bg); }
 .page { display: block; width: 100%; border: 0; background: var(--tk-surface); }
-figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; font-size: 12px; color: var(--tk-text-muted); border-top: 1px solid var(--tk-border); }
+figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 4px 8px; font-size: 12px; color: var(--tk-text-muted); border-top: 1px solid var(--tk-border); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .saved { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }
 .spacer { flex: 1; }
-.small { padding: 1px 6px; font-size: 12px; }
-/* An icon alone would sit on the text baseline, above the middle. Square, so a fully rounded theme draws a circle. */
-.icon-only { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--tk-control-height); padding: 0; }
+.copy { min-width: 24px; height: 24px; }
+/* A gallery's card keeps one shape; what doesn't match it is centred inside. */
+.body.staged { container-type: inline-size; display: flex; align-items: center; justify-content: center; width: 100%; max-height: 70vh; overflow: hidden; background: var(--tk-code-bg); }
+.staged .picture { width: 100%; height: 100%; }
+.staged .picture img { width: 100%; height: 100%; object-fit: contain; }
+.staged .video, .staged .page, .staged .later { width: 100%; height: 100%; }
+.staged .sound-row { max-width: 90%; }
+/* The caption already names it. */
+.staged :deep(.sound-row .name) { display: none; }
 </style>

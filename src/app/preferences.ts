@@ -139,6 +139,16 @@ export const SUBAGENT_MODEL_OPTIONS: Option<SubagentModel>[] = [
   { value: 'opus', label: 'Opus' },
 ]
 
+/** How a cursor behaves: the block at the end of a reply, or the message box's line. */
+export type CursorStyle = 'blink' | 'pulse' | 'smooth' | 'steady' | 'off'
+export const CURSOR_STYLES: Option<CursorStyle>[] = [
+  { value: 'blink', label: 'Blink' },
+  { value: 'pulse', label: 'Pulse' },
+  { value: 'smooth', label: 'Smooth' },
+  { value: 'steady', label: 'Steady' },
+  { value: 'off', label: 'Off' },
+]
+
 export const SEND_KEYS: Option<SendKey>[] = [
   { value: 'enter', label: 'Enter' },
   { value: 'ctrlEnter', label: 'Ctrl+Enter' },
@@ -207,6 +217,8 @@ export const prefs = {
   /** Ask GitHub at startup whether a newer Tinkr has been released (app/updates.ts). */
   checkForUpdates: flag('app.checkForUpdates', true),
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
+  replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
+  composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
   showCost: flag('chat.showCost', true),
   /** How many levels of chats may be nested under a chat. */

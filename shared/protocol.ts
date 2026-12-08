@@ -359,13 +359,17 @@ export interface CardLater {
   failed?: true
 }
 
-export type Artifact =
+export type Artifact = {
+  /** Cards given the same name share one gallery (src/chat/gallery.ts). */
+  group?: string
+} & (
   | { id: string; kind: 'image'; title: string; mediaType: string; data: string; later?: CardLater; /** Where the picture was saved: relative to the project, or the whole path for one an agent generated. */ savedTo?: string; /** An agent sent it; a reply can place it in a `media` block. */ generated?: true }
   | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; later?: CardLater; /** The file's path, relative to the project. */ savedTo?: string }
   | { id: string; kind: 'video'; title: string; mediaType: string; data: string; later?: CardLater; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
   /** A line saying an agent changed shared memory (`title` is the memory's). */
   | { id: string; kind: 'memory'; title: string; action: 'saved' | 'updated' | 'deleted'; memoryId: string; scope: 'global' | 'project' | 'chat-project' }
+)
 
 export type BranchKind = 'fork' | 'rewind'
 

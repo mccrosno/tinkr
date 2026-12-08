@@ -20,10 +20,21 @@ export interface ViewerItem {
   size: 'fill' | 'fit'
   /** Set when the content is one picture, which can then be marked up (components/MarkupEditor.vue). */
   picture?: ViewerPicture
+  /** Set when this is one of several, which Back and Next move between (app/galleryView.ts). */
+  set?: { index: number; thumbs: ViewerThumb[]; go(index: number): void }
   /** Draw into `el`. What it returns is called when the viewer closes or is replaced. */
   mount(el: HTMLElement): void | (() => void)
   /** The viewer closed or was replaced, however that happened. */
   onClose?(): void
+}
+
+/** One of a set, small: a picture, a video's first frame or a page's document, else an icon for its kind. */
+export interface ViewerThumb {
+  title: string
+  kind: string
+  src?: string
+  video?: string
+  page?: string
 }
 
 export interface ViewerPicture {

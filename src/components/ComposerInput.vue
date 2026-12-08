@@ -3,10 +3,11 @@
 // marks hidden (chat/composerEditor.ts). The text is plain; `modelValue` is what is sent.
 // It stands in for a textarea, and passes on the events ChatView's keys and menus need.
 import { EditorState, Compartment, Prec } from '@codemirror/state'
-import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
+import { drawSelection, EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { composerMarkdown } from '../chat/composerEditor'
+import { prefs } from '../app/preferences'
 
 const props = defineProps<{ modelValue: string; placeholder: string; disabled?: boolean }>()
 const emit = defineEmits<{
@@ -46,6 +47,8 @@ const makeState = (doc: string) =>
           }),
         ),
         keymap.of([...historyKeymap, ...standardKeymap]),
+        // The cursor is drawn by CodeMirror, not the system, so its style can be chosen.
+        drawSelection(),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': 'Message', 'aria-multiline': 'true', spellcheck: 'true' }),
         holders.placeholder.of(placeholderExt(props.placeholder)),
@@ -102,9 +105,17 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="host" class="composer-input" data-tk-part="chat.input" data-testid="composer-input" />
+  <div ref="host" class="composer-input" :data-cursor="prefs.composerCursor.get()" data-tk-part="chat.input" data-testid="composer-input" />
 </template>
 
 <style scoped>
 .composer-input { width: 100%; min-width: 0; cursor: text; }
+.composer-input :deep(.cm-selectionBackground) { background: var(--tk-selection) !important; }
+/* Nothing blinks beside the placeholder of an empty box. */
+.composer-input :deep(.cm-editor:has(.cm-placeholder) .cm-cursor) { display: none !important; }
+/* Cursor styles (Settings > Chat > Message box cursor). Blink is CodeMirror's own. */
+.composer-input[data-cursor='pulse'] :deep(.cm-cursorLayer) { animation-duration: 1s !important; animation-timing-function: steps(2) !important; }
+.composer-input[data-cursor='smooth'] :deep(.cm-cursorLayer) { animation-timing-function: ease-in-out !important; }
+.composer-input[data-cursor='steady'] :deep(.cm-cursorLayer) { animation-name: none !important; }
+.composer-input[data-cursor='off'] :deep(.cm-cursor) { display: none !important; }
 </style>

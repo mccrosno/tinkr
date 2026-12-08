@@ -10,7 +10,10 @@ import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { query, type HookCallback, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { BACKGROUND_TOOLS, DATA_FOLDER, MAX_BACKGROUND_FILE, PLUGIN_ROOT, matchesPattern } from '../../shared/background'
-import type { BackgroundFileRequest, BackgroundRunRequest, BackgroundOutcome } from '../../shared/protocol'
+import type { BackgroundFileRequest, BackgroundRunRequest, BackgroundOutcome, StepUpdate } from '../../shared/protocol'
+import { resultOf } from './savedTasks'
+import { STEP_LIMITS, stepInput } from './steps'
+import { describeTool } from './tools'
 import { baseOptions } from './agent'
 
 /** The tool the SDK has Claude answer with when a JSON shape is asked for. */
@@ -139,13 +142,28 @@ export async function runBackground(cliPath: string, request: Omit<BackgroundRun
     timedOut ? { ok: false, error: 'the run took longer than 5 minutes' } : { ok: false, cancelled: true }
   try {
     if (abort.signal.aborted) return stopped()
+    const steps = new Map<string, StepUpdate>()
     for await (const m of query({ prompt: request.prompt, options: backgroundOptions(cliPath, request, abort) })) {
+      if (m.type === 'assistant') {
+        m.message.content.forEach((b, i) => {
+          if (b.type === 'tool_use' && b.name !== ANSWER_TOOL) {
+            steps.set(b.id, { id: b.id, kind: 'tool', name: b.name, summary: describeTool(b.name, b.input as Record<string, unknown>, request.pluginsDir), input: stepInput(b.input), status: 'done' })
+          } else if (b.type === 'text' && b.text.trim()) steps.set(`${m.uuid}-${i}`, { id: `${m.uuid}-${i}`, kind: 'text', summary: b.text.slice(0, STEP_LIMITS.text) })
+        })
+      } else if (m.type === 'user' && Array.isArray(m.message.content)) {
+        for (const b of m.message.content) {
+          const step = b.type === 'tool_result' ? steps.get(b.tool_use_id) : undefined
+          if (step && b.type === 'tool_result') Object.assign(step, { output: resultOf(b.content), status: b.is_error ? 'error' : 'done' })
+        }
+      }
       if (m.type !== 'result') continue
-      const costUsd = m.total_cost_usd
-      if (m.subtype !== 'success') return { ok: false, error: m.errors.join('\n') || m.subtype, costUsd }
-      if (m.is_error) return { ok: false, error: m.result || 'the run failed', costUsd }
-      if (m.structured_output === undefined) return { ok: false, error: "Claude didn't answer in the shape asked for", costUsd }
-      return { ok: true, result: m.structured_output, costUsd }
+      const done = { costUsd: m.total_cost_usd, steps: [...steps.values()].slice(-100) }
+      if (m.subtype !== 'success') {
+        return { ok: false, error: m.errors.join('\n') || m.subtype, badAnswer: m.subtype === 'error_max_structured_output_retries' || m.subtype === 'error_max_turns', ...done }
+      }
+      if (m.is_error) return { ok: false, error: m.result || 'the run failed', ...done }
+      if (m.structured_output === undefined) return { ok: false, error: "Claude didn't answer in the shape asked for", badAnswer: true, ...done }
+      return { ok: true, result: m.structured_output, ...done }
     }
     return abort.signal.aborted ? stopped() : { ok: false, error: 'the agent stopped without a result' }
   } catch (e) {

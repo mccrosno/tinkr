@@ -7,6 +7,7 @@
 
 import { reactive } from 'vue'
 import type { BackgroundFileAccess, BackgroundOutcome, BackgroundRun } from '../agent/types'
+import type { StepUpdate } from '@shared/protocol'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { parentOf } from '../workspace/fs'
@@ -128,7 +129,7 @@ export function taskPrompt(manifest: PluginManifest, task: TaskDeclaration) {
       `It can do this on its own, without asking each time, and it uses your Claude plan's limits.\n\n` +
       `In another plugin's folder, Claude may read: ${list(task.reads)}\n` +
       `The plugin may save files there: ${list(task.writes)}\n` +
-      `Claude's tools: ${task.tools.join(', ') || 'none'}; model: ${task.model ?? 'your default'}\n\n` +
+      `Claude's tools: ${task.tools.join(', ') || 'none'}; model: ${task.model ? `${task.model}, or a stronger one if its answer is no good` : 'the cheapest that manages it (up to Opus)'}\n\n` +
       `What Claude answers goes to "${name}". You can change this in the Plugins panel.`,
     okLabel: 'Allow',
   }
@@ -154,6 +155,52 @@ let nextKey = 0
 const started = new Map<string, number>()
 /** The end of each plugin's queue. */
 const queues = new Map<string, Promise<unknown>>()
+
+/** The models tried in turn for a task, cheapest first. */
+export const MODEL_LADDER = ['haiku', 'sonnet', 'opus']
+const KEY_CHOSEN = 'plugins.backgroundModels'
+const KEY_WORKED = 'plugins.backgroundWorked'
+const saved = (key: string) => useSettings().appValue<Record<string, string>>(key, {}) ?? {}
+function save(key: string, id: string, value: string) {
+  const { [id]: _old, ...rest } = saved(key)
+  useSettings().setAppValue(key, value ? { ...rest, [id]: value } : rest)
+}
+
+/** The model the user fixed for a task; "" = Tinkr picks. */
+export const chosenModel = (plugin: string, task: string) => saved(KEY_CHOSEN)[`${plugin}/${task}`] ?? ''
+export const chooseModel = (plugin: string, task: string, model: string) => save(KEY_CHOSEN, `${plugin}/${task}`, model)
+
+/**
+ * The models to try for a run, in order. The user's choice is the only one. Otherwise it
+ * starts at the one that last worked, or the one plugin.json names, or the cheapest.
+ */
+export function modelsToTry(chosen: string, worked: string | undefined, declared: string | undefined): string[] {
+  if (chosen) return [chosen]
+  if (declared && !MODEL_LADDER.includes(declared)) return [declared]
+  const from = Math.max(0, MODEL_LADDER.indexOf(declared ?? ''), MODEL_LADDER.indexOf(worked ?? ''))
+  return MODEL_LADDER.slice(from)
+}
+
+export interface FinishedRun {
+  key: number
+  plugin: string
+  task: string
+  title: string
+  about: string
+  prompt: string
+  model: string
+  status: 'running' | 'completed' | 'failed' | 'stopped'
+  startedAt: number
+  endedAt?: number
+  steps: StepUpdate[]
+  /** The answer, as text. */
+  answer?: string
+  error?: string
+}
+
+/** The latest runs, for the Tasks panel. Kept until Tinkr closes. */
+export const runHistory = reactive<FinishedRun[]>([])
+const MAX_HISTORY = 30
 
 export function cancelRuns(plugin: string, task?: string) {
   for (const run of [...backgroundRuns]) if (run.plugin === plugin && (task === undefined || run.task === task)) run.stop()
@@ -201,7 +248,7 @@ export function backgroundApi(plugin: string, manifest: PluginManifest, gone: ()
 
     async run(id, request) {
       const task = allowed(id)
-      const { prompt, schema } = request ?? {}
+      const { prompt, schema, check } = request ?? {}
       if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > BACKGROUND_LIMITS.prompt) {
         throw new Error(`"prompt" should be text of at most ${BACKGROUND_LIMITS.prompt} characters`)
       }
@@ -239,17 +286,51 @@ export function backgroundApi(plugin: string, manifest: PluginManifest, gone: ()
         const entry = backgroundRuns.find((r) => r.key === key)
         if (entry) entry.queued = false
         log('info', `background task "${task.title}" started (about ${about})`)
+        const record = reactive<FinishedRun>({ key, plugin, task: id, title: task.title, about, prompt, model: '', status: 'running', startedAt: Date.now(), steps: [] })
+        runHistory.unshift(record)
+        if (runHistory.length > MAX_HISTORY) runHistory.length = MAX_HISTORY
+        const end = (status: FinishedRun['status']) => Object.assign(record, { status, endedAt: Date.now() })
         try {
+          const chosen = chosenModel(plugin, id)
+          const models = modelsToTry(chosen, saved(KEY_WORKED)[`${plugin}/${id}`], task.model)
           // A copy of the schema: the plugin's own object may be live or hold what can't be sent.
-          const running = backend.run({ pluginsDir, plugin: about, prompt, schema: JSON.parse(JSON.stringify(schema)), tools: task.tools, reads: task.reads, ...(task.model ? { model: task.model } : {}) })
-          cancel = running.cancel
-          const outcome = await running.done
-          const cost = outcome.costUsd === undefined ? '' : `, about $${outcome.costUsd.toFixed(3)}`
-          if (stopped) return log('info', `background task "${task.title}" stopped${cost}`)
-          log(outcome.ok ? 'info' : 'warn', `background task "${task.title}" ${outcome.ok ? 'finished' : `failed: ${outcome.error ?? 'stopped'}`}${cost}`)
-          finish(outcome)
+          const shape = JSON.parse(JSON.stringify(schema))
+          let cost: number | undefined
+          for (const [i, model] of models.entries()) {
+            record.model = model
+            const running = backend.run({ pluginsDir, plugin: about, prompt, schema: shape, tools: task.tools, reads: task.reads, model })
+            cancel = running.cancel
+            const { steps = [], badAnswer, ...outcome } = await running.done
+            record.steps = steps
+            if (outcome.costUsd !== undefined) cost = (cost ?? 0) + outcome.costUsd
+            const price = cost === undefined ? '' : `, about $${cost.toFixed(3)}`
+            if (stopped) {
+              end('stopped')
+              return log('info', `background task "${task.title}" stopped${price}`)
+            }
+            let refused = false
+            try {
+              refused = outcome.ok && check?.(outcome.result) === false
+            } catch (e) {
+              log('warn', `background task "${task.title}": its check threw: ${e instanceof Error ? e.message : String(e)}`)
+              refused = true
+            }
+            if ((badAnswer || refused) && i < models.length - 1) {
+              log('info', `background task "${task.title}": ${model}'s answer wasn't usable, trying ${models[i + 1]}`)
+              continue
+            }
+            record.answer = outcome.ok ? JSON.stringify(outcome.result, null, 2) : undefined
+            record.error = outcome.error ?? (refused ? "the plugin didn't accept the answer" : undefined)
+            end(outcome.ok && !refused ? 'completed' : 'failed')
+            if (outcome.ok && !refused && !chosen) save(KEY_WORKED, `${plugin}/${id}`, model)
+            log(outcome.ok ? 'info' : 'warn', `background task "${task.title}" ${outcome.ok ? 'finished' : `failed: ${outcome.error ?? 'stopped'}`} on ${model}${price}`)
+            // The plugin judged the last answer itself, so it still gets it.
+            return finish({ ...outcome, ...(cost === undefined ? {} : { costUsd: cost }) })
+          }
         } catch (e) {
-          finish({ ok: false, error: e instanceof Error ? e.message : String(e) })
+          record.error = e instanceof Error ? e.message : String(e)
+          end('failed')
+          finish({ ok: false, error: record.error })
         }
       })
       queues.set(plugin, turn)

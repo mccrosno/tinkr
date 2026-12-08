@@ -376,3 +376,28 @@ describe('modes and installation', () => {
     expect(ACP_AGENTS.opencode.command({ ...env, platform: 'win32' })).toBeNull()
   })
 })
+
+describe("an ACP agent's sub-agents", () => {
+  test('are reported as tasks, their questions say who is asking, and the turn waits for them', async () => {
+    const { transport, sent } = fakeAgent((m, send) => {
+      if (m.method === 'initialize') send({ id: m.id, result: {} })
+      else if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+      else if (m.method === 'session/prompt') {
+        send(update({ sessionUpdate: 'subagent_update', sessionId: 'kid', title: 'Docs', state: { state: 'running' } }))
+        // The reply ends while the sub-agent still has a question open.
+        send({ id: m.id, result: { stopReason: 'end_turn' } })
+        send({ id: 99, method: 'session/request_permission', params: { sessionId: 'kid', toolCall: { toolCallId: 'c1', title: 'Write a.txt', kind: 'edit' }, options } })
+      } else if (m.id === 99) send(update({ sessionUpdate: 'subagent_update', sessionId: 'kid', state: { state: 'idle', stopReason: 'end_turn' } }))
+    })
+    const events: SidecarEvent[] = []
+    const turn = startAcpTurn(input, transport, (e) => {
+      events.push(e)
+      if (e.type === 'permissionRequest') turn.respond(e.requestId, 'deny')
+    })
+    await turn.done
+    expect(events.find((e) => e.type === 'permissionRequest')).toMatchObject({ summary: 'Docs (sub-agent): Write a.txt' })
+    expect(events.filter((e) => e.type === 'task').map((e) => e.type === 'task' && e.task.status)).toEqual(['running', 'completed'])
+    expect(events.at(-1)).toMatchObject({ type: 'turnFinished', outcome: 'success' })
+    expect(sent.find((m) => m.method === 'initialize').params.clientCapabilities.subagents).toEqual({})
+  })
+})

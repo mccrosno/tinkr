@@ -34,16 +34,22 @@ const chrome = EditorView.theme({
   '.cm-chunkButtons': { position: 'absolute', insetInlineEnd: '8px', display: 'flex', gap: '4px', zIndex: '2' },
   // `& ` adds the editor's own class, so these beat the merge package's built-in colors.
   '& .cm-chunkButtons button': {
-    font: '12px var(--tk-font)',
-    padding: '1px 8px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '22px',
+    height: '20px',
+    margin: '0',
+    padding: '0',
     borderRadius: 'var(--tk-radius-sm)',
     border: '1px solid var(--tk-border)',
     background: 'var(--tk-surface)',
-    color: 'var(--tk-text)',
     cursor: 'pointer',
   },
-  '& .cm-chunkButtons button[name=accept]': { borderColor: 'var(--tk-ok)', color: 'var(--tk-ok)', background: 'var(--tk-surface)' },
-  '& .cm-chunkButtons button[name=reject]': { borderColor: 'var(--tk-danger)', color: 'var(--tk-danger)', background: 'var(--tk-surface)' },
+  '.cm-chunkButtons button svg': { width: '13px', height: '13px', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' },
+  '& .cm-chunkButtons button:hover': { background: 'var(--tk-surface-2)' },
+  '& .cm-chunkButtons button[name=accept]': { color: 'var(--tk-ok)' },
+  '& .cm-chunkButtons button[name=reject]': { color: 'var(--tk-danger)' },
 
   // The "Ask Claude / Request changes" popup next to a selection.
   // (CodeMirror wraps it in `.cm-tooltip`, which draws the border and background.)

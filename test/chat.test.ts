@@ -1,3 +1,4 @@
+import type { SavedTask } from '../shared/protocol'
 import { nextTick } from 'vue'
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
@@ -16,6 +17,8 @@ import { useSlash } from '../src/stores/slash'
 import { submitComposer } from '../src/app/composer'
 import { registerSlashCommands } from '../src/builtins/slash'
 import { useAgentStatus } from '../src/app/agentStatus'
+import { chatLinks } from '../src/app/chatTree'
+import { parseHelperReplies } from '../src/chat/helperReply'
 import { useAgentAccounts } from '../src/stores/agentAccounts'
 
 /** A provider the test drives by hand. */
@@ -68,6 +71,14 @@ class FakeProvider implements AgentProvider {
   async setMode(turnId: string, mode: ChatMode) {
     this.modeCalls.push([turnId, mode])
   }
+  backgrounded: [string, string][] = []
+  async backgroundTask(turnId: string, toolUseId: string) {
+    this.backgrounded.push([turnId, toolUseId])
+  }
+  saved: SavedTask[] = []
+  async listSubagents() {
+    return this.saved
+  }
   async send(sessionId: string | null, text: string, options: SendOptions = {}) {
     const turnId = `turn${++this.n}`
     this.sent.push({ sessionId, text, turnId, ...options })
@@ -119,8 +130,11 @@ class FakeProvider implements AgentProvider {
   }
   /** The answers sent with each question that was answered. */
   questionAnswers: Record<string, string>[] = []
-  async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>) {
+  /** The notes sent with plans that were sent back. */
+  planNotes: string[] = []
+  async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>, note?: string) {
     this.answers.push([requestId, decision])
+    if (note) this.planNotes.push(note)
     if (answers) this.questionAnswers.push(answers)
   }
   async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: { mediaType: string; data: string } }) {
@@ -710,6 +724,21 @@ describe('modes', () => {
     await chat.respondToPermission('p1', 'allowAuto')
     expect(chat.messages.at(-1)?.permission?.state).toBe('allowed')
     expect(fake.answers).toEqual([['p1', 'allowAuto']])
+    expect(fake.planNotes).toEqual([])
+  })
+
+  test('a plan can be sent back with a note, which never goes with an approval', async () => {
+    await chat.setMode('plan')
+    await chat.send('plan it')
+    start('turn1', 's1', 'plan')
+    const plan = (requestId: string) => fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId, toolName: 'ExitPlanMode', summary: '', plan: '# Plan' })
+    plan('p1')
+    await chat.respondToPermission('p1', 'deny', undefined, false, ' smaller steps ')
+    expect(chat.messages.at(-1)?.permission).toMatchObject({ state: 'denied', revision: 'smaller steps' })
+    plan('p2')
+    await chat.respondToPermission('p2', 'allow', undefined, false, 'ignored')
+    expect(fake.planNotes).toEqual(['smaller steps'])
+    expect(chat.messages.at(-1)?.permission?.revision).toBeUndefined()
   })
 })
 
@@ -1190,7 +1219,18 @@ describe('step-by-step progress', () => {
       turnId: 'turn1',
       task: { id: 'a1', toolUseId: 'u1', kind: 'local_agent', agentType: 'Explore', description: 'find the loader', status: 'running', background: false, startedAt: 1, lastTool: 'Grep' },
     })
-    expect(chat.activityDetail?.agents).toEqual([{ id: 'a1', title: 'Explore: find the loader', doing: 'Using Grep' }])
+    expect(chat.taskGroups[0].tasks.map((t) => [t.id, t.lastTool])).toEqual([['a1', 'Grep']])
+    await chat.backgroundTool('u1')
+    expect(fake.backgrounded).toEqual([['turn1', 'u1']])
+  })
+
+  test("a reopened chat's sub-agents are read from what was saved", async () => {
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'claude' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    fake.saved = [{ task: { id: 'a', toolUseId: 'a', kind: 'local_agent', description: 'd', status: 'completed', background: false, startedAt: 0 }, steps: [{ id: '1', kind: 'text', summary: 'hello' }] }]
+    await chat.loadSavedTasks()
+    expect(chat.stepsOf('a').map((s) => s.summary)).toEqual(['hello'])
   })
 
   test('is off when the setting is off', async () => {
@@ -1616,5 +1656,221 @@ describe('choosing an agent', () => {
     expect(chat.agentId).toBe('grok')
     expect(chat.blocker).toContain("Grok isn't installed")
     expect(await chat.send('go')).toBe(false)
+  })
+})
+
+describe('a command the agent runs (run_command)', () => {
+  let chat: ReturnType<typeof useChat>
+  let fake: FakeProvider
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    chat = useChat()
+    fake = new FakeProvider()
+    fake.commands = [{ name: 'compact', description: '', argumentHint: '', aliases: [] }, { name: 'login', description: '', argumentHint: '', aliases: [] }]
+    await chat.connect(fake)
+    registerSlashCommands({ slashCommands: { register: (d: never) => useSlash().register('core', true, d) }, commands: { execute: async () => undefined } } as never)
+    useSlash().setClaudeCommands(fake.commands)
+    await chat.send('please')
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const ask = async (command: string, action: 'checkCommand' | 'runCommand' = 'runCommand') => {
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action, command })
+    await settle()
+    return fake.pluginAnswers.at(-1)![1]
+  }
+  const finish = async (outcome: 'success' | 'aborted' = 'success') => {
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome, durationMs: 1 })
+    await settle()
+  }
+
+  test('waits for the reply to end, and leaves the message box alone', async () => {
+    chat.draft = 'half written'
+    expect((await ask('/compact keep the tests')).isError).toBe(false)
+    expect(fake.sent).toHaveLength(1)
+    await finish()
+    expect(fake.sent.at(-1)).toMatchObject({ text: '/compact keep the tests', sessionId: 's1' })
+    expect(chat.draft).toBe('half written')
+  })
+
+  test("runs Tinkr's own commands in the app", async () => {
+    await ask('/model opus')
+    await finish()
+    expect(chat.model).toBe('opus')
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test('is dropped when the reply is stopped', async () => {
+    await ask('/compact')
+    await finish('aborted')
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test("refuses what is the user's only, what doesn't exist, and a second one", async () => {
+    for (const command of ['/mode auto', '/login', '/nothing', 'hello']) expect((await ask(command, 'checkCommand')).isError).toBe(true)
+    expect((await ask('/mode plan', 'checkCommand')).isError).toBe(false)
+    await ask('/compact')
+    expect((await ask('/compact')).isError).toBe(true)
+  })
+})
+
+describe('started chats: helpers and separate ones', () => {
+  let chat: ReturnType<typeof useChat>
+  let fake: FakeProvider
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    chat = useChat()
+    fake = new FakeProvider()
+    await chat.connect(fake)
+    await chat.send('please')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'parent', model: 'claude' })
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const typo = { title: 'Typo check', prompt: 'check' }
+  const start = async (kind: 'helper' | 'separate') => {
+    const helper = kind === 'helper'
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action: 'startChat', chats: [typo], nest: helper, report: helper })
+    await settle()
+  }
+  const finish = async (turnId: string, sessionId: string, outcome: 'success' | 'aborted' = 'success') => {
+    fake.emit({ type: 'turnFinished', turnId, sessionId, outcome, durationMs: 1 })
+    await settle()
+  }
+  const run = async () => {
+    fake.emit({ type: 'turnStarted', turnId: 'turn2', sessionId: 'child', model: 'claude' })
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'One typo.' })
+  }
+
+  test("a helper is listed under its chat and its reply comes back", async () => {
+    await start('helper')
+    await run()
+    expect(chatLinks.get()).toEqual({ child: 'parent' })
+    await finish('turn1', 'parent')
+    await finish('turn2', 'child')
+    expect(fake.sent.at(-1)).toMatchObject({ sessionId: 'parent' })
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)).toEqual([{ title: 'Typo check', text: 'One typo.' }])
+  })
+
+  test('a separate chat is listed beside and sends nothing back', async () => {
+    await start('separate')
+    await run()
+    await finish('turn1', 'parent')
+    await finish('turn2', 'child')
+    expect(chatLinks.get()).toEqual({})
+    expect(fake.sent).toHaveLength(2)
+  })
+
+  const planned = async (turnId = 'turn1') => {
+    fake.emit({ type: 'pluginRequest', turnId, requestId: 'r', action: 'startChat', chats: [typo], report: true, then: ['Fix typos'] })
+    await settle()
+  }
+  const card = () => chat.messages.find((m) => m.role === 'spawn')!.spawn!
+  const check = async (turnId: string, title: string) => {
+    fake.pluginAnswers.length = 0
+    fake.emit({ type: 'pluginRequest', turnId, requestId: 'c', action: 'checkStartChat', titles: [title] })
+    await settle()
+    return (fake.pluginAnswers.at(-1)![1] as { start?: string }).start
+  }
+  /** The helper reports back, which starts the parent's next turn ("turn3"). */
+  const reportBack = async () => {
+    await run()
+    await finish('turn1', 'parent')
+    await finish('turn2', 'child')
+    fake.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 'parent', model: 'claude' })
+  }
+
+  test('an approved follow-up needs no card, once; anything else after a reply does', async () => {
+    await planned()
+    expect(card().then).toEqual([{ title: 'Fix typos', state: 'waiting' }])
+    await reportBack()
+    expect(await check('turn3', 'Rewrite everything')).toBe('afterReply')
+    expect(await check('turn3', 'fix typos')).toBe('planned')
+    expect(await check('turn3', 'Fix typos')).toBe('afterReply')
+  })
+
+  test('a turn started by a reply cannot line up more', async () => {
+    await start('helper')
+    await reportBack()
+    await planned('turn3')
+    expect(chat.messages.filter((m) => m.role === 'spawn').at(-1)!.spawn!.then).toBeUndefined()
+  })
+
+  test('a follow-up is dropped when the reply passes without starting it', async () => {
+    await planned()
+    await reportBack()
+    await finish('turn3', 'parent')
+    expect(card().then![0].state).toBe('dropped')
+  })
+
+  test('stopping the helper drops what was to follow it', async () => {
+    await planned()
+    await run()
+    await finish('turn1', 'parent')
+    await finish('turn2', 'child', 'aborted')
+    expect(card().then![0].state).toBe('dropped')
+  })
+
+  /** Two chats asked for at once, running as turn2 ("a") and turn3 ("b"). */
+  const startTwo = async (over: Record<string, unknown> = {}) => {
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action: 'startChat', chats: [typo, { title: 'Links', prompt: 'links' }], report: true, ...over })
+    await settle()
+    for (const [turnId, sessionId] of [['turn2', 'a'], ['turn3', 'b']]) {
+      fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'claude' })
+      fake.emit({ type: 'text', turnId, text: `from ${sessionId}` })
+    }
+    await finish('turn1', 'parent')
+  }
+
+  test('replies from chats started together come back as one message', async () => {
+    await startTwo()
+    await finish('turn3', 'b')
+    expect(fake.sent).toHaveLength(3)
+    await finish('turn2', 'a')
+    expect(fake.sent).toHaveLength(4)
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)).toEqual([
+      { title: 'Links', text: 'from b' },
+      { title: 'Typo check', text: 'from a' },
+    ])
+  })
+
+  test('one the user stopped is said so; stopping them all sends nothing', async () => {
+    await startTwo()
+    await finish('turn2', 'a', 'aborted')
+    await finish('turn3', 'b')
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)[0].text).toStartWith('The user stopped it')
+    const sent = fake.sent.length
+    await startTwo()
+    await finish('turn2', 'a', 'aborted')
+    await finish('turn3', 'b', 'aborted')
+    expect(fake.sent).toHaveLength(sent + 2)
+  })
+
+  test('past the nesting limit a chat is placed beside, and the agent is told', async () => {
+    chatLinks.set({ parent: 'top', top: 'root' })
+    fake.pluginAnswers.length = 0
+    await start('helper')
+    await run()
+    expect(chatLinks.get().child).toBe('top')
+    expect((fake.pluginAnswers.at(-1)![1] as { text: string }).text).toContain('nesting stops at 2')
+  })
+
+  test("what the user adds on the card goes with each chat's prompt", async () => {
+    const asked = { chats: [typo, { title: 'Links', prompt: 'links' }], nest: true, report: false }
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p', toolName: 'mcp__tinkr__start_chat', summary: 's', appChange: { verb: 'start 2 chats', once: true, startChat: asked } })
+    const message = chat.messages.find((m) => m.permission?.requestId === 'p')!
+    fake.emit({ type: 'status', cli: { state: 'ok', path: '/claude', version: '2.1.331' }, auth: { state: 'subscription', plan: 'Claude Pro' }, models: [{ value: 'haiku', displayName: 'Haiku', description: '', efforts: [] }] })
+    message.permission!.start = { nest: false, report: false, note: 'Be brief.', tab: 0, chats: [{ note: '', model: 'haiku', effort: null }, { note: 'Only README.', model: null, effort: null }] }
+    await chat.respondToPermission('p', 'allow')
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action: 'startChat', ...asked })
+    await settle()
+    expect(fake.sent[1]).toMatchObject({ text: 'check\n\nAdditional instructions from the user:\nBe brief.', model: 'haiku' })
+    expect(fake.sent[2].text).toBe('links\n\nAdditional instructions from the user:\nBe brief.\n\nOnly README.')
+  })
+
+  test('stopping the chat that started it stops it waiting', async () => {
+    await start('helper')
+    await run()
+    await finish('turn1', 'parent', 'aborted')
+    await finish('turn2', 'child')
+    expect(fake.sent).toHaveLength(2)
   })
 })

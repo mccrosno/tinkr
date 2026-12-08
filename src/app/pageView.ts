@@ -1,0 +1,93 @@
+// A small page Claude shows (ArtifactCard.vue): what is put around it, and the large view
+// of it. The page stays sandboxed with no network, so Tinkr can't reach into it: a short
+// script of Tinkr's reports its height and applies zoom by messages. The page could send
+// the same messages itself, which can only resize, zoom or close its own view.
+// The pure parts are tested in test/pageView.test.ts.
+
+/** Inline scripts and styles, and pictures and fonts embedded as data: nothing else loads, and nothing can be sent out. */
+export const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:"
+
+export const PAGE_HEIGHTS = { min: 80, usual: 360, fit: 560, tall: 900 }
+export const ZOOM = { min: 0.25, max: 4, step: 1.2 }
+
+export const clampZoom = (z: number) => Math.min(ZOOM.max, Math.max(ZOOM.min, z))
+/** The frame's height for what the page said it needs; the usual one until it says. */
+export const pageHeight = (wanted: number, tall: boolean) =>
+  wanted > 0 ? Math.round(Math.min(tall ? PAGE_HEIGHTS.tall : PAGE_HEIGHTS.fit, Math.max(PAGE_HEIGHTS.min, wanted))) : PAGE_HEIGHTS.usual
+
+export interface ScrollColors {
+  thumb: string
+  hover: string
+}
+
+// Colors come from the theme; anything that could end the style block is dropped.
+const color = (c: string) => c.replace(/[^\w#(),.%/ -]/g, '')
+
+const scrollStyle = ({ thumb, hover }: ScrollColors) =>
+  `<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}` +
+  `::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:999px;background:${color(thumb)} padding-box}` +
+  `::-webkit-scrollbar-thumb:hover{background-color:${color(hover)}}</style>`
+
+// Height is told once, on load: a page sized by the window would otherwise grow without end.
+const MEASURE = `addEventListener('load',function(){var b=document.body,h=0;for(var e of b.children){var r=e.getBoundingClientRect();if(r.height)h=Math.max(h,r.bottom+scrollY)}h=h?h+parseFloat(getComputedStyle(b).marginBottom):b.scrollHeight;parent.postMessage({tkPage:'height',value:Math.ceil(h)},'*')})`
+
+const ZOOMING = `var z=1;function set(v){z=Math.min(${ZOOM.max},Math.max(${ZOOM.min},v));document.documentElement.style.zoom=z;parent.postMessage({tkPage:'zoom',value:z},'*')}
+addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.tkPage==='setZoom')set(e.data.value)})
+addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();set(e.deltaY<0?z*${ZOOM.step}:z/${ZOOM.step})},{passive:false})
+addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage({tkPage:'close'},'*')})`
+
+/** The document for the frame. The policy comes first, so the page can't loosen it; its own styles come after Tinkr's and win. */
+export function pageDocument(html: string, colors: ScrollColors, large = false) {
+  return `<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">${scrollStyle(colors)}<script>${large ? ZOOMING : MEASURE}</script>${html}`
+}
+
+/** The theme's scroll bar colors as plain values, since the frame can't see Tinkr's variables. */
+export function scrollColors(): ScrollColors {
+  const probe = document.body.appendChild(document.createElement('span'))
+  const read = (name: string) => {
+    probe.style.color = `var(${name})`
+    return getComputedStyle(probe).color
+  }
+  const colors = { thumb: read('--tk-scrollbar-thumb'), hover: read('--tk-scrollbar-thumb-hover') }
+  probe.remove()
+  return colors
+}
+
+/** Fill `el` with the page and zoom buttons. Returns what undoes it. */
+export function mountPage(el: HTMLElement, html: string, title: string, close: () => void) {
+  el.classList.add('tk-page-view')
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.setAttribute('referrerpolicy', 'no-referrer')
+  frame.title = title
+  frame.srcdoc = pageDocument(html, scrollColors(), true)
+  const bar = document.createElement('div')
+  bar.className = 'tk-page-zoom'
+  let zoom = 1
+  const button = (text: string, label: string, to: () => number) => {
+    const b = bar.appendChild(document.createElement('button'))
+    b.type = 'button'
+    b.className = 'tk-button'
+    b.textContent = text
+    b.setAttribute('aria-label', label)
+    b.onclick = () => frame.contentWindow?.postMessage({ tkPage: 'setZoom', value: clampZoom(to()) }, '*')
+    return b
+  }
+  button('−', 'Zoom out', () => zoom / ZOOM.step)
+  const level = button('100%', 'Actual size', () => 1)
+  button('+', 'Zoom in', () => zoom * ZOOM.step)
+  const heard = (e: MessageEvent) => {
+    if (e.source !== frame.contentWindow) return
+    if (e.data?.tkPage === 'close') close()
+    else if (e.data?.tkPage === 'zoom' && Number.isFinite(e.data.value)) {
+      zoom = clampZoom(e.data.value)
+      level.textContent = `${Math.round(zoom * 100)}%`
+    }
+  }
+  window.addEventListener('message', heard)
+  el.append(frame, bar)
+  return () => {
+    window.removeEventListener('message', heard)
+    el.replaceChildren()
+  }
+}

@@ -1,11 +1,12 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
-// registers is tracked so unloading removes it, and the "agent", "agent:tools", "fs", "pty",
+// registers is tracked so unloading removes it, and the "agent", "agent:tools", "tasks", "fs", "pty",
 // "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks for them.
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
+import { taskSummaries } from '../app/tasksTool'
 import { registerBlock } from '../chat/blocks/registry'
 import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
@@ -32,7 +33,7 @@ import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../wor
 import { createAlerts } from './alerts'
 import { isAgentId } from '@shared/agents'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -351,6 +352,16 @@ export function createApi(
 
     usage: needs('usage', 'usage', { ...usage }),
 
+    tasks: needs('tasks', 'tasks', {
+      list: () => taskSummaries(useChat().taskSources()),
+      onDidChange(listener: (tasks: TaskSummary[]) => void) {
+        const tell = guard('a tasks.onDidChange listener', listener)
+        // Only what appears, leaves or changes state: not every token count.
+        const state = () => JSON.stringify(taskSummaries(useChat().taskSources()).map((t) => [t.id, t.status, t.background]).sort())
+        return listen(() => watch(state, () => tell(taskSummaries(useChat().taskSources()))))
+      },
+    }),
+
     pointer: {
       // Not behind the permission check: it's how a plugin finds out what it can do.
       available: () => (plugin.builtIn || granted.has('pointer')) && !!pointerControl()?.supported,
@@ -370,7 +381,12 @@ export function createApi(
     },
 
     actions: {
-      register: (def) => register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => {
+        // They are told the address and title of the page, like `api.browser.state()`.
+        if (String(def.slot).startsWith('browser.') && !plugin.builtIn && !granted.has('browser'))
+          throw new Error(`the "${def.slot}" slot needs the "browser" permission in plugin.json`)
+        return register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl))
+      },
     },
 
     browser: {
@@ -422,6 +438,10 @@ export function createApi(
       token: (name) => cssColor(tokenName(name)),
       // The appearance store's `revision` grows after each time the look is applied.
       onDidChange: (listener) => listen(() => watch(() => useAppearance().revision, guard('a themes.onDidChange listener', () => listener()))),
+    },
+
+    fileIcons: {
+      register: (set) => register(() => registry.registerFileIcons(plugin.name, set, fileUrl)),
     },
 
     styles: {

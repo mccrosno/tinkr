@@ -14,7 +14,7 @@ import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import { BROWSER_TOOLS } from './browserTools'
 import { DATA_TOOLS, dataToolName, CHAT_TOOL_NAMES } from './dataNames'
 import { readTranscript } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LIST_TASKS_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL } from './pluginTools'
 import { EDIT_TOOLS, editTarget, expandHome, followLinks, isClaudeOwnFile, isInside } from './tools'
 
 /** One chat's flag. */
@@ -131,6 +131,9 @@ const LOUD_TINKR = new Set<string>([
   // its list of tools are Tinkr describing itself, so they no longer count (a chat that looked at its own plugins
   // used to be asked about every memory it saved).
   CALL_PLUGIN_TOOL,
+  // What tasks were asked and did, and their titles: other chats', plugins' and sub-agents' words.
+  LIST_TASKS_TOOL,
+  READ_TASK_TOOL,
   ...CHAT_TOOL_NAMES.map((n) => `mcp__tinkr__${n}`),
 ])
 const isQuietTinkr = (name: string) => !LOUD_TINKR.has(name) && (PLUGIN_TOOLS.has(name) || CHANGE_TOOLS.has(name) || (DATA_TOOLS.has(name) && !CHAT_TOOL_NAMES.includes(dataToolName(name)!)))

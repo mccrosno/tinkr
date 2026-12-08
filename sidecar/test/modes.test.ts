@@ -26,7 +26,7 @@ function turn(mode?: ChatMode) {
       { signal: new AbortController().signal },
     )
   const asked = () => events.filter((e) => e.type === 'permissionRequest')
-  const answer = (decision: PermissionDecision) => agent.respond(asked().at(-1)!.requestId, decision)
+  const answer = (decision: PermissionDecision, note?: string) => agent.respond(asked().at(-1)!.requestId, decision, undefined, note)
   return { events, options, ask, hook, asked, answer }
 }
 
@@ -99,11 +99,19 @@ describe('permission modes', () => {
     if (decision === 'allowForChat') expect(await ask('Edit', inside)).toMatchObject({ behavior: 'allow' })
   })
 
-  test('keeping planning refuses the plan and stays in plan mode', async () => {
+  test.each([
+    ['rejecting', 'deny', undefined, "rejected this plan. Don't make changes or present another plan"],
+    ['rejecting with a blank note', 'deny', '  ', 'rejected this plan'],
+    ['revising', 'deny', 'Use the other file', 'wants changes to the plan:\n\nUse the other file\n\nRevise it'],
+    ['an answer meant for another card', 'allowAnyFolder', undefined, 'rejected this plan'],
+    ['"do it here"', 'doHere', undefined, 'rejected this plan'],
+  ] as const)('%s refuses the plan and stays in plan mode', async (_, decision, note, said) => {
     const { ask, answer, hook, events } = turn('plan')
     const result = ask('ExitPlanMode', { plan: 'x' })
-    answer('deny')
-    expect(await result).toMatchObject({ behavior: 'deny' })
+    answer(decision, note)
+    const reply = await result
+    expect(reply).toMatchObject({ behavior: 'deny' })
+    expect((reply as { message: string }).message).toContain(said)
     expect(await hook(inside)).toMatchObject(denied)
     expect(events.some((e) => e.type === 'modeChanged')).toBe(false)
   })

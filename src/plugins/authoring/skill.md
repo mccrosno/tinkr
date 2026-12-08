@@ -89,6 +89,9 @@ pointer" in the guide.
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
 
+`api.tasks` ("tasks" permission, `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks and
+watches their status, read only and without their content. See "Tasks" in the guide.
+
 `api.browser` ("browser" permission, `"minTinkr": "1.1.0"`) opens web pages in the
 Browser panel and navigates it; it can't read them. See "The Browser panel" in the guide.
 

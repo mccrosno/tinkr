@@ -8,7 +8,7 @@
 // - Auto: a project edit isn't asked about but gets a review baseline; edits outside
 //   the project and to Tinkr's settings.json are refused; a plugin edit is still asked.
 // - Plan: nothing changes before the plan is approved; the card gets the plan's text;
-//   approving it switches the mode and the change is made; "keep planning" changes nothing.
+//   approving it switches the mode and the change is made; rejecting it changes nothing.
 // - Switching modes while a turn runs works.
 // - In every mode, Claude's questions reach the app and the answer reaches Claude.
 
@@ -127,7 +127,7 @@ try {
       check(of('modeChanged').some((e) => e.mode === next), `plan: approving switched to ${next} mode`)
       check(read(note).includes('two'), 'plan: the approved change was made')
     } else {
-      check(read(note) === 'one\n', 'plan: "keep planning" changed nothing')
+      check(read(note) === 'one\n', 'plan: rejecting it changed nothing')
     }
   }
 

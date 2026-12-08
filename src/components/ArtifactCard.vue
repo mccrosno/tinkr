@@ -4,11 +4,12 @@
 // page. A page is drawn in an iframe that is sandboxed (its own origin, so it can't reach
 // Tinkr or the user's files) and under a content policy that lets it run scripts and styles
 // but load nothing from outside.
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Artifact } from '../agent/types'
 import { COPIED_MS } from '../chat/copy'
 import { useNotifications } from '../stores/notifications'
 import { imageItem, useViewer } from '../stores/viewer'
+import { PAGE_HEIGHTS, mountPage, pageDocument, pageHeight, scrollColors } from '../app/pageView'
 import AppIcon from './AppIcon.vue'
 import { UI_ICONS } from '../builtins/icons'
 
@@ -25,12 +26,24 @@ function loaded(e: Event) {
 const cardStyle = computed(() => (props.artifact.kind === 'image' && ratio.value ? { width: `min(100%, calc(70vh * ${ratio.value}))` } : {}))
 const copied = ref(false)
 
-/** Inline scripts and styles, and pictures and fonts embedded as data: nothing else loads, and nothing can be sent out. */
-const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:"
-
 const src = computed(() => (props.artifact.kind === 'image' ? `data:${props.artifact.mediaType};base64,${props.artifact.data}` : ''))
-// The policy comes first, so a page can't loosen it (a second policy can only tighten).
-const srcdoc = computed(() => (props.artifact.kind === 'html' ? `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${props.artifact.html}` : ''))
+const srcdoc = computed(() => (props.artifact.kind === 'html' ? pageDocument(props.artifact.html, scrollColors()) : ''))
+
+// The frame is as tall as the page says it is, within limits.
+const frame = ref<HTMLIFrameElement>()
+const wanted = ref(0)
+function heard(e: MessageEvent) {
+  if (e.source === frame.value?.contentWindow && e.data?.tkPage === 'height' && Number.isFinite(e.data.value)) wanted.value = e.data.value
+}
+onMounted(() => window.addEventListener('message', heard))
+onBeforeUnmount(() => window.removeEventListener('message', heard))
+
+/** Show the page over the panels, where it can be zoomed. */
+function expand() {
+  if (props.artifact.kind !== 'html') return
+  const { html, title } = props.artifact
+  useViewer().open({ title: title || 'Page', owner: 'tinkr', size: 'fill', mount: (el) => mountPage(el, html, title, () => useViewer().close('tinkr')) })
+}
 
 /**
  * A sound or video plays from a blob URL rather than a data URL: a long base64 string in `src` is
@@ -73,8 +86,9 @@ async function copyImage() {
     <video v-else-if="artifact.kind === 'video'" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
     <iframe
       v-else
+      ref="frame"
       class="page"
-      :class="{ tall }"
+      :style="{ height: `${pageHeight(wanted, tall)}px` }"
       sandbox="allow-scripts"
       referrerpolicy="no-referrer"
       :srcdoc="srcdoc"
@@ -85,7 +99,8 @@ async function copyImage() {
       <span v-if="(artifact.kind === 'image' || artifact.kind === 'video') && artifact.savedTo" class="saved" :title="artifact.savedTo">saved as {{ artifact.savedTo }}</span>
       <span v-if="artifact.kind === 'audio' && artifact.savedTo && artifact.savedTo !== artifact.title" class="saved" :title="artifact.savedTo">{{ artifact.savedTo }}</span>
       <span class="spacer" />
-      <button v-if="artifact.kind === 'html'" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
+      <button v-if="artifact.kind === 'html' && wanted > PAGE_HEIGHTS.fit" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
+      <button v-if="artifact.kind === 'html'" class="tk-button small" data-testid="expand-page" @click="expand">Expand</button>
       <button v-if="canCopy" class="tk-button small icon-only" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
       </button>
@@ -101,8 +116,7 @@ async function copyImage() {
 .video { display: block; width: 100%; max-height: 70vh; background: var(--tk-code-bg); }
 /* The player is the card: as wide as the chat, its height the webview's own. */
 .sound { display: block; width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; background: var(--tk-code-bg); }
-.page { display: block; width: 100%; height: 360px; border: 0; background: var(--tk-surface); }
-.page.tall { height: 720px; }
+.page { display: block; width: 100%; border: 0; background: var(--tk-surface); }
 figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; font-size: 12px; color: var(--tk-text-muted); border-top: 1px solid var(--tk-border); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .saved { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }

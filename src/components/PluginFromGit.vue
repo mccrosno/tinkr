@@ -2,11 +2,13 @@
 // For a plugin installed from git: where it came from, and updating it (after showing
 // what would change).
 import { computed, ref } from 'vue'
+import { UI_ICONS } from '../builtins/icons'
 import { pluginInstaller } from '../plugins/boot'
 import { shortHash, type Version } from '../plugins/git'
 import type { PluginInstaller, UpdatePlan } from '../plugins/installer'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{ name: string }>()
 const plugins = usePlugins()
@@ -14,7 +16,7 @@ const source = computed(() => useSettings().source(props.name))
 
 const label = (v: Version) => (v.refType === 'commit' ? `commit ${shortHash(v.commit)}` : `${v.refType} ${v.ref} (${shortHash(v.commit)})`)
 
-/** What's on screen under the buttons. */
+/** What's on screen under the source line. */
 const step = ref<'idle' | 'version'>('idle')
 const wanted = ref('')
 const plan = ref<UpdatePlan | null>(null)
@@ -63,16 +65,20 @@ function chooseVersion() {
 
 <template>
   <div v-if="source" class="git">
-    <p class="from">From <code>{{ source.url }}</code>, {{ label(source) }}</p>
-    <div class="actions">
-      <button class="tk-button" :disabled="!!working" data-action="check" @click="check()">Check for update</button>
-      <button class="tk-button" :disabled="!!working" data-action="version" :aria-expanded="step === 'version'" @click="chooseVersion()">Change version</button>
-      <span v-if="working" class="muted" role="status">{{ working }}…</span>
+    <div class="source">
+      <p class="from">From <code>{{ source.url }}</code>, {{ label(source) }}</p>
+      <button type="button" class="tk-icon-button" :disabled="!!working" data-action="check" title="Check for update" aria-label="Check for update" @click="check()">
+        <AppIcon :icon="{ path: UI_ICONS.refresh }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" :disabled="!!working" data-action="version" :aria-expanded="step === 'version'" title="Change version" aria-label="Change version" @click="chooseVersion()">
+        <AppIcon :icon="{ path: UI_ICONS.tag }" :size="16" />
+      </button>
     </div>
+    <p v-if="working" class="muted" role="status">{{ working }}…</p>
 
     <form v-if="step === 'version'" class="actions" @submit.prevent="wanted.trim() && check(wanted)">
       <input v-model="wanted" aria-label="Tag, branch or commit" placeholder="Tag, branch or commit" spellcheck="false" />
-      <button class="tk-button" :disabled="!!working || !wanted.trim()">Show changes</button>
+      <span class="tk-actions"><button class="tk-button primary" :disabled="!!working || !wanted.trim()" title="Show changes">Show</button></span>
     </form>
 
     <p v-if="plan?.upToDate" class="muted" role="status">Up to date: {{ label(plan.to) }}.</p>
@@ -84,9 +90,9 @@ function chooseVersion() {
       <pre>{{ plan.files.join('\n') || 'none' }}</pre>
       <p v-if="plan.newPermissions.length" class="warn">It will also ask for: {{ plan.newPermissions.join(', ') }}.</p>
       <p class="muted">If the plugin is on, the new code runs as soon as you update.</p>
-      <div class="actions">
-        <button class="tk-button primary" :disabled="!!working" data-action="update" @click="update()">Update</button>
-        <button class="tk-button" @click="plan = null">Cancel</button>
+      <div class="tk-confirm">
+        <button type="button" class="tk-button" data-action="cancel-update" @click="plan = null">Cancel</button>
+        <button type="button" class="tk-button primary" :disabled="!!working" data-action="update" @click="update()">Update</button>
       </div>
     </div>
 
@@ -95,7 +101,9 @@ function chooseVersion() {
 </template>
 
 <style scoped>
-.git { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.git { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.source { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.source .from { flex: 1 1 90px; min-width: 0; }
 p { margin: 0; overflow-wrap: anywhere; }
 .from, .muted { color: var(--tk-text-muted); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

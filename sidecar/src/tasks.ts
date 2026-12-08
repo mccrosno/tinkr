@@ -21,6 +21,14 @@ export class TaskTracker {
     return [...this.tasks.values()]
   }
 
+  /** Note the model a task's own messages name. Returns the task if that is news. */
+  ranOn(toolUseId: string, model: string | undefined): TaskInfo | null {
+    const task = model ? this.all.find((t) => t.toolUseId === toolUseId) : undefined
+    if (!task || task.model) return null
+    task.model = model
+    return { ...task }
+  }
+
   /** Take the next message. Returns the task it changed (a copy), or null if it changed none. */
   take(m: SDKMessage): TaskInfo | null {
     if (m.type !== 'system') return null
@@ -73,7 +81,10 @@ export class TaskTracker {
       if (!task) return null
       task.status = m.status
       task.endedAt ??= this.now()
-      if (m.summary) task.summary = m.summary
+      // A sub-agent that hands its report straight to Claude has only a note to Claude here.
+      // Without a summary the panel says how the task ended.
+      if (m.summary?.startsWith("This agent's report was delivered to you")) delete task.summary
+      else if (m.summary) task.summary = m.summary
       if (m.usage) {
         task.tokens = m.usage.total_tokens
         task.toolUses = m.usage.tool_uses

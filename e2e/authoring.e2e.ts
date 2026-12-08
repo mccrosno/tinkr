@@ -50,8 +50,8 @@ let session: string | null = null
 try {
   // 2. "New plugin with Claude".
   await js(`${chat}.draft = ''; ${layout}.show('plugins')`)
-  await until('button', `!!document.querySelector('[data-testid=plugins-panel] .bar button.primary')`)
-  await js(`document.querySelector('[data-testid=plugins-panel] .bar button.primary').click()`)
+  await until('button', `!!document.querySelector('[data-testid=plugins-panel] [data-action=new-plugin]')`)
+  await js(`document.querySelector('[data-testid=plugins-panel] [data-action=new-plugin]').click()`)
   await until('draft', `${chat}.draft.startsWith('Make me a Tinkr plugin') && ${layout}.shown.chat`)
   pass('"New plugin with Claude" starts the request in the message box')
 

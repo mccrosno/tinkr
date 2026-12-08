@@ -32,6 +32,8 @@ export interface BrowserHost {
   text(): Promise<string>
   /** A PNG of the page. The view has to be showing. */
   snapshot(): Promise<ArrayBuffer>
+  /** One of the DevTools commands browser.rs allows. Windows only. */
+  devtools(method: string, params: object): Promise<unknown>
   listen(listener: (event: BrowserEvent) => void): Promise<void>
 }
 
@@ -46,6 +48,7 @@ export const nativeBrowser: BrowserHost = {
   consoleCapture: (enabled) => invoke('browser_console_capture', { enabled }),
   text: () => invoke('browser_text'),
   snapshot: () => invoke('browser_snapshot'),
+  devtools: async (method, params) => JSON.parse(await invoke<string>('browser_devtools', { method, params: JSON.stringify(params) })),
   async listen(listener) {
     await listen<BrowserEvent>('browser://event', (e) => listener(e.payload))
   },

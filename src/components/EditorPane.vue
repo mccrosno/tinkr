@@ -15,6 +15,7 @@ import { prefs } from '../app/preferences'
 import { askClaude, selectionRef } from '../editor/askClaude'
 import { conflictChoices } from '../editor/conflicts'
 import { useGit } from '../stores/git'
+import { chunkButton } from '../editor/chunkButtons'
 import { loadLanguage } from '../editor/languages'
 import { editorPreferences, editorShortcuts } from '../editor/settings'
 import { tinkrTheme } from '../editor/theme'
@@ -27,8 +28,9 @@ import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
 import { baseName, relativeTo, samePath } from '../workspace/fs'
-import { PANEL_ICONS } from '../builtins/icons'
+import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
+import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const editor = useEditor()
@@ -56,7 +58,7 @@ const menu = ref<{ x: number; y: number } | null>(null)
 /** The diff extension for a baseline. A created file (null) compares against empty text. */
 function diffFor(baseline: string | null | undefined): Extension {
   if (baseline === undefined) return []
-  return unifiedMergeView({ original: baseline ?? '', mergeControls: true, gutter: true, syntaxHighlightDeletions: true })
+  return unifiedMergeView({ original: baseline ?? '', mergeControls: chunkButton, gutter: true, syntaxHighlightDeletions: true })
 }
 
 /** What has changed since git last saw the file. Review of Claude's edits comes first. */
@@ -340,14 +342,21 @@ function closeMenu() {
       <button class="tk-button primary" @click="plugins.executeCommand('commands.palette')">Search files</button>
     </div>
     <div v-if="editor.active?.conflict" class="banner" role="alert">
-      <span><strong>{{ editor.active.name }}</strong> changed on disk, and you have unsaved edits here.</span>
-      <button class="tk-button" @click="editor.reloadFromDisk(editor.active.path)">Use disk version</button>
-      <button class="tk-button" @click="editor.keepMine(editor.active.path)">Keep mine</button>
+      <span class="what" :title="`${editor.active.name} changed on disk, and you have unsaved edits here`">Changed on disk; you have unsaved edits</span>
+      <span class="tk-actions">
+        <button class="tk-button primary" @click="editor.keepMine(editor.active.path)">Keep mine</button>
+        <button class="quiet" title="Use the version on disk, dropping your edits" @click="editor.reloadFromDisk(editor.active.path)">Use disk</button>
+      </span>
     </div>
     <div v-if="editor.active && review.find(editor.active.path)" class="review-bar" data-testid="file-review">
-      <span>Claude changed this file.</span>
-      <button class="tk-button" @click="review.accept(editor.active.path)">Accept all</button>
-      <button class="tk-button" @click="review.reject(editor.active.path)">Reject all</button>
+      <span class="dot" aria-hidden="true" />
+      <span class="what" title="Claude changed this file">Claude changed this file</span>
+      <span class="tk-actions">
+        <button class="tk-button primary" title="Accept all changes to this file" @click="review.accept(editor.active.path)">Accept</button>
+        <button class="tk-icon-button" title="Reject all changes to this file" aria-label="Reject all changes to this file" @click="review.reject(editor.active.path)">
+          <AppIcon :icon="{ path: UI_ICONS.rewind }" />
+        </button>
+      </span>
     </div>
     <div v-if="editor.active?.unsupported" class="notice">{{ editor.active.unsupported }}</div>
     <div v-show="editor.active && !editor.active.unsupported" ref="host" class="cm-host" :class="{ 'menu-open': menu }" data-testid="editor" />
@@ -360,11 +369,13 @@ function closeMenu() {
 .cm-host { flex: 1; min-height: 0; }
 /* The right-click menu already offers the selection actions; hide the popup under it. */
 .cm-host.menu-open :deep(.cm-tooltip:has(> .cm-ask-claude)) { display: none; }
-.banner, .review-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--tk-surface-2); font-size: 13px; }
-.banner { border-bottom: 1px solid var(--tk-warn); }
-.review-bar { border-bottom: 1px solid var(--tk-border); }
-.banner span, .review-bar span { flex: 1; }
-.review-bar .tk-button { padding: 1px 10px; font-size: 12.5px; }
+.banner, .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--tk-border); font-size: 13px; }
+.banner { border-bottom-color: var(--tk-warn); }
+.what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-accent); }
+.tk-actions { margin-left: auto; }
+.quiet { padding: 0 6px; border: 0; background: none; color: var(--tk-text-muted); white-space: nowrap; }
+.quiet:hover { color: var(--tk-text); }
 .notice { margin: 40px auto; color: var(--tk-text-muted); }
 .tk-empty svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--tk-text-muted); }
 </style>

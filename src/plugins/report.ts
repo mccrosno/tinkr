@@ -51,6 +51,7 @@ function registered(name: string) {
     ['actions', mine(r.actions).map((a) => `${a.key} (${a.def.slot})`)],
     ['themes', mine(r.themes).map((t) => t.id)],
     ['layout presets', mine(r.presets).map((p) => p.name)],
+    ['file icons', mine(r.fileIcons).length ? ['for the Files tree'] : []],
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
     ['terminal startup', useTerminal().startupSummary(name)],
     ['tools for Claude', toolsOf(name)],
@@ -169,11 +170,15 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'help':
       return tinkrHelp(ask.topic)
     case 'browserPage':
-      return browserPage()
+      return browserPage(ask.ref)
     case 'browserOpen':
     case 'browserRead':
     case 'browserConsole':
     case 'browserScreenshot':
+    case 'browserClick':
+    case 'browserType':
+    case 'browserScroll':
+    case 'browserJs':
       return runBrowserTool(ask)
     case 'listPlugins':
       return listPlugins()
@@ -183,8 +188,15 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return changeLayout(ask)
     case 'movePointer':
       return movePointer(ask)
+    case 'listTasks':
+    case 'checkTask':
+    case 'readTask':
     case 'startChat':
     case 'renameChat':
+    case 'checkCommand':
+    case 'checkStartChat':
+    case 'moveChat':
+    case 'runCommand':
       // Answered by the chat store, which knows which chat is asking.
       return { text: "This needs the chat that is asking, and wasn't given it.", isError: true }
     case 'listPluginTools':

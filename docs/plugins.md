@@ -43,7 +43,9 @@ Claude's replies can contain **blocks** that Tinkr draws in place: stats, charts
 
 `api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
 
-`api.capture` (permission "capture", `"minTinkr": "1.3.0"`) shows another window live, as the Window view panel does: `pickWindow()`, called from a click, opens the system's picker and gives a `MediaStream` for a `<video>`.
+`api.tasks` (permission "tasks", `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks across chats (`list`) and hears when one appears or changes status (`onDidChange`): kind, short title, status, chat, model and times, but no prompts, steps or results. A plugin can't stop or change a task.
+
+`api.capture` (permission "capture", `"minTinkr": "1.3.0"`) shows another window live, as the Window view panel does: `pickWindow()`, called from a click, opens the system's picker and gives a `MediaStream` for a `<video>`. A plugin can also add its own button to the built-in panel's header (the `capture.toolbar` action slot, `"minTinkr": "2.0.0"`), and the `capture.changeWindow` command asks for another window there.
 
 Pictures open in a floating viewer where they can be zoomed and, since 1.4.0, marked up. A plugin's `api.ui.showImage` gets the "Mark up" button too, and `api.editor.open` on a picture file (PNG, JPEG, GIF or WebP) shows it in that viewer instead of an editor tab.
 
@@ -51,7 +53,7 @@ With the `"ui"` permission, a plugin can lay a transparent overlay over the wind
 
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
 
-The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in Settings or Appearance, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
+The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in the Appearance panel, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
 
 A plugin can depend on others, by listing them under `dependencies` or `optionalDependencies` in its `plugin.json`. It gets what the other plugin exports and can use its files, so sprites can live in one plugin and be drawn by another, and a theme can make a pet change its look.
 
@@ -66,6 +68,8 @@ A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.
+
+Plugins can replace the icons in the Files tree with `api.fileIcons.register`: icons by file name, extension or folder name, written like a panel's icon (SVG path data or an `.svg` file) and drawn in the theme's text color. A coloured icon is written `{ "image": "icons/ts.svg" }` (or `image` with the SVG's text) and is drawn as a picture.
 
 ## Installing a plugin
 

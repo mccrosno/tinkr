@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { BackgroundFileAccess, BackgroundOutcome, BackgroundRun } from '../src/agent/types'
 import type { PluginManifest } from '../src/plugins/api'
-import { answerTask, backgroundApi, backgroundRuns, cancelRuns, declaredTasks, setBackgroundBackend, taskStatus } from '../src/plugins/backgroundTasks'
+import { answerTask, backgroundApi, backgroundRuns, cancelRuns, declaredTasks, setBackgroundBackend, taskStatus, modelsToTry } from '../src/plugins/backgroundTasks'
 import { usePlugins } from '../src/stores/plugins'
 import { useSettings } from '../src/stores/settings'
 import { FakeFs } from './fakeFs'
@@ -126,5 +126,18 @@ describe('api.agent.background', () => {
     await api().writeFile('egg', { plugin: 'map', path: '.tinkr/clawd/p.json' }, '{}')
     await api().readFile('egg', { plugin: 'map', path: 'index.js' })
     expect(files.map((f) => [f.path, f.content])).toEqual([['.tinkr/clawd/p.json', '{}'], ['index.js', undefined]])
+  })
+})
+
+describe('the models tried for a run', () => {
+  test('start cheapest and go up; what worked or was declared is the start', () => {
+    expect(modelsToTry('', undefined, undefined)).toEqual(['haiku', 'sonnet', 'opus'])
+    expect(modelsToTry('', 'sonnet', undefined)).toEqual(['sonnet', 'opus'])
+    expect(modelsToTry('', undefined, 'sonnet')).toEqual(['sonnet', 'opus'])
+  })
+
+  test("a choice, or a model that isn't a family's name, is the only one", () => {
+    expect(modelsToTry('haiku', 'opus', 'sonnet')).toEqual(['haiku'])
+    expect(modelsToTry('', undefined, 'claude-sonnet-4-5')).toEqual(['claude-sonnet-4-5'])
   })
 })

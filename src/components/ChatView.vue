@@ -1,24 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import { listFiles } from '../app/paletteSearch'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
 import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../chat/mention'
-import { groupModels, modelLabel, turnModelName } from '../chat/models'
+import { turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
-import { CHAT_MODES, useChat, type ChatMessage, offersMode } from '../stores/chat'
+import { useChat, type ChatMessage } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
 import { useKeybindings } from '../stores/keybindings'
-import { useSettingsView } from '../stores/settingsView'
 import { useSlash } from '../stores/slash'
 import { useWorkspace } from '../stores/workspace'
-import type { AgentId, ChatMode, EffortLevel } from '../agent/types'
 import { UI_ICONS } from '../builtins/icons'
-import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
 import { placedPictures } from '../chat/blocks/shown'
 import ArtifactCard from './ArtifactCard.vue'
@@ -29,13 +25,16 @@ import FileMenu from './FileMenu.vue'
 import MemoryLine from './MemoryLine.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
-import GrantsMenu from './GrantsMenu.vue'
-import PickerMenu from './PickerMenu.vue'
+import ComposerToolbar from './ComposerToolbar.vue'
+import { isLive } from '../chat/tasks'
+import { useLayout } from '../stores/layout'
 import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
 import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
+import SpawnCard from './SpawnCard.vue'
+import { parseHelperReplies } from '../chat/helperReply'
 import TodoCard from './TodoCard.vue'
 import { continueList } from '../chat/composerMarkdown'
 import ComposerInput from './ComposerInput.vue'
@@ -94,58 +93,14 @@ function onPicked() {
 /** Finished replies, by the row that gets their Copy button. */
 const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
 
-/** What a mode means in this chat: each agent's Manual and Auto work its own way. */
-function describeMode(mode: ChatMode): string {
-  const claude = CHAT_MODES.find((m) => m.value === mode)!.description
-  if (chat.features.allModes || mode === 'bypass') return claude
-  if (mode === 'default') return `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`
-  if (chat.agentId === 'grok') return "Grok's own reviewer approves or blocks actions. Plugin files and sensitive files are still asked about."
-  if (chat.agentId === 'codex') {
-    return "Codex works in this chat's folder on its own and asks about what it judges risky; what it changes unasked isn't shown for review. In a chat without a folder it asks as in Manual."
-  }
-  return `Changes to files in this chat's folder, and ordinary Tinkr settings, happen without asking. ${chat.agentLabel} still asks before running commands.`
-}
-const modeDescription = computed(() => describeMode(chat.mode))
-
-/** Not a value an agent has: opens Settings, Agents. */
-const SET_UP = 'setup'
-const agentOptions = computed(() => [
-  ...AGENT_IDS.map((id) => {
-    const missing = chat.agents?.find((a) => a.id === id)?.installed === false
-    return { value: id as string, label: missing ? `${AGENT_LABELS[id]} (not installed)` : AGENT_LABELS[id] }
-  }),
-  { value: SET_UP, label: 'Set up agents…' },
-])
-function setUpAgents() {
-  void usePlugins().executeCommand('view.account')
-  useSettingsView().showSection('Agents')
-}
-const pickAgent = (value: string) => (value === SET_UP ? setUpAgents() : chat.setAgent(value as AgentId))
-
-const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
-
-const modeOptions = computed(() =>
-  CHAT_MODES.filter((m) => offersMode(m.value, chat.features.allModes)).map((m) => {
-    const unavailable = m.value === 'auto' && chat.features.allModes && !chat.autoAvailable
-    const description = describeMode(m.value)
-    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable, warning: m.value === 'bypass' }
-  }),
-)
-// Two steps: a family, then one of its versions. "Default", and a family with a single
-// choice, are picked directly.
-const modelOptions = computed(() => {
-  const picked = chat.modelOption
-  const listed = !picked || chat.chatModels.some((m) => m.value === picked.value)
-  const option = (m: (typeof chat.chatModels)[number]) => ({ value: m.value, label: modelLabel(m), description: m.description })
-  return groupModels(listed ? chat.chatModels : [...chat.chatModels, picked]).map(({ family, models }) =>
-    family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
-  )
+const layout = useLayout()
+/** One line for this chat's tasks; the Tasks panel has the rest. */
+const taskLine = computed(() => {
+  const running = chat.tasks.filter(isLive).length
+  const finished = chat.tasks.length - running
+  if (!chat.tasks.length) return ''
+  return [running && `${running} ${running === 1 ? 'task' : 'tasks'} running`, finished && `${finished} finished`].filter(Boolean).join(', ')
 })
-const effortOptions = computed(() => [
-  { value: '', label: 'Default effort' },
-  ...chat.effortLevels.map((level) => ({ value: level, label: `${EFFORT_LABELS[level]} effort` })),
-])
-
 // A message can be written while Claude replies: it is handed to the turn, and Claude
 // reads it at its next step. "Send now" on it interrupts instead.
 const hasContent = computed(() => !!(chat.draft.trim() || chat.draftRefs.length || chat.draftAttachments.length))
@@ -327,18 +282,18 @@ onBeforeUnmount(() => clearTimeout(settleTimer))
 // "Ask Claude" / "Request changes" in the editor: jump to the composer.
 watch(() => chat.focusRequests, () => nextTick(() => input.value?.focus()))
 
+/** The key that starts a new line, for Send's tip. */
+const newLineKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'))
+
+// Short: the keys are in Send's tip, and a long one wraps in a narrow card.
 const placeholder = computed(() => {
   if (chat.blocker) return chat.blocker
   const last = chat.draftRefs.at(-1)
-  if (last?.purpose === 'change') return `Describe the change you want (${sendKey.value} to send)`
-  if (last) return `Ask about the selected code (${sendKey.value} to send)`
-  if (chat.draftAttachments.length) return `Ask about the attached files (${sendKey.value} to send)`
-  if (chat.busy)
-    return chat.features.steering
-      ? `Claude is working: ${sendKey.value} adds this at its next step, or type / for a command`
-      : `${chat.agentLabel} is working: ${sendKey.value} queues this for after its reply`
-  const files = ws.root ? ', @ for files' : ''
-  return `Message ${chat.agentLabel} (${sendKey.value} to send, ${prefs.sendKey.get() === 'enter' ? 'Shift+Enter' : 'Enter'} for a new line, / for commands${files})`
+  if (last?.purpose === 'change') return 'Describe the change you want'
+  if (last) return 'Ask about the selected code'
+  if (chat.draftAttachments.length) return 'Ask about the attached files'
+  if (chat.busy) return chat.features.steering ? "Add to Claude's next step" : 'Queue for after this reply'
+  return `Message ${chat.agentLabel} · / commands${ws.root ? ' · @ files' : ''}`
 })
 
 // With step-by-step progress on, two or more tool calls in a row fold into one line.
@@ -435,7 +390,13 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           :data-tk-key="m.id"
           :data-tk-state="m.id === chat.streamingId ? 'streaming' : undefined"
         >
-          <template v-if="m.role === 'user'">
+          <template v-if="m.role === 'user' && parseHelperReplies(m.text).length">
+            <details v-for="(reply, i) in parseHelperReplies(m.text)" :key="i" class="helper-reply" data-tk-part="chat.helperReply">
+              <summary>Reply from the chat <b>{{ reply.title }}</b></summary>
+              <MessageBody :text="reply.text" />
+            </details>
+          </template>
+          <template v-else-if="m.role === 'user'">
             <div v-if="m.attachments" class="refs"><AttachmentChip v-for="(a, i) in m.attachments" :key="i" :file="a" /></div>
             <div v-if="m.refs" class="refs"><RefChip v-for="(r, i) in m.refs" :key="i" :ref-data="r" /></div>
             <div v-if="m.text" class="bubble" data-tk-part="chat.bubble"><MessageBody :text="m.text" own /></div>
@@ -478,6 +439,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <ToolLine v-else-if="m.role === 'tool' && m.tool" :message="m" />
           <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
+          <SpawnCard v-else-if="m.role === 'spawn' && m.spawn" :spawn="m.spawn" />
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
           <MemoryLine v-else-if="m.role === 'artifact' && m.artifact?.kind === 'memory'" :artifact="m.artifact" />
           <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact && m.artifact.kind !== 'memory'" :artifact="m.artifact" />
@@ -494,13 +456,14 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </template>
         </template>
         <TodoCard v-if="chat.todos.length" :items="chat.todos" />
+        <button v-if="chat.activity && taskLine" type="button" class="task-line" data-tk-part="chat.tasksLine" @click="layout.show('tasks')">{{ taskLine }} · <u>Open Tasks</u></button>
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>
 
     <ChangesBar />
     <PluginSlot name="chat.aboveComposer" />
-    <form class="composer" @submit.prevent="submit">
+    <form class="composer" :class="{ blocked: !!chat.blocker }" @submit.prevent="submit">
       <SlashMenu v-if="menuOpen" :entries="menuItems" :active="menuIndex" @pick="pickCommand" />
       <FileMenu v-else-if="filesOpen" :files="fileItems" :active="fileIndex" @pick="pickFile" />
       <div v-if="chat.queue.length" class="queue" data-tk-part="chat.queue" data-testid="queue">
@@ -524,10 +487,9 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <AppIcon :icon="{ path: UI_ICONS.trash }" :size="14" />
           </button>
         </div>
-        <div v-if="!chat.busy" class="queued-actions">
-          <button type="button" class="action" aria-label="Clear all" title="Clear all waiting messages" @click="chat.clearQueue()">
-            <AppIcon :icon="{ path: UI_ICONS.close }" :size="14" />
-          </button>
+        <!-- Not while a turn runs: a message already handed to it can't be dropped this way. -->
+        <div v-if="!chat.busy && chat.queue.length > 1" class="queued-actions">
+          <button type="button" class="clear" title="Clear all waiting messages" @click="chat.clearQueue()">Clear all</button>
         </div>
       </div>
       <div class="box" data-tk-part="chat.composer" :data-tk-state="chat.busy ? 'busy' : undefined">
@@ -549,90 +511,18 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           @blur="focused = false"
           @paste="onPaste"
         />
-        <div class="row" data-tk-part="chat.toolbar">
-          <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
-          <button
-            type="button"
-            class="tk-icon-button"
-            aria-label="Attach files"
-            title="Attach any file"
-            data-testid="attach"
-            data-tk-part="chat.attach"
-            :disabled="!!chat.blocker"
-            @click="filePicker?.click()"
-          >
-            <AppIcon :icon="{ path: UI_ICONS.attach }" />
-          </button>
-          <PickerMenu
-            v-if="chat.canChangeAgent"
-            label="Agent"
-            fixed
-            title="Which agent this chat talks to. It can't change after the first message."
-            :value="chat.agentId"
-            :options="agentOptions"
-            @pick="pickAgent"
-          />
-          <span v-else-if="chat.agentId !== 'claude'" class="agent-name" data-testid="agent-name">{{ chat.agentLabel }}</span>
-          <PickerMenu
-            label="Mode"
-            fixed
-            :title="modeDescription"
-            :value="chat.mode"
-            :options="modeOptions"
-            @pick="chat.setMode($event as ChatMode)"
-          />
-          <GrantsMenu v-if="chat.grants.length" />
-          <PickerMenu
-            v-if="chat.chatModels.length"
-            label="Model"
-            :title="chat.modelOption?.description"
-            :value="chat.modelOption?.value ?? ''"
-            :options="modelOptions"
-            @pick="chat.setModel($event)"
-          />
-          <PickerMenu
-            v-if="chat.effortLevels.length"
-            label="Effort"
-            fixed
-            title="How much Claude thinks before answering"
-            :value="chat.effectiveEffort ?? ''"
-            :options="effortOptions"
-            @pick="chat.setEffort(($event || null) as EffortLevel | null)"
-          />
-          <ActionSlot slot-name="chat-toolbar" />
-          <span class="spacer" />
-          <span
-            v-if="chat.contextPercent !== null"
-            class="context"
-            data-testid="context-used"
-            title="How full this chat's context window was after the last reply"
-          >
-            Context {{ chat.contextPercent }}%
-          </span>
-          <button
-            v-if="chat.busy && canSubmit"
-            type="submit"
-            class="round queue-button"
-            aria-label="Queue message"
-            :title="chat.features.steering ? `Add at Claude's next step (${sendKey})` : `Send after this reply (${sendKey})`"
-            data-testid="queue-add"
-          >
-            <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
-          </button>
-          <button v-if="chat.busy" type="button" class="round" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
-            <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
-          </button>
-          <button v-else type="submit" class="round" aria-label="Send" :title="`Send (${sendKey})`" data-testid="send" data-tk-part="chat.send" :disabled="!canSubmit">
-            <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
-          </button>
-        </div>
+        <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
+        <ComposerToolbar :can-submit="canSubmit" :send-key="sendKey" :new-line-key="newLineKey" @attach="filePicker?.click()" />
       </div>
     </form>
   </div>
 </template>
 
 <style scoped>
-.agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: 12.5px; }
+.task-line { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
+.task-line:hover { color: var(--tk-text); }
+.helper-reply { padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
+.helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12.5px; }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }
 .attach-error { margin: 0; color: var(--tk-danger); font-size: 12.5px; }
@@ -662,17 +552,17 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
 .local .command { font-family: var(--tk-font-mono); font-size: 12px; color: var(--tk-text-muted); margin-bottom: 2px; }
 .queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: 12.5px; color: var(--tk-text-muted); }
-.queued { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.queued .label { flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-.queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
+.queued { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; min-width: 0; }
+.queued .label { flex: none; font-size: 11.5px; }
+.queued .text { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .queued-actions { display: flex; justify-content: flex-end; }
+.clear { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.clear:hover { color: var(--tk-text); }
 .action { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); cursor: pointer; }
 .action:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
 /* Under a message of the user's: there all along, so showing them moves nothing. */
 .msg.user .actions { display: flex; gap: 2px; margin-bottom: -10px; opacity: 0; }
 .msg.user:hover .actions, .msg.user .actions:focus-within { opacity: 1; }
-.queue-button { margin-left: auto; }
-.queue-button + .round { margin-left: 0; }
 .bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; overflow-wrap: anywhere; text-align: left; }
 .bubble :deep(ol), .bubble :deep(ul) { padding-left: 1.4em; }
 .msg.assistant { overflow-wrap: anywhere; }
@@ -681,14 +571,16 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .msg.assistant .meta { display: flex; align-items: center; gap: 4px; margin-left: -5px; }
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }
 .thinking { color: var(--tk-text-muted); font-style: italic; }
-.composer { position: relative; padding: 0 12px 12px; }
+.composer { position: relative; padding: 0 12px 12px; container-type: inline-size; }
 .box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
-/* In a narrow card the pickers wrap onto more lines, and Send stays at the right. */
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.spacer { flex: 1; }
-.context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--tk-text-muted); }
-.round { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: var(--tk-control-height); height: var(--tk-control-height); padding: 0; border: 0; border-radius: var(--tk-radius-control); background: var(--tk-send-bg); color: var(--tk-send-text); }
-.round:hover:not(:disabled) { background: var(--tk-send-bg-hover); }
-.round:disabled { background: var(--tk-surface-2); color: var(--tk-text-muted); }
+/* The hint stays on one line; the reason a chat can't be used is shown whole. */
+.composer:not(.blocked) :deep(.cm-placeholder) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+/* Without this the one-line hint sets the text area's width and the box scrolls sideways. */
+.composer :deep(.cm-content) { min-width: 0; }
+@container (max-width: 180px) {
+  .box { margin: 0 -8px; padding: 6px 4px; }
+  .queue { padding: 0; }
+  .queued .label { display: none; }
+}
 </style>

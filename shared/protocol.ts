@@ -5,9 +5,11 @@
 // without parsing them (see src-tauri/src/sidecar.rs).
 
 import type { AgentId, AgentInfo } from './agents'
+import type { SubagentModel } from './subagentModel'
+import type { ChatToStart } from './startChat'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 27
+export const PROTOCOL_VERSION = 30
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -72,6 +74,8 @@ export type SidecarRequest =
       autoPluginEdits?: boolean
       /** Tokens at which Claude Code compacts the chat by itself (at least 100000); omitted = its own size. Claude only. */
       autoCompactWindow?: number
+      /** Which model Claude's sub-agents run on; omitted = Claude picks by what is at stake. Claude only. */
+      subagentModel?: SubagentModel
       /** Which of Tinkr's shared data this agent may use, from the user's switches. Omitted = neither. */
       shared?: SharedAccess
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
@@ -89,22 +93,27 @@ export type SidecarRequest =
   | { type: 'unsteer'; turnId: string; messageId: string }
   /** Stop one background task or sub-agent of a running turn. Its `task` event follows. */
   | { type: 'stopTask'; turnId: string; taskId: string }
+  /** Let a running command or sub-agent carry on by itself, so the turn goes on without waiting for it. */
+  | { type: 'backgroundTask'; turnId: string; toolUseId: string }
+  /** The sub-agents of a saved chat. Answered with `subagentList`. */
+  | { type: 'subagents'; requestId: string; sessionId: string; cwd?: string }
   /** Change a running turn's permission mode. Answered with `modeChanged`. */
   | { type: 'setMode'; turnId: string; mode: ChatMode }
   /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). */
   | { type: 'abort'; turnId: string }
   /**
    * The user's answer to a `permissionRequest`. For one with `questions`: "allow" with
-   * `answers` answers them, and "deny" skips them.
+   * `answers` answers them, and "deny" skips them. For a plan: "deny" with a `note` asks
+   * for it to be revised as the note says (Claude only), and without one rejects it.
    */
-  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers }
+  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers; note?: string }
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
    * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
    * frames of it for Claude to see.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -209,6 +218,10 @@ export interface BackgroundOutcome {
   /** It was stopped, by the user or because the plugin was unloaded. */
   cancelled?: boolean
   costUsd?: number
+  /** It ran but gave no usable answer, so a stronger model may do better. */
+  badAnswer?: boolean
+  /** What it did, for the Tasks panel. Not passed to the plugin. */
+  steps?: StepUpdate[]
 }
 
 /** One of Claude Code's slash commands (a skill, or a command of its own that works here). */
@@ -243,6 +256,10 @@ export interface TaskInfo {
   status: 'running' | 'paused' | 'completed' | 'failed' | 'stopped'
   /** False while Claude is waiting for it; true once it runs on its own. */
   background: boolean
+  /** The model it runs on, once it has answered. */
+  model?: string
+  /** It can't be stopped by itself (another agent's sub-agent that doesn't offer it). */
+  noStop?: boolean
   /** The sub-agent that started it, if any. */
   parentTaskId?: string
   /** Milliseconds since the epoch. */
@@ -266,6 +283,15 @@ export interface StepUpdate {
   /** A tool's target, or the text a sub-agent wrote. */
   summary?: string
   status?: 'running' | 'done' | 'error'
+  /** A tool call's input and what came back, to read (cut off when very long). */
+  input?: string
+  output?: string
+}
+
+/** A sub-agent of a saved chat (see `subagents`). */
+export interface SavedTask {
+  task: TaskInfo
+  steps: StepUpdate[]
 }
 
 /** The plan limits `/usage` shows. A window's `used` is a percentage, 0 to 100. */
@@ -419,9 +445,11 @@ export interface OutsideEdit {
  *
  * For a plan (a request with `plan` set): "allow" approves it and goes on in manual
  * mode, "allowForChat" does the same but lets edits through without asking, "allowAuto"
- * approves it and switches to auto mode, and "deny" keeps planning.
+ * approves it and switches to auto mode. Only those three approve one: "deny" rejects it, or
+ * asks for changes (see `permissionResponse`), and plan mode goes on either way.
  */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'deny'
+/** "doHere" (only on a card to start a chat): don't, and do the work in this chat instead. */
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -458,6 +486,12 @@ export type BrowserAsk =
   | { action: 'browserRead'; origin: string }
   | { action: 'browserConsole'; origin: string }
   | { action: 'browserScreenshot'; origin: string }
+  /** `ref` is an element's number from `browserRead`. */
+  /** `who` is the agent's name, written beside its cursor. */
+  | { action: 'browserClick'; origin: string; ref: number; who: string }
+  | { action: 'browserType'; origin: string; ref: number; text: string; submit: boolean; who: string; allowPassword: boolean }
+  | { action: 'browserScroll'; origin: string; direction: 'up' | 'down'; ref: number | null; who: string }
+  | { action: 'browserJs'; origin: string; code: string }
 
 /**
  * What Tinkr's own tools ask the app to do. "reload": load a plugin afresh and
@@ -468,8 +502,11 @@ export type BrowserAsk =
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * "listTasks", "checkTask", "readTask": look at the Tasks panel's tasks (read only).
  * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
  * "startChat": spin off another chat that runs on its own. "renameChat": give a chat a new title.
+ * "checkCommand": may this slash command be run for the agent, before the user is asked.
+ * "runCommand": run it once the reply has ended, as approved.
  * "listPluginTools": the tools plugins offer Claude. "checkPluginTool": is there such a
  * tool and are the inputs right (answered with a `check`), before the user is asked.
  * "callPluginTool": run it, as approved. "cancelPluginTool": the turn was stopped.
@@ -495,17 +532,30 @@ export type PluginAsk =
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
   | { action: 'listPanels' }
+  /** The tasks of every open chat and plugins' runs, without their content. */
+  | { action: 'listTasks' }
+  /** Before read_task: which task, and whose (answered with `task`). */
+  | { action: 'checkTask'; id: string }
+  /** What a task was asked and did. The user has said yes where one was needed. */
+  | { action: 'readTask'; id: string }
   | ({ action: 'changeLayout' } & LayoutChange)
   | { action: 'movePointer'; panel?: string; x?: number; y?: number }
   /** Start another chat with `prompt` as its first message, running beside this one. The app answers with the new chat's id. */
-  | { action: 'startChat'; prompt: string; agent?: AgentId; title?: string }
+  | { action: 'startChat'; chats: ChatToStart[]; agent?: AgentId; nest?: boolean; report?: boolean; then?: string[] }
+  /** Before the user is asked about starting a chat: was it already approved, or asked after a helper's reply? */
+  | { action: 'checkStartChat'; titles: string[] }
   /** Rename a chat: `chatId` is a session id or a chat id from `startChat`; left out, the chat asking. */
   | { action: 'renameChat'; title: string; chatId?: string }
+  /** Nest a chat under another ("" = top level), or reorder it before a neighbour. */
+  | { action: 'moveChat'; chatId?: string; under?: string; before?: string }
+  | { action: 'checkCommand'; command: string }
+  | { action: 'runCommand'; command: string }
   | { action: 'listPluginTools'; plugin?: string }
   | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
   | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }
   | { action: 'cancelPluginTool'; callId: string }
-  | { action: 'browserPage' }
+  /** With `ref`, `text` answers with what that element is, for the question asked. */
+  | { action: 'browserPage'; ref?: number }
   | BrowserAsk
 
 /**
@@ -532,7 +582,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor']
+export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor', 'chat.maxDepth']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const
@@ -573,7 +623,25 @@ export interface AppChange {
   allowHint?: string
   /** Tinkr itself remembers "for this chat", so it's offered for every agent. */
   kept?: boolean
+  /** Chats are to be started: what the agent asked for, which the user can change on the card. */
+  startChat?: { chats: ChatToStart[]; agent?: AgentId; nest: boolean; report: boolean }
+  /** With `startChat`: titles of the chats to start after it, which approving covers too. */
+  followUps?: string[]
 }
+
+/** The answer to "checkTask": which task read_task names, and whether it is the asking chat's own. */
+export interface TaskCheck {
+  /** As list_tasks gives it: the chat (or "plugin") and the task. */
+  id: string
+  own: boolean
+  kind: string
+  title: string
+  /** Where it is from, for the card: a chat or a plugin. */
+  from: string
+}
+
+/** The answer to "checkStartChat"; neither means an ordinary request. */
+export type StartCheck = 'planned' | 'afterReply'
 
 /** A model the user can pick: from Claude Code's list (so it follows the user's plan), or a version Tinkr adds. */
 export interface ModelOption {
@@ -705,6 +773,7 @@ export type SidecarEvent =
       contextPercent?: number | null
     }
   /** Answers to the history requests (see `listChats` and friends). */
+  | { type: 'subagentList'; requestId: string; tasks: SavedTask[] }
   | { type: 'agents'; requestId: string; agents: AgentInfo[] }
   | { type: 'agentModels'; requestId: string; models: ModelOption[] }
   | { type: 'chatList'; requestId: string; chats: ChatSummary[] }

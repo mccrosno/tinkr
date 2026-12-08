@@ -417,6 +417,29 @@ mod supported {
         wait(receive, Duration::from_secs(10)).await
     }
 
+    /// The few DevTools commands an agent's clicking, typing and scripts need
+    /// (src/browser/control.ts). Windows only: WebKit has no such protocol for the app.
+    /// Tinkr's sidecar asks the user before any of it.
+    #[tauri::command]
+    pub async fn browser_devtools(app: AppHandle, method: String, params: String) -> Result<String, String> {
+        const ALLOWED: [&str; 4] = ["Runtime.evaluate", "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText"];
+        if !ALLOWED.contains(&method.as_str()) {
+            return Err("That command isn't allowed.".into());
+        }
+        #[cfg(windows)]
+        {
+            let (send, receive) = mpsc::channel();
+            on_main(&app, move |_| super::windows_extras::devtools(&require()?.view, &method, &params, send).map_err(text)).await?;
+            // A click that opens an `alert()` is answered only once it is closed.
+            wait(receive, Duration::from_secs(15)).await?
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (app, params);
+            Err("Agents can only click and type in the browser on Windows so far.".into())
+        }
+    }
+
     /// A PNG of what the page shows, for Claude. It takes a second or two, and the view
     /// has to be showing: a hidden one never answers.
     #[tauri::command]
@@ -639,6 +662,25 @@ mod windows_extras {
             }
         }
         Ok(())
+    }
+
+    /// One DevTools command; its answer (JSON text) goes down `send`.
+    pub fn devtools(
+        view: &wry::WebView,
+        method: &str,
+        params: &str,
+        send: Sender<std::result::Result<String, String>>,
+    ) -> Result<()> {
+        unsafe {
+            view.webview().CallDevToolsProtocolMethod(
+                &HSTRING::from(method),
+                &HSTRING::from(params),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |outcome, json| {
+                    let _ = send.send(outcome.map(|()| json).map_err(|e| e.to_string()));
+                    Ok(())
+                })),
+            )
+        }
     }
 
     pub fn action(view: &wry::WebView, action: &str) -> Result<()> {

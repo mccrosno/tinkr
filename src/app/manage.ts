@@ -105,6 +105,7 @@ export function listSettings(plugin?: string): Report {
       '',
       `One panel's see-through amount is "${PANEL_PREFIX}<panel id>" (0 to 0.9). Panel ids: ${panels}.`,
       'A plugin\'s own settings: call list_settings with its name.',
+      'The settings of Tinkr\'s own themes (gap, corners, colors): call list_settings with "themes". Keys are "<theme id>.<name>".',
     ].join('\n'),
   )
 }

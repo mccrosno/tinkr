@@ -109,11 +109,15 @@ if ((await listSize()) === 0) {
 check((await listSize()) > 0, 'the chat list is open')
 const section = (name: string) => js<string[]>(`[...document.querySelectorAll('nav.chats section[data-section=${name}] li[data-session]')].map(li => li.dataset.session)`)
 
-const pinButton = (id: string) => `document.querySelector('nav.chats li[data-session="${id}"] .actions button').click()`
+const pinButton = (id: string) => `(async () => {
+  document.querySelector('nav.chats li[data-session="${id}"] .actions button').click()
+  await new Promise((done) => setTimeout(done, 50))
+  document.querySelector('[data-tk-part=menu] [data-action=pin]').click()
+})()`
 await js(pinButton('sess-charlie'))
 await js(pinButton('sess-alpha'))
 await sleep(200)
-check(JSON.stringify(await section('pinned')) === JSON.stringify(['sess-charlie', 'sess-alpha']), 'the pin button pins chats in the order pinned')
+check(JSON.stringify(await section('pinned')) === JSON.stringify(['sess-charlie', 'sess-alpha']), 'the row menu pins chats in the order pinned')
 await snap('5-pinned')
 
 const centerOf = (id: string) => js<{ x: number; y: number; h: number }>(`(() => { const r = document.querySelector('nav.chats li[data-session="${id}"]').getBoundingClientRect(); return { x: r.left + r.width / 3, y: r.top + r.height / 2, h: r.height } })()`)

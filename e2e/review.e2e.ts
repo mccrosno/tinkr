@@ -168,7 +168,10 @@ try {
   await until('new file under review', `${review}.files.some(f => f.relPath === 'notes.md' && f.baseline === null)`, 5000)
   const notesPath = join(dir, 'notes.md')
   if (!existsSync(notesPath)) throw new Error('notes.md was not created')
-  await js(`document.querySelector('[data-testid=changes] li[data-path$="notes.md"] button[aria-label^=Reject]').click()`)
+  // The list starts folded; one changed file has no list, only the line itself.
+  await js(`document.querySelector('[data-testid=changes] .toggle[aria-expanded=false]')?.click()`)
+  await until('the file in the changes bar', `!!document.querySelector('[data-testid=changes] [data-path$="notes.md"]')`, 2000)
+  await js(`document.querySelector('[data-testid=changes] [data-path$="notes.md"] button[aria-label^=Reject]').click()`)
   await until('review empty', `${review}.count === 0`, 5000)
   if (existsSync(notesPath)) throw new Error('rejecting a created file should delete it')
   pass('a created file is reviewed as "new", and rejecting it deletes it')

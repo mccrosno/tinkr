@@ -3,7 +3,9 @@
 // and the specific versions Tinkr adds (`pinned`). The user can also type any model id
 // into /model. Pure, tested in test/models.test.ts.
 
-import type { ModelOption } from '../agent/types'
+import type { EffortLevel, ModelOption } from '../agent/types'
+
+export const EFFORT_LABELS: Record<EffortLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 /** "claude-opus-4-8", optionally dated and/or "[1m]". Older "claude-3-5-..." ids don't match. */
 const ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/
@@ -81,6 +83,18 @@ export function groupModels(models: ModelOption[]): ModelGroup[] {
   }
   for (const g of groups) g.models.sort((a, b) => Number(!!a.pinned) - Number(!!b.pinned)) // stable
   return groups
+}
+
+/**
+ * The choices for a model picker, in two steps: a family, then one of its versions.
+ * "Default", and a family with a single choice, are picked directly.
+ */
+export function modelPickerOptions(models: ModelOption[], picked: ModelOption | null) {
+  const listed = !picked || models.some((m) => m.value === picked.value)
+  const option = (m: ModelOption) => ({ value: m.value, label: modelLabel(m), description: m.description })
+  return groupModels(listed ? models : [...models, picked]).map(({ family, models }) =>
+    family && models.length > 1 ? { value: family, label: family, children: models.map(option) } : option(models[0]!),
+  )
 }
 
 export type ModelMatch = { found: ModelOption } | { found: null; ambiguous: boolean }

@@ -3,9 +3,12 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
+import { ClaudeSidecarProvider } from '../src/agent/claudeSidecar'
 import { browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
 import type { BrowserHost } from '../src/browser/native'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
+import { slotItems } from '../src/plugins/menuActions'
+import { usePlugins } from '../src/stores/plugins'
 
 const ORIGIN = 'http://localhost:3000'
 let page: { url: string; title: string; text: string; length: number }
@@ -21,6 +24,7 @@ const fake: BrowserHost = {
   consoleCapture: async () => {},
   text: async () => JSON.stringify(page),
   snapshot: async () => new Uint8Array([1, 2, 3]).buffer,
+  devtools: async () => ({}),
   listen: async () => {},
 }
 
@@ -41,11 +45,11 @@ beforeEach(() => {
 describe('browser tools in the app', () => {
   test('says where the browser is, or that it has no page', async () => {
     const browser = useBrowser()
-    expect(browserPage().isError).toBe(true) // not supported (yet)
+    expect((await browserPage()).isError).toBe(true) // not supported (yet)
     browser.supported = true
-    expect(browserPage().page).toBe('')
+    expect((await browserPage()).page).toBe('')
     await onPage()
-    expect(browserPage().page).toBe(`${ORIGIN}/`)
+    expect((await browserPage()).page).toBe(`${ORIGIN}/`)
   })
 
   test('reads the approved site, fenced as the page\'s words and capped', async () => {
@@ -97,4 +101,24 @@ describe('browser tools in the app', () => {
   test('each page gets its own marker, so it can\'t close the fence itself', () => {
     expect(fromPage('a')).not.toBe(fromPage('a'))
   })
+})
+
+test("the app's answer reaches the sidecar with the page and whether it is a password field", async () => {
+  const sent: object[] = []
+  const provider = Object.create(ClaudeSidecarProvider.prototype)
+  provider.request = async (r: object) => void sent.push(r)
+  await provider.respondToPluginRequest('r1', { text: '', isError: false, page: `${ORIGIN}/`, password: true })
+  expect(sent[0]).toMatchObject({ type: 'pluginResponse', page: `${ORIGIN}/`, password: true })
+})
+
+test("a plugin's action in a commit's menu is given the commit", async () => {
+  const seen: unknown[] = []
+  usePlugins().registerAction('p', 'p.pick', { id: 'pick', slot: 'git.commit', title: 'Cherry-pick', run: (_s, target) => seen.push(target) })
+  const target = { kind: 'commit', id: 'abc', short: 'abc', subject: 's', author: 'a', repository: '/r' } as const
+  const [item] = slotItems('git.commit', target)
+  expect(item.label).toBe('Cherry-pick')
+  item.run!()
+  await Bun.sleep(1)
+  expect(seen).toEqual([target])
+  expect(slotItems('git.branch', target)).toEqual([])
 })

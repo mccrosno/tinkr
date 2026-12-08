@@ -3,6 +3,8 @@
 // chat" answer, with a way to take each one back. Shown only when there is something.
 import { ref } from 'vue'
 import { useChat } from '../stores/chat'
+import { UI_ICONS } from '../builtins/icons'
+import AppIcon from './AppIcon.vue'
 import PopupBox from './PopupBox.vue'
 
 const chat = useChat()
@@ -24,8 +26,9 @@ async function revoke(id?: string) {
 </script>
 
 <template>
-  <button ref="button" type="button" class="grants" data-testid="grants" data-tk-part="chat.picker" title="What runs without asking in this chat" aria-haspopup="menu" :aria-expanded="!!at" @click="toggle">
-    Allowed: {{ chat.grants.length }}
+  <button ref="button" type="button" class="grants" data-testid="grants" data-tk-part="chat.picker" :title="`Allowed in this chat: ${chat.grants.length}\nWhat runs without asking`" :aria-label="`Allowed in this chat: ${chat.grants.length}`" aria-haspopup="menu" :aria-expanded="!!at" @click="toggle">
+    <AppIcon :icon="{ path: UI_ICONS.always }" :size="16" />
+    {{ chat.grants.length }}
   </button>
   <PopupBox v-if="at" v-bind="at" above label="Allowed in this chat" :anchor="button" @close="close">
     <div class="list">
@@ -40,7 +43,7 @@ async function revoke(id?: string) {
 </template>
 
 <style scoped>
-.grants { flex: none; height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
+.grants { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
 .grants:hover, .grants[aria-expanded='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .list { display: flex; flex-direction: column; max-width: 420px; max-height: 40vh; overflow-y: auto; }
 .note { margin: 0; padding: 4px 8px; color: var(--tk-text-muted); font-size: 12px; }

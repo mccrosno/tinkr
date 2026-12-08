@@ -251,6 +251,22 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
 Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
+## File and folder icons
+
+`api.fileIcons.register(set)` (`"minTinkr": "2.0.0"`, no permission) replaces icons in the
+Files tree: `files` by name, `extensions` by extension, `folders` by folder name
+(`{ closed, open }` or one icon), and plain `file`, `folder`, `folderOpen`. Icons are
+written like a panel's `icon` and drawn in the theme's text color, or `{ image }` to keep its
+own colors (an .svg path in the folder, or SVG text starting `<svg` with its `xmlns`). See `FileIconSet` in
+`tinkr-api.d.ts`.
+
+```js
+api.fileIcons.register({
+  extensions: { ts: 'icons/ts.svg' },
+  folders: { test: { closed: 'M4 6h16v12H4z' } },
+})
+```
+
 ## Drawing things inside Claude's replies
 
 A fenced code block in a reply whose language is a **block name** is drawn instead of
@@ -477,6 +493,7 @@ if (background.status('summary') === 'allowed') {
     plugin: 'notes',
     prompt: 'Read this plugin and say in one line what it does.',
     schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'] },
+    check: (result) => result.line.length < 200,
   })
   const outcome = await job.done // { ok, result, error, cancelled, costUsd }
   if (outcome.ok && typeof outcome.result?.line === 'string') {
@@ -488,6 +505,9 @@ if (background.status('summary') === 'allowed') {
 - The session isn't part of a chat or the history. It sees none of the user's Claude Code
   settings, and has only the read-only tools you list, limited to `reads`. It writes
   nothing: you do, with `writeFile`, and only under `<plugin>/.tinkr/`.
+- **Models.** Tinkr starts on the model your task names, or Haiku if it names none, and
+  runs it again one model up (to Opus at most) if the answer doesn't fit `schema` or your
+  `check(result)` returns false. The user can fix a model in the Tasks panel.
 - **Check the result.** Claude read files someone else wrote, so treat what comes back as
   data: never run it or put it in `innerHTML`.
 - It uses the user's plan. Save what you get (`readFile` it next time) rather than asking
@@ -635,6 +655,10 @@ shown there and logged in the Console.
 `await api.slashCommands.run('usage')` runs a command without showing anything and returns
 its Markdown: your own commands that have `run`, plus Tinkr's `help` and `usage`.
 
+An agent can run a command when the user asks it to, after a card the user approves. If
+yours should only ever be typed by the user (it deletes something, or changes what an agent
+may do), register it with `userOnly: true`, or `userOnly: (args) => boolean` (Tinkr 2.0.0).
+
 ## Plan usage limits
 
 For numbers rather than text, use `api.usage` (`"permissions": ["usage"]`,
@@ -659,6 +683,21 @@ false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`,
 15000), and it rejects until Claude Code is ready, so catch errors and try again later.
 Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 
+## Tasks
+
+`api.tasks` (`"permissions": ["tasks"]`, `"minTinkr": "2.0.0"`) lists what the Tasks panel
+shows: sub-agents and background commands of every open chat, and plugins' background runs.
+
+```js
+const running = api.tasks.list().filter((t) => t.status === 'running')
+api.tasks.onDidChange((tasks) => update(tasks)) // appeared, left, changed status or backgrounded
+```
+
+Each has `id`, `type` (`'agent' | 'command' | 'workflow' | 'other' | 'plugin'`), `title`,
+`status`, `background`, `chatId`, `agent`, `plugin`, `model`, `startedAt`, `endedAt`,
+`tokens` and `toolUses` (null where not known). There are no prompts, steps or results, and
+a plugin can't stop or change a task. Listeners are removed with the plugin.
+
 ## The Browser panel
 
 `api.browser` (`"permissions": ["browser"]`, `"minTinkr": "1.1.0"`) sends Tinkr's built-in
@@ -674,6 +713,33 @@ if (api.browser?.supported()) {
 
 Also `back()`, `forward()`, `reload()` and `state()`. A web page is drawn above Tinkr, so
 overlays don't show over it.
+
+## Adding to Git and the browser
+
+`api.actions.register` also takes these slots (since 2.0.0, so set `"minTinkr": "2.0.0"`):
+
+```js
+api.actions.register({
+  id: 'cherry-pick',
+  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu', 'search.toolbar', 'capture.toolbar'
+  title: 'Cherry-pick onto my branch',
+  run: (_selection, commit) => api.notifications.info(`${commit.short}: ${commit.subject}`),
+})
+```
+
+- `git.commit` and `git.branch` are items in the ⋯ menu of a commit or branch. `run` gets
+  `{ kind: 'commit', id, short, subject, author, repository }` or
+  `{ kind: 'branch', name, remote, current, repository }`. Running git needs the "process" permission.
+- `browser.menu` (the panel's ⋯ menu; `run` gets `{ kind: 'page', url, title }`) and
+  `browser.toolbar` (an icon button; use `api.browser.state()`) need the "browser"
+  permission. A plugin can't read or change what's on the page.
+- `search.toolbar` is an icon button beside the Search panel's boxes.
+- `capture.toolbar` is an icon button in a Window view's header, shown while it is watching.
+  `api.commands.execute('capture.changeWindow')` asks for another window in the view last
+  used (the one whose button was pressed); call it from the click.
+- `tasks.menu` is the ⋯ menu of an open task in the Tasks panel. `run` gets
+  `{ kind: 'task', title, type: 'agent' | 'command' | 'plugin', status }`.
+- To restyle the Changes panel, history and branch menu, use the `git…` parts in tinkr-parts.md.
 
 ## Watching another window
 
@@ -966,7 +1032,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.pointer` and
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.pointer` and
   `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.

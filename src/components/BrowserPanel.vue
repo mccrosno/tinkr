@@ -2,10 +2,15 @@
 // The Browser panel: the toolbar, messages and console. The page itself isn't an element
 // here: it's a native view that the browser store keeps over `.view`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ActionSlot from './ActionSlot.vue'
+import { UI_ICONS } from '../builtins/icons'
 import PopupBox from './PopupBox.vue'
 import { isLocalUrl } from '../browser/address'
 import type { PanelContext } from '../plugins/api'
+import { slotItems } from '../plugins/menuActions'
+import { toBase64 } from '../app/screenshot'
 import { useBrowser } from '../stores/browser'
+import { imageItem, useViewer } from '../stores/viewer'
 
 const props = defineProps<{ ctx: PanelContext }>()
 const browser = useBrowser()
@@ -17,6 +22,22 @@ const editing = ref(false)
 const consoleOpen = ref(false)
 const menu = ref<{ x: number; y: number } | null>(null)
 const moreButton = ref<HTMLButtonElement>()
+
+const errors = computed(() => (browser.errorCount ? `${browser.errorCount} error${browser.errorCount === 1 ? '' : 's'}` : ''))
+
+const picturing = ref(false)
+/** A still of the page in the picture viewer, where it can be drawn on and added to a message. */
+async function markUp() {
+  picturing.value = true
+  try {
+    const png = new Uint8Array(await browser.picture())
+    useViewer().open(imageItem({ src: `data:image/png;base64,${toBase64(png)}`, title: browser.title || 'Web page' }, 'tinkr'))
+  } catch (e) {
+    browser.notice = { text: `Couldn't take a picture of the page: ${e instanceof Error ? e.message : String(e)}`, url: '' }
+  } finally {
+    picturing.value = false
+  }
+}
 
 const shownUrl = computed(() => (browser.url === 'about:blank' ? '' : browser.url))
 watch(shownUrl, (url) => { if (!editing.value) draft.value = url }, { immediate: true })
@@ -65,6 +86,7 @@ function openMenu() {
   const r = moreButton.value!.getBoundingClientRect()
   menu.value = menu.value ? null : { x: r.right - 200, y: r.bottom + 4 }
 }
+const pluginItems = computed(() => (menu.value ? slotItems('browser.menu', { kind: 'page', url: shownUrl.value, title: browser.title }) : []))
 function choose(run: () => unknown) {
   menu.value = null
   void run()
@@ -81,7 +103,7 @@ function choose(run: () => unknown) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
       </button>
       <button
-        class="tk-icon-button"
+        class="tk-icon-button reload"
         :title="browser.loading ? 'Stop loading' : 'Reload'"
         :aria-label="browser.loading ? 'Stop loading' : 'Reload'"
         :disabled="!browser.open"
@@ -108,17 +130,10 @@ function choose(run: () => unknown) {
           @keydown.esc.prevent="cancelEdit"
         />
       </form>
-      <button
-        class="tk-chip console-button"
-        :class="{ errors: browser.errorCount }"
-        :aria-expanded="consoleOpen"
-        title="The page's console and failed requests"
-        @click="consoleOpen = !consoleOpen"
-      >
-        {{ browser.errorCount ? `${browser.errorCount} error${browser.errorCount === 1 ? '' : 's'}` : 'Console' }}
-      </button>
-      <button ref="moreButton" class="tk-icon-button" title="More" aria-label="More" aria-haspopup="menu" @click="openMenu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+      <ActionSlot slot-name="browser.toolbar" />
+      <button ref="moreButton" class="tk-icon-button" :title="errors ? `More (${errors})` : 'More'" :aria-label="errors ? `More (${errors})` : 'More'" aria-haspopup="menu" @click="openMenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="UI_ICONS.more" /></svg>
+        <span v-if="errors" class="dot" />
       </button>
     </div>
 
@@ -139,6 +154,10 @@ function choose(run: () => unknown) {
     </div>
 
     <section v-if="consoleOpen" class="console" aria-label="Page console">
+      <header>
+        <span>Console</span>
+        <button type="button" @click="consoleOpen = false">Close</button>
+      </header>
       <label v-if="browser.url && !isLocalUrl(browser.url)" class="capture">
         <input v-model="browser.captureAnyway" type="checkbox" class="tk-switch" />
         <span>Capture on sites too (some sites then think you're a bot)</span>
@@ -154,26 +173,41 @@ function choose(run: () => unknown) {
 
     <PopupBox v-if="menu" :x="menu.x" :y="menu.y" :anchor="moreButton" label="Browser" @close="menu = null">
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.canForward" @click="choose(() => browser.action('forward'))">Forward</button>
+      <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action(browser.loading ? 'stop' : 'reload'))">{{ browser.loading ? 'Stop loading' : 'Reload' }}</button>
+      <div class="tk-menu-sep" role="separator" />
+      <button class="tk-menu-item" role="menuitem" data-testid="browser-markup" :disabled="!browser.open || picturing" @click="choose(markUp)">Mark up page</button>
+      <button class="tk-menu-item" role="menuitem" title="The page's console and failed requests" @click="choose(() => (consoleOpen = !consoleOpen))">
+        {{ consoleOpen ? 'Hide console' : 'Console' }}
+        <span v-if="errors" class="errors">{{ errors }}</span>
+      </button>
+      <div class="tk-menu-sep" role="separator" />
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action('devtools'))">Developer tools</button>
       <button class="tk-menu-item" role="menuitem" :disabled="!shownUrl" @click="choose(() => browser.openOutside())">Open in system browser</button>
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.supported" @click="choose(browser.clearData)">Clear browsing data</button>
+      <template v-for="item in pluginItems" :key="item.action">
+        <div v-if="item.separator" class="tk-menu-sep" role="separator" />
+        <button class="tk-menu-item" role="menuitem" :data-action="item.action" :title="item.title" :disabled="item.disabled" @click="choose(item.run!)">{{ item.label }}</button>
+      </template>
     </PopupBox>
   </div>
 </template>
 
 <style scoped>
 .browser { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: size; }
-.toolbar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; min-width: 0; }
+.toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 6px 8px; border-bottom: 1px solid var(--tk-border); min-width: 0; }
 .toolbar > button { flex: none; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .address { flex: 1; min-width: 0; }
 .address input { width: 100%; box-sizing: border-box; }
-.console-button { cursor: pointer; white-space: nowrap; }
-.console-button.errors { color: var(--tk-danger); }
+.dot { position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-danger); }
+.errors { color: var(--tk-danger); }
+.console header { display: flex; justify-content: space-between; padding: 4px 8px; color: var(--tk-text-muted); }
+.console header button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.console header button:hover { color: var(--tk-text); }
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; font-size: 12px; background: var(--tk-surface-2); }
 .notice span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 /* Room on three sides, so the card's rounded corners and the window's edges stay free. */
-.view { flex: 1; min-height: 0; margin: 0 4px 4px; display: flex; flex-direction: column; justify-content: center; overflow: auto; }
+.view { flex: 1; min-height: 0; margin: 4px; display: flex; flex-direction: column; justify-content: center; overflow: auto; }
 .console { max-height: 45%; overflow: auto; border-top: 1px solid var(--tk-border); font-size: 12px; }
 .capture { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
 .console ul { list-style: none; margin: 0; padding: 0; font-family: var(--tk-font-mono); }
@@ -182,10 +216,8 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .console li.warning .message { color: var(--tk-warn); }
 .message { flex: 1 1 200px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .where { color: var(--tk-text-muted); overflow-wrap: anywhere; }
-/* Narrow: Forward lives in the menu; the console button wraps under the address. */
+/* Narrow: Forward and Reload are in the menu, so the toolbar stays one row. */
 @container (max-width: 300px) {
-  .toolbar { flex-wrap: wrap; }
-  .forward { display: none; }
-  .address { order: 1; flex-basis: 100%; }
+  .forward, .reload { display: none; }
 }
 </style>

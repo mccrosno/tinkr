@@ -35,12 +35,16 @@ function newTerminal() {
           <span class="name">{{ t.title }}</span>
           <span v-if="t.status === 'exited'" class="badge" :title="`Exited with code ${t.exitCode}`">exited</span>
           <span v-else-if="t.status === 'failed'" class="badge bad">failed</span>
-          <button class="close" :aria-label="`Close ${t.title}`" title="Close (kills the shell)" @click.stop="term.close(t.key)">×</button>
+          <button class="close" :aria-label="`Close ${t.title}`" title="Close (kills the shell)" @click.stop="term.close(t.key)">
+            <AppIcon :icon="{ path: UI_ICONS.close }" :size="12" />
+          </button>
         </div>
       </div>
-      <button class="icon" title="New terminal" aria-label="New terminal" @click="newTerminal">+</button>
+      <button class="tk-icon-button" title="New terminal" aria-label="New terminal" @click="newTerminal">
+        <AppIcon :icon="{ path: UI_ICONS.plus }" />
+      </button>
       <span class="spacer" />
-      <button class="icon" :title="keys.hint('Hide terminal', 'terminal.toggle')" aria-label="Hide terminal" @click="term.visible = false">
+      <button class="tk-icon-button" :title="keys.hint('Hide terminal', 'terminal.toggle')" aria-label="Hide terminal" @click="term.visible = false">
         <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="16" />
       </button>
     </header>
@@ -64,15 +68,16 @@ function newTerminal() {
 
 <style scoped>
 .terminal-panel { display: flex; flex-direction: column; min-height: 0; }
-.bar { display: flex; align-items: stretch; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: 12.5px; }
+.bar { display: flex; align-items: stretch; gap: 2px; min-height: 34px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: 12.5px; }
 .tabs { display: flex; min-width: 0; overflow-x: auto; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; color: var(--tk-text-muted); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tab[aria-selected='true'] { color: var(--tk-text); border-bottom-color: var(--tk-accent); }
 .badge { font-size: 11px; padding: 0 5px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); }
 .badge.bad { color: var(--tk-danger); background: var(--tk-danger-bg); }
-.close, .icon { background: none; border: 0; padding: 0 5px; color: var(--tk-text-muted); line-height: 1; font-size: 15px; }
-.icon { display: inline-flex; align-items: center; }
-.close:hover, .icon:hover { color: var(--tk-text); }
+.close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--tk-text-muted); opacity: 0; }
+.tab[aria-selected='true'] .close, .tab:hover .close, .close:focus-visible { opacity: 1; }
+.close:hover { background: var(--tk-surface-2); color: var(--tk-text); }
+.bar > .tk-icon-button { align-self: center; }
 .spacer { flex: 1; }
 .views { flex: 1; min-height: 0; }
 .error { margin: 0; padding: 10px 12px; color: var(--tk-danger); font-size: 13px; }

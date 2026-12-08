@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { titleBarDrag } from '../app/titleBarDrag'
 import { logoHint, newVersion, RELEASES_PAGE } from '../app/updates'
 import { isHeadFile, readGitBranch } from '../app/gitBranch'
-import { UI_ICONS } from '../builtins/icons'
+import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -127,8 +127,12 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
         <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
       </button>
       <ContextMenu v-if="projectAt" v-bind="projectAt" title="Folder" :items="projectItems" :anchor="projectButton" @close="projectAt = null" />
-      <button v-if="git.label || branch" ref="branchButton" type="button" class="branch" title="Switch or create a branch" :aria-expanded="!!branchAt" data-testid="branch-menu" @click="toggleBranches">
-        {{ git.label ?? branch }}{{ git.changed ? '*' : '' }}{{ git.status?.behind ? ` ↓${git.status.behind}` : '' }}{{ git.status?.ahead ? ` ↑${git.status.ahead}` : '' }} ▾
+      <button v-if="git.label || branch" ref="branchButton" type="button" class="branch" data-tk-part="titlebar.branch" :title="git.changed ? `Switch or create a branch\nUncommitted changes: ${git.changed}` : 'Switch or create a branch'" :aria-expanded="!!branchAt" data-testid="branch-menu" @click="toggleBranches">
+        <AppIcon :icon="{ path: PANEL_ICONS.git }" :size="12" />
+        <span class="name">{{ git.label ?? branch }}</span>
+        <span v-if="git.changed" class="changed" />
+        <span v-if="git.status?.behind" class="sync">↓{{ git.status.behind }}</span>
+        <span v-if="git.status?.ahead" class="sync">↑{{ git.status.ahead }}</span>
       </button>
       <BranchMenu v-if="branchAt" v-bind="branchAt" :anchor="branchButton" @close="branchAt = null" />
     </div>
@@ -165,7 +169,9 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 .project:hover { background: var(--tk-surface-2); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Gives up its room long before the folder's name does. */
-.branch { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border: 0; cursor: pointer; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
+.changed { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-warn); }
+.sync { flex: none; }
+.branch { display: flex; align-items: center; gap: 5px; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; padding: 2px 8px; border: 0; cursor: pointer; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
 .search { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 26px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-bg); color: var(--tk-text-muted); font-size: 12px; white-space: nowrap; }
 .search:hover { border-color: var(--tk-text-muted); }
 .what { overflow: hidden; text-overflow: ellipsis; }

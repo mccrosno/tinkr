@@ -105,6 +105,8 @@ export const composerMarkdown: Extension = [
     '.cm-content': { padding: '2px 2px 0', minHeight: '2.9em', caretColor: 'var(--tk-text)' },
     '.cm-line': { padding: '0' },
     '.cm-placeholder': { color: 'var(--tk-text-muted)' },
+    // No caret in an empty box: beside a placeholder that wraps, it is drawn as tall as all its lines.
+    '.cm-content:has(.cm-placeholder)': { caretColor: 'transparent' },
     '.cm-cursor': { borderLeftColor: 'var(--tk-text)' },
     '.cm-md-mark': { color: 'var(--tk-text-muted)' },
     '.cm-md-bold': { fontWeight: '700' },

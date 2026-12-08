@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat', 'mcp__tinkr__run_command', 'mcp__tinkr__move_chat'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })
@@ -222,10 +222,10 @@ describe('a turn', () => {
 
 describe('spinning off and renaming chats', () => {
   test('both are asked about, and starting one is asked about in auto mode too', async () => {
-    expect(describeTool(START_CHAT_TOOL, { prompt: 'Check the   docs', agent: 'codex' })).toBe('codex: Check the docs')
-    expect(describeTool(START_CHAT_TOOL, { prompt: 'long', title: 'Docs check' })).toBe('claude: Docs check')
+    expect(describeTool(START_CHAT_TOOL, { chats: [{ prompt: 'Check the   docs' }], agent: 'codex' })).toBe('codex: Check the docs')
+    expect(describeTool(START_CHAT_TOOL, { chats: [{ prompt: 'long', title: 'Docs check' }, { prompt: 'x', title: 'Links' }] })).toBe('claude: Docs check, Links')
     expect(describeTool(RENAME_CHAT_TOOL, { title: 'New name' })).toBe('this chat → New name')
-    expect(await describeChange(START_CHAT_TOOL, { prompt: 'x' }, plugins)).toMatchObject({ appChange: { verb: 'start another chat', once: false, askInAuto: true } })
+    expect(await describeChange(START_CHAT_TOOL, { chats: [{ prompt: 'x' }] }, plugins)).toMatchObject({ appChange: { verb: 'start another chat', once: true, askInAuto: true } })
     const rename = await describeChange(RENAME_CHAT_TOOL, { title: 'x' }, plugins)
     expect(rename.appChange.askInAuto).toBeUndefined()
     expect(CHANGE_TOOLS.has(START_CHAT_TOOL) && CHANGE_TOOLS.has(RENAME_CHAT_TOOL)).toBe(true)
@@ -235,10 +235,10 @@ describe('spinning off and renaming chats', () => {
     const seen: unknown[] = []
     const tools = pluginTools(async (request) => (seen.push(request), { text: 'ok', isError: false }))
     const run = (name: string, args: Record<string, unknown>) => (tools.find((t) => t.name === name) as any).handler(args, {})
-    await run('start_chat', { prompt: 'Do it', agent: 'claude', title: 'T' })
+    await run('start_chat', { chats: [{ prompt: 'Do it', title: 'T' }], agent: 'claude' })
     await run('rename_chat', { title: 'New', chat_id: 'abc' })
     expect(seen).toEqual([
-      { action: 'startChat', prompt: 'Do it', agent: 'claude', title: 'T' },
+      { action: 'startChat', chats: [{ prompt: 'Do it', title: 'T' }], agent: 'claude' },
       { action: 'renameChat', title: 'New', chatId: 'abc' },
     ])
   })

@@ -21,6 +21,8 @@ export const useGit = defineStore('git', () => {
   const branches = ref<Branch[]>([])
   const stashes = ref<Stash[]>([])
   const history = ref<Commit[]>([])
+  /** The ids in `history` that are on no remote. */
+  const unpushed = ref<string[]>([])
   const operation = ref<Operation | null>(null)
   /** The commit a stopped rebase is replaying. */
   const replaying = ref<string | null>(null)
@@ -29,7 +31,7 @@ export const useGit = defineStore('git', () => {
   const error = ref<string | null>(null)
   const said = ref('')
   /** Where the last reset left from, for Undo. */
-  const undo = ref<{ commit: string; keep: Keep } | null>(null)
+  const undo = ref<{ commit: string; keep: Keep; to: string } | null>(null)
   /** The other side of a merge or rebase, when it was started here. */
   const other = ref<string | null>(null)
 
@@ -46,7 +48,17 @@ export const useGit = defineStore('git', () => {
   })
 
   let reading = 0
+  let latest: Promise<void> = Promise.resolve()
+  /** Resolves once the newest reading is in, even if another began while this one ran. */
   async function refresh() {
+    latest = read()
+    let waited
+    do {
+      waited = latest
+      await waited
+    } while (waited !== latest)
+  }
+  async function read() {
     const turn = ++reading
     const root = ws.root
     try {
@@ -55,9 +67,10 @@ export const useGit = defineStore('git', () => {
       if (!found) {
         repo.value = status.value = operation.value = null
         branches.value = stashes.value = history.value = []
+        unpushed.value = []
         return
       }
-      const [now, list, saved, log, op, main] = await Promise.all([found.status(), found.branches(), found.stashes(), found.log(), found.operation(), found.defaultBranch()])
+      const [now, list, saved, log, op, main] = await Promise.all([found.status(), found.branches(), found.stashes(), found.graph(), found.operation(), found.defaultBranch()])
       const stopped = op === 'rebase' ? ((await found.log('REBASE_HEAD', 1).catch(() => []))[0]?.subject ?? null) : null
       if (turn !== reading) return // a newer reading is on its way
       if (repo.value?.root !== found.root) {
@@ -68,7 +81,8 @@ export const useGit = defineStore('git', () => {
       status.value = now
       branches.value = list
       stashes.value = saved
-      history.value = log
+      history.value = log.commits
+      unpushed.value = log.unpushed
       operation.value = op
       replaying.value = stopped
       mainBranch.value = main
@@ -131,11 +145,11 @@ export const useGit = defineStore('git', () => {
 
   async function reset(commit: Commit, keep: Keep) {
     const from = status.value?.head
-    if (from && (await act((r) => r.reset(commit.id, keep), `Reset to ${commit.short}.`))) undo.value = { commit: from, keep }
+    if (from && (await act((r) => r.reset(commit.id, keep)))) undo.value = { commit: from, keep, to: commit.short }
   }
   async function undoReset() {
     const to = undo.value
-    if (to && (await act((r) => r.undoReset(to.commit, to.keep), 'Put the branch back.'))) undo.value = null
+    if (to && (await act((r) => r.undoReset(to.commit, to.keep), 'Reset undone.'))) undo.value = null
   }
 
   /** A repository path as a path on disk. */
@@ -173,7 +187,7 @@ export const useGit = defineStore('git', () => {
   }
 
   return {
-    repo, status, branches, stashes, history, operation, replaying, mainBranch, busy, error, said, undo, other,
+    repo, status, branches, stashes, history, unpushed, operation, replaying, mainBranch, busy, error, said, undo, other,
     changed, label, sides, refresh, start, act, combine, reset, undoReset, openFile, openChange, resolve, askClaude,
   }
 })

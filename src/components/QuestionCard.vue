@@ -4,8 +4,10 @@
 // together. Once answered it shrinks to the questions and what was said.
 import { computed, nextTick, ref } from 'vue'
 import { prefs } from '../app/preferences'
+import { UI_ICONS } from '../builtins/icons'
 import { isAnswered, noChoice, pick, toAnswers, typeOther, type Choice } from '../chat/questions'
 import { useChat, type ChatMessage } from '../stores/chat'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
@@ -62,7 +64,12 @@ function onEnter(e: KeyboardEvent) {
     <div class="head">
       <span>Claude asks <strong>{{ title }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
-      <span v-else-if="paged" class="progress" data-testid="question-page" aria-live="polite">{{ page + 1 }} of {{ questions.length }}</span>
+      <template v-else-if="paged">
+        <button type="button" class="tk-icon-button back" title="Back" aria-label="Back" data-testid="previous-question" :disabled="page === 0" @click="turnPage(-1)">
+          <AppIcon :icon="{ path: UI_ICONS.back }" :size="14" />
+        </button>
+        <span class="progress" data-testid="question-page" aria-live="polite">{{ page + 1 }} of {{ questions.length }}</span>
+      </template>
     </div>
 
     <template v-if="request.state === 'pending'">
@@ -92,11 +99,12 @@ function onEnter(e: KeyboardEvent) {
           @keydown.enter.prevent="onEnter"
         />
       </fieldset>
-      <div class="actions">
-        <button v-if="paged" class="tk-button" data-testid="previous-question" :disabled="page === 0" @click="turnPage(-1)">Back</button>
-        <button v-if="onLastPage" key="send" class="tk-button primary" data-testid="send-answers" :disabled="!answers" @click="send">Send answers</button>
+      <div class="tk-actions">
+        <button v-if="onLastPage" key="send" class="tk-button primary" title="Send your answers" data-testid="send-answers" :disabled="!answers" @click="send">Send</button>
         <button v-else key="next" class="tk-button primary" data-testid="next-question" :disabled="!canGoNext" @click="turnPage(1)">Next</button>
-        <button class="tk-button" title="Claude is told you didn't answer" @click="chat.respondToPermission(request.requestId, 'deny')">Skip</button>
+        <button type="button" class="tk-icon-button" :title="'Skip\nClaude is told you didn\'t answer'" aria-label="Skip" @click="chat.respondToPermission(request.requestId, 'deny')">
+          <AppIcon :icon="{ path: UI_ICONS.close }" :size="16" />
+        </button>
       </div>
     </template>
 
@@ -112,7 +120,8 @@ function onEnter(e: KeyboardEvent) {
 <style scoped>
 .card { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
 .card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: 13px; color: var(--tk-text-muted); gap: 4px; }
-.head { display: flex; gap: 8px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.back { height: 20px; min-width: 20px; }
 .head span:first-child { flex: 1; }
 .outcome, .progress { font-size: 12px; }
 .progress { color: var(--tk-text-muted); }
@@ -129,7 +138,6 @@ legend { padding: 0; margin-bottom: 4px; }
 .preview { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
 .other { width: 100%; padding: 4px 8px; background: transparent; color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .other.used, .other:focus { border-color: var(--tk-accent); outline: none; }
-.actions { display: flex; gap: 6px; flex-wrap: wrap; }
 dl { margin: 0; }
 dd { margin: 0 0 2px; color: var(--tk-text); }
 </style>

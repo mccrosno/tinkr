@@ -1,0 +1,241 @@
+<script setup lang="ts">
+// The row under the message box: attach, the pickers and plugins' buttons on the left, how
+// full the context is and Send/Stop on the right. When the left side doesn't fit it isn't
+// squeezed: one "…" button takes its place, with all of it in a menu.
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
+import { EFFORT_LABELS, modelLabel, modelPickerOptions } from '../chat/models'
+import { UI_ICONS } from '../builtins/icons'
+import { checkAction, runAction } from '../plugins/actions'
+import { CHAT_MODES, offersMode, useChat } from '../stores/chat'
+import { usePlugins } from '../stores/plugins'
+import { useSettingsView } from '../stores/settingsView'
+import type { AgentId, ChatMode, EffortLevel } from '../agent/types'
+import ActionSlot from './ActionSlot.vue'
+import AppIcon from './AppIcon.vue'
+import GrantsMenu from './GrantsMenu.vue'
+import PickerMenu, { type PickerOption } from './PickerMenu.vue'
+
+const props = defineProps<{ canSubmit: boolean; sendKey: string; newLineKey: string }>()
+const emit = defineEmits<{ attach: [] }>()
+const chat = useChat()
+const plugins = usePlugins()
+
+/** What a mode means in this chat: each agent's Manual and Auto work its own way. */
+function describeMode(mode: ChatMode): string {
+  const claude = CHAT_MODES.find((m) => m.value === mode)!.description
+  if (chat.features.allModes || mode === 'bypass') return claude
+  if (mode === 'default') return `${chat.agentLabel} asks before changing files or running commands, and may read without asking.`
+  if (chat.agentId === 'grok') return "Grok's own reviewer approves or blocks actions. Plugin files and sensitive files are still asked about."
+  if (chat.agentId === 'codex') {
+    return "Codex works in this chat's folder on its own and asks about what it judges risky; what it changes unasked isn't shown for review. In a chat without a folder it asks as in Manual."
+  }
+  return `Changes to files in this chat's folder, and ordinary Tinkr settings, happen without asking. ${chat.agentLabel} still asks before running commands.`
+}
+const modeDescription = computed(() => describeMode(chat.mode))
+
+/** Not a value an agent has: opens Settings, Agents. */
+const SET_UP = 'setup'
+const agentOptions = computed<PickerOption[]>(() => [
+  ...AGENT_IDS.map((id) => {
+    const missing = chat.agents?.find((a) => a.id === id)?.installed === false
+    return { value: id as string, label: missing ? `${AGENT_LABELS[id]} (not installed)` : AGENT_LABELS[id] }
+  }),
+  { value: SET_UP, label: 'Set up agents…' },
+])
+function pickAgent(value: string) {
+  if (value !== SET_UP) return chat.setAgent(value as AgentId)
+  void plugins.executeCommand('view.account')
+  useSettingsView().showSection('Agents')
+}
+
+const modeOptions = computed<PickerOption[]>(() =>
+  CHAT_MODES.filter((m) => offersMode(m.value, chat.features.allModes)).map((m) => {
+    const unavailable = m.value === 'auto' && chat.features.allModes && !chat.autoAvailable
+    const description = describeMode(m.value)
+    return { value: m.value, label: unavailable ? `${m.label} (not on this model)` : m.label, description, disabled: unavailable, warning: m.value === 'bypass' }
+  }),
+)
+const modeLabel = computed(() => CHAT_MODES.find((m) => m.value === chat.mode)?.label ?? chat.mode)
+
+// Model and effort share one picker. Effort's values carry a prefix to tell them apart.
+const EFFORT = 'effort:'
+const modelOptions = computed<PickerOption[]>(() => {
+  const models: PickerOption[] = chat.chatModels.length ? modelPickerOptions(chat.chatModels, chat.modelOption) : []
+  const efforts: PickerOption[] = chat.effortLevels.length
+    ? [{ value: '', label: 'Default effort' }, ...chat.effortLevels.map((level) => ({ value: level as string, label: `${EFFORT_LABELS[level]} effort` }))].map((o) => ({
+        value: EFFORT + o.value,
+        label: o.label,
+        checked: (chat.effectiveEffort ?? '') === o.value,
+      }))
+    : []
+  return [
+    ...models.map((o, i) => (i ? o : { ...o, heading: 'Model' })),
+    ...efforts.map((o, i) => (i ? o : { ...o, heading: 'Effort' })),
+  ]
+})
+const modelText = computed(() => {
+  const effort = chat.effectiveEffort
+  return [chat.chatModels.length && chat.modelOption ? modelLabel(chat.modelOption) : null, effort ? EFFORT_LABELS[effort] : null].filter(Boolean).join(' · ') || 'Default effort'
+})
+function pickModel(value: string) {
+  if (value.startsWith(EFFORT)) chat.setEffort((value.slice(EFFORT.length) || null) as EffortLevel | null)
+  else chat.setModel(value)
+}
+
+// The "…" menu: every value says which control it is for.
+const prefixed = (prefix: string, options: PickerOption[]): PickerOption[] =>
+  options.map((o) => ({ ...o, value: prefix + o.value, children: o.children && prefixed(prefix, o.children) }))
+const actions = computed(() => plugins.actionsIn('chat-toolbar').filter((a) => checkAction(a, 'isVisible', true)))
+const moreOptions = computed<PickerOption[]>(() => {
+  const out: PickerOption[] = [{ value: 'attach', label: 'Attach files', action: true, disabled: !!chat.blocker }]
+  const group = (value: string, label: string, children: PickerOption[]) => out.push({ value, label, children, checked: false })
+  if (chat.canChangeAgent)
+    group('agents', `Agent: ${chat.agentLabel}`, prefixed('agent:', agentOptions.value).map((o) => ({ ...o, checked: o.value === `agent:${chat.agentId}` })))
+  group('modes', `Mode: ${modeLabel.value}`, prefixed('mode:', modeOptions.value).map((o) => ({ ...o, checked: o.value === `mode:${chat.mode}` })))
+  if (modelOptions.value.length) {
+    const picked = `model:${chat.modelOption?.value ?? ''}`
+    const tick = (options: PickerOption[]): PickerOption[] =>
+      options.map((o) => ({ ...o, children: o.children && tick(o.children), checked: o.children ? undefined : (o.checked ?? o.value === picked) }))
+    group(
+      'models',
+      modelText.value,
+      // Effort values keep their own prefix after "model:".
+      tick(prefixed('model:', modelOptions.value)),
+    )
+  }
+  if (chat.grants.length) {
+    group('grants', `Allowed in this chat: ${chat.grants.length}`, [
+      ...chat.grants.map((g) => ({ value: `grant:${g.id}`, label: `Take back: ${g.label}`, action: true })),
+      ...(chat.grants.length > 1 ? [{ value: 'grants-all', label: 'Take back all', action: true }] : []),
+    ])
+  }
+  for (const a of actions.value) {
+    out.push({ value: `action:${a.key}`, label: a.def.title, action: true, disabled: !checkAction(a, 'isEnabled', true), checked: a.def.isActive ? checkAction(a, 'isActive', false) : undefined })
+  }
+  if (chat.contextPercent !== null) out.push({ value: 'context', label: `Context ${chat.contextPercent}% full`, action: true, disabled: true })
+  return out
+})
+function pickMore(value: string) {
+  const rest = value.slice(value.indexOf(':') + 1)
+  if (value === 'attach') emit('attach')
+  else if (value === 'grants-all') void chat.revokeGrant()
+  else if (value.startsWith('agent:')) pickAgent(rest)
+  else if (value.startsWith('mode:')) chat.setMode(rest as ChatMode)
+  else if (value.startsWith('model:')) pickModel(rest)
+  else if (value.startsWith('grant:')) void chat.revokeGrant(rest)
+  else if (value.startsWith('action:')) {
+    const action = actions.value.find((a) => a.key === rest)
+    if (action) void runAction(action)
+  }
+}
+
+// Whether the controls fit. The slot's width doesn't depend on what is in it, and the
+// controls are always laid out at their full width (only hidden), so this can't flicker.
+const slotEl = ref<HTMLElement>()
+const controls = ref<HTMLElement>()
+const collapsed = ref(false)
+let watcher: ResizeObserver | undefined
+onMounted(() => {
+  watcher = new ResizeObserver(() => {
+    // A hidden panel measures 0 and keeps what it had.
+    if (slotEl.value?.clientWidth && controls.value) collapsed.value = controls.value.offsetWidth > slotEl.value.clientWidth
+  })
+  watcher.observe(slotEl.value!)
+  watcher.observe(controls.value!)
+})
+onBeforeUnmount(() => watcher?.disconnect())
+
+const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for a new line`)
+</script>
+
+<template>
+  <div class="row" data-tk-part="chat.toolbar">
+    <div ref="slotEl" class="slot">
+      <div ref="controls" class="controls" :class="{ collapsed }">
+        <button type="button" class="tk-icon-button" aria-label="Attach files" title="Attach any file" data-testid="attach" data-tk-part="chat.attach" :disabled="!!chat.blocker" @click="emit('attach')">
+          <AppIcon :icon="{ path: UI_ICONS.attach }" />
+        </button>
+        <PickerMenu
+          v-if="chat.canChangeAgent"
+          label="Agent"
+          fixed
+          title="Which agent this chat talks to. It can't change after the first message."
+          :value="chat.agentId"
+          :options="agentOptions"
+          @pick="pickAgent"
+        />
+        <span v-else-if="chat.agentId !== 'claude'" class="agent-name" data-testid="agent-name">{{ chat.agentLabel }}</span>
+        <PickerMenu label="Mode" fixed :title="modeDescription" :value="chat.mode" :options="modeOptions" @pick="chat.setMode($event as ChatMode)" />
+        <GrantsMenu v-if="chat.grants.length" />
+        <PickerMenu
+          v-if="modelOptions.length"
+          label="Model"
+          fixed
+          :title="chat.modelOption?.description"
+          :text="modelText"
+          :value="chat.modelOption?.value ?? ''"
+          :options="modelOptions"
+          @pick="pickModel"
+        />
+        <ActionSlot slot-name="chat-toolbar" />
+      </div>
+      <PickerMenu
+        v-if="collapsed"
+        label="More"
+        :icon="UI_ICONS.more"
+        title="Attach, mode, model and more"
+        :warn="chat.mode === 'bypass' ? modeDescription : undefined"
+        value=""
+        :options="moreOptions"
+        @pick="pickMore"
+      />
+    </div>
+    <div class="end">
+      <span
+        v-if="chat.contextPercent !== null && !collapsed"
+        class="context"
+        :class="{ full: chat.contextPercent >= 80 }"
+        role="img"
+        data-testid="context-used"
+        :aria-label="`Context ${chat.contextPercent}% full`"
+        :title="`Context ${chat.contextPercent}%\nHow full this chat's context window was after the last reply`"
+      >
+        <span class="ring" :style="{ '--used': `${chat.contextPercent}%` }" />
+      </span>
+      <button v-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
+        <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
+      </button>
+      <button
+        v-if="chat.busy && canSubmit"
+        type="submit"
+        class="round"
+        aria-label="Queue message"
+        :title="chat.features.steering ? `Add at Claude's next step (${sendKey})` : `Send after this reply (${sendKey})`"
+        data-testid="queue-add"
+      >
+        <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
+      </button>
+      <button v-if="!chat.busy" type="submit" class="round" aria-label="Send" :title="sendTip" data-testid="send" data-tk-part="chat.send" :disabled="!canSubmit">
+        <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* In the narrowest cards the right side moves to a line of its own: nothing overlaps. */
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.slot { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 28px; min-height: var(--tk-control-height); overflow: hidden; }
+.controls { display: flex; flex: none; align-items: center; gap: 4px; width: max-content; padding: 2px; }
+.controls.collapsed { position: absolute; left: 0; visibility: hidden; }
+.agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: 12.5px; }
+.end { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
+.context { display: inline-flex; padding: 4px; color: var(--tk-text-muted); }
+.context.full { color: var(--tk-warn); }
+.ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(currentColor var(--used), var(--tk-surface-2) 0); mask: radial-gradient(transparent 4px, #000 4.5px); }
+.round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tk-control-height); height: var(--tk-control-height); padding: 0; border: 0; border-radius: var(--tk-radius-control); background: var(--tk-send-bg); color: var(--tk-send-text); }
+.round:hover:not(:disabled) { background: var(--tk-send-bg-hover); }
+.round:disabled, .round.quiet { background: var(--tk-surface-2); color: var(--tk-text-muted); }
+.round.quiet:hover { background: var(--tk-surface-2); color: var(--tk-text); }
+</style>

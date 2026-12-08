@@ -26,7 +26,7 @@ Your tools from Tinkr are the ones of the MCP server "tinkr".
 The user is asked before you change a file or run a command. If they say no, don't try to get the same thing done another way.`
 
 /** The tools offered when there's no plugins folder: help, showing things and the browser. */
-const BASIC_TOOLS = new Set<string>(['tinkr_help', 'show', ...BROWSER_TOOL_NAMES])
+const BASIC_TOOLS = new Set<string>(['tinkr_help', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
 
 export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess) {
   return [INSTRUCTIONS, pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT, dataPrompt(sharedAccess(shared)), AGENT_BLOCKS_PROMPT, pluginBlocksPrompt(blocks)].filter(Boolean).join('\n')
@@ -156,6 +156,7 @@ export class AcpRunner {
           { roots: { project: folder, pluginsDir }, show },
           { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
           { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
+          { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(
@@ -168,6 +169,7 @@ export class AcpRunner {
         if (!running) return { refused: 'Not run: the turn is over.' }
         const gated = await gateTinkrTool(`mcp__tinkr__${name}`, toolInput, {
           turnId,
+          who: agent.label,
           askApp: (ask, timeoutMs) => this.app.ask(turnId, ask, timeoutMs),
           askUser: async (card) => (await running.ask(card, gaveUp)) ?? 'cancelled',
           approvals: this.app.approvals,
@@ -301,6 +303,13 @@ export class AcpRunner {
   }
 
   /** The user switched modes while a turn was running. */
+  /** Stop one sub-agent of another agent's turn; false if the turn isn't one of these. */
+  stopTask(turnId: string, taskId: string) {
+    const turn = this.turns.get(turnId)
+    turn?.stopTask(taskId)
+    return !!turn
+  }
+
   setMode(turnId: string, mode: ChatMode) {
     if (!this.turns.has(turnId) && !this.starting.has(turnId)) return
     this.mark(turnId, mode)

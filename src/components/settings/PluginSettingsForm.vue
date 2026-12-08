@@ -43,11 +43,13 @@ function setNumber(s: PluginSetting, e: Event) {
         </select>
       </SettingRow>
     </div>
-    <button type="button" class="tk-button" data-testid="reset-plugin-settings" :disabled="!anyChanged" @click="resetAll">Reset all to defaults</button>
+    <button type="button" class="quiet" data-testid="reset-plugin-settings" :disabled="!anyChanged" @click="resetAll">Reset all</button>
   </div>
 </template>
 
 <style scoped>
 .form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet:hover:enabled { color: var(--tk-text); }
 .group { align-self: stretch; max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 </style>

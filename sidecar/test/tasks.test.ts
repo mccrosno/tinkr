@@ -139,3 +139,13 @@ describe('the usage answer', () => {
     expect(toReading(event({ five_hour: { utilization: 0.5, resetsAt: 'soon' } }))?.windows).toEqual({ five_hour: { used: 50, resetsAt: null } })
   })
 })
+
+test("the note to Claude about a handed-back report isn't a task's summary", () => {
+  const tracker = new TaskTracker()
+  const say = (m: object) => tracker.take({ type: 'system', task_id: 'a1', ...m } as never)
+  say({ subtype: 'task_started', description: 'Count', subagent_type: 'Explore' })
+  say({ subtype: 'task_progress', summary: 'Counting', usage: { total_tokens: 1, tool_uses: 1 } })
+  const done = say({ subtype: 'task_notification', status: 'completed', summary: "This agent's report was delivered to you as a message from \"a1\"." })
+  expect(done?.status).toBe('completed')
+  expect(done?.summary).toBeUndefined()
+})

@@ -13,7 +13,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { AGENT_IDS, type AgentId } from '../../shared/agents'
-import { RECORD_FORMATS, type Artifact, type PluginAsk, type PluginToolCheck, type StartCheck, type RecordFormat, type ReportImage, type ReportStill, type TaskCheck } from '../../shared/protocol'
+import { RECORD_FORMATS, type Artifact, type PluginAsk, type PluginToolCheck, type StartCheck, type RecordFormat, type ReportAttachment, type ReportImage, type ReportStill, type TaskCheck } from '../../shared/protocol'
 import { browserTools, type PageApprovals } from './browserTools'
 import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
 
@@ -71,6 +71,8 @@ export interface PluginReport {
   page?: string
   /** With `page`: the element asked about is a password field. */
   password?: boolean
+  /** What a plugin's tool sends the agent besides text. */
+  attachments?: ReportAttachment[]
   /** A picture Claude is to see as well (the screenshot). */
   image?: ReportImage
   /** The file `record` made, and frames of it for Claude to see. */
@@ -90,6 +92,8 @@ export interface ShowEnv {
   roots: Roots
   /** Put something in the chat. */
   show: (artifact: Artifact) => void
+  /** A picture a plugin's tool is sending the agent: not one to show if it comes back. */
+  sending?: (data: string) => void
 }
 
 /** Asks the app and waits for its answer, for at most `timeoutMs` if given. */
@@ -293,7 +297,9 @@ export function pluginTools(
             { action: 'callPluginTool', plugin: check.plugin, tool: check.tool, input: check.input, revision: check.revision, callId },
             check.timeoutMs + CALL_GRACE_MS,
           )
-          return { content: [{ type: 'text' as const, text: report.text }], isError: report.isError }
+          const pictures = (report.attachments ?? []).map((a) => ({ type: 'image' as const, data: a.data, mimeType: a.mediaType }))
+          for (const a of report.attachments ?? []) env.sending?.(a.data)
+          return { content: [{ type: 'text' as const, text: report.text }, ...pictures], isError: report.isError }
         } finally {
           done()
         }

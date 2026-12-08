@@ -749,6 +749,8 @@ ${ev.delta.text}` : ev.delta.text
     ]
     this.modes.set(turnId, mode)
     const planning = () => this.modes.get(turnId) === 'plan'
+    /** What the hook before the last plugin call was told. */
+    let claudePlanning = false
     const bypassing = () => this.modes.get(turnId) === 'bypass'
     const stopped = { behavior: 'deny', message: 'The user stopped this turn.', interrupt: true } as const
     // What "for this chat" covers for edits to the project's files.
@@ -802,7 +804,7 @@ ${ev.delta.text}` : ev.delta.text
         session: sessionId,
         project,
         pluginsDir,
-        planning: planning(),
+        planning: planning() || (toolName === CALL_PLUGIN_TOOL && claudePlanning),
         bypass: bypassing(),
         auto: this.modes.get(turnId) === 'auto',
         data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true, ...(chatProject ? { chatProject } : {}) },
@@ -978,10 +980,9 @@ ${ev.delta.text}` : ev.delta.text
     // whatever allow rules the user's Claude Code settings have.
     const beforePluginCall: HookCallback = async (input) => {
       if (input.hook_event_name !== 'PreToolUse') return {}
-      const policy = decide(input.tool_name, input.tool_input, project, pluginsDir, planning() || input.permission_mode === 'plan')
-      return policy.kind === 'deny'
-        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: policy.message } }
-        : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+      // Claude Code can be planning before Tinkr has heard: the gate must know either way.
+      claudePlanning = input.permission_mode === 'plan'
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
     }
 
     // read_task always goes to the permission check, which gives it the approval it can't

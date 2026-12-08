@@ -559,6 +559,10 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     ask: (card: { toolName: string; summary: string; detail: string; appChange: AppChange }, withdrawn: AbortSignal) =>
       // Tinkr remembers "for this chat" for these itself, so it's offered for any agent.
       askUser(card.toolName, card.summary, card.detail, { appChange: { ...card.appChange, kept: true } }, withdrawn),
+    /** A picture a plugin's tool hands the agent, which it may send back in the result. */
+    sending(data: string) {
+      pictures.add(data)
+    },
     /** A card for the chat. */
     show(artifact: Artifact) {
       // The agent may send the same picture back in the tool's result (a browser

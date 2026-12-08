@@ -59,7 +59,7 @@ async function answer(requestId: string, ask: PluginAsk) {
     reply(JSON.stringify(Object.entries(TOOLS).map(([tool, t]) => ({ plugin: 'demo', tool, description: t.description, input: {} }))))
   } else if (ask.action === 'checkPluginTool') {
     if (!TOOLS[ask.tool]) return reply('no such tool', true)
-    agent.answerPluginRequest(requestId, { text: 'ok', isError: false, check: { plugin: 'demo', tool: ask.tool, revision: 'r1', input: {}, powers: [], timeoutMs: 120_000 } })
+    agent.answerPluginRequest(requestId, { text: 'ok', isError: false, check: { plugin: 'demo', tool: ask.tool, revision: 'r1', input: {}, powers: [], load: 'l1', readOnly: false, timeoutMs: 120_000 } })
   } else if (ask.action === 'callPluginTool') {
     calls.push(ask.tool)
     await new Promise((r) => setTimeout(r, TOOLS[ask.tool].ms ?? 0))

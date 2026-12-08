@@ -7,6 +7,7 @@ import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
+import { setPluginConfigRoot } from '../plugins/pluginFiles'
 import type { ThemeFolder } from '../theme/userThemes'
 import { joinPath, relativeTo, samePath, tauriFs } from '../workspace/fs'
 import { openLayoutFile } from './layoutFile'
@@ -29,6 +30,7 @@ export const configDir = () => openedDir
 /** `onFilesChanged` hears about changes to these files (so open editor tabs follow them). */
 export async function openConfigFolder(dir: string, onFilesChanged: (paths: string[]) => void) {
   openedDir = dir
+  setPluginConfigRoot(dir)
   const settings = useSettings()
   const appearance = useAppearance()
   const registry = usePlugins()

@@ -3,7 +3,7 @@
 // gets here, the sidecar has asked the user wherever Tinkr's rules say to (see
 // `decide` and `describeChange` in sidecar/src/tools.ts).
 
-import { GUARDED_SETTINGS, type ReportImage, ReportStill, type SettingValue } from '@shared/protocol'
+import { GUARDED_SETTINGS, type ReportAttachment, type ReportImage, ReportStill, type SettingValue } from '@shared/protocol'
 import type { PluginSetting } from '../plugins/api'
 import { permissionsOf } from '../plugins/approval'
 import type { PluginLoader } from '../plugins/loader'
@@ -15,6 +15,8 @@ import { PANEL_PREFIX, catalogSettings, describeAccepts, findSetting, problemWit
 export interface Report {
   text: string
   isError: boolean
+  /** What a plugin's tool sends the agent besides text. */
+  attachments?: ReportAttachment[]
   /** A picture Claude is to see too (the screenshot). */
   image?: ReportImage
   /** The file the record tool made, and frames of it for Claude to see. */

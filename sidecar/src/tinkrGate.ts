@@ -273,15 +273,22 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
   )
   const check = report.check
   if (report.isError || !check) return { refused: report.text }
-  // "For this chat" covers one tool as registered now: a reloaded plugin is asked about again.
+  // Before any grant: what was allowed earlier doesn't carry into planning.
+  if (gate.planning && !check.readOnly) {
+    return { refused: "This chat is in plan mode: only plugin tools that say they change nothing can run until the user approves your plan." }
+  }
+  // "For this chat" covers one tool as registered now, or all of one plugin's as loaded
+  // now: a reloaded plugin is asked about again.
+  const all = `plugin:${check.plugin}:${check.load}`
   const key = `tool:${check.plugin}/${check.tool}:${check.revision}`
   const session = gate.session() ?? ''
-  if (!gate.grants.has(session, key)) {
+  if (!gate.grants.has(session, key) && !gate.grants.has(session, all)) {
     const { appChange, line, detail } = describePluginCall(check)
     const answer = await gate.askUser({ toolName: CALL_PLUGIN_TOOL, summary: line, detail, appChange })
     if (answer === 'cancelled') return { stopped: true }
     if (answer === 'deny') return { refused: DECLINED }
     if (answer === 'allowForChat') gate.grants.add(session, { kind: 'tinkr', key, label: `Run "${check.tool}" from the plugin ${check.plugin}` })
+    if (answer === 'allowPlugin') gate.grants.add(session, { kind: 'tinkr', key: all, label: `Run any tool from the plugin ${check.plugin}` })
   }
   const approval = gate.approvals.call(gate.turnId, check)
   return { input: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }

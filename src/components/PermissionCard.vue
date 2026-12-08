@@ -179,6 +179,16 @@ const subject = computed(() => {
         <AppIcon :icon="{ path: UI_ICONS.always }" :size="16" />
       </button>
       <button
+        v-if="request.appChange?.allowPlugin"
+        type="button"
+        class="tk-icon-button"
+        :title="`${request.appChange.allowPlugin}\nIncluding ones with other inputs, until the plugin reloads.`"
+        :aria-label="request.appChange.allowPlugin"
+        @click="chat.respondToPermission(request.requestId, 'allowPlugin')"
+      >
+        <AppIcon :icon="{ path: UI_ICONS.plugin }" :size="16" />
+      </button>
+      <button
         v-if="request.anyFolder"
         type="button"
         class="tk-icon-button"

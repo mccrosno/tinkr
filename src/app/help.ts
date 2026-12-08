@@ -217,6 +217,7 @@ const ARTICLES: Record<string, Article> = {
       '- At the top, + asks Claude for a new plugin, ⋯ installs one from a Git repository or opens the plugins folder, and the button in the search box shows all, on or off. Tinkr asks before running a plugin it has not seen.',
       '- "Built in" unfolds Tinkr\'s own parts; the ⋯ on Chat, Editor, Terminal and Browser opens their settings.',
       '- Ask Claude to add or change something in Tinkr and it can write a plugin.',
+      '- A card for a plugin\'s tool can allow just that tool for the chat (double tick) or all of that plugin\'s tools (plug icon), until the plugin reloads. In Plan mode only tools that say they change nothing can run.',
       '- If a plugin breaks the window, press Ctrl+Alt+Shift+S for safe mode, which turns plugins off.',
     ],
   },

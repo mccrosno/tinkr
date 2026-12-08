@@ -14,7 +14,7 @@ import { usePlugins, type LogEntry } from '../stores/plugins'
 import { useTerminal } from '../stores/terminal'
 import type { PluginAsk, PluginToolCheck } from '../agent/types'
 import { livePage, type PageView } from '../ui/inspectPage'
-import { callPluginTool, cancelPluginTool, checkPluginTool, listPluginTools, toolsOf } from './claudeTools'
+import { callPluginTool, cancelPluginTool, checkPluginTool, listPluginTools, toolsOf, type Caller } from './claudeTools'
 import { isPluginName, type PluginLoader } from './loader'
 import { declaredSettings } from './settingsSchema'
 
@@ -156,7 +156,7 @@ async function recordReport(ask: RecordOptions): Promise<Report> {
 }
 
 /** Whatever one of Tinkr's tools asks for. */
-export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage): Promise<Report & { check?: PluginToolCheck; page?: string }> {
+export async function answerPluginTool(loader: PluginLoader | null, ask: PluginAsk, page: PageView = livePage, caller: Caller | null = null): Promise<Report & { check?: PluginToolCheck; page?: string }> {
   switch (ask.action) {
     case 'inspect':
       return reportInspection(ask, page)
@@ -202,9 +202,9 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'listPluginTools':
       return listPluginTools(ask.plugin)
     case 'checkPluginTool':
-      return checkPluginTool(ask.plugin, ask.tool, ask.input)
+      return checkPluginTool(ask.plugin, ask.tool, ask.input, caller)
     case 'callPluginTool':
-      return callPluginTool(ask.plugin, ask.tool, ask.input, ask.revision, ask.callId)
+      return callPluginTool(ask.plugin, ask.tool, ask.input, ask.revision, ask.callId, caller)
     case 'cancelPluginTool':
       return cancelPluginTool(ask.callId)
     case 'listSettings':

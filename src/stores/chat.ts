@@ -15,6 +15,7 @@ import type {
   AgentProvider,
   AgentUsage,
   Artifact,
+  ReportAttachment,
   ReportImage,
   Answers,
   AppChange,
@@ -66,6 +67,7 @@ import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { isInside, recordsFrom } from '../app/worktreeRecords'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
+import type { Caller } from '../plugins/claudeTools'
 import { useSettings } from './settings'
 import { useSlash } from './slash'
 
@@ -256,7 +258,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck; page?: string; task?: TaskCheck }>
+export type PluginRequestHandler = (ask: PluginAsk, caller: Caller | null) => Promise<{ text: string; isError: boolean; attachments?: ReportAttachment[]; image?: ReportImage; check?: PluginToolCheck; page?: string; task?: TaskCheck }>
 
 /**
  * One conversation: what the chat shows, and the turn it may have running. Several can
@@ -835,6 +837,24 @@ export const useChat = defineStore('chat', () => {
   function turnChat(turnId: string) {
     const conv = conversationOf(turnId)
     return conv && { chatId: conv.key, agent: agentOf(conv), sessionId: conv.sessionId }
+  }
+
+  /** The chat behind a turn, as a plugin's tool is told it. */
+  function callerOf(turnId: string): Caller | null {
+    const conv = conversationOf(turnId)
+    return conv && {
+      chatId: conv.key,
+      agent: agentOf(conv),
+      sessionId: conv.sessionId,
+      folder: conv.folder,
+      pictures: () =>
+        conv.messages
+          .filter((m) => m.role === 'user')
+          .reverse()
+          // Within one message the last attached is the newest.
+          .flatMap((m) => [...(m.attachments ?? [])].reverse())
+          .flatMap((a) => (a.mediaType.startsWith('image/') && a.data ? [{ name: a.name, data: a.data }] : [])),
+    }
   }
 
   function conversationOf(turnId: string) {
@@ -1523,7 +1543,7 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'readTask') report = readTaskReport(taskSources(), ask.id)
       else {
         if (!pluginRequestHandler) throw new Error('plugins are not available')
-        report = await pluginRequestHandler(ask)
+        report = await pluginRequestHandler(ask, callerOf(turnId))
       }
     } catch (e) {
       report = { text: `Tinkr couldn't do that: ${errorText(e)}`, isError: true }
@@ -1956,7 +1976,7 @@ export const useChat = defineStore('chat', () => {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
     m.permission.doHere = decision === 'doHere'
-    m.permission.state = decision === 'deny' || decision === 'doHere' ? 'denied' : decision === 'allowForChat' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
+    m.permission.state = decision === 'deny' || decision === 'doHere' ? 'denied' : decision === 'allowForChat' || decision === 'allowPlugin' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
     m.permission.answers = answers
     // A note only ever goes with a refusal.
     const revision = decision === 'deny' ? note?.trim() || undefined : undefined

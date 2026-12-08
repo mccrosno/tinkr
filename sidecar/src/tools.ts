@@ -211,16 +211,31 @@ function editPreview(input: Record<string, unknown>): string | undefined {
  * edit would change (it isn't applied yet, so there's no diff to review).
  */
 /** The card's wording for a call to a plugin's tool. Names come from the registry, not from the plugin's text. */
-export function describePluginCall({ plugin, tool, input, powers }: PluginToolCheck): { appChange: AppChange; line: string; detail: string } {
+/** Indented JSON, but a list or object short enough stays on one line, so a grid reads as rows. */
+export function formatInput(value: unknown, indent = ''): string {
+  if (!value || typeof value !== 'object') return JSON.stringify(value)
+  const flat = JSON.stringify(value)
+  const nested = Object.values(value).some((v) => v && typeof v === 'object')
+  if ((indent && flat.length <= 80) || (indent && !nested && Array.isArray(value) && flat.length <= 400)) return flat
+  const inner = `${indent}  `
+  const list = Array.isArray(value)
+  const rows = list
+    ? value.map((v) => formatInput(v, inner))
+    : Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${formatInput(v, inner)}`)
+  return `${list ? '[' : '{'}\n${rows.map((r) => inner + r).join(',\n')}\n${indent}${list ? ']' : '}'}`
+}
+
+export function describePluginCall({ plugin, tool, input, powers, readOnly }: PluginToolCheck): { appChange: AppChange; line: string; detail: string } {
   const can = powers.length ? ` This plugin can: ${powers.join('; ')}.` : ''
   return {
     line: `${plugin}: ${tool}`,
-    detail: Object.keys(input).length ? JSON.stringify(input, null, 2) : '(no inputs)',
+    detail: Object.keys(input).length ? formatInput(input) : '(no inputs)',
     appChange: {
       verb: `run "${tool}" from the plugin ${plugin}`,
       once: false,
       askInAuto: true,
-      note: `This runs the plugin's own code.${can}`,
+      note: `This runs the plugin's own code.${readOnly ? ' It says this tool only looks and changes nothing.' : ''}${can}`,
+      allowPlugin: `Allow all of ${plugin}'s tools for this chat`,
       allowHint: `Allow "${tool}" from ${plugin}, with any inputs, for the rest of the chat`,
     },
   }
@@ -359,12 +374,8 @@ export function decide(toolName: string, input: unknown, project: string | undef
   if (toolName === READ_TASK_TOOL) return { kind: 'ask', task: true }
   // Even while planning, since none of them changes the user's files; always asked.
   if (BROWSER_TOOLS.has(toolName)) return { kind: 'ask', browser: true }
-  if (toolName === CALL_PLUGIN_TOOL) {
-    // A plugin can't prove its tool changes nothing, so none run while planning.
-    return planning
-      ? { kind: 'deny', message: "This chat is in plan mode: don't run plugins' tools until the user approves your plan." }
-      : { kind: 'ask', pluginCall: true }
-  }
+  // Always to the gate, which refuses in plan mode all but tools that say they only look.
+  if (toolName === CALL_PLUGIN_TOOL) return { kind: 'ask', pluginCall: true }
   if (toolName === SCREENSHOT_TOOL || toolName === RECORD_TOOL) return { kind: 'ask', appChange: true } // even while planning: they only look
   if (CHANGE_TOOLS.has(toolName)) {
     return planning

@@ -6,7 +6,7 @@ import type { SavedTask } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
@@ -32,7 +32,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 
 export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
-  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportImage, ReportStill,
+  ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
   OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem, TaskCheck,
 }
 
@@ -147,7 +147,7 @@ export interface AgentProvider {
   /** Take back what was allowed for a chat: one grant, or all of them. */
   revokeGrant(sessionId: string, grantId?: string): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */
-  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }): Promise<void>
+  respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; attachments?: ReportAttachment[]; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }): Promise<void>
   // Conversation history, per folder (`cwd` omitted = chats without a folder).
   /** Past chats, newest first: in one folder, or with `allFolders` every chat Claude Code has stored. */
   listChats(cwd?: string, allFolders?: boolean): Promise<ChatSummary[]>

@@ -66,7 +66,7 @@ describe('what can be registered', () => {
       [{ description: '' }, /description/],
       [{ description: 'x'.repeat(2001) }, /longer than 2000/],
       [{ run: undefined }, /run function/],
-      [{ input: { q: { type: 'object' as never, description: 'q' } } }, /type must be/],
+      [{ input: { q: { type: 'date' as never as never, description: 'q' } } }, /type must be/],
       [{ input: { q: { type: 'array', description: 'q' } } }, /items/],
       [{ input: { __proto__x: { type: 'string', description: 'q' } } }, /names are/],
       [{ input: { q: { type: 'string', description: 'q', enum: [1] } } }, /enum/],
@@ -190,6 +190,95 @@ describe('running', () => {
     removeClaudeTools('notes')
     offer({ run: () => ({ ok: false, message: long }), maxResultChars: 500_000 })
     expect((await run()).text.length).toBeLessThan(11_000)
+  })
+
+  /** The header of a PNG: all the checks read. */
+  const png = (width: number, height: number) => {
+    const bytes = new Uint8Array(24)
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+    new DataView(bytes.buffer).setUint32(16, width)
+    new DataView(bytes.buffer).setUint32(20, height)
+    return btoa(String.fromCharCode(...bytes))
+  }
+  const picture = (data = png(32, 32), label?: string) => ({ type: 'image' as const, mediaType: 'image/png' as const, data, label })
+
+  test('pictures go with the result, their labels marked as plugin text', async () => {
+    offer({ run: () => ({ ok: true, message: 'drawn', attachments: [picture(png(32, 32), 'enlarged\nview'), picture(`data:image/png;base64,${png(8, 8)}`)] }) })
+    const result = await run()
+    expect(result.attachments).toEqual([
+      { type: 'image', mediaType: 'image/png', data: png(32, 32) },
+      { type: 'image', mediaType: 'image/png', data: png(8, 8) },
+    ])
+    expect(result.text).toContain('2 picture(s) follow')
+    expect(result.text).toContain('1. enlarged view\n2. (no label)')
+  })
+
+  test('an unusable attachment fails the whole result, saying why', async () => {
+    for (const [attachments, why] of [
+      ['no', /must be a list/],
+      [[{ type: 'audio' }], /type must be "image"/],
+      [[{ ...picture(), mediaType: 'image/svg+xml' }], /mediaType must be/],
+      [[picture('not base64!')], /isn't base64/],
+      [[{ ...picture(), mediaType: 'image/jpeg' }], /isn't an image\/jpeg picture/],
+      [[picture(png(2001, 10))], /2000 px on a side/],
+      [Array(9).fill(picture()), /at most 8/],
+    ] as const) {
+      removeClaudeTools('notes')
+      offer({ run: () => ({ ok: true, message: 'drawn', attachments: attachments as never }) })
+      const result = await run()
+      expect(result).toMatchObject({ isError: true, text: expect.stringMatching(why) })
+      expect(result.attachments).toBeUndefined()
+    }
+  })
+
+  test('a failure carries no pictures, and says they were left out', async () => {
+    offer({ run: () => ({ ok: false, message: 'half done', attachments: [picture()] }) })
+    const result = await run()
+    expect(result.attachments).toBeUndefined()
+    expect(result.text).toContain('1 attachment(s) were left out')
+  })
+
+  const caller = (pictures: { name: string; data: string }[] = [], folder: string | null = '/work') => ({ chatId: 'c', sessionId: 's', agent: 'claude' as const, folder, pictures: () => pictures })
+  async function call(input: unknown, from: ReturnType<typeof caller> | null, read = async (_path: string) => new Uint8Array()) {
+    const checked = checkPluginTool('notes', 'search', input, from)
+    if (!checked.check) return checked
+    return callPluginTool('notes', 'search', checked.check.input, checked.check.revision, 'c', from, read)
+  }
+
+  test('the tool is told which chat called', async () => {
+    let got: unknown
+    offer({ run: (_i, ctx) => ((got = ctx.chat), { ok: true, message: '' }) })
+    await call({}, caller())
+    expect(got).toEqual({ chatId: 'c', sessionId: 's', agent: 'claude', folder: '/work' })
+  })
+
+  test('objects and lists inside lists are checked all the way down', async () => {
+    let got: unknown
+    offer({
+      input: {
+        rows: { type: 'array', description: 'rows', items: { type: 'array', items: 'number' } },
+        at: { type: 'object', description: 'where', properties: { x: { type: 'number', description: 'x' } } },
+      },
+      run: (i) => ((got = i), { ok: true, message: '' }),
+    })
+    await call({ rows: [[1, 2]], at: { x: 3 } }, null)
+    expect(got).toEqual({ rows: [[1, 2]], at: { x: 3 } })
+    expect((await call({ rows: [['a']], at: { x: 3 } }, null)).text).toMatch(/item 1, item 1, must be a number/)
+    expect((await call({ rows: [], at: { x: 3, y: 1 } }, null)).text).toMatch(/no input called "y"/)
+    expect(listPluginTools('notes').text).toContain('"maxItems": 1000')
+  })
+
+  test('a picture input gets an attached picture, or a file in the chat folder with "fs"', async () => {
+    let got: any
+    offer({ input: { ref: { type: 'picture', description: 'reference' } }, run: (i) => ((got = i.ref), { ok: true, message: '' }) })
+    await call({ ref: 'attached:2' }, caller([{ name: 'new.png', data: png(1, 1) }, { name: 'old.png', data: png(2, 2) }]))
+    expect(got).toEqual({ name: 'old.png', mediaType: 'image/png', data: png(2, 2) })
+    expect((await call({ ref: 'attached:1' }, caller())).text).toMatch(/has attached 0/)
+    for (const ref of ['../x.png', '/etc/x.png', 'C:\\x.png', 'notes.txt']) {
+      expect((await call({ ref }, caller())).isError).toBe(true)
+    }
+    // This plugin has no "fs", so a path is refused before anything is read.
+    expect((await call({ ref: 'art.png' }, caller())).text).toMatch(/lacks "fs"/)
   })
 
   test('a call that never finishes times out, and the tool is told', async () => {

@@ -1,7 +1,7 @@
 // File access used by the workspace and editor. The real implementation goes through
 // Tauri's fs plugin (Rust-backed and limited to opened project folders); tests use a fake.
 
-import { mkdir, readDir, readFile, readTextFile, remove, stat, watchImmediate, writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { mkdir, readDir, readFile, readTextFile, remove, rename, stat, watchImmediate, writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 
 export interface DirEntry {
   name: string
@@ -21,6 +21,10 @@ export interface FileSystem {
   createFile(path: string): Promise<void>
   /** Make a folder in an existing one; rejects if anything is already there. */
   createDir(path: string): Promise<void>
+  /** Make a folder and any missing above it; fine if it's there already. */
+  ensureDir(path: string): Promise<void>
+  /** Move a file or folder, replacing a file already at `to`. */
+  rename(from: string, to: string): Promise<void>
   /** Delete a file (rejecting a file Claude created). */
   remove(path: string): Promise<void>
   size(path: string): Promise<number>
@@ -104,6 +108,8 @@ export const tauriFs: FileSystem = {
   remove: (path) => remove(path),
   createFile: (path) => writeTextFile(path, '', { createNew: true }),
   createDir: (path) => mkdir(path),
+  ensureDir: (path) => mkdir(path, { recursive: true }),
+  rename: (from, to) => rename(from, to),
   async size(path) {
     return (await stat(path)).size
   },

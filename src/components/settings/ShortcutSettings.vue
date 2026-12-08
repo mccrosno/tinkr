@@ -1,7 +1,10 @@
 <script setup lang="ts">
-// The keyboard shortcuts in Settings: search them, click one and press new keys. A
-// binding that's already used is only moved after the user says so.
-import { computed, ref } from 'vue'
+// The keyboard shortcuts in Settings, by area: search them by name or by pressing the keys,
+// click one and press new keys. A binding that's already used is only moved after the user
+// says so.
+import { computed, nextTick, ref } from 'vue'
+import { groupShortcuts } from '../../app/shortcutGroups'
+import { usePlugins } from '../../stores/plugins'
 import { bindingProblem, formatKeybinding, isModifierOnly, keybindingOf } from '../../app/keys'
 import { useKeybindings, type Shortcut } from '../../stores/keybindings'
 import { UI_ICONS } from '../../builtins/icons'
@@ -9,6 +12,25 @@ import AppIcon from '../AppIcon.vue'
 
 const keys = useKeybindings()
 const query = ref('')
+const plugins = usePlugins()
+/** Searching by keystroke: the box shows what was pressed, and lists what it runs. */
+const byKey = ref(false)
+const pressed = ref('')
+const box = ref<HTMLInputElement>()
+async function toggleByKey() {
+  byKey.value = !byKey.value
+  pressed.value = query.value = ''
+  await nextTick()
+  box.value?.focus()
+}
+function onSearchKey(e: KeyboardEvent) {
+  if (!byKey.value || (e.key === 'Tab' && !e.ctrlKey && !e.altKey)) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (isModifierOnly(e)) return
+  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return void toggleByKey()
+  pressed.value = keybindingOf(e)
+}
 /** The shortcut waiting for a key press. */
 const recording = ref<string | null>(null)
 /** Why the last key press couldn't be used, under the row it was for. */
@@ -18,10 +40,15 @@ const taking = ref<{ id: string; binding: string; from: string } | null>(null)
 
 const matches = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
-  return keys.shortcuts
-    .filter((s) => words.every((w) => `${s.title} ${s.id} ${keys.label(s.id)}`.toLowerCase().includes(w)))
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
+  if (byKey.value) return pressed.value ? keys.shortcuts.filter((s) => s.binding === pressed.value) : keys.shortcuts
+  return keys.shortcuts.filter((s) => words.every((w) => `${s.title} ${s.id} ${keys.label(s.id)}`.toLowerCase().includes(w)))
 })
+const groups = computed(() =>
+  groupShortcuts(matches.value, (name) => {
+    const record = plugins.record(name)
+    return record?.dir ? (record.manifest?.displayName ?? name) : undefined
+  }),
+)
 
 /** Others on the same key (only possible by editing settings.json, or two plugins). */
 function clashes(s: Shortcut) {
@@ -71,16 +98,28 @@ function take() {
 <template>
   <div class="shortcuts" data-testid="shortcuts">
     <div class="tools">
-      <input v-model="query" type="search" placeholder="Search shortcuts" aria-label="Search shortcuts" />
+      <input
+        ref="box"
+        :type="byKey ? 'text' : 'search'"
+        :value="byKey ? (pressed ? formatKeybinding(pressed) : '') : query"
+        :readonly="byKey"
+        :placeholder="byKey ? 'Press the keys to look up (Esc to stop)' : 'Search shortcuts'"
+        aria-label="Search shortcuts"
+        @input="query = ($event.target as HTMLInputElement).value"
+        @keydown="onSearchKey"
+      />
+      <button type="button" class="tk-button by-key" :aria-pressed="byKey" title="Find what a key press does" @click="toggleByKey">By keys</button>
       <button type="button" class="tk-button" :disabled="!keys.changed" @click="keys.resetAll()">Reset all</button>
     </div>
     <p class="hint" title="Esc cancels, Backspace removes it. In the terminal, most Ctrl+letter keys go to the shell instead.">
       Click a shortcut, then press the new keys.
     </p>
+    <section v-for="g in groups" :key="g.name" class="area" :aria-label="g.name">
+    <h3>{{ g.name }}</h3>
     <ul>
-      <li v-for="s in matches" :key="s.id" :data-shortcut="s.id">
+      <li v-for="s in g.rows" :key="s.id" :data-shortcut="s.id">
         <div class="line">
-          <span class="title" :title="s.id">{{ s.title }}</span>
+          <span class="title" :title="`${s.title}\n${s.id}`">{{ s.short }}</span>
           <button
             v-if="s.custom"
             type="button"
@@ -112,8 +151,9 @@ function take() {
         </p>
         <p v-if="clashes(s).length" class="note warn">Also used by {{ clashes(s).join(', ') }}.</p>
       </li>
-      <li v-if="!matches.length" class="empty">No matching shortcut</li>
     </ul>
+    </section>
+    <p v-if="!groups.length" class="empty">{{ byKey && pressed ? `${formatKeybinding(pressed)} isn't used.` : 'No matching shortcut' }}</p>
   </div>
 </template>
 
@@ -135,5 +175,9 @@ li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
 .binding.recording { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); color: var(--tk-accent); }
 .note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; font-size: 12px; }
 .warn { color: var(--tk-warn); }
-.empty { padding: 8px 12px; color: var(--tk-text-muted); }
+/* A heading with nothing left under it (the Settings search hides rows) goes too. */
+.area:not(:has(li:not([hidden]))) { display: none; }
+h3 { margin: 0; padding: 12px 12px 4px; border-top: 1px solid var(--tk-border); font-size: 12px; font-weight: 600; }
+.by-key[aria-pressed='true'] { border-color: var(--tk-accent); color: var(--tk-accent); }
+.empty { margin: 0; border-top: 1px solid var(--tk-border); padding: 8px 12px; color: var(--tk-text-muted); }
 </style>

@@ -27,7 +27,7 @@ const generated = (m: ChatMessage) => (m.role === 'artifact' && m.artifact?.kind
 export function shownPicture(messages: ChatMessage[], address: string): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const card = generated(messages[i]!)
-    if (card?.savedTo && names(address, card.savedTo)) return `data:${card.mediaType};base64,${card.data}`
+    if (card?.savedTo && !card.later && names(address, card.savedTo)) return `data:${card.mediaType};base64,${card.data}`
   }
   return null
 }

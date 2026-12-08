@@ -11,6 +11,11 @@ export interface StartForm {
   nest: boolean
   /** Send their replies back to it. */
   report: boolean
+  /**
+   * Start each in a new git worktree beside the project. Only the user sets it, on the
+   * card: the agent's request has no say, so no worktree is made without the card.
+   */
+  worktree: boolean
   /** Extra instructions for all of them. */
   note: string
   /** The chat whose instructions are showing. */
@@ -22,6 +27,7 @@ export interface StartForm {
 export const newStartForm = (ask: { nest: boolean; report: boolean; chats: unknown[] }): StartForm => ({
   nest: ask.nest,
   report: ask.report,
+  worktree: false,
   note: '',
   tab: 0,
   chats: ask.chats.map(() => ({ note: '', model: null, effort: null })),

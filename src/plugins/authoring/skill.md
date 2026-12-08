@@ -89,6 +89,7 @@ pointer" in the guide.
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
 
+`api.projects` ("projects" permission, `"minTinkr": "2.1.0"`) lists the user's chat projects and adds sections to their overviews.
 `api.tasks` ("tasks" permission, `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks and
 watches their status, read only and without their content. See "Tasks" in the guide.
 

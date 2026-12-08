@@ -1,13 +1,15 @@
 // chats_search and chats_read: past conversations, for Claude (in-process MCP) and the
 // other agents (HTTP MCP) alike.
 //
-// This project's chats are free to look at. Other projects' need the user's OK, which the
+// This project's chats, and those of the chat's chat project in any folder, are free to look
+// at. Other projects' need the user's OK, which the
 // gate gives as a one-time approval holding the arguments it showed them: those are what
 // run, never the arguments of the call itself.
 
 import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { AGENT_IDS, type AgentId } from '../../../shared/agents'
+import { inChatProject } from '../chatProject'
 import { APPROVAL_ARG, type DataContext } from '../dataTypes'
 import { LIMITS, readChat, searchChats } from './search'
 import { allChats, projectTest } from './sources'
@@ -57,8 +59,9 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
       'chats_search',
       "Search the user's past conversations with coding agents (Claude, including the CLI and Desktop, and Tinkr's other " +
         'agents), newest first. Use it when the user refers to something discussed before. Only what the user and the ' +
-        'assistant wrote is searched. By default only chats of this project; this chat is left out. Read more of a result ' +
-        'with chats_read.',
+        'assistant wrote is searched. By default only chats of this project (the open folder)' +
+        (ctx.chatProject ? ", and those of this chat's chat project in any folder" : '') +
+        '; this chat is left out. Read more of a result with chats_read.',
       SEARCH,
       (args) =>
         run(async () => {
@@ -72,6 +75,8 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
               limit: input.limit,
               cursor: input.cursor,
               project: ctx.project,
+              // The turn's own chat project, never one a call names.
+              projectChats: ctx.chatProject?.chats,
               exclude: ctx.session(),
             }),
           )
@@ -88,7 +93,7 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
           const { input, approved } = checked('chats_read', READ, args)
           const chat = (await allChats()).find((c) => c.id === input.chat_id)
           if (!chat) return failed('There is no past chat with that id. Use chats_search to find one.')
-          if (!approved && !(await projectTest(ctx.project))(chat)) {
+          if (!approved && !inChatProject(ctx.chatProject, chat.id) && !(await projectTest(ctx.project))(chat)) {
             return failed("Not run: that chat is from another project, and reading it needs the user's OK, which was not given.")
           }
           return answer(await readChat(chat, input.from, input.limit))

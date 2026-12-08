@@ -25,7 +25,7 @@ const done = computed(() => props.items.filter((t) => t.status === 'completed').
 .count { font-size: 11.5px; color: var(--tk-text-muted); margin-bottom: 6px; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 li { display: flex; align-items: flex-start; gap: 10px; color: var(--tk-text); }
-.box { flex: none; width: 15px; height: 15px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--tk-text-muted); display: grid; place-items: center; font-size: 10px; line-height: 1; }
+.box { flex: none; width: 15px; height: 15px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--tk-text-muted); display: grid; place-items: center; font-size: 10px; line-height: 1; }
 li.completed { color: var(--tk-text-muted); }
 li.completed .box { background: var(--tk-ok); border-color: var(--tk-ok); color: var(--tk-on-accent); }
 li.in_progress .box { border-color: var(--tk-accent); border-top-color: transparent; animation: spin 0.9s linear infinite; }

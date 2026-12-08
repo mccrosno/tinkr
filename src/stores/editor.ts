@@ -276,8 +276,12 @@ export const useEditor = defineStore('editor', () => {
     if (kept.length !== Object.keys(compare.value).length) compare.value = Object.fromEntries(kept)
   }
 
+  function dropCompared(paths: string[]) {
+    keepCompared(Object.keys(compare.value).filter((path) => !paths.some((p) => samePath(p, path))))
+  }
+
   return {
-    compare, setCompare, keepCompared,
+    compare, setCompare, keepCompared, dropCompared,
     tabs, activePath, active, lastError, dirtyCount, panelOpen, reveal,
     isDirty, newFile, onRenamed, open, updateText, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
   }

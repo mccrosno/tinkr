@@ -1,6 +1,7 @@
 // The AgentProvider interface (SPEC.md "Agent layer"). UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
+import type { ChatProjectContext } from '@shared/chatProject'
 import type { SavedTask } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
 import type {
@@ -9,6 +10,20 @@ import type {
   OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
+import type { FileRewind, McpServerInfo, RewindFile } from '@shared/protocol'
+
+export type { FileRewind, McpServerInfo, RewindFile }
+
+/** A file rewind to ask the agent for (see `AgentProvider.rewindFiles`). */
+export interface RewindFilesRequest {
+  sessionId: string
+  messageId: string
+  cwd?: string
+  pluginsDir?: string
+  dryRun: boolean
+  /** For a real one: the files and states the user was shown. */
+  expect?: RewindFile[]
+}
 
 export type { AgentId, AgentInfo }
 
@@ -45,6 +60,8 @@ export interface SendOptions {
   subagentModel?: SubagentModel
   /** Shared memory and past-chat search, as the user's switches allow this agent. */
   shared?: SharedAccess
+  /** The chat project the chat is in (shared/chatProject.ts). */
+  chatProject?: ChatProjectContext
   /** A UUID for the message, to fork or rewind at it later. */
   messageId?: string
   /** Continue the chat from here (a `ChatBranch.resumeAt`). */
@@ -81,11 +98,13 @@ export type AgentEvent =
   | { type: 'compacting'; turnId: string; active: boolean }
   /** The chat was compacted: tokens before and after. */
   | { type: 'compacted'; turnId: string; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number; durationMs?: number }
+  /** How a Claude turn's MCP servers are doing, for its folder (null = none). */
+  | { type: 'mcpServers'; turnId: string; cwd: string | null; servers: McpServerInfo[] }
   /** An edit is about to change `path`; `before` is its text (null = new file). For review baselines. */
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean; agentId?: string }
   /** What is allowed for a chat now (see `revokeGrant`). */
   | { type: 'grants'; sessionId: string; grants: ChatGrant[] }
   | { type: 'permissionCancelled'; requestId: string }
@@ -135,10 +154,19 @@ export interface AgentProvider {
   /** A past chat's messages, to show it again before continuing it. */
   /** `agent` omitted = Claude. */
   loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }>
+  /** The data of a card `loadChat` left for later (`later` on it); null if it's gone. */
+  loadCard(sessionId: string, cardId: string): Promise<string | null>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
   /** Fork or rewind a chat to just before one of the user's messages. */
   branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch>
+  /**
+   * Claude only: put back (or with `dryRun`, list) the files Claude's edit tools changed
+   * since a user message. A real one replaces the user's files: only on their say-so.
+   */
+  rewindFiles?(request: RewindFilesRequest): Promise<FileRewind>
+  /** Claude only: how the MCP servers a chat in `cwd` would use are doing (`/mcp`). */
+  mcpStatus?(cwd?: string): Promise<McpServerInfo[]>
   /** Stop one background task or sub-agent of a running turn. */
   stopTask(turnId: string, taskId: string): Promise<void>
   /** Let a running command or sub-agent carry on while the turn goes on. */

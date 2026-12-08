@@ -5,7 +5,7 @@
 
 import { deleteSession, forkSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import type { AttachmentPreview, BranchKind, ChatBranch, ChatSummary, HistoryItem } from '../../shared/protocol'
-import { copyArtifacts, defaultArtifactsDir, dropArtifacts, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
+import { copyArtifacts, defaultArtifactsDir, dropArtifacts, leaveForLater, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
@@ -26,9 +26,9 @@ export function chatTitle(info: Pick<SDKSessionInfo, 'customTitle' | 'firstPromp
   return prompt.length > MAX_TITLE ? prompt.slice(0, MAX_TITLE - 1) + '…' : prompt
 }
 
-/** Drop Tinkr's <selection> blocks from a prompt, leaving what the user typed. */
+/** Drop Tinkr's <selection> and <page-element> blocks from a prompt, leaving what the user typed. */
 function stripSelections(text: string) {
-  return text.replace(/<selection\b[^>]*>[\s\S]*?<\/selection>/g, '')
+  return text.replace(/<(selection|page-element)\b[^>]*>[\s\S]*?<\/\1>/g, '')
 }
 
 /** `folder` is the chat's folder as the protocol says it: null for the home folder. */
@@ -178,8 +178,12 @@ function withCards(items: HistoryItem[], cards: StoredArtifact[]): HistoryItem[]
  */
 export async function listChats(dir: string | null, home: string): Promise<ChatSummary[]> {
   const sessions = await listSessions(dir ? { dir } : {})
+  // A folder's list takes in its repository's other worktrees too, and those chats ran
+  // there, not here. Asked for only when some chat's folder differs.
+  const elsewhere = dir && sessions.some((s) => s.cwd && !sameFolder(s.cwd, dir))
+  const here = elsewhere ? new Set((await listSessions({ dir, includeWorktrees: false })).map((s) => s.sessionId)) : null
   const folderOf = (s: SDKSessionInfo): string | null => {
-    const cwd = dir ?? s.cwd ?? home
+    const cwd = (dir && (!here || here.has(s.sessionId)) ? dir : s.cwd) ?? dir ?? home
     return sameFolder(cwd, home) ? null : cwd
   }
   return sessions
@@ -237,7 +241,7 @@ async function chatMessages(sessionId: string, dir: string) {
 
 export async function loadChat(sessionId: string, dir: string, project?: string, artifactsDir: string = defaultArtifactsDir()): Promise<HistoryItem[]> {
   const [messages, cards] = await Promise.all([chatMessages(sessionId, dir), readArtifacts(artifactsDir, sessionId)])
-  return toHistory(messages, project, cards)
+  return toHistory(messages, project, cards.map(leaveForLater))
 }
 
 /**

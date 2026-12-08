@@ -2,6 +2,8 @@
 // One line for something Claude did: a status dot, the tool's name and what it was used
 // on. A file in the project links to the editor. Used alone and inside a folded group.
 import { computed } from 'vue'
+import { UI_ICONS } from '../builtins/icons'
+import AppIcon from './AppIcon.vue'
 import { useChat, type ChatMessage } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useWorkspace } from '../stores/workspace'
@@ -43,7 +45,9 @@ const file = computed(() => {
     <span class="name">{{ message.tool.name.replace(/^mcp__tinkr__/, '') }}</span>
     <button v-if="file" class="summary link" :title="file" @click="editor.open(file!)">{{ message.tool.summary }}</button>
     <span v-else class="summary">{{ message.tool.summary }}</span>
-    <button v-if="canBackground" type="button" class="background" data-tk-part="chat.tool.background" title="Claude carries on without waiting for it, and is told when it finishes" @click="chat.backgroundTool(message.tool.id)">Background</button>
+    <button v-if="canBackground" type="button" class="tk-icon-button background" data-tk-part="chat.tool.background" title="Run in the background&#10;Claude carries on without waiting for it, and is told when it finishes" aria-label="Run in the background" @click="chat.backgroundTool(message.tool.id)">
+      <AppIcon :icon="{ path: UI_ICONS.background }" :size="14" />
+    </button>
   </div>
 </template>
 
@@ -55,8 +59,7 @@ const file = computed(() => {
 .tool.error .status { background: var(--tk-danger); }
 .tool .name { color: var(--tk-text); flex: none; }
 .tool .summary { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-.background { flex: none; padding: 0 8px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; cursor: pointer; }
-.background:hover { border-color: var(--tk-accent); color: var(--tk-text); }
+.background { min-width: 22px; height: 18px; }
 .tool .link { border: 0; padding: 0; background: none; color: inherit; }
 .tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
 @keyframes pulse { to { opacity: 0.3; } }

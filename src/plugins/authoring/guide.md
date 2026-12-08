@@ -683,6 +683,29 @@ false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`,
 15000), and it rejects until Claude Code is ready, so catch errors and try again later.
 Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 
+## Chat projects
+
+`api.projects` (`"permissions": ["projects"]`, `"minTinkr": "2.1.0"`) is about the user's
+chat projects, named groups of chats. (Elsewhere "project" can mean the open folder.)
+
+```js
+api.projects.list() // [{ id, name, folders, chats }], chats being session ids
+api.projects.onDidChange((projects) => update(projects))
+api.projects.registerSection({
+  id: 'build',
+  title: 'Build status',
+  mount(el, project) {
+    el.textContent = `Nothing built for ${project.name} yet`
+    return () => {} // called when the section goes
+  },
+})
+```
+
+A section is drawn on every project's overview, under Tinkr's own. `api.app.chat().projectId`
+says which project the chat on screen is in. The `project.menu` action slot adds to an
+overview's ⋯ menu; `run` gets `{ kind: 'project', id, name }` as its second argument. The
+About text, memories and gallery aren't available to plugins.
+
 ## Tasks
 
 `api.tasks` (`"permissions": ["tasks"]`, `"minTinkr": "2.0.0"`) lists what the Tasks panel
@@ -721,7 +744,7 @@ overlays don't show over it.
 ```js
 api.actions.register({
   id: 'cherry-pick',
-  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu', 'search.toolbar', 'capture.toolbar'
+  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu', 'search.toolbar', 'capture.toolbar', 'project.menu'
   title: 'Cherry-pick onto my branch',
   run: (_selection, commit) => api.notifications.info(`${commit.short}: ${commit.subject}`),
 })
@@ -1032,7 +1055,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.pointer` and
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.projects` needs `"projects"`, `api.pointer` and
   `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.

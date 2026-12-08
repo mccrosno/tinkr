@@ -3,6 +3,7 @@
 // approvals is in dataGate.ts.
 
 import type { AgentId } from '../../shared/agents'
+import type { ChatProjectContext } from '../../shared/chatProject'
 import type { MemoryScope } from '../../shared/memory'
 import type { Artifact } from '../../shared/protocol'
 
@@ -10,7 +11,10 @@ export interface SaveInput {
   title: string
   content: string
   description?: string
-  /** Where to put it. Left out: the project, or global in a chat without one. With `id`, the memory keeps its scope. */
+  /**
+   * Where to put it. Left out: the project (the folder), or global in a chat without one.
+   * "chat-project" only in a chat that is in one. With `id`, the memory keeps its scope.
+   */
   scope?: MemoryScope
   /** Replace this memory. */
   id?: string
@@ -32,6 +36,8 @@ export interface DataContext {
   agent: AgentId
   /** The chat's folder; left out in a chat without one. */
   project?: string
+  /** The chat project the chat is in, as checked by `checkChatProject`; left out = none. */
+  chatProject?: ChatProjectContext
   /** Tinkr's config folder (configDir.ts). */
   configDir: string
   /** The chat's session id, once there is one. */

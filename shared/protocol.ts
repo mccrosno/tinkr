@@ -7,9 +7,10 @@
 import type { AgentId, AgentInfo } from './agents'
 import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
+import type { ChatProjectContext } from './chatProject'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 30
+export const PROTOCOL_VERSION = 32
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -78,6 +79,13 @@ export type SidecarRequest =
       subagentModel?: SubagentModel
       /** Which of Tinkr's shared data this agent may use, from the user's switches. Omitted = neither. */
       shared?: SharedAccess
+      /**
+       * The chat project the chat is in (shared/chatProject.ts); omitted = none. Every agent is
+       * told its name, About text and added files; with the switches on, it also gets the
+       * project's memories and may read its chats in any folder. The sidecar checks it and
+       * drops what isn't valid.
+       */
+      chatProject?: ChatProjectContext
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
       messageId?: string
       /** With `resumeSessionId`: continue from this entry (see `chatBranch`), dropping what came after. */
@@ -124,6 +132,8 @@ export type SidecarRequest =
   | { type: 'listChats'; requestId: string; cwd?: string; allFolders?: boolean }
   /** One chat's messages, to show it again. Answered with `chatHistory`. */
   | { type: 'loadChat'; requestId: string; sessionId: string; cwd?: string }
+  /** The data of a card `chatHistory` left for later. Answered with `card`. */
+  | { type: 'loadCard'; requestId: string; sessionId: string; cardId: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
   | { type: 'deleteChat'; requestId: string; sessionId: string; cwd?: string }
   /**
@@ -139,6 +149,15 @@ export type SidecarRequest =
   | { type: 'listCommands'; requestId: string; cwd?: string }
   /** What `/usage` shows: this account's plan limits. Answered with `usageReport`. */
   | { type: 'getUsage'; requestId: string; cwd?: string }
+  /**
+   * Put the files Claude's edit tools changed back as they were just before the user message
+   * `messageId` (Claude Code's file checkpointing). `dryRun` only says what would change.
+   * A real one is refused unless the files and their states are still `expect` (what the
+   * user was shown). Answered with `filesRewound`.
+   */
+  | { type: 'rewindFiles'; requestId: string; sessionId: string; messageId: string; cwd?: string; pluginsDir?: string; dryRun: boolean; expect?: RewindFile[] }
+  /** How Claude Code's MCP servers for a folder are doing (`/mcp`). Answered with `mcpStatusList`. */
+  | { type: 'mcpStatus'; requestId: string; cwd?: string }
   /**
    * A quick question about a chat (`/btw`): answered from a copy of it, so it isn't added
    * to the chat and doesn't wait for a running turn. Answered with `sideAnswer`.
@@ -251,6 +270,8 @@ export interface TaskInfo {
   /** For a sub-agent: its type, e.g. "Explore". */
   agentType?: string
   description: string
+  /** A sub-agent's current step in words, e.g. "Reading README.md". */
+  activity?: string
   /** What it was asked to do (a sub-agent's prompt). */
   prompt?: string
   status: 'running' | 'paused' | 'completed' | 'failed' | 'stopped'
@@ -323,13 +344,24 @@ export interface ReportImage {
  * an image file in the project), a sound file played in place, or a small web page, drawn in
  * a sandbox with no access to Tinkr.
  */
+/**
+ * A card from a saved chat whose `data` was left out so the chat can be shown at once
+ * (`data` is ''); `loadCard` fetches it. The size, for pictures, holds its place meanwhile.
+ */
+export interface CardLater {
+  width?: number
+  height?: number
+  /** It was asked for and couldn't be read. */
+  failed?: true
+}
+
 export type Artifact =
-  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; /** Where the picture was saved: relative to the project, or the whole path for one an agent generated. */ savedTo?: string; /** An agent sent it; a reply can place it in a `media` block. */ generated?: true }
-  | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; /** The file's path, relative to the project. */ savedTo?: string }
-  | { id: string; kind: 'video'; title: string; mediaType: string; data: string; savedTo?: string }
+  | { id: string; kind: 'image'; title: string; mediaType: string; data: string; later?: CardLater; /** Where the picture was saved: relative to the project, or the whole path for one an agent generated. */ savedTo?: string; /** An agent sent it; a reply can place it in a `media` block. */ generated?: true }
+  | { id: string; kind: 'audio'; title: string; mediaType: string; data: string; later?: CardLater; /** The file's path, relative to the project. */ savedTo?: string }
+  | { id: string; kind: 'video'; title: string; mediaType: string; data: string; later?: CardLater; savedTo?: string }
   | { id: string; kind: 'html'; title: string; html: string }
   /** A line saying an agent changed shared memory (`title` is the memory's). */
-  | { id: string; kind: 'memory'; title: string; action: 'saved' | 'updated' | 'deleted'; memoryId: string; scope: 'global' | 'project' }
+  | { id: string; kind: 'memory'; title: string; action: 'saved' | 'updated' | 'deleted'; memoryId: string; scope: 'global' | 'project' | 'chat-project' }
 
 export type BranchKind = 'fork' | 'rewind'
 
@@ -341,6 +373,44 @@ export type BranchKind = 'fork' | 'rewind'
 export interface ChatBranch {
   sessionId: string | null
   resumeAt?: string
+}
+
+/**
+ * A file a file rewind would put back. "claude": it is as Claude's last edit in this chat
+ * left it. "changed": it has changed since (the user, a command, another chat or program).
+ * "unknown": Tinkr has no record of Claude's edit, so it can't tell.
+ */
+export interface RewindFile {
+  path: string
+  state: 'claude' | 'changed' | 'unknown'
+}
+
+/** What a file rewind would do (a dry run), or did. */
+export interface FileRewind {
+  /** False: files can't be put back for that message; `error` says why. */
+  canRewind: boolean
+  error?: string
+  files: RewindFile[]
+  insertions?: number
+  deletions?: number
+  /** After a real rewind: copies of the files as they were just before it. */
+  backupDir?: string
+  /** After a real rewind: tracked files left alone because of a link at their path. */
+  skippedLinks?: number
+}
+
+/** How Claude Code is getting on with an MCP server. No configuration and no secrets. */
+export type McpState = 'connected' | 'needs-auth' | 'failed' | 'pending' | 'disabled'
+
+export interface McpServerInfo {
+  name: string
+  status: McpState
+  /** Where it is configured: user, project, local, claudeai, plugin... */
+  scope?: string
+  /** Why it failed, with anything that looks like a secret taken out. */
+  error?: string
+  /** How many tools it offers, once connected. */
+  tools?: number
 }
 
 /** How much thinking Claude does (the API's effort levels). */
@@ -730,6 +800,8 @@ export type SidecarEvent =
   | { type: 'compacting'; turnId: string; active: boolean }
   /** The chat was compacted: its size in tokens before and after (after is not always known), and how long it took. */
   | { type: 'compacted'; turnId: string; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number; durationMs?: number }
+  /** How the turn's MCP servers are doing (Tinkr's own left out), for the chat folder `cwd` (null = none). */
+  | { type: 'mcpServers'; turnId: string; cwd: string | null; servers: McpServerInfo[] }
   /**
    * A file-editing tool is about to change `path` (absolute). `before` is its current
    * text, or null if the file doesn't exist yet. Sent before the change is applied, so
@@ -743,7 +815,7 @@ export type SidecarEvent =
    * Claude is waiting for the user: it wants an OK for something, has a plan to approve
    * (`plan`) or has `questions` to ask. Answer with `permissionResponse`.
    */
-  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean }
+  | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean; /** The sub-agent asking, which is its task's id. */ agentId?: string }
   /** A request answered without asking, because of an earlier "Allow for this chat". */
   | { type: 'allowedByGrant'; turnId: string; label: string }
   /** What is allowed for a chat now, sent whenever it changes. */
@@ -780,8 +852,12 @@ export type SidecarEvent =
   /** `agent` omitted = Claude. */
   | { type: 'chatHistory'; requestId: string; items: HistoryItem[]; agent?: AgentId }
   | { type: 'chatBranch'; requestId: string; branch: ChatBranch }
+  /** `data` is null if the card isn't there any more. */
+  | { type: 'card'; requestId: string; data: string | null }
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }
   | { type: 'usageReport'; requestId: string; report: UsageReport }
+  | { type: 'filesRewound'; requestId: string; result: FileRewind }
+  | { type: 'mcpStatusList'; requestId: string; servers: McpServerInfo[] }
   | { type: 'sideAnswer'; requestId: string; text: string }
   | { type: 'backgroundResult'; requestId: string; outcome: BackgroundOutcome }
   /** `content` is null for a missing file, and after a write. Failures are a `requestDone`. */

@@ -9,6 +9,7 @@ import { conflictBlocks, type Branch, type Change, type Commit, type Stash, type
 import { Repo, type Keep, type Operation } from '../git/repo'
 import { tauriRunner } from '../plugins/programs'
 import { joinPath } from '../workspace/fs'
+import { useBranchReview } from './branchReview'
 import { useChat } from './chat'
 import { useEditor } from './editor'
 import { useLayout } from './layout'
@@ -87,7 +88,10 @@ export const useGit = defineStore('git', () => {
       replaying.value = stopped
       mainBranch.value = main
       if (!op) other.value = null
-      useEditor().keepCompared([...now.staged, ...now.unstaged].map((c) => fullPath(c.path)))
+      // A branch review marks committed changes too; those stay while it is open.
+      const review = useBranchReview()
+      const reviewed = review.open ? review.files : []
+      useEditor().keepCompared([...now.staged, ...now.unstaged, ...reviewed].map((c) => fullPath(c.path)))
     } catch (e) {
       if (turn === reading) error.value = String(e instanceof Error ? e.message : e)
     }

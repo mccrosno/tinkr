@@ -1,21 +1,29 @@
 <script setup lang="ts">
 // A code reference shown as a chip ("Ask · src/a.ts:3-7"). Clicking it opens the file;
-// in the composer it also has a remove button.
+// in the composer it also has a remove button. A picked page element has no file to open.
 import { refLabel, type CodeRef } from '../chat/refs'
+import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 
 const props = defineProps<{ refData: CodeRef; removable?: boolean }>()
-defineEmits<{ remove: [] }>()
+const emit = defineEmits<{ remove: [] }>()
+const chat = useChat()
+// A picked element takes its picture with it.
+function remove() {
+  if (props.refData.attachment !== undefined) chat.removeAttachment(props.refData.attachment)
+  emit('remove')
+}
 const editor = useEditor()
 
-const purposeLabel = () => (props.refData.purpose === 'change' ? 'Change' : 'Ask')
+const purposeLabel = () => (props.refData.element ? 'Element' : props.refData.purpose === 'change' ? 'Change' : 'Ask')
+const openFile = () => (props.refData.element ? undefined : editor.open(props.refData.path))
 </script>
 
 <template>
   <span class="chip" :class="refData.purpose" :title="refData.text">
     <span class="purpose">{{ purposeLabel() }}</span>
-    <button type="button" class="label" @click="editor.open(refData.path)">{{ refLabel(refData) }}</button>
-    <button v-if="removable" type="button" class="remove" :aria-label="`Remove ${refLabel(refData)}`" @click="$emit('remove')">×</button>
+    <button type="button" class="label" @click="openFile">{{ refLabel(refData) }}</button>
+    <button v-if="removable" type="button" class="remove" :aria-label="`Remove ${refLabel(refData)}`" @click="remove">×</button>
   </span>
 </template>
 

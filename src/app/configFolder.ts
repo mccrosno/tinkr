@@ -22,8 +22,13 @@ function themeFolder(dir: string): ThemeFolder {
   }
 }
 
+let openedDir: string | null = null
+/** The config folder, once it has been opened (null before, or if it couldn't be). */
+export const configDir = () => openedDir
+
 /** `onFilesChanged` hears about changes to these files (so open editor tabs follow them). */
 export async function openConfigFolder(dir: string, onFilesChanged: (paths: string[]) => void) {
+  openedDir = dir
   const settings = useSettings()
   const appearance = useAppearance()
   const registry = usePlugins()

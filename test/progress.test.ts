@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { groupRuns, progressLabel, summarizeTools, thinkingSnippet } from '../src/chat/progress'
-import { applyStep, formatCompaction, formatDuration, formatTokens, formatTurnTime, isLive, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
+import { applyStep, formatCompaction, formatDuration, formatTokens, formatTurnTime, isLive, taskDoing, taskKind, taskTitle, upsertTask, MAX_STEPS, type StepEntry } from '../src/chat/tasks'
 import type { TaskInfo } from '../src/agent/types'
 
 describe('progress labels', () => {
@@ -119,7 +119,13 @@ describe('task updates', () => {
   test('words for a task', () => {
     expect(taskTitle(task({ agentType: 'Explore', description: 'find it' }))).toBe('Explore: find it')
     expect(taskKind(task())).toBe('Sub-agent')
-    expect(taskKind(task({ kind: 'local_bash' }))).toBe('Background command')
+    expect(taskTitle(task({ agentType: 'general-purpose', description: 'find it' }))).toBe('find it')
+    expect(taskKind(task({ kind: 'local_bash', background: true }))).toBe('Background command')
+    expect(taskKind(task({ kind: 'local_bash', background: false }))).toBe('Command')
+    expect(taskDoing(task({ kind: 'local_bash', status: 'running' }))).toBe('Running')
+    expect(taskDoing(task({ status: 'running', activity: 'Reading a.md', lastTool: 'Read' }))).toBe('Reading a.md')
+    expect(taskDoing(task({ status: 'running', lastTool: 'SubagentHandback' }))).toBe('Finishing')
+    expect(taskDoing(task({ status: 'completed', description: 'same', summary: 'same' }))).toBe('Done')
     expect(isLive(task({ status: 'stopped' }))).toBe(false)
     expect(formatDuration(-200)).toBe('0 s')
     expect(formatDuration(8900)).toBe('8 s')

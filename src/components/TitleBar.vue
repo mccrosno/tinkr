@@ -26,6 +26,7 @@ import SettingsButton from './SettingsButton.vue'
 import VolumeButton from './VolumeButton.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import LayoutMenu from './LayoutMenu.vue'
+import RunMenu from './RunMenu.vue'
 import WindowControls from './WindowControls.vue'
 import BranchMenu from './git/BranchMenu.vue'
 import { useGit } from '../stores/git'
@@ -141,6 +142,7 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
       <kbd v-if="keys.label('commands.palette')">{{ keys.label('commands.palette') }}</kbd>
     </button>
     <div class="end">
+      <RunMenu />
       <ActionSlot slot-name="titlebar" />
       <LayoutMenu />
       <template v-if="!mac">

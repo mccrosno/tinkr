@@ -3,8 +3,9 @@
 // process, like `readAccount` does, and stops it when it has the answer.
 
 import { query, type SDKControlGetUsageResponse, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { SlashCommandInfo, UsageReport } from '../../shared/protocol'
+import type { McpServerInfo, SlashCommandInfo, UsageReport } from '../../shared/protocol'
 import { baseOptions, chatFolder } from './agent'
+import { anyPending, toMcpList } from './mcpStatus'
 import { latestRateLimits, type RateLimitReading } from './rateLimits'
 
 /** A prompt stream that never yields: the CLI starts and initializes, but no message is sent. */
@@ -73,6 +74,21 @@ export function toUsageReport(r: SDKControlGetUsageResponse, seen: RateLimitRead
     ...(asOf ? { asOf } : {}),
     ...(extra?.is_enabled ? { extra: { used: extra.used_credits, limit: extra.monthly_limit, ...(extra.currency ? { currency: extra.currency } : {}) } } : {}),
   }
+}
+
+/**
+ * How the MCP servers a chat in `cwd` would get are doing. Servers connect after the CLI
+ * starts, so it asks again each second while any is still connecting, up to `waitMs`.
+ */
+export function readMcpStatus(cliPath: string, cwd?: string, waitMs = 10_000): Promise<McpServerInfo[]> {
+  return withIdleCli(cliPath, cwd, async (q) => {
+    const until = Date.now() + waitMs
+    for (;;) {
+      const list = toMcpList(await q.mcpServerStatus())
+      if (!anyPending(list) || Date.now() >= until) return list
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+  })
 }
 
 export function readUsage(cliPath: string, cwd?: string): Promise<UsageReport> {

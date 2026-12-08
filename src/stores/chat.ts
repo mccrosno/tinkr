@@ -44,6 +44,8 @@ import type {
 } from '../agent/types'
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
+import { chatProjects } from '../app/chatProjects'
+import { setMembers, withNested } from '../chat/projects'
 import { chatOrder } from '../app/pinnedChats'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
@@ -61,6 +63,7 @@ import { applyStep, formatCompaction, upsertTask, type StepEntry } from '../chat
 import { checkTaskReport, listTasksReport, readTaskReport, type TaskSources } from '../app/tasksTool'
 import { runHistory } from '../plugins/backgroundTasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
+import { isInside, recordsFrom } from '../app/worktreeRecords'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
 import { useSettings } from './settings'
@@ -122,6 +125,8 @@ export interface ChatMessage {
   tool?: { id: string; name: string; summary: string; status: ToolStatus }
   /** permission: something waiting for the user: a request for their OK, a plan, or questions. */
   permission?: {
+    /** The sub-agent asking, if one is. */
+    agentId?: string
     requestId: string
     toolName: string
     summary: string
@@ -315,8 +320,15 @@ interface Conversation {
   pendingTitle: string | null
   /** Another chat's Claude started it with `start_chat`. */
   spunOff: boolean
+  /** The scheduled entry whose run it is (SPEC.md "Scheduled chats"). */
+  scheduled: string | null
   /** The session id this chat is to be listed under, until it has one of its own. */
   nestUnder: string | null
+  /**
+   * The chat project a chat not saved yet will join (null: none; undefined: decided by its
+   * folder when the first message goes). A saved chat's is in app/chatProjects.ts.
+   */
+  joining?: string | null
   /** The chat waiting for this helper's reply. */
   reportTo: Conversation | null
   /** The chats started with this one whose replies go back together. */
@@ -332,6 +344,28 @@ interface Conversation {
 }
 
 let nextChat = 1
+
+/** A worktree made for a chat started from the card: where it is and its branch. */
+export interface MadeWorktree {
+  folder: string
+  branch: string
+}
+/** Makes a worktree of `source` named after `name` (and runs its Setup). Replaced in tests. */
+export type WorktreeMaker = (source: string, name: string) => Promise<MadeWorktree>
+
+/** What a scheduled entry's run starts with. */
+export interface ScheduledStart {
+  entryId: string
+  title: string
+  prompt: string
+  folder: string | null
+  agent: AgentId
+  model: string
+  mode: 'default' | 'plan' | 'auto'
+}
+
+/** The picks of a chat not started yet, carried over when it moves to a new worktree. */
+export type DraftChoices = Pick<Conversation, 'agent' | 'draftMode' | 'draftModel' | 'draftEffort' | 'bypass' | 'joining'>
 
 const blankConversation = (folder: string | null): Conversation => ({
   key: `chat-${nextChat++}`,
@@ -362,6 +396,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   unseen: false,
   pendingTitle: null,
   spunOff: false,
+  scheduled: null,
   nestUnder: null,
   reportTo: null,
   group: null,
@@ -588,6 +623,8 @@ export const useChat = defineStore('chat', () => {
   // History: past chats in the current folder (or the chats without one), or with
   // `allFolders` every chat Claude Code has stored, from any tool and folder.
   const chats = ref<ChatSummary[]>([])
+  /** Chats of the user's projects that the folder's own list doesn't have. */
+  const projectChats = ref<ChatSummary[]>([])
   const allFolders = computed(() => settings.appValue<unknown>(KEY_ALL_FOLDERS, false) === true)
   const chatsError = ref('')
   /** A past chat is being loaded into the view. */
@@ -684,10 +721,14 @@ export const useChat = defineStore('chat', () => {
   const conversationBy = (key?: string) => (key ? everyConversation().find((c) => c.key === key) : current.value)
   const stepsOf = (toolUseId: string | undefined, key?: string) => (toolUseId ? (conversationBy(key)?.steps[toolUseId] ?? []) : [])
   /** Every open chat's tasks, for the Tasks panel: the chat on screen first. */
+  /** The sub-agents of a chat that are waiting for the user's answer. */
+  const askingIn = (c: Conversation) =>
+    new Set(c.messages.flatMap((m) => (m.permission?.state === 'pending' && m.permission.agentId ? [m.permission.agentId] : [])))
+  const askingTasks = computed(() => askingIn(current.value))
   const taskGroups = computed(() =>
     everyConversation()
       .filter((c) => c.tasks.length)
-      .map((c) => ({ key: c.key, title: titleOf(c), tasks: c.tasks, busy: !!c.activeTurnId, claude: agentOf(c) === 'claude', agent: agentOf(c) })),
+      .map((c) => ({ key: c.key, title: titleOf(c), tasks: c.tasks, busy: !!c.activeTurnId, asking: askingIn(c), claude: agentOf(c) === 'claude', agent: agentOf(c) })),
   )
   /** The same tasks and plugins' runs, for `api.tasks` and the agents' task tools. */
   const taskSources = (): TaskSources => ({ groups: taskGroups.value, runs: runHistory, stepsOf })
@@ -714,6 +755,7 @@ export const useChat = defineStore('chat', () => {
     conv.agent = agentOf(from)
     conv.draftModel = model ?? modelOf(from)
     conv.pendingTitle = title.slice(0, 100)
+    conv.joining = projectOf(from)
     const links = chatLinks.get()
     if (from.sessionId && depthOf(links, from.sessionId) + 1 <= prefs.chatDepth.get()) conv.nestUnder = from.sessionId
     showConversation(conv)
@@ -771,6 +813,7 @@ export const useChat = defineStore('chat', () => {
       agent,
       sessionId: conv.sessionId,
       folder: conv.folder,
+      projectId: projectOf(conv),
       model: picked === 'default' ? null : picked,
       effort: effortFor(conv),
       mode: modeFor(conv),
@@ -1032,6 +1075,7 @@ export const useChat = defineStore('chat', () => {
             outsideEdit: e.outsideEdit,
             grant: e.grant,
             anyFolder: e.anyFolder,
+            agentId: e.agentId,
             plan: e.plan,
             questions: e.questions,
             state: 'pending',
@@ -1130,6 +1174,8 @@ export const useChat = defineStore('chat', () => {
   function listUnder(conv: Conversation) {
     if (!conv.sessionId) return
     if (conv.card) conv.card.sessionId = conv.sessionId
+    if (conv.joining) chatProjects.put([conv.sessionId], conv.joining)
+    conv.joining = null
     if (!conv.nestUnder) return
     chatLinks.set(setParent(chatLinks.get(), conv.sessionId, conv.nestUnder))
     conv.nestUnder = null
@@ -1206,6 +1252,29 @@ export const useChat = defineStore('chat', () => {
     return { agent, model: startModel(from, agent, tier) }
   }
 
+  let worktreeMaker: WorktreeMaker = async (source, name) => (await import('./worktrees')).useWorktrees().makeForChat(source, name)
+  /** Tests make worktrees their own way. */
+  function setWorktreeMaker(maker: WorktreeMaker) {
+    worktreeMaker = maker
+  }
+
+  /** What the chat on screen was set to before it has started (to carry to a new worktree's chat). */
+  function draftChoices(): DraftChoices {
+    const { agent, draftMode, draftModel, draftEffort, bypass, joining } = current.value
+    return { agent, draftMode, draftModel, draftEffort, bypass, joining }
+  }
+  /** Give the chat on screen those picks, if it hasn't started. */
+  function applyDraftChoices(choices: DraftChoices) {
+    const conv = current.value
+    if (conv.sessionId || conv.activeTurnId || conv.messages.length) return
+    Object.assign(conv, choices)
+  }
+
+  /** Is a chat working in `folder` (or a folder inside it): a turn running, or messages waiting? */
+  function busyIn(folder: string) {
+    return everyConversation().some((c) => !!c.folder && isInside(c.folder, folder) && (c.activeTurnId || c.queue.length))
+  }
+
   /** Claude's start_chat: new chats with their prompts as first messages. */
   async function startChatFrom(from: Conversation | null, ask: { chats: ChatToStart[]; agent?: AgentId; nest?: boolean; report?: boolean; then?: string[] }) {
     if (!provider.value) return { text: 'The agent is not connected.', isError: true }
@@ -1234,12 +1303,31 @@ export const useChat = defineStore('chat', () => {
     const failed: string[] = []
     for (const [index, wanted] of list.entries()) {
       const choice = pick?.chats[index]
-      const conv = blankConversation(from?.folder ?? projectRoot.value)
+      // A worktree only when the user ticked it on the card: `pick` exists only after the
+      // card's Start, never from the agent's request, Bypass or an approved follow-up.
+      let made: MadeWorktree | null = null
+      if (pick?.worktree && from?.folder) {
+        try {
+          made = await worktreeMaker(from.folder, wanted.title || wanted.prompt)
+        } catch (e) {
+          const why = `"${wanted.title}" couldn't be started: no worktree could be made (${errorText(e)}).`
+          failed.push(why)
+          push(from, { role: 'error', text: why, turnId: from.activeTurnId ?? undefined })
+          if (group) {
+            group.replies.push({ title: wanted.title, text: `It couldn't be started: ${why}` })
+            sendReplies(from, group)
+          }
+          continue
+        }
+      }
+      const conv = blankConversation(made?.folder ?? from?.folder ?? projectRoot.value)
       conv.agent = agent
       conv.draftModel = choice?.model ?? startModel(from, agent, wanted.tier)
       conv.draftEffort = choice?.effort ?? wanted.effort ?? 'default'
       conv.spunOff = true
       conv.pendingTitle = wanted.title
+      // A helper stays in its parent's project, whatever folder it runs in.
+      if (from && projectOf(from)) conv.joining = projectOf(from)
       // Under the chat that asked, or beside it.
       conv.nestUnder = nest ? from!.sessionId : ((from?.sessionId && links[from.sessionId]) || null)
       conv.reportTo = report ? from : null
@@ -1266,7 +1354,7 @@ export const useChat = defineStore('chat', () => {
           group.replies.push({ title: wanted.title, text: `It couldn't be started: ${error.text}` })
           sendReplies(from!, group)
         }
-      } else started.push(`${conv.key} "${wanted.title}"`)
+      } else started.push(`${conv.key} "${wanted.title}"${made ? ` (in a new git worktree, ${made.folder}, on branch ${made.branch})` : ''}`)
     }
     if (!started.length) {
       dropFollowUps(group?.then)
@@ -1285,11 +1373,47 @@ export const useChat = defineStore('chat', () => {
   /** The chat on screen or behind it that a card is about; undefined once it's only on disk. */
   const startedChat = (key: string) => everyConversation().find((c) => c.key === key)
 
+  /**
+   * A scheduled entry's run (SPEC.md "Scheduled chats"): a new chat behind the one on
+   * screen, listed in the Chats panel, that the user opens when they like. Only the
+   * Scheduled panel's store calls this; no agent tool or plugin call reaches it.
+   */
+  async function startScheduled(run: ScheduledStart): Promise<{ chat: string } | { error: string }> {
+    if (!provider.value || connection.value !== 'connected') return { error: 'The agent is not connected.' }
+    await loadModels(run.agent)
+    const conv = blankConversation(run.folder)
+    conv.agent = run.agent
+    conv.draftModel = run.model
+    // Never bypass, whatever was saved: nobody is watching a scheduled chat.
+    conv.draftMode = run.mode === 'auto' ? 'auto' : run.mode === 'plan' && agentFeatures(run.agent).allModes ? 'plan' : 'default'
+    conv.bypass = false
+    conv.pendingTitle = run.title.slice(0, 100)
+    conv.scheduled = run.entryId
+    parked.value.push(conv)
+    conv.unseen = true
+    await dispatch(conv, { id: nextId++, text: run.prompt, refs: [], files: [] })
+    const error = conv.messages.find((m) => m.role === 'error')
+    if (error) {
+      parked.value = parked.value.filter((c) => c !== conv)
+      return { error: error.text }
+    }
+    return { chat: conv.key }
+  }
+
+  /** A chat of this scheduled entry is still working, or waiting for the user's answer. */
+  const scheduledRunning = (entryId: string) => everyConversation().some((c) => c.scheduled === entryId && (c.activeTurnId || c.queue.length))
+  /** How many scheduled chats are working. */
+  const scheduledCount = () => everyConversation().filter((c) => c.scheduled && (c.activeTurnId || c.queue.length)).length
+  /** The session id of a scheduled run's chat, once it has one. */
+  const scheduledSession = (key: string) => everyConversation().find((c) => c.key === key)?.sessionId ?? null
+
   /** Put a chat under another (null: the top level), before `before` among its new neighbours. */
   function moveChat(id: string, parent: string | null, before: string | null = null) {
     const links = chatLinks.get()
     const refused = cantMove(links, id, parent, prefs.chatDepth.get())
     if (refused) return refused
+    // Nested under a chat, it and everything under it are in that chat's project.
+    if (parent) chatProjects.saveMembers(setMembers(chatProjects.members(), withNested(links, id), chatProjects.of(parent)))
     chatLinks.set(setParent(links, id, parent))
     if (parent) {
       const next = setParent(links, id, parent)
@@ -1310,6 +1434,8 @@ export const useChat = defineStore('chat', () => {
     const under = ask.under === undefined ? (before ? (chatLinks.get()[before] ?? '') : '') : ask.under
     const parent = under ? find(under) : null
     if (parent === undefined || before === undefined) return { text: 'There is no saved chat with that id. Use chats_search to find one.', isError: true }
+    // Which project a chat is in decides what it may read, so only the user changes it.
+    if (parent && chatProjects.of(parent) !== chatProjects.of(id)) return { text: 'Not moved: that chat is in a different project. Only the user can move chats between projects.', isError: true }
     const refused = moveChat(id, parent, before)
     if (refused) return { text: refused, isError: true }
     if (!parent && before) chatOrder.set(placePin(applyOrder(chats.value.filter((c) => !chatLinks.get()[c.sessionId]), chatOrder.get()).map((c) => c.sessionId), id, before, MAX_ORDER))
@@ -1465,6 +1591,28 @@ export const useChat = defineStore('chat', () => {
 
   const attachmentsOf = (files: DraftAttachment[]) => (files.length ? files.map(({ name, mediaType, data }) => ({ name, mediaType, data })) : undefined)
 
+  /** The chat project a conversation is in, or will join, or null. */
+  const projectOf = (conv: Conversation) => (conv.sessionId ? chatProjects.of(conv.sessionId) : (conv.joining ?? null))
+  const currentProject = computed(() => projectOf(current.value))
+
+  /** Show a project's overview: a new chat that will be in it. */
+  function openProject(id: string) {
+    if (currentProject.value === id && !current.value.sessionId && !current.value.messages.length) return
+    const conv = blankConversation(projectRoot.value)
+    conv.joining = id
+    showConversation(conv)
+  }
+
+  /** The user puts a chat, with everything nested under it, into a project (null: takes it out). */
+  function moveToProject(sessionId: string, project: string | null) {
+    const links = chatLinks.get()
+    const parent = links[sessionId]
+    // It can't stay nested under a chat of another project.
+    if (parent && chatProjects.of(parent) !== project) chatLinks.set(setParent(links, sessionId, null))
+    chatProjects.put(withNested(links, sessionId), project)
+    void refreshChats()
+  }
+
   /** What of Tinkr's shared data `agent` gets, as Settings has it. */
   const sharedAccess = (agent: AgentId) => ({
     memory: !prefs.memoryOffFor.get().includes(agent),
@@ -1495,6 +1643,8 @@ export const useChat = defineStore('chat', () => {
     // An id to fork or rewind at, which only saved history can do.
     const messageId = agentFeatures(id).branching ? crypto.randomUUID() : undefined
     showSent(conv, item, messageId)
+    if (!conv.sessionId && conv.joining === undefined) conv.joining = chatProjects.forFolder(conv.folder)
+    const chatProject = chatProjects.context(projectOf(conv))
     // The chat's own model: a queued message may belong to a chat that isn't on screen.
     const picked = pickedModel(models.value, modelOf(conv))
     try {
@@ -1516,6 +1666,7 @@ export const useChat = defineStore('chat', () => {
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
         shared: sharedAccess(id),
+        chatProject,
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1528,6 +1679,7 @@ export const useChat = defineStore('chat', () => {
         autoCompactWindow: prefs.autoCompactWindow.get() || undefined,
         subagentModel: prefs.subagentModel.isDefault() ? undefined : prefs.subagentModel.get(),
         shared: sharedAccess(id),
+        chatProject,
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
       })
@@ -1662,24 +1814,29 @@ export const useChat = defineStore('chat', () => {
   /**
    * Go back to just before one of the user's messages, and put that message back in the
    * box. "fork" does it in a copy of the chat, leaving this one as it is; "rewind" does it
-   * to this chat, which can't be running. Files Claude changed stay as they are.
+   * to this chat, which can't be running. Files stay as they are; `before` (a file rewind,
+   * `stores/rewind.ts`) runs once the chat is known to be able to go back, and stops it by
+   * returning false. True if the chat went back.
    */
-  async function branchAt(id: number, how: BranchKind) {
+  async function branchAt(id: number, how: BranchKind, before?: () => Promise<boolean>): Promise<boolean> {
     const conv = current.value
     const index = conv.messages.findIndex((m) => m.id === id)
     const message = conv.messages[index]
-    if (!message?.messageId || !conv.sessionId || !provider.value || branching.value || openingChat.value) return
-    if (how === 'rewind' && conv.activeTurnId) return
+    if (!message?.messageId || !conv.sessionId || !provider.value || branching.value || openingChat.value) return false
+    if (how === 'rewind' && conv.activeTurnId) return false
     const chosen = modeOf(conv)
     const chosenModel = modelOf(conv)
     const chosenEffort = effortOf(conv) ?? 'default'
     branching.value = true
     try {
       const branch = await provider.value.branchChat(conv.sessionId, message.messageId, how, conv.folder ?? undefined)
-      if (conv !== current.value) return // the user went elsewhere meanwhile
+      if (conv !== current.value) return false // the user went elsewhere meanwhile
+      if (before && !(await before())) return false
+      if (conv !== current.value) return false
       if (!branch.sessionId) {
         // It was the first message: there's nothing to carry over.
         const fresh = blankConversation(conv.folder)
+        fresh.joining = projectOf(conv)
         fresh.agent = conv.agent
         fresh.draftMode = chosen
         fresh.draftModel = chosenModel
@@ -1690,14 +1847,16 @@ export const useChat = defineStore('chat', () => {
         saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
         saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
         await refreshChats()
-        if (!(await openChat(branch.sessionId))) return
+        if (!(await openChat(branch.sessionId))) return false
       } else {
         conv.resumeAt = branch.resumeAt ?? null
         conv.messages = conv.messages.slice(0, index)
       }
       restoreDraft(message)
+      return true
     } catch (e) {
       push(conv, { role: 'notice', text: `Couldn't ${how} the chat: ${errorText(e)}` })
+      return false
     } finally {
       branching.value = false
     }
@@ -1909,14 +2068,31 @@ export const useChat = defineStore('chat', () => {
     return c ? (c.folder ?? undefined) : cwdArg()
   }
 
-  /** Reload the history list (the current folder's, or all folders'). */
+  /**
+   * Reload the history list (the current folder's, or all folders'). A folder's list also
+   * has the chats of the worktrees Tinkr made from it, since those live in their own folders.
+   */
   async function refreshChats() {
     if (!provider.value) return
     const generation = chatsGeneration
     try {
-      const list = await provider.value.listChats(cwdArg(), allFolders.value)
+      const p = provider.value
+      const worktrees = !allFolders.value && projectRoot.value ? recordsFrom(projectRoot.value).filter((r) => !isHere(r.path)) : []
+      const own = await p.listChats(cwdArg(), allFolders.value)
+      // A project's chats are listed whatever folder they're in.
+      const members = chatProjects.members()
+      const listed = new Set(own.map((c) => c.sessionId))
+      const elsewhere = !allFolders.value && Object.keys(members).some((id) => !listed.has(id))
+        ? (await p.listChats(cwdArg(), true).catch(() => [] as ChatSummary[])).filter((c) => members[c.sessionId])
+        : []
+      // A worktree that is gone, or unreadable, just lists nothing.
+      const others = worktrees.length ? await Promise.all(worktrees.map((r) => p.listChats(r.path, false).catch(() => [] as ChatSummary[]))) : []
       if (generation !== chatsGeneration) return
+      const seen = new Set(own.map((c) => c.sessionId))
+      const extra = others.flat().filter((c) => !seen.has(c.sessionId) && (seen.add(c.sessionId), true))
+      const list = extra.length ? [...own, ...extra].sort((a, b) => b.lastModified - a.lastModified) : own
       chats.value = list
+      projectChats.value = elsewhere.filter((c) => !seen.has(c.sessionId))
       chatsError.value = ''
     } catch (e) {
       if (generation === chatsGeneration) chatsError.value = `Couldn't list past chats: ${errorText(e)}`
@@ -1986,12 +2162,29 @@ export const useChat = defineStore('chat', () => {
       else chatKeys.set(id, conv.key)
       showConversation(conv)
       chatsError.value = ''
+      void loadCards(current.value, id)
       return true
     } catch (e) {
       chatsError.value = `Couldn't open that chat: ${errorText(e)}`
       return false
     } finally {
       loadingChat.value = false
+    }
+  }
+
+  /**
+   * Fetch the pictures a reopened chat left for later, one at a time, newest first (they're
+   * the ones on screen). All of them, not only those scrolled to: plugins and reply blocks
+   * look through the chat's pictures. Stops once the chat is dropped.
+   */
+  async function loadCards(conv: Conversation, sessionId: string) {
+    const waiting = conv.messages.filter((m) => m.artifact && 'later' in m.artifact && m.artifact.later).reverse()
+    for (const message of waiting) {
+      if (!provider.value || !everyConversation().includes(conv)) return
+      const card = message.artifact!
+      if (card.kind !== 'image' && card.kind !== 'audio' && card.kind !== 'video') continue
+      const data = await provider.value.loadCard(sessionId, card.id).catch(() => null)
+      message.artifact = data ? { ...card, data, later: undefined } : { ...card, later: { ...card.later, failed: true } }
     }
   }
 
@@ -2028,6 +2221,7 @@ export const useChat = defineStore('chat', () => {
       return
     }
     chatLinks.set(lift(chatLinks.get(), id))
+    chatProjects.put([id], null)
     parked.value = parked.value.filter((c) => c.sessionId !== id)
     if (id === current.value.sessionId) showConversation(blankConversation(projectRoot.value))
     saveMode(id, undefined)
@@ -2105,6 +2299,7 @@ export const useChat = defineStore('chat', () => {
     draftRefs.value = []
     chatsGeneration++
     if (!allFolders.value) chats.value = [] // the all-folders list stays the same
+    projectChats.value = []
     chatsError.value = ''
     releaseHeldFileEvents()
     await refreshChats()
@@ -2143,7 +2338,7 @@ export const useChat = defineStore('chat', () => {
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
-    liveStatus, liveChats, stopChat, startedChat, moveChat, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
-    branching, branchAt, agent, activityDetail, tasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    liveStatus, liveChats, projectChats, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
+    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

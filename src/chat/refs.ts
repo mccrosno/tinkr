@@ -1,6 +1,9 @@
 // Code references: a piece of a file the user selected and sent to the chat with
 // "Ask Claude" or "Request changes". Shown as chips in the composer, and sent to Claude
 // as <selection> blocks (the sidecar's system prompt explains the format).
+// An element picked in the Browser panel is a reference too, sent as a <page-element> block.
+
+import { PICK_BLOCKS, parseBlock, pickBlock, pickLabel, pickLines, type PickedElement } from '../browser/pick'
 
 export type RefPurpose = 'question' | 'change'
 
@@ -14,10 +17,26 @@ export interface CodeRef {
   toLine: number
   text: string
   purpose: RefPurpose
+  /** Set for an element picked on a web page: then there is no file and no lines. */
+  element?: PickedElement
+  /** The id of the element's picture among the composer's attachments, removed with it. */
+  attachment?: number
 }
 
+/** A picked element as a reference. `path` only tells two apart. */
+export const elementRef = (element: PickedElement): CodeRef => ({
+  path: `page:${element.url} ${element.selector}`,
+  relPath: pickLabel(element),
+  fromLine: 0,
+  toLine: 0,
+  text: pickLines(element),
+  purpose: 'question',
+  element,
+})
+
 /** "src/a.ts:3-7", or "src/a.ts:3" for one line. */
-export function refLabel(r: Pick<CodeRef, 'relPath' | 'fromLine' | 'toLine'>) {
+export function refLabel(r: Pick<CodeRef, 'relPath' | 'fromLine' | 'toLine' | 'element'>) {
+  if (r.element) return pickLabel(r.element)
   return r.fromLine === r.toLine ? `${r.relPath}:${r.fromLine}` : `${r.relPath}:${r.fromLine}-${r.toLine}`
 }
 
@@ -33,12 +52,14 @@ export function formatPrompt(text: string, refs: CodeRef[]): string {
   if (!refs.length) return body
   const blocks = refs.map(
     (r) =>
+      r.element ? pickBlock(r.element) :
       `<selection file="${attr(r.relPath)}" lines="${r.fromLine}-${r.toLine}" purpose="${r.purpose}">\n${r.text}\n</selection>`,
   )
   return `${blocks.join('\n\n')}\n\n${body}`
 }
 
 function defaultRequest(refs: CodeRef[]) {
+  if (refs.every((r) => r.element)) return 'Look at the element I picked on the page.'
   return refs.some((r) => r.purpose === 'change') ? 'Improve the selected code.' : 'Explain the selected code.'
 }
 
@@ -61,7 +82,11 @@ export function parsePrompt(prompt: string, joinRoot?: (relPath: string) => stri
     refs.push({ path: joinRoot ? joinRoot(relPath) : relPath, relPath, fromLine: Number(from), toLine: Number(to), text, purpose })
     return ''
   })
-  let text = rest.trim()
+  const without = rest.replace(PICK_BLOCKS, (_all, url: string, body: string) => {
+    refs.push(elementRef(parseBlock(url, body)))
+    return ''
+  })
+  let text = without.trim()
   // A reference sent without a question got a stock request; don't show that as typed text.
   if (refs.length && text === defaultRequest(refs)) text = ''
   return { text, refs }

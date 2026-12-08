@@ -14,6 +14,9 @@ import { getOriginalDoc, goToNextChunk, unifiedMergeView, updateOriginalDoc } fr
 import { prefs } from '../app/preferences'
 import { askClaude, selectionRef } from '../editor/askClaude'
 import { conflictChoices } from '../editor/conflicts'
+import { reviewGutter } from '../editor/reviewGutter'
+import { useBranchReview } from '../stores/branchReview'
+import CommentBox from './git/CommentBox.vue'
 import { useGit } from '../stores/git'
 import { chunkButton } from '../editor/chunkButtons'
 import { loadLanguage } from '../editor/languages'
@@ -68,6 +71,17 @@ function comparison(path: string): Extension {
   return found ? unifiedMergeView({ original: found[1], mergeControls: false, gutter: true, syntaxHighlightDeletions: true }) : []
 }
 
+/** The "+" for comments, on files of an open branch review. */
+const branchReview = useBranchReview()
+const commentGutter = new Compartment()
+const commenting = ref<{ x: number; y: number; path: string; line: number; code: string } | null>(null)
+function commentsFor(path: string): Extension {
+  const file = branchReview.fileAt(path)
+  if (!file) return []
+  const lines = new Set(branchReview.comments.flatMap((c) => (c.path === file.path && c.line !== null ? [c.line] : [])))
+  return reviewGutter(lines, (line, code, x, y) => (commenting.value = { x, y, path: file.path, line, code }))
+}
+
 /** Send the selection (or the cursor's line) to the chat composer. */
 function ask(purpose: RefPurpose) {
   if (!view || !shownPath) return
@@ -97,6 +111,7 @@ function extensionsFor(at: { path: string }): Extension[] {
     language.of([]),
     reviewDiff.of(diffFor(underReview ? underReview.baseline : undefined)),
     gitDiff.of(comparison(at.path)),
+    commentGutter.of(commentsFor(at.path)),
     conflictChoices({ sides: () => git.sides, ask: () => git.askClaude(relativeTo(ws.root, at.path)) }),
     tinkrTheme,
     askClaude({
@@ -162,6 +177,7 @@ function show(tab: Tab | null) {
   // Remember the outgoing document's state (undo history, selection).
   if (shownPath && states.has(shownPath)) states.get(shownPath)!.state = view.state
   menu.value = null
+  commenting.value = null
   if (!tab || tab.unsupported) {
     shownPath = null
     return
@@ -197,7 +213,14 @@ onBeforeUnmount(() => view?.destroy())
 
 watch(() => editor.active, (tab) => show(tab))
 watch([() => editor.compare, () => review.find(editor.activePath ?? '')], () => {
-  for (const tab of editor.tabs) reconfigure(tab.path, gitDiff.reconfigure(comparison(tab.path)))
+  for (const tab of editor.tabs) {
+    // Emptied first: a diff view that is only reconfigured keeps its old original text.
+    reconfigure(tab.path, gitDiff.reconfigure([]))
+    reconfigure(tab.path, gitDiff.reconfigure(comparison(tab.path)))
+  }
+})
+watch([() => branchReview.open, () => branchReview.files, () => branchReview.comments], () => {
+  for (const tab of editor.tabs) reconfigure(tab.path, commentGutter.reconfigure(commentsFor(tab.path)))
 })
 // 'post': after the watch above has put the right document in the view.
 watch(() => editor.reveal, followReveal, { flush: 'post' })
@@ -361,6 +384,7 @@ function closeMenu() {
     <div v-if="editor.active?.unsupported" class="notice">{{ editor.active.unsupported }}</div>
     <div v-show="editor.active && !editor.active.unsupported" ref="host" class="cm-host" :class="{ 'menu-open': menu }" data-testid="editor" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menuItems()" @close="closeMenu" />
+    <CommentBox v-if="commenting" v-bind="commenting" @close="commenting = null" />
   </div>
 </template>
 

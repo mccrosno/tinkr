@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Artifact, SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { carryArtifacts, readArtifacts, removeArtifacts, saveArtifact } from '../src/artifactStore'
+import { carryArtifacts, leaveForLater, readArtifacts, readCardData, removeArtifacts, saveArtifact } from '../src/artifactStore'
 import { toHistory } from '../src/history'
 
 let dir: string
@@ -107,5 +107,33 @@ describe('the agent keeps what it shows', () => {
     expect(events.filter((e) => e.type === 'artifact')).toHaveLength(1)
     for (let i = 0; i < 200 && !(await readArtifacts(dir, 'chat-agent')).length; i++) await Bun.sleep(5)
     expect(await readArtifacts(dir, 'chat-agent')).toMatchObject([{ after: 'call-1', artifact: { kind: 'html', title: 'Mock' } }])
+  })
+})
+
+describe('cards left for later', () => {
+  // A PNG header saying 800 x 600, padded past what is sent along.
+  const header = Buffer.alloc(24)
+  header.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+  header.writeUInt32BE(800, 16)
+  header.writeUInt32BE(600, 20)
+  const big = Buffer.concat([header, Buffer.alloc(100_000)]).toString('base64')
+  const picture: Artifact = { id: 'big', kind: 'image', title: 'big', mediaType: 'image/png', data: big }
+
+  test('a big picture is sent without its data, with its size', () => {
+    expect(leaveForLater({ after: 't', artifact: picture })).toEqual({ after: 't', artifact: { ...picture, data: '', later: { width: 800, height: 600 } } })
+  })
+
+  test('small pictures and pages are sent whole', () => {
+    for (const artifact of [image('small'), page('p')]) expect(leaveForLater({ after: null, artifact }).artifact).toBe(artifact)
+  })
+
+  test("a card's data can be asked for, also after the file changed", async () => {
+    await saveArtifact(dir, 'later-chat', { after: null, artifact: picture })
+    expect(await readCardData(dir, 'later-chat', 'big')).toBe(big)
+    expect(await readCardData(dir, 'later-chat', 'second')).toBeNull()
+    await saveArtifact(dir, 'later-chat', { after: null, artifact: image('second') })
+    expect(await readCardData(dir, 'later-chat', 'second')).toBe('AAAA')
+    expect(await readCardData(dir, 'no-such-chat', 'big')).toBeNull()
+    expect(await readCardData(dir, '../escape', 'big')).toBeNull()
   })
 })

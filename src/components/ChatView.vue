@@ -26,15 +26,21 @@ import MemoryLine from './MemoryLine.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
 import ComposerToolbar from './ComposerToolbar.vue'
-import { isLive } from '../chat/tasks'
-import { useLayout } from '../stores/layout'
 import PluginSlot from './PluginSlot.vue'
 import QuestionCard from './QuestionCard.vue'
 import RefChip from './RefChip.vue'
+import McpStatus from './McpStatus.vue'
+import WorktreePicker from './WorktreePicker.vue'
+import ProjectOverview from './ProjectOverview.vue'
+import { chatProjects } from '../app/chatProjects'
+import { useWorktrees } from '../stores/worktrees'
+import RewindCard from './RewindCard.vue'
+import { useRewind } from '../stores/rewind'
 import SetupNotice from './SetupNotice.vue'
 import SlashMenu from './SlashMenu.vue'
 import SpawnCard from './SpawnCard.vue'
 import { parseHelperReplies } from '../chat/helperReply'
+import TaskBlock from './TaskBlock.vue'
 import TodoCard from './TodoCard.vue'
 import { continueList } from '../chat/composerMarkdown'
 import ComposerInput from './ComposerInput.vue'
@@ -43,6 +49,8 @@ import WorkingIndicator from './WorkingIndicator.vue'
 import { formatTurnTime } from '../chat/tasks'
 
 const chat = useChat()
+const rewind = useRewind()
+const worktrees = useWorktrees()
 /** Opens the Account page and starts the sign-in there. */
 function signInAgain() {
   void usePlugins().executeCommand('view.account')
@@ -93,20 +101,19 @@ function onPicked() {
 /** Finished replies, by the row that gets their Copy button. */
 const replies = computed(() => replyTexts(chat.messages, chat.activeTurnId))
 
-const layout = useLayout()
 /** One line for this chat's tasks; the Tasks panel has the rest. */
-const taskLine = computed(() => {
-  const running = chat.tasks.filter(isLive).length
-  const finished = chat.tasks.length - running
-  if (!chat.tasks.length) return ''
-  return [running && `${running} ${running === 1 ? 'task' : 'tasks'} running`, finished && `${finished} finished`].filter(Boolean).join(', ')
-})
+/** To the first unanswered question of these sub-agents. */
+function showQuestion(taskIds: string[]) {
+  const asked = chat.messages.find((m) => m.permission?.state === 'pending' && taskIds.includes(m.permission.agentId ?? ''))
+  if (asked) document.querySelector(`[data-request="${CSS.escape(asked.permission!.requestId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
 // A message can be written while Claude replies: it is handed to the turn, and Claude
 // reads it at its next step. "Send now" on it interrupts instead.
 const hasContent = computed(() => !!(chat.draft.trim() || chat.draftRefs.length || chat.draftAttachments.length))
 const canSubmit = computed(() => !chat.blocker && !chat.openingChat && hasContent.value)
 
 async function submit() {
+  if (worktrees.creating) return // the message is on its way to a new worktree
   if (await submitComposer()) chat.draft = ''
 }
 
@@ -290,7 +297,8 @@ const placeholder = computed(() => {
   if (chat.blocker) return chat.blocker
   const last = chat.draftRefs.at(-1)
   if (last?.purpose === 'change') return 'Describe the change you want'
-  if (last) return 'Ask about the selected code'
+  if (last) return last.element ? 'Ask about the picked element' : 'Ask about the selected code'
+  if (chat.currentProject && !chat.sessionId && !chat.messages.length) return `Start a new chat in ${chatProjects.get(chat.currentProject)?.name}`
   if (chat.draftAttachments.length) return 'Ask about the attached files'
   if (chat.busy) return chat.features.steering ? "Add to Claude's next step" : 'Queue for after this reply'
   return `Message ${chat.agentLabel} · / commands${ws.root ? ' · @ files' : ''}`
@@ -346,6 +354,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
       <div class="column">
         <SetupNotice />
         <div v-if="chat.openingChat" class="thinking">Opening chat…</div>
+        <ProjectOverview v-else-if="!chat.messages.length && !chat.sessionId && chat.currentProject" :id="chat.currentProject" />
         <div v-else-if="!chat.messages.length && !chat.blocker" class="empty">
           <h1>What are we building?</h1>
           <p v-if="chat.agentId !== 'claude'">
@@ -385,6 +394,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             :key="m.id"
           :class="['msg', m.role]"
           :data-outcome="m.done?.outcome"
+          :data-request="m.permission?.requestId"
           data-tk-part="chat.message"
           :data-tk-role="m.role"
           :data-tk-key="m.id"
@@ -419,10 +429,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
                   type="button"
                   class="action"
                   aria-label="Rewind to here"
-                  title="Rewind: drop this message and everything after it (files stay as they are)"
+                  :title="chat.agentId === 'claude' ? 'Rewind: drop this message and everything after it, and choose whether to put back the files Claude changed' : 'Rewind: drop this message and everything after it (files stay as they are)'"
                   data-testid="rewind"
-                  :disabled="chat.branching"
-                  @click="chat.branchAt(m.id, 'rewind')"
+                  :disabled="chat.branching || !!rewind.asking"
+                  @click="rewind.start(m.id, $event.currentTarget as HTMLElement)"
                 >
                   <AppIcon :icon="{ path: UI_ICONS.rewind }" :size="14" />
                 </button>
@@ -456,7 +466,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </template>
         </template>
         <TodoCard v-if="chat.todos.length" :items="chat.todos" />
-        <button v-if="chat.activity && taskLine" type="button" class="task-line" data-tk-part="chat.tasksLine" @click="layout.show('tasks')">{{ taskLine }} · <u>Open Tasks</u></button>
+        <TaskBlock @answer="showQuestion" />
         <WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" />
       </div>
     </div>
@@ -512,15 +522,16 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           @paste="onPaste"
         />
         <input ref="filePicker" type="file" multiple hidden data-testid="file-picker" @change="onPicked" />
-        <ComposerToolbar :can-submit="canSubmit" :send-key="sendKey" :new-line-key="newLineKey" @attach="filePicker?.click()" />
+        <ComposerToolbar :can-submit="canSubmit && !worktrees.creating" :send-key="sendKey" :new-line-key="newLineKey" @attach="filePicker?.click()" />
       </div>
+      <WorktreePicker />
+      <McpStatus />
     </form>
+    <RewindCard v-if="rewind.asking" />
   </div>
 </template>
 
 <style scoped>
-.task-line { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
-.task-line:hover { color: var(--tk-text); }
 .helper-reply { padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
 .helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12.5px; }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }

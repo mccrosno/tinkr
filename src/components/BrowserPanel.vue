@@ -8,7 +8,9 @@ import PopupBox from './PopupBox.vue'
 import { isLocalUrl } from '../browser/address'
 import type { PanelContext } from '../plugins/api'
 import { slotItems } from '../plugins/menuActions'
-import { toBase64 } from '../app/screenshot'
+import { cropBox, toBase64 } from '../app/screenshot'
+import { elementRef, sameRef } from '../chat/refs'
+import { useChat } from '../stores/chat'
 import { useBrowser } from '../stores/browser'
 import { imageItem, useViewer } from '../stores/viewer'
 
@@ -38,6 +40,53 @@ async function markUp() {
     picturing.value = false
   }
 }
+
+// Picking an element. Windows only, like the agents' clicking (it needs the DevTools protocol).
+const canPick = navigator.userAgent.includes('Windows')
+const chat = useChat()
+const togglePick = () => (browser.picking ? browser.stopPick() : browser.startPick())
+
+/** The element's part of a picture of the page, as a file to attach. */
+async function cropped(png: ArrayBuffer, place: NonNullable<NonNullable<typeof browser.picked>['place']>, name: string) {
+  const bitmap = await createImageBitmap(new Blob([png], { type: 'image/png' }))
+  try {
+    const box = cropBox(bitmap, { cssWidth: place.page.width, cssHeight: place.page.height, scale: bitmap.width / place.page.width }, place.rect)
+    if (!box) return null
+    const canvas = document.createElement('canvas')
+    canvas.width = box.w
+    canvas.height = box.h
+    canvas.getContext('2d')!.drawImage(bitmap, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    return blob && new File([blob], name, { type: 'image/png' })
+  } finally {
+    bitmap.close()
+  }
+}
+
+watch(() => browser.picked, async (pick) => {
+  if (!pick) return
+  browser.picked = null
+  const added = elementRef(pick.element)
+  // The keyboard goes back to Tinkr, for typing the question.
+  await browser.action('unfocus')
+  // Other agents take no attachments: they get the text alone.
+  const file = pick.png && pick.place && chat.features.attachments ? await cropped(pick.png, pick.place, `page-${pick.element.tag}.png`).catch(() => null) : null
+  // Picked again: the new picture takes the old one's place.
+  const before = chat.draftRefs.find((r) => sameRef(r, added))?.attachment
+  const attached = file ? await chat.putAttachment(file, before) : null
+  if (!file && before !== undefined) chat.removeAttachment(before)
+  chat.addRef(attached ? { ...added, attachment: attached.id } : added)
+})
+
+// Esc while Tinkr has the keyboard (the page's own Esc is handled by the store).
+function onEscape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !browser.picking) return
+  e.preventDefault()
+  e.stopPropagation()
+  void browser.stopPick()
+}
+onMounted(() => window.addEventListener('keydown', onEscape, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
 
 const shownUrl = computed(() => (browser.url === 'about:blank' ? '' : browser.url))
 watch(shownUrl, (url) => { if (!editing.value) draft.value = url }, { immediate: true })
@@ -71,6 +120,7 @@ onMounted(() => {
   browser.attach(view.value ?? null)
   visibility = props.ctx.onDidChangeVisibility((visible) => {
     restore(visible)
+    if (!visible) void browser.stopPick()
     // After the page has been redrawn, so the view moves (or hides) with it.
     void nextTick(browser.sync)
   })
@@ -130,6 +180,19 @@ function choose(run: () => unknown) {
           @keydown.esc.prevent="cancelEdit"
         />
       </form>
+      <button
+        v-if="canPick"
+        class="tk-icon-button pick"
+        :class="{ on: browser.picking }"
+        :title="browser.picking ? 'Stop picking (Esc)' : 'Pick an element for the chat'"
+        aria-label="Pick an element for the chat"
+        :aria-pressed="browser.picking"
+        :disabled="!browser.open"
+        data-testid="browser-pick"
+        @click="togglePick"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M12 12l9 3.500-4 1.500-1.500 4z" /></svg>
+      </button>
       <ActionSlot slot-name="browser.toolbar" />
       <button ref="moreButton" class="tk-icon-button" :title="errors ? `More (${errors})` : 'More'" :aria-label="errors ? `More (${errors})` : 'More'" aria-haspopup="menu" @click="openMenu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="UI_ICONS.more" /></svg>
@@ -175,6 +238,7 @@ function choose(run: () => unknown) {
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.canForward" @click="choose(() => browser.action('forward'))">Forward</button>
       <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action(browser.loading ? 'stop' : 'reload'))">{{ browser.loading ? 'Stop loading' : 'Reload' }}</button>
       <div class="tk-menu-sep" role="separator" />
+      <button v-if="canPick" class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(togglePick)">{{ browser.picking ? 'Stop picking' : 'Pick an element' }}</button>
       <button class="tk-menu-item" role="menuitem" data-testid="browser-markup" :disabled="!browser.open || picturing" @click="choose(markUp)">Mark up page</button>
       <button class="tk-menu-item" role="menuitem" title="The page's console and failed requests" @click="choose(() => (consoleOpen = !consoleOpen))">
         {{ consoleOpen ? 'Hide console' : 'Console' }}
@@ -199,6 +263,7 @@ function choose(run: () => unknown) {
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .address { flex: 1; min-width: 0; }
 .address input { width: 100%; box-sizing: border-box; }
+.pick.on { color: var(--tk-accent); }
 .dot { position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-danger); }
 .errors { color: var(--tk-danger); }
 .console header { display: flex; justify-content: space-between; padding: 4px 8px; color: var(--tk-text-muted); }
@@ -218,6 +283,6 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .where { color: var(--tk-text-muted); overflow-wrap: anywhere; }
 /* Narrow: Forward and Reload are in the menu, so the toolbar stays one row. */
 @container (max-width: 300px) {
-  .forward, .reload { display: none; }
+  .forward, .reload, .pick { display: none; }
 }
 </style>

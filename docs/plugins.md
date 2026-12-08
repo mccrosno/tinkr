@@ -31,6 +31,8 @@ export function activate(api) {
 
 Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets. The host API covers the open folder's files, the editor, Claude, the terminal, the list of plugins, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](../src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](../examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
 
+A `title` on an element your plugin draws becomes Tinkr's hover tip, in plain text. To format it (since 2.1.0), add `data-tk-tip="markdown"` or `data-tk-tip="html"` to the same element. Basic text, lists, code and tables are kept; attributes, links, pictures and scripts are removed. Escape any text in it that isn't your own, such as file names or web text. Screen readers read the title as written, so add `aria-description` where that reads badly.
+
 With the `"pty"` permission a plugin can open terminals, type into one in particular and hear when shells start. With `"pty:startup"` it can have every new terminal run a script from its folder before the first prompt (a PowerShell script, or since 1.2.0 a shell script for Linux and macOS), and set variables in new shells.
 
 You can also ask Claude to change how Tinkr is set up: "switch to the Dusk theme", "make the editor text bigger", "turn off the notes plugin". It follows the chat's mode (Manual asks first, Auto doesn't, Plan changes nothing), except that it always asks before turning a plugin on, changing safe mode or the settings that control what Claude may do, or changing a setting of a plugin that can run commands.
@@ -42,6 +44,8 @@ Plugins can also restyle Tinkr: `api.styles.add(css)` adds a stylesheet and `api
 Claude's replies can contain **blocks** that Tinkr draws in place: stats, charts, flow diagrams, checklists, numbered steps, calculators, diffs, pictures beside text and equations. Claude writes each as a fenced code block (` ```chart `), so they cost little more than the data itself and are saved with the chat. A plugin adds its own kinds with `api.chat.registerBlock`, or replaces a built-in one by registering the same name; see [`examples/plugins/rating-block`](../examples/plugins/rating-block). Themes restyle the blocks through the usual tokens, plus `--tk-chart-1` to `--tk-chart-8` for charts with several series, and the `chat.block` part.
 
 `api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
+
+`api.projects` (permission "projects", `"minTinkr": "2.1.0"`) lists the user's chat projects (name, folders, chats), hears when they change, and adds sections to their overviews (`registerSection`). The `project.menu` action slot adds to an overview's ⋯ menu. About text, memories and gallery contents are not shared.
 
 `api.tasks` (permission "tasks", `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks across chats (`list`) and hears when one appears or changes status (`onDidChange`): kind, short title, status, chat, model and times, but no prompts, steps or results. A plugin can't stop or change a task.
 

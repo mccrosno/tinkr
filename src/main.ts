@@ -28,6 +28,7 @@ import { useLayout } from './stores/layout'
 import { useNotifications } from './stores/notifications'
 import { usePlugins } from './stores/plugins'
 import { useReview } from './stores/review'
+import { useSchedules } from './stores/schedules'
 import { useSettings } from './stores/settings'
 import { useTerminal } from './stores/terminal'
 import { useWorkspace } from './stores/workspace'
@@ -133,5 +134,7 @@ void settingsReady().then(async () => {
     actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
   })
 })
+// Scheduled chats: once settings.json is read (they live there) and the config folder is known.
+void settingsReady().then(() => useSchedules().start())
 // The theme: once settings.json is read and the plugins' themes are registered.
 void pluginsReady().then(() => useAppearance().start())

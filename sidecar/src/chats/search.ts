@@ -26,6 +26,8 @@ export interface SearchRequest {
   project?: string
   /** The chat doing the searching, which is left out. */
   exclude?: string | null
+  /** Chats of the chat's chat project: searched along with this project's, whatever their folder. */
+  projectChats?: readonly string[]
 }
 
 export interface Snippet {
@@ -115,8 +117,9 @@ export async function searchChats(request: SearchRequest) {
   const limit = request.limit ?? LIMITS.results
   const after = request.cursor ? decodeCursor(request.cursor) : null
   const inProject = await projectTest(request.project)
+  const also = new Set(request.projectChats ?? [])
   const chats = (await allChats()).filter(
-    (c) => c.id !== request.exclude && (request.allProjects || inProject(c)) && (!request.agent || c.agent === request.agent),
+    (c) => c.id !== request.exclude && (request.allProjects || inProject(c) || also.has(c.id)) && (!request.agent || c.agent === request.agent),
   )
   const left = after ? chats.filter((c) => newestFirst(after, c) < 0) : chats
 

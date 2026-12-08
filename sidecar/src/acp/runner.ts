@@ -7,7 +7,9 @@ import type { Artifact, BlockNote, ChatMode, HistoryItem, ModelOption, Permissio
 import { BROWSER_TOOL_NAMES } from '../browserTools'
 import { configDir } from '../configDir'
 import { dataPrompt, dataTools, sharedAccess } from '../dataTools'
-import { memoryIndex } from '../memory/store'
+import { chatProjectIndex, memoryIndex } from '../memory/store'
+import { LEFT_CHAT_PROJECT, checkChatProject, chatProjectPrompt } from '../chatProject'
+import type { ChatProjectContext } from '../../../shared/chatProject'
 import { OutsideFlag, messageReadsOutside } from '../outsideContent'
 import { Grants, grantableFolder } from '../grants'
 import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from '../pluginTools'
@@ -15,7 +17,7 @@ import { AppRequests, gateTinkrTool } from '../tinkrGate'
 import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage, resetAgentLimits } from './account'
 import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
 import { ACP_AGENTS, installCommand, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
-import { ChatStore, titleFrom } from './chatStore'
+import { ChatStore, titleFrom, type StoredChat } from './chatStore'
 import { agentEnv, readModels } from './models'
 import { startTinkrServer } from './tinkrServer'
 import { startAcpTurn } from './turn'
@@ -28,8 +30,25 @@ The user is asked before you change a file or run a command. If they say no, don
 /** The tools offered when there's no plugins folder: help, showing things and the browser. */
 const BASIC_TOOLS = new Set<string>(['tinkr_help', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
 
-export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess) {
-  return [INSTRUCTIONS, pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT, dataPrompt(sharedAccess(shared)), AGENT_BLOCKS_PROMPT, pluginBlocksPrompt(blocks)].filter(Boolean).join('\n')
+export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess, chatProject?: ChatProjectContext) {
+  return [
+    INSTRUCTIONS,
+    pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT,
+    dataPrompt(sharedAccess(shared), chatProject),
+    AGENT_BLOCKS_PROMPT,
+    pluginBlocksPrompt(blocks),
+    // Part of what's compared, so a changed About, name, file list or membership sends everything again.
+    chatProjectPrompt(chatProject),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** The chat-project fields of a stored chat after a turn: what was told now, else what was before. */
+function chatProjectRecord(c: StoredChat | null | undefined, project: { told?: string | null; memoryTold?: string }) {
+  const told = project.told !== undefined ? project.told : c?.chatProjectTold
+  const memoryTold = project.memoryTold ?? c?.chatProjectMemoryTold
+  return { ...(told ? { chatProjectTold: told } : {}), ...(memoryTold ? { chatProjectMemoryTold: memoryTold } : {}) }
 }
 
 export const listAgents = (env: Env = realEnv()): AgentInfo[] =>
@@ -53,6 +72,8 @@ export interface SendToAgent {
   mode?: ChatMode
   /** Which of Tinkr's shared data the agent may use; omitted = neither. */
   shared?: SharedAccess
+  /** The chat project the chat is in, as the request gave it: checked here (`checkChatProject`). */
+  chatProject?: unknown
 }
 
 export class AcpRunner {
@@ -117,9 +138,10 @@ export class AcpRunner {
     this.models.clear() // the next account may be offered others
   }
 
-  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches }: SendToAgent) {
+  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches, chatProject: givenProject }: SendToAgent) {
     const cwd = folder ?? homedir()
     const shared = sharedAccess(switches)
+    const chatProject = checkChatProject(givenProject)
     const config = configDir(pluginsDir)
     const agent = ACP_AGENTS[id]
     const fail = (message: string) => this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'error', durationMs: 0, message })
@@ -160,7 +182,7 @@ export class AcpRunner {
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(
-          { agent: id, ...(folder ? { project: folder } : {}), configDir: config, session: () => session, outside, show, approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) } },
+          { agent: id, ...(folder ? { project: folder } : {}), ...(chatProject ? { chatProject } : {}), configDir: config, session: () => session, outside, show, approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) } },
           shared,
         ),
       ]
@@ -180,23 +202,32 @@ export class AcpRunner {
           planning: false,
           bypass: this.bypassing.has(turnId),
           auto: this.autos.has(turnId),
-          data: { shared, configDir: config, outside, seesAll: agent.reportsAllTools },
+          data: { shared, configDir: config, outside, seesAll: agent.reportsAllTools, ...(chatProject ? { chatProject } : {}) },
         })
         // Stopped while the user was deciding: nothing runs.
         return this.turns.get(turnId) === running ? gated : { stopped: true as const }
       })
       // Instructions go with a new chat's first message, and again with the next one when
       // they've changed (a plugin added a reply block, say). Not ahead of a command.
-      const instructions = instructionsFor(pluginsDir, blocks, shared)
+      const instructions = instructionsFor(pluginsDir, blocks, shared, chatProject)
       const told = createHash('sha1').update(instructions).digest('hex')
       const isCommand = /^\s*\//.test(text)
       const telling = stored?.told === told || isCommand ? undefined : instructions
+      // The agent keeps what it was told before: if that was about another chat project (or
+      // one it has left), say so ahead of the new instructions.
+      const left = telling && stored?.chatProjectTold && stored.chatProjectTold !== chatProject?.id ? LEFT_CHAT_PROJECT : ''
       // The memory index goes once per chat, and isn't part of what's compared: saving a
       // memory mustn't send everything again.
       const indexing = shared.memory && !stored?.memoryTold && !isCommand
       const index = indexing ? await memoryIndex(config, folder).catch(() => '') : ''
+      // The chat project's goes once per chat and project.
+      const projectIndexing = shared.memory && !!chatProject && stored?.chatProjectMemoryTold !== chatProject.id && !isCommand
+      const projectIndex = projectIndexing ? await chatProjectIndex(config, chatProject!.id).catch(() => '') : ''
       // What the chat is marked as when saved: as read, or, unseen, as outside.
-      const record = this.recorder(id, folder ?? null, text, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools)
+      const record = this.recorder(id, folder ?? null, text, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools, {
+        ...(telling ? { told: chatProject?.id ?? null } : {}),
+        ...(projectIndexing ? { memoryTold: chatProject!.id } : {}),
+      })
       // Stopped while the chat and its memories were being read: don't start the agent.
       if (this.starting.get(turnId)) {
         server.stop()
@@ -205,7 +236,7 @@ export class AcpRunner {
       turn = startAcpTurn(
         // Never a mode of the agent's but manual, or its own auto (`nativeAuto`). Bypass,
         // and Auto for the others, are Tinkr answering.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), outside: flag, instructions: [telling, index].filter(Boolean).join('\n\n') || undefined, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), outside: flag, instructions: [left, telling, index, projectIndex].filter(Boolean).join('\n\n') || undefined, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
           prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
@@ -244,7 +275,16 @@ export class AcpRunner {
   }
 
   /** Keep a turn in the chat's saved copy: on its start (so it's listed) and its end. */
-  private recorder(agent: AcpAgentId, folder: string | null, prompt: string, told: string | undefined, memoryTold: boolean, outside: () => boolean) {
+  private recorder(
+    agent: AcpAgentId,
+    folder: string | null,
+    prompt: string,
+    told: string | undefined,
+    memoryTold: boolean,
+    outside: () => boolean,
+    /** What was told about the chat project: `told` is its id (null = none) when the instructions went; `memoryTold` the id whose index went. */
+    project: { told?: string | null; memoryTold?: string } = {},
+  ) {
     const items: HistoryItem[] = [{ kind: 'user', text: prompt, attachments: [] }]
     let sessionId: string | null = null
     let before: HistoryItem[] | null = null
@@ -265,6 +305,7 @@ export class AcpRunner {
             items: [...before, ...items],
             ...(instructed ? { told: instructed } : {}),
             ...(memoryTold || c?.memoryTold ? { memoryTold: true } : {}),
+            ...chatProjectRecord(c, project),
             // It started from what was stored, and only goes from false to true.
             outside: ended ? outside() : true,
           }

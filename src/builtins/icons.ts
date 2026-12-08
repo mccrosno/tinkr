@@ -15,6 +15,7 @@ export const PANEL_ICONS = {
   appearance: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 3.5v17',
   capture: 'M4 5h16v11H4zM9 20h6M12 16v4M10 8l5 2.500-5 2.500z',
   tasks: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  scheduled: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 7.5V12l3 2',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
 } as const
 
@@ -41,6 +42,8 @@ export const UI_ICONS = {
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+  background: 'M20 10V5H4v13h6M13 13h8v7h-8z',
+  pencil: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4',
   widen: 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5',
   narrow: 'M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5',
   always: 'M2 12.5l4.5 4.5L16 7.5M12 16l1 1 9.5-9.5',

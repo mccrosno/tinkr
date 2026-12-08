@@ -147,3 +147,63 @@ describe('moving to the open project', () => {
     expect(memory.groups.map((g) => g.kind)).toEqual(['global', 'open'])
   })
 })
+
+describe("a chat project's memories", () => {
+  const C = `${M}/chat-projects`
+  const tree = {
+    ...standard,
+    [`${C}/art/palette.md`]: file('Palette', { updated: '2026-02-01T00:00:00.000Z' }),
+    [`${C}/art/older.md`]: file('Older'),
+    [`${C}/art/notes.txt`]: 'not a memory',
+    [`${C}/art/damaged.md`]: 'no frontmatter',
+    [`${C}/music/score.md`]: file('Score'),
+  }
+
+  test('listed newest first, with their scope, and only that project’s', async () => {
+    const memory = await setUp(tree)
+    const art = await memory.listChatProjectMemories('art')
+    expect(art.map((e) => [e.title, e.scope])).toEqual([['Palette', 'chat-project'], ['Older', 'chat-project']])
+    expect(art[0]).toMatchObject({ dir: `${C}/art`, path: `${C}/art/palette.md` })
+    expect((await memory.listChatProjectMemories('music')).map((e) => e.title)).toEqual(['Score'])
+    expect(await memory.listChatProjectMemories('empty')).toEqual([])
+  })
+
+  test('read one, and nothing for a bad id', async () => {
+    const memory = await setUp(tree)
+    expect(await memory.readChatProjectMemory('art', 'palette')).toMatchObject({ title: 'Palette', scope: 'chat-project', path: `${C}/art/palette.md` })
+    expect(await memory.readChatProjectMemory('art', 'missing')).toBeNull()
+    expect(await memory.readChatProjectMemory('art', 'damaged')).toBeNull()
+    expect(await memory.readChatProjectMemory('music', 'palette')).toBeNull()
+  })
+
+  test('ids are checked, so nothing outside the project’s folder can be named', async () => {
+    const memory = await setUp(tree)
+    for (const bad of ['../projects/app-1', '..', 'Art', '', 'a/b']) {
+      expect(memory.chatProjectMemoryDir(bad)).toBeNull()
+      expect(await memory.listChatProjectMemories(bad)).toEqual([])
+      expect(await memory.readChatProjectMemory(bad, 'build')).toBeNull()
+      await expect(memory.deleteChatProjectMemory(bad, 'build')).rejects.toThrow()
+    }
+    for (const bad of ['../../global/style', '../music/score', 'A']) {
+      expect(await memory.readChatProjectMemory('art', bad)).toBeNull()
+      await expect(memory.deleteChatProjectMemory('art', bad)).rejects.toThrow()
+    }
+    expect(await fs.readText(`${M}/global/style.md`)).toContain('Style')
+    expect(await fs.readText(`${C}/music/score.md`)).toContain('Score')
+  })
+
+  test('deleting one leaves the rest', async () => {
+    const memory = await setUp(tree)
+    await memory.deleteChatProjectMemory('art', 'older')
+    expect((await memory.listChatProjectMemories('art')).map((e) => e.title)).toEqual(['Palette'])
+  })
+
+  test('Settings, Memory is unchanged by them', async () => {
+    const memory = await setUp(tree)
+    expect(titles(memory)).toEqual([
+      ['global', ['Newer', 'Style']],
+      ['open', ['Build']],
+      ['other', ['Notes', 'Old build']],
+    ])
+  })
+})

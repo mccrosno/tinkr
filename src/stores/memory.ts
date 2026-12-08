@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { homeDir } from '@tauri-apps/api/path'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
+import { isChatProjectId } from '@shared/chatProject'
 import { formatMemory, isMemoryId, MEMORY_LIMITS, parseMemory, type Memory, type MemoryScope, type ProjectInfo } from '@shared/memory'
 import { baseName, joinPath, parentOf, relativeTo, samePath } from '../workspace/fs'
 import { useSettings } from './settings'
@@ -218,6 +219,39 @@ export const useMemory = defineStore('memory', () => {
     return next
   }
 
+  // ---- A chat project's memories (memory/chat-projects/<id>/), for its overview ----
+  // Settings, Memory lists only global and folder memories; these are shown with their project.
+
+  /** The folder of a chat project's memories; null without a config folder or for an id that isn't one. */
+  function chatProjectMemoryDir(projectId: string): string | null {
+    const dir = memoryDir.value
+    return dir && isChatProjectId(projectId) ? joinPath(joinPath(dir, 'chat-projects'), projectId) : null
+  }
+
+  /** A chat project's memories, newest first; none if it has none or the id isn't one. */
+  async function listChatProjectMemories(projectId: string): Promise<MemoryEntry[]> {
+    const dir = chatProjectMemoryDir(projectId)
+    return dir ? readEntries(dir, 'chat-project') : []
+  }
+
+  /** One memory of a chat project, or null if it isn't there (or isn't a memory). */
+  async function readChatProjectMemory(projectId: string, id: string): Promise<MemoryEntry | null> {
+    const dir = chatProjectMemoryDir(projectId)
+    if (!dir || !isMemoryId(id)) return null
+    const path = joinPath(dir, `${id}.md`)
+    const text = await ws.fs.readText(path).catch(() => null)
+    const memory = text === null ? null : parseMemory(id, text)
+    return memory && { ...memory, scope: 'chat-project', dir, path }
+  }
+
+  /** Delete one memory of a chat project. Ids are checked, so nothing outside its folder can be named. */
+  async function deleteChatProjectMemory(projectId: string, id: string): Promise<void> {
+    const dir = chatProjectMemoryDir(projectId)
+    if (!dir) throw new Error(`not a chat project: ${projectId}`)
+    if (!isMemoryId(id)) throw new Error(`not a memory: ${id}`)
+    await ws.fs.remove(joinPath(dir, `${id}.md`))
+  }
+
   /** Give another project's memories (a renamed or moved folder's) to the open project. */
   async function moveToOpenProject(from: string) {
     const root = project.value
@@ -255,5 +289,23 @@ export const useMemory = defineStore('memory', () => {
     }
   }
 
-  return { system, configDir, memoryDir, project, groups, loaded, focus, focusOn, open, refresh, save, remove, moveToOpenProject }
+  return {
+    system,
+    configDir,
+    memoryDir,
+    project,
+    groups,
+    loaded,
+    focus,
+    focusOn,
+    open,
+    refresh,
+    save,
+    remove,
+    moveToOpenProject,
+    chatProjectMemoryDir,
+    listChatProjectMemories,
+    readChatProjectMemory,
+    deleteChatProjectMemory,
+  }
 })

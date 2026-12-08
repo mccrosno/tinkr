@@ -24,6 +24,7 @@ html.tk-desktop .rail { background: var(--tk-surface); }
 /* The header and its pills. */
 .tk-card-header { display: flex; flex: none; align-items: center; height: 42px; padding-left: 8px; font-size: 12.5px; user-select: none; }
 .tk-tabs { display: flex; flex: 1; min-width: 0; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tk-panel-buttons { display: flex; flex: none; align-items: center; }
 .tk-tab {
   display: flex;
   flex: none;

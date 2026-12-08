@@ -22,7 +22,8 @@ export function parseSlash(text: string): { name: string; args: string } | null 
  * merely need some setup (a connector, an MCP server) stay: they're the user's own.
  */
 export const HIDDEN_CLAUDE_COMMANDS: ReadonlySet<string> = new Set([
-  // Change Claude Code's own terminal screen, or open its interactive manager (use `claude mcp` in a terminal).
+  // Change Claude Code's own terminal screen, or open its interactive manager (use `claude mcp`
+  // in a terminal). Tinkr's own /mcp, which only shows the servers' status, takes the name.
   'color', 'focus', 'mcp', 'heapdump',
   // Only run in sessions that a server starts.
   '__remote-workflow', 'workflow-launch-exec',

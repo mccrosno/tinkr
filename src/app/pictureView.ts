@@ -22,22 +22,23 @@ export function mountPicture(el: HTMLElement, src: string, alt: string, close: (
 
   const bar = document.createElement('div')
   bar.style.cssText =
-    'position:absolute;left:50%;bottom:10px;translate:-50% 0;display:flex;align-items:center;gap:2px;padding:3px;' +
-    'border:1px solid var(--tk-border);border-radius:999px;background:color-mix(in srgb,var(--tk-surface) 88%,transparent);' +
+    'position:absolute;left:50%;bottom:8px;translate:-50% 0;display:flex;align-items:center;gap:1px;padding:2px;' +
+    'border:1px solid var(--tk-border);border-radius:var(--tk-radius);background:color-mix(in srgb,var(--tk-surface) 88%,transparent);' +
     'box-shadow:var(--tk-shadow);font-size:12px;visibility:hidden'
   const button = (text: string, label: string) => {
     const b = document.createElement('button')
     b.type = 'button'
-    b.className = 'tk-button'
+    b.className = 'tk-icon-button'
     b.textContent = text
     b.setAttribute('aria-label', label)
     b.title = label
-    b.style.cssText = 'min-height:24px;min-width:28px;padding:0 8px;border-radius:999px;font-variant-numeric:tabular-nums'
+    b.style.cssText = 'height:22px;min-width:22px;font-size:14px;font-variant-numeric:tabular-nums'
     return b
   }
   const zoomOut = button('−', 'Zoom out (-)')
   const amount = button('100%', 'Whole picture or its own size (0, or double-click the picture)')
   const zoomIn = button('+', 'Zoom in (+)')
+  amount.style.cssText += ';min-width:44px;font-size:12px'
   bar.append(zoomOut, amount, zoomIn)
   el.append(img, bar)
 

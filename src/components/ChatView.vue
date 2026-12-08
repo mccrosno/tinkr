@@ -18,6 +18,9 @@ import { UI_ICONS } from '../builtins/icons'
 import AppIcon from './AppIcon.vue'
 import { placedPictures } from '../chat/blocks/shown'
 import ArtifactCard from './ArtifactCard.vue'
+import GalleryCard from './GalleryCard.vue'
+import type { Shown } from '../app/galleryView'
+import { groupGalleries, type GalleryRow } from '../chat/gallery'
 import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import CopyButton from './CopyButton.vue'
@@ -311,11 +314,14 @@ const shownMessages = computed(() => {
   const placed = placedPictures(chat.messages)
   return placed.size ? chat.messages.filter((m) => !placed.has(m.id)) : chat.messages
 })
-const rows = computed(() =>
-  prefs.progressDetail.get()
-    ? groupRuns<ChatMessage>(shownMessages.value, (m) => m.role === 'tool' && !!m.tool, (m) => m.id)
-    : shownMessages.value.map((message) => ({ kind: 'message' as const, message })),
-)
+// Cards that belong together are one gallery, and the tool lines left side by side fold.
+const rows = computed(() => {
+  const items = groupGalleries(shownMessages.value)
+  if (!prefs.progressDetail.get()) return items
+  const folded = groupRuns<GalleryRow>(items, (r) => r.kind === 'message' && r.message.role === 'tool' && !!r.message.tool, (r) => (r.kind === 'message' ? r.message.id : r.id))
+  return folded.map((row) => (row.kind === 'message' ? row.message : { kind: 'tools' as const, id: row.id, tools: row.tools.map((r) => (r as Extract<GalleryRow, { kind: 'message' }>).message) }))
+})
+const cardsOf = (cards: ChatMessage[]) => cards.map((c) => c.artifact as Shown)
 const opened = ref(new Set<number>())
 function toggleGroup(id: number) {
   const next = new Set(opened.value)
@@ -371,7 +377,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           </p>
         </div>
         <!-- While a chat is opening, the old one is put away so that line can be seen. -->
-        <template v-for="row in chat.openingChat ? [] : rows" :key="row.kind === 'tools' ? `group-${row.id}` : row.message.id">
+        <template v-for="row in chat.openingChat ? [] : rows" :key="row.kind === 'message' ? row.message.id : `${row.kind}-${row.id}`">
           <div
             v-if="row.kind === 'tools'"
             class="tool-group"
@@ -388,6 +394,9 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             </div>
             <ToolLine v-else-if="groupState(row.tools) === 'running'" :message="row.tools.findLast((t) => t.tool?.status === 'running')!" />
           </div>
+          <article v-else-if="row.kind === 'gallery'" class="msg artifact" data-tk-part="chat.message" data-tk-role="artifact" :data-tk-key="row.id">
+            <GalleryCard :cards="cardsOf(row.cards)" :live="chat.busy" />
+          </article>
           <template v-else>
           <article
             v-for="m in [row.message]"

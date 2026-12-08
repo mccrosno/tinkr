@@ -8,7 +8,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import { chatOrder } from '../app/pinnedChats'
 import { PANEL_PAGES, PANEL_ROWS } from '../app/panelSettings'
@@ -374,6 +374,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           >
             <select v-bind="bind" data-testid="send-key" :value="prefs.sendKey.get()" @change="pick(prefs.sendKey, SEND_KEYS, $event)">
               <option v-for="o in SEND_KEYS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Reply cursor" tip="The block at the end of a reply while it is being written." :changed="!prefs.replyCursor.isDefault()" @reset="prefs.replyCursor.reset()">
+            <select v-bind="bind" data-testid="reply-cursor" :value="prefs.replyCursor.get()" @change="pick(prefs.replyCursor, CURSOR_STYLES, $event)">
+              <option v-for="o in CURSOR_STYLES" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Message box cursor" tip="The line where you type. Off hides it." :changed="!prefs.composerCursor.isDefault()" @reset="prefs.composerCursor.reset()">
+            <select v-bind="bind" data-testid="composer-cursor" :value="prefs.composerCursor.get()" @change="pick(prefs.composerCursor, CURSOR_STYLES, $event)">
+              <option v-for="o in CURSOR_STYLES" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Text size" description="In pixels." tip="Messages and the message box." :changed="!prefs.chatFontSize.isDefault()" @reset="prefs.chatFontSize.reset()">

@@ -60,6 +60,7 @@ const ARTICLES: Record<string, Article> = {
       `- New chat: ${key('chat.new')}. Past chats are in the Chats panel, where they can be reopened; the ··· button on a chat (or a right click) pins, renames or deletes it, and the magnifier above searches (with more than a few chats). They are shared with the Claude Code CLI.`,
       `- A chat can have a project folder or none. Open a folder: ${key('workspace.openFolder')}, or the project menu in the title bar.`,
       '- Under the message box: attach files, pick the mode, and pick the model and effort (one button) for this chat. The ring shows how full the context is. In a narrow panel these are all behind one "…" button. Defaults for new chats are in Settings, Chat.',
+      '- Settings, Chat has two cursor styles: Reply cursor (the block at the end of a reply being written) and Message box cursor. Each can Blink (the default), Pulse, fade Smooth, stay Steady or be Off.',
       '- Files an agent changed wait above the message box: Accept, or the undo arrow. With several, click "N files" to answer them one at a time.',
       '- While a chat is being compacted the line under the reply says "Compacting…", and afterwards a note says how many tokens it went from and to. Settings, Chat has "Autocompact size": the size at which Claude compacts a chat itself, for every model and chat (0 = whatever Claude Code picks).',
       '- Modes: Auto (Claude Code approves or blocks actions itself), Manual (asks before edits, commands and network access), Plan (nothing changes until the plan is approved), and Bypass permissions (asks nothing before commands, file changes or tools; a few things about shared memory are still asked).',
@@ -106,6 +107,7 @@ const ARTICLES: Record<string, Article> = {
   pictures: {
     title: 'Pictures: the viewer, and marking one up',
     body: () => [
+      '- Pictures, videos, pages and sounds shown one after another make one gallery in the chat, until the agent writes text or you send a message (the agent can also name a group, to keep two sets apart). Page with the arrows under the card, or in the viewer with the arrow keys and thumbnails. Several sounds alone are a playlist, with one volume.',
       '- A picture opens large in the viewer: click one in the message box or the chat, or open a PNG, JPEG, GIF or WebP file (up to 50 MB; an SVG opens as text). Pictures plugins show open there too.',
       '- In the viewer: the wheel zooms, dragging moves, double-click switches between the whole picture and a closer look. Escape or Close leaves.',
       '- "Mark up" (the pencil at the top) has these tools (key in brackets): select and move (V), pen (P), highlighter (H), line (L), arrow (A), box (B), ellipse (E), text (T), numbered pin (N), select an area as a box or lasso (S) and crop (C). There are eight colors and three widths.',

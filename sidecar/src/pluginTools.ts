@@ -38,6 +38,9 @@ export const CHANGE_TOOLS = new Set<string>(CHANGE_NAMES.map(fullName))
 export const CHANGE_SETTING_TOOL = fullName('change_setting')
 export const SET_PLUGIN_TOOL = fullName('set_plugin_enabled')
 export const SHOW_TOOL = fullName('show')
+/** The `group` setting of the tools that put a card in the chat. */
+const groupArg = z.string().max(60).optional().describe('A short name; things given the same name share one gallery in the chat')
+const grouped = (group: string | undefined) => (group?.trim() ? { group: group.trim() } : {})
 export const LAYOUT_TOOL = fullName('change_layout')
 export const POINTER_TOOL = fullName('move_pointer')
 export const START_CHAT_TOOL = fullName('start_chat')
@@ -206,7 +209,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
     'web page (`html` as text, or `html_path` to a file in the project) drawn in a sandboxed frame. The page can run scripts but ' +
     "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. Use it to preview a UI, a diagram or " +
-    'a result. The user sees it; you do not get it back.',
+    'a result. The user sees it; you do not get it back. Things shown (or captured) one after another, with no text from you ' +
+    'between them, are put in one gallery the user pages through. Use `group` only to keep two such sets apart, or to join ' +
+    'ones you write between.',
   change_setting:
     "Change one of Tinkr's settings, including the theme (key \"appearance.theme\"), or with `plugin` one of that " +
     "plugin's settings. Takes effect at once. Leave out `value` to go back to the default. The user may be asked " +
@@ -232,9 +237,9 @@ export function pluginTools(
   }
   let shown = 0
   /** A tool that shows a file or page: an error is something Claude can read and fix, not a crash. */
-  const showing = async (make: (id: string) => Promise<Artifact>) => {
+  const showing = async (make: (id: string) => Promise<Artifact>, group?: string) => {
     try {
-      env.show(await make(`a${++shown}-${Date.now().toString(36)}`))
+      env.show({ ...(await make(`a${++shown}-${Date.now().toString(36)}`)), ...grouped(group) })
       return { content: [{ type: 'text' as const, text: 'Shown to the user in the chat.' }] }
     } catch (e) {
       return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
@@ -330,8 +335,9 @@ export function pluginTools(
         panel: z.string().optional().describe('A panel id, to capture just that panel'),
         save_to: z.string().optional().describe('A .png path inside the project to save the picture to, e.g. "docs/screenshot.png"'),
         title: z.string().optional().describe('What the picture shows, as a caption in the chat'),
+        group: groupArg,
       },
-      async ({ panel, save_to, title }) => {
+      async ({ panel, save_to, title, group }) => {
         // Check the place to save before asking the app to capture anything.
         let savedTo: string | undefined
         try {
@@ -346,7 +352,7 @@ export function pluginTools(
         } catch (e) {
           return { content: [{ type: 'text' as const, text: `The picture was taken but not saved: ${e instanceof Error ? e.message : String(e)}` }], isError: true }
         }
-        env.show({ id: `s${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `The ${panel} panel` : "Tinkr's window"), mediaType: report.image.mediaType, data: report.image.data, ...(savedTo ? { savedTo } : {}) })
+        env.show({ id: `s${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `The ${panel} panel` : "Tinkr's window"), mediaType: report.image.mediaType, data: report.image.data, ...(savedTo ? { savedTo } : {}), ...grouped(group) })
         return {
           content: [
             { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat.` },
@@ -368,8 +374,9 @@ export function pluginTools(
         format: z.enum(FORMATS).optional().describe('The kind of file; taken from save_to if left out'),
         save_to: z.string().optional().describe('A path inside the project to save the recording to, e.g. "docs/demo.mp4"'),
         title: z.string().optional().describe('What the recording shows, as a caption in the chat'),
+        group: groupArg,
       },
-      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title }) => {
+      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title, group }) => {
         const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
         const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
         const kind = format ?? FORMATS.find((f) => save_to?.toLowerCase().endsWith(`.${f}`)) ?? 'webp'
@@ -392,6 +399,7 @@ export function pluginTools(
           mediaType: report.recording.mediaType,
           data: report.recording.data,
           ...(savedTo ? { savedTo } : {}),
+          ...grouped(group),
         }
         env.show({ ...card, kind: card.mediaType.startsWith('video/') ? 'video' : 'image' })
         const frames = report.stills ?? []
@@ -416,14 +424,15 @@ export function pluginTools(
         html: z.string().optional().describe('A small web page, as text'),
         html_path: z.string().optional().describe('An HTML file inside the project'),
         title: z.string().optional().describe('A caption'),
+        group: groupArg,
       },
-      ({ image_path, audio_path, html, html_path, title }) => {
+      ({ image_path, audio_path, html, html_path, title, group }) => {
         if ([image_path, audio_path, html, html_path].filter((x) => x !== undefined).length !== 1) {
           return Promise.resolve({ content: [{ type: 'text' as const, text: 'Give exactly one of image_path, audio_path, html and html_path.' }], isError: true })
         }
-        if (image_path !== undefined) return showing((id) => imageArtifact(id, image_path, title, env.roots))
-        if (audio_path !== undefined) return showing((id) => audioArtifact(id, audio_path, title, env.roots))
-        return showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots))
+        if (image_path !== undefined) return showing((id) => imageArtifact(id, image_path, title, env.roots), group)
+        if (audio_path !== undefined) return showing((id) => audioArtifact(id, audio_path, title, env.roots), group)
+        return showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots), group)
       },
       { ...listed, annotations: { readOnlyHint: true } },
     ),

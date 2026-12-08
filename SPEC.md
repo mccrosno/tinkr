@@ -1307,3 +1307,15 @@ How it works:
 - Copies sharing a config folder agree through `<config>/schedule/`: `<id>@<slot>.run` (one copy takes a slot) and `<id>.lock` (a run going; stale after 3 minutes).
 - Only the user makes entries: they are in `settings.json` (`schedule.entries`), outside `settingsCatalog.ts`, not in the plugin API and never read from a project. An entry changed on disk while a window runs waits there for Allow.
 - Checked with `test/schedule.test.ts`. Not tried in the running app, with two real copies, or through real sleep or a daylight-saving change.
+
+## Galleries and sound players (2.2.1)
+
+Two or more cards shown one after another make one gallery; tool lines between them don't break it, agent text and the user's messages do. `screenshot`, `record` and `show` take an optional `group` name: the same name joins cards across text (until the user's next message), different names keep sets apart. The rules are `chat/gallery.ts` (tests: `test/gallery.test.ts`).
+
+A gallery is one card with Back, Next and a counter, keeping its first item's shape; the viewer adds thumbnails and arrow keys (`app/galleryView.ts`, `ViewerItem.set`). Sounds alone are a playlist. Tinkr draws its own sound player from theme tokens (`SoundRow.vue`), with one remembered volume (`chat/cardSound.ts`), in place of the webview's.
+
+The viewer's thumbnails show a video's frame and a page drawn small (in the card's sandbox).
+
+Checked: unit tests, the typecheck, the components in headless Edge under three themes, and a dev copy on Windows with real Claude turns (every card type, named groups, paging, the viewer, markup, playback, reopening the chat, light theme). Not tried: other agents, Linux, macOS; no sound has been listened to.
+Cursor styles: Settings > Chat has "Reply cursor" (the block at the end of a streaming reply) and "Message box cursor", each Blink (default), Pulse, Smooth, Steady or Off. The message box cursor is drawn by CodeMirror (`drawSelection`) so it can be styled.
+

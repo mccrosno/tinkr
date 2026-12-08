@@ -6,6 +6,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { claudeUsageAction } from '../../chat/usageLinks'
 import { useAccount } from '../../stores/account'
 import { useChat } from '../../stores/chat'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
+import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
 
 const account = useAccount()
 const chat = useChat()
@@ -33,6 +36,21 @@ const facts = computed(() => [plan.value, account.details?.organization, expires
 const more = computed(() => {
   const action = account.details?.loggedIn || account.details?.apiKeyInEnv ? claudeUsageAction(chat.auth) : null
   return action && 'url' in action ? action : null
+})
+
+const menu = ref<{ x: number; y: number; anchor: HTMLElement } | null>(null)
+function toggleMenu(event: MouseEvent) {
+  const anchor = event.currentTarget as HTMLElement
+  const r = anchor.getBoundingClientRect()
+  menu.value = menu.value ? null : { x: r.left, y: r.bottom + 4, anchor }
+}
+const menuItems = computed<MenuItem[]>(() => {
+  const disabled = !!account.blocked
+  return [
+    { label: 'Sign in again', action: 'account-sign-in', disabled, run: () => void account.signInAgain() },
+    { label: 'Switch account…', action: 'account-switch', disabled, run: () => (confirming.value = 'switch') },
+    { label: 'Log out…', action: 'account-log-out', disabled, run: () => (confirming.value = 'logout') },
+  ]
 })
 
 function confirmed() {
@@ -84,19 +102,16 @@ function submitCode() {
             <button type="button" class="tk-button" @click="confirming = null">Keep this account</button>
           </div>
         </div>
-        <div v-else class="actions">
-          <button type="button" class="tk-button primary" data-testid="account-sign-in" :disabled="!!account.blocked" @click="account.signInAgain()">
-            {{ account.details?.loggedIn ? 'Sign in again' : 'Sign in' }}
+        <div v-else class="actions tk-actions">
+          <button v-if="!account.details?.loggedIn" type="button" class="tk-button primary" data-testid="account-sign-in" :disabled="!!account.blocked" @click="account.signInAgain()">Sign in</button>
+          <button v-if="more" type="button" class="quiet" data-testid="account-usage" :title="more.hint" @click="openUrl(more.url)">{{ more.label }}</button>
+          <span class="spacer" />
+          <button type="button" class="tk-icon-button" title="Refresh" aria-label="Refresh" @click="account.load()"><AppIcon :icon="{ path: UI_ICONS.refresh }" :size="16" /></button>
+          <button v-if="account.details?.loggedIn" type="button" class="tk-icon-button" title="More" aria-label="More for this account" aria-haspopup="menu" data-testid="account-menu" @click="toggleMenu">
+            <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
           </button>
-          <template v-if="account.details?.loggedIn">
-            <button type="button" class="tk-button" data-testid="account-switch" :disabled="!!account.blocked" @click="confirming = 'switch'">Switch account</button>
-            <button type="button" class="tk-button" data-testid="account-log-out" :disabled="!!account.blocked" @click="confirming = 'logout'">Log out</button>
-          </template>
-          <button type="button" class="tk-button" @click="account.load()">Refresh</button>
         </div>
-        <div v-if="more && !confirming" class="actions">
-          <button type="button" class="tk-button" data-testid="account-usage" :title="more.hint" @click="openUrl(more.url)">{{ more.label }}</button>
-        </div>
+        <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
         <p v-if="account.blocked">{{ account.blocked }}</p>
       </template>
 
@@ -112,4 +127,7 @@ p { margin: 0; color: var(--tk-text-muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .actions input { flex: 1 1 160px; min-width: 0; }
 .confirm { display: flex; flex-direction: column; gap: 8px; }
+.spacer { flex: 1; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet:hover { color: var(--tk-text); }
 </style>

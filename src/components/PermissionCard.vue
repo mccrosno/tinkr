@@ -2,8 +2,10 @@
 // "Claude wants to run: npm install" with Allow / Allow for this chat / Deny.
 // Once answered (or the turn stopped) it shrinks to a one-line record, which for an edit
 // outside the project keeps the file's path (there's no diff to find it by). A plan (from
-// plan mode) is shown as Markdown, stays readable, and has its own answers.
-import { computed, ref } from 'vue'
+// plan mode) is shown as Markdown, stays readable, and has its own answers: approve it,
+// send it back with changes, or reject it.
+import { computed, nextTick, ref } from 'vue'
+import { prefs } from '../app/preferences'
 import { useChat, type ChatMessage } from '../stores/chat'
 import { UI_ICONS } from '../builtins/icons'
 import AppIcon from './AppIcon.vue'
@@ -73,13 +75,35 @@ const outcome = computed(() => {
     case 'allowedForChat':
       return isPlan.value ? 'Approved, with edits allowed' : 'Allowed for this chat'
     case 'denied':
-      return isPlan.value ? 'Kept planning' : props.request.doHere ? 'Done here instead' : 'Denied'
+      return isPlan.value ? (props.request.revision ? 'Sent back' : 'Rejected') : props.request.doHere ? 'Done here instead' : 'Denied'
     case 'cancelled':
       return 'Not answered (stopped)'
     default:
       return ''
   }
 })
+
+// Sending a plan back. What is typed lives on the message, so it survives a redraw.
+const box = ref<HTMLTextAreaElement>()
+async function openRevise() {
+  props.request.revising ??= ''
+  await nextTick()
+  box.value?.focus()
+}
+function sendRevision() {
+  const note = props.request.revising?.trim()
+  if (note) void chat.respondToPermission(props.request.requestId, 'deny', undefined, false, note)
+}
+/** The send key sends the changes and Esc closes the box; neither can approve anything. */
+function onReviseKey(e: KeyboardEvent) {
+  if (e.isComposing) return
+  const sends = e.key === 'Enter' && (e.ctrlKey || e.metaKey || (prefs.sendKey.get() === 'enter' && !e.shiftKey))
+  if (!sends && e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopPropagation()
+  if (sends) sendRevision()
+  else props.request.revising = undefined
+}
 
 // What was asked about, to show beside the answer: the file or command itself. An edit's
 // verb names its file already, and a plan stays readable below.
@@ -117,15 +141,29 @@ const subject = computed(() => {
     </p>
     <p v-if="request.grant" class="note">"{{ request.grant.label }}": {{ request.grant.note }}</p>
     <p v-if="request.appChange?.note && request.state === 'pending'" class="note">{{ request.appChange.note }}</p>
-    <div v-if="isPlan && request.state === 'pending'" class="actions">
-      <button v-if="chat.autoAvailable" class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
-        Approve and use auto mode
+    <template v-if="isPlan && request.revising !== undefined">
+      <textarea ref="box" v-model="request.revising" class="revise" rows="3" placeholder="What should change?" aria-label="What should change in the plan" @keydown="onReviseKey" />
+      <div class="tk-actions send">
+        <button type="button" class="quiet" @click="request.revising = undefined">Cancel</button>
+        <button type="button" class="tk-button primary" :disabled="!request.revising.trim()" @click="sendRevision">Send changes</button>
+      </div>
+    </template>
+    <div v-else-if="isPlan" class="tk-actions">
+      <button v-if="chat.autoAvailable" type="button" class="tk-button primary" title="Approve and use auto mode" @click="chat.respondToPermission(request.requestId, 'allowAuto')">
+        Approve (auto)
       </button>
-      <button v-else class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allowForChat')">
-        Approve and allow edits
+      <button v-else type="button" class="tk-button primary" title="Approve, and let edits through without asking" @click="chat.respondToPermission(request.requestId, 'allowForChat')">
+        Approve (edits)
       </button>
-      <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'allow')">Approve and ask before each edit</button>
-      <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Keep planning</button>
+      <button type="button" class="tk-icon-button" title="Approve, and ask before each edit" aria-label="Approve, and ask before each edit" @click="chat.respondToPermission(request.requestId, 'allow')">
+        <AppIcon :icon="{ path: UI_ICONS.check }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" :title="'Revise\nSay what to change in the plan'" aria-label="Revise" @click="openRevise">
+        <AppIcon :icon="{ path: UI_ICONS.rename }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" title="Reject" aria-label="Reject" @click="chat.respondToPermission(request.requestId, 'deny')">
+        <AppIcon :icon="{ path: UI_ICONS.close }" :size="16" />
+      </button>
     </div>
     <div v-else-if="request.state === 'pending'" class="tk-actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
@@ -165,6 +203,7 @@ const subject = computed(() => {
       <p v-else class="note">The plan's text wasn't included; see Claude's reply above.</p>
     </div>
     <pre v-else class="detail">{{ full }}</pre>
+    <p v-if="request.revision" class="note changes">Changes asked for: {{ request.revision }}</p>
   </details>
 </template>
 
@@ -177,7 +216,11 @@ const subject = computed(() => {
 .detail { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .plan { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
 .more { align-self: flex-start; }
-.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.revise { width: 100%; min-width: 0; padding: 6px 8px; resize: vertical; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); color: var(--tk-text); font: inherit; font-size: 13px; }
+.send { justify-content: flex-end; }
+.quiet { padding: 0 8px; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; }
+.quiet:hover { color: var(--tk-text); }
+.changes { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .answered { min-width: 0; font-size: 13px; color: var(--tk-text-muted); }
 .answered summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }

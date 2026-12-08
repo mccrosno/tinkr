@@ -251,6 +251,22 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
 Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
+## File and folder icons
+
+`api.fileIcons.register(set)` (`"minTinkr": "2.0.0"`, no permission) replaces icons in the
+Files tree: `files` by name, `extensions` by extension, `folders` by folder name
+(`{ closed, open }` or one icon), and plain `file`, `folder`, `folderOpen`. Icons are
+written like a panel's `icon` and drawn in the theme's text color, or `{ image }` to keep its
+own colors (an .svg path in the folder, or SVG text starting `<svg` with its `xmlns`). See `FileIconSet` in
+`tinkr-api.d.ts`.
+
+```js
+api.fileIcons.register({
+  extensions: { ts: 'icons/ts.svg' },
+  folders: { test: { closed: 'M4 6h16v12H4z' } },
+})
+```
+
 ## Drawing things inside Claude's replies
 
 A fenced code block in a reply whose language is a **block name** is drawn instead of
@@ -690,7 +706,7 @@ overlays don't show over it.
 ```js
 api.actions.register({
   id: 'cherry-pick',
-  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu'
+  slot: 'git.commit', // or 'git.branch', 'browser.menu', 'browser.toolbar', 'tasks.menu', 'search.toolbar', 'capture.toolbar'
   title: 'Cherry-pick onto my branch',
   run: (_selection, commit) => api.notifications.info(`${commit.short}: ${commit.subject}`),
 })
@@ -702,6 +718,10 @@ api.actions.register({
 - `browser.menu` (the panel's ⋯ menu; `run` gets `{ kind: 'page', url, title }`) and
   `browser.toolbar` (an icon button; use `api.browser.state()`) need the "browser"
   permission. A plugin can't read or change what's on the page.
+- `search.toolbar` is an icon button beside the Search panel's boxes.
+- `capture.toolbar` is an icon button in a Window view's header, shown while it is watching.
+  `api.commands.execute('capture.changeWindow')` asks for another window in the view last
+  used (the one whose button was pressed); call it from the click.
 - `tasks.menu` is the ⋯ menu of an open task in the Tasks panel. `run` gets
   `{ kind: 'task', title, type: 'agent' | 'command' | 'plugin', status }`.
 - To restyle the Changes panel, history and branch menu, use the `git…` parts in tinkr-parts.md.

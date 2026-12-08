@@ -5,6 +5,8 @@
 import { computed } from 'vue'
 import { pictureSites } from '../../app/pictureSites'
 import { useSettings } from '../../stores/settings'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 
 const settings = useSettings()
 /** Read through the settings, so the list follows a change. */
@@ -17,11 +19,11 @@ const sites = computed(() => {
 <template>
   <h3>Pictures from the web</h3>
   <div class="group">
-    <p class="note">A picture in a reply from a site you allow is shown at once. A picture from any other site waits until you press it, because its address can carry things out of the chat. A site is allowed from the button under one of its pictures.</p>
+    <p class="note" title="A picture from any other site waits until you press it, because its address can carry things out of the chat. A site is allowed from the button under one of its pictures.">Pictures from allowed sites show at once.</p>
     <ul v-if="sites.length" data-testid="picture-sites">
       <li v-for="site in sites" :key="site">
         <span>{{ site }}</span>
-        <button type="button" class="tk-button" :aria-label="`Stop allowing ${site}`" @click="pictureSites.remove(site)">Remove</button>
+        <button type="button" class="tk-icon-button" title="Remove" :aria-label="`Stop allowing ${site}`" @click="pictureSites.remove(site)"><AppIcon :icon="{ path: UI_ICONS.close }" :size="14" /></button>
       </li>
     </ul>
     <p v-else class="note empty">No sites allowed yet.</p>

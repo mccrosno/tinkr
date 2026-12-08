@@ -1,25 +1,31 @@
 <script lang="ts">
-// One setting: its name and explanation on the left, the control on the right (below
-// them in a narrow panel), and a reset button while it differs from the default.
+// One setting: its name and a short explanation on the left (a longer one in a hover tip),
+// the control on the right (below them in a narrow panel), and a reset button while it
+// differs from the default.
 
 /** A counter, not `useId`: each panel is its own Vue app, so those would repeat. */
 let rows = 0
 </script>
 
 <script setup lang="ts">
-defineProps<{ label: string; description?: string; changed?: boolean }>()
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
+
+defineProps<{ label: string; description?: string; tip?: string; changed?: boolean }>()
 defineEmits<{ reset: [] }>()
 const id = `tk-setting-${++rows}`
 </script>
 
 <template>
   <div class="setting">
-    <div class="text">
+    <div class="text" :title="tip">
       <label :for="id">{{ label }}</label>
       <small v-if="description" :id="`${id}-help`">{{ description }}</small>
     </div>
     <div class="control">
-      <button v-if="changed" type="button" class="tk-icon-button" title="Reset to the default" :aria-label="`Reset “${label}” to the default`" @click="$emit('reset')">↺</button>
+      <button v-if="changed" type="button" class="tk-icon-button" title="Reset to the default" :aria-label="`Reset “${label}” to the default`" @click="$emit('reset')">
+        <AppIcon :icon="{ path: UI_ICONS.rewind }" :size="14" />
+      </button>
       <!-- Put `v-bind="bind"` on the control, so the label and explanation belong to it. -->
       <slot :bind="{ id, 'aria-describedby': description ? `${id}-help` : undefined }" />
     </div>

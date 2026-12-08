@@ -108,6 +108,14 @@ export interface Commit {
   refs: string[]
 }
 
+/** Git's "3 hours ago" as "3h", for rows with no room for the words. */
+export function shortWhen(when: string): string {
+  const found = /^(\d+) (second|minute|hour|day|week|month|year)/.exec(when)
+  if (!found) return when
+  const unit = found[2]!
+  return found[1] + (unit === 'month' ? 'mo' : unit[0])
+}
+
 export const LOG_FORMAT = '%H%x00%h%x00%s%x00%cr%x00%an%x00%P%x00%D'
 
 export const parseLog = (output: string): Commit[] =>

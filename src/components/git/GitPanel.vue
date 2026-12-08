@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The Changes panel, laid out like VS Code's Source Control view: commit at the top, then
-// conflicts, staged and unstaged files, stashes and history.
+// The Changes panel, laid out like VS Code's Source Control view: one row at the top (the
+// message, Commit and ⋯), then conflicts, staged and unstaged files, stashes and history.
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import type { Change } from '../../git/parse'
@@ -10,7 +10,6 @@ import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
 import Conflicts from './Conflicts.vue'
 import History from './History.vue'
 
-const MINUS = 'M5 12h14'
 const git = useGit()
 const message = ref('')
 const folded = ref<Record<string, boolean>>({})
@@ -101,27 +100,40 @@ async function force() {
   </div>
   <div v-else class="git-panel" data-testid="git-panel" data-tk-part="git">
     <div v-if="!git.operation" class="compose">
-      <textarea v-model="message" class="tk-input" data-tk-part="git.message" rows="1" placeholder="Message (Ctrl+Enter)" aria-label="Commit message" @keydown.ctrl.enter="go()" />
-      <button v-if="syncing" type="button" class="tk-button primary main" data-tk-part="git.commit" :disabled="git.busy" @click="sync">
-        Sync changes <span v-if="status.behind">↓{{ status.behind }}</span> <span v-if="status.ahead">↑{{ status.ahead }}</span>
-      </button>
-      <div v-else class="split">
-        <button type="button" class="tk-button primary main" data-tk-part="git.commit" :disabled="!ready" @click="go()">
-          <AppIcon :icon="{ path: UI_ICONS.check }" :size="16" /> Commit
+      <textarea v-model="message" class="tk-input" data-tk-part="git.message" rows="1" placeholder="Message" title="Commit message (Ctrl+Enter)" aria-label="Commit message" @keydown.ctrl.enter="go()" />
+      <span class="go">
+        <button v-if="syncing" type="button" class="tk-button primary main" data-tk-part="git.commit" title="Sync changes: pull, then push" :disabled="git.busy" @click="sync">
+          Sync<span v-if="status.behind">↓{{ status.behind }}</span><span v-if="status.ahead">↑{{ status.ahead }}</span>
         </button>
-        <button type="button" class="tk-button primary arrow" aria-label="More ways to commit" aria-haspopup="menu" @click="show($event, commitItems())">
-          <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
+        <template v-else>
+          <button type="button" class="tk-button primary main split" data-tk-part="git.commit" title="Commit (Ctrl+Enter)" aria-label="Commit" :disabled="!ready" @click="go()">
+            <span class="word">Commit</span><span class="mark"><AppIcon :icon="{ path: UI_ICONS.check }" :size="14" /></span>
+          </button>
+          <button type="button" class="tk-button primary arrow" title="More ways to commit" aria-label="More ways to commit" aria-haspopup="menu" @click="show($event, commitItems())">
+            <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
+          </button>
+        </template>
+        <button type="button" class="tk-icon-button" title="More Git actions" aria-label="More Git actions" aria-haspopup="menu" @click="show($event, moreItems())">
+          <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
         </button>
-      </div>
+      </span>
     </div>
+    <div v-if="git.busy || git.error || git.said" class="said" role="status" :class="{ error: git.error }">{{ git.busy ? 'Working…' : (git.error ?? git.said) }}</div>
 
     <div class="files">
       <div v-if="forcing" class="confirm" role="alert">
         <span>Replace <b>{{ status.upstream }}</b> with your branch? It is refused if someone else has pushed since your last fetch.</span>
-        <button type="button" class="tk-button" @click="forcing = false">Cancel</button>
-        <button type="button" class="tk-button danger" @click="force">Force push</button>
+        <span class="tk-confirm">
+          <button type="button" class="tk-button" @click="forcing = false">Cancel</button>
+          <button type="button" class="tk-button danger" title="Force push (with lease)" @click="force">Push</button>
+        </span>
       </div>
-      <Conflicts v-if="git.operation || status.conflicts.length" />
+      <Conflicts v-if="git.operation || status.conflicts.length">
+        <!-- The top row is away while a merge or rebase is stopped: its menu moves here. -->
+        <button v-if="git.operation" type="button" class="tk-icon-button" title="More Git actions" aria-label="More Git actions" aria-haspopup="menu" @click="show($event, moreItems())">
+          <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
+        </button>
+      </Conflicts>
       <section v-for="g in groups" :key="g.key">
         <div class="head">
           <button type="button" class="fold" :aria-expanded="!folded[g.key]" @click="folded[g.key] = !folded[g.key]">
@@ -130,7 +142,7 @@ async function force() {
           </button>
           <span class="acts">
             <button type="button" class="tk-icon-button" :title="g.staged ? 'Unstage all' : 'Stage all'" :disabled="git.busy" @click="stage(g.files, !g.staged)">
-              <AppIcon :icon="{ path: g.staged ? MINUS : UI_ICONS.plus }" :size="14" />
+              <AppIcon :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" />
             </button>
           </span>
           <span class="count">{{ g.files.length }}</span>
@@ -149,7 +161,7 @@ async function force() {
                 <AppIcon :icon="{ path: UI_ICONS.rewind }" :size="13" />
               </button>
               <button type="button" class="tk-icon-button" :title="g.staged ? 'Unstage' : 'Stage'" :disabled="git.busy" @click="stage([c], !g.staged)">
-                <AppIcon :icon="{ path: g.staged ? MINUS : UI_ICONS.plus }" :size="14" />
+                <AppIcon :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" />
               </button>
             </span>
             <span class="letter" :class="c.kind" :title="letters[c.kind]">{{ c.kind }}</span>
@@ -157,8 +169,10 @@ async function force() {
           <div v-if="!g.staged && doomed?.path === c.path" class="confirm" role="alert">
             <span v-if="c.kind === 'U'">Delete <b>{{ base(c.path) }}</b>? Git has no copy, so this can't be undone.</span>
             <span v-else>Discard your changes to <b>{{ base(c.path) }}</b>? This can't be undone.</span>
-            <button type="button" class="tk-button" @click="doomed = null">Cancel</button>
-            <button type="button" class="tk-button danger" @click="discard">{{ c.kind === 'U' ? 'Delete' : 'Discard' }}</button>
+            <span class="tk-confirm">
+              <button type="button" class="tk-button" @click="doomed = null">Cancel</button>
+              <button type="button" class="tk-button danger" @click="discard">{{ c.kind === 'U' ? 'Delete' : 'Discard' }}</button>
+            </span>
           </div>
         </template>
       </section>
@@ -168,29 +182,31 @@ async function force() {
       </div>
       <History />
     </div>
-
-    <div class="foot">
-      <span class="said" role="status" :class="{ error: git.error }">{{ git.busy ? 'Working…' : (git.error ?? git.said) }}</span>
-      <button type="button" class="tk-icon-button" title="More Git actions" aria-haspopup="menu" @click="show($event, moreItems())">
-        <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
-      </button>
-    </div>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" title="Git" :items="menu.items" @close="menu = null" />
   </div>
 </template>
 
 <style scoped>
-.git-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; min-width: 0; }
-.compose { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 4px 8px; }
-textarea { resize: none; field-sizing: content; max-height: 140px; padding: 6px 12px; border-radius: var(--tk-radius); background: var(--tk-bg); }
+.git-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; min-width: 0; container-type: inline-size; }
+.compose { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 6px; }
+textarea { flex: 1 1 110px; min-width: 0; resize: none; field-sizing: content; max-height: 140px; padding: 4px 10px; border-radius: var(--tk-radius); background: var(--tk-bg); }
 textarea:focus { border-color: var(--tk-accent); outline: none; }
-.split { display: flex; gap: 1px; }
-.main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
-.split .main { border-radius: var(--tk-radius-control) 0 0 var(--tk-radius-control); }
-.arrow { display: flex; align-items: center; padding: 0 9px; border-radius: 0 var(--tk-radius-control) var(--tk-radius-control) 0; }
+.go { display: flex; align-items: center; margin-left: auto; }
+.main { display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }
+.main, .arrow { min-height: 0; height: 28px; padding: 0 12px; font-size: 12px; }
+.main.split { border-radius: var(--tk-radius-control) 0 0 var(--tk-radius-control); }
+.arrow { display: flex; align-items: center; margin: 0 2px 0 1px; padding: 0 5px; border-radius: 0 var(--tk-radius-control) var(--tk-radius-control) 0; }
+.mark { display: none; }
+@container (max-width: 180px) {
+  .word { display: none; }
+  .mark { display: flex; }
+  .main { padding: 0 8px; }
+}
 /* Dimmed accent is hard to read on dark themes: a plain button until there is a message. */
 .main.primary:disabled { border-color: var(--tk-border); background: var(--tk-surface-2); color: var(--tk-text-muted); opacity: 1; }
-.split .main:disabled + .arrow { border-color: var(--tk-border); background: var(--tk-surface-2); color: var(--tk-text); }
+.main.split:disabled + .arrow { border-color: var(--tk-border); background: var(--tk-surface-2); color: var(--tk-text); }
+.said { flex: none; max-height: 90px; overflow: auto; padding: 0 10px 4px; color: var(--tk-text-muted); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.said.error { color: var(--tk-danger); }
 .files { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .head, .file { flex: none; display: flex; align-items: center; min-height: 26px; padding-right: 10px; }
 .head { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
@@ -214,14 +230,7 @@ textarea:focus { border-color: var(--tk-accent); outline: none; }
 .letter.M { color: var(--tk-warn); }
 .letter.R, .letter.A, .letter.U { color: var(--tk-ok); }
 .letter.D { color: var(--tk-danger); }
-.confirm { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 8px; padding: 7px 10px; border: 1px solid var(--tk-danger); border-radius: var(--tk-radius-sm); font-size: 12px; }
-.confirm span { flex: 1 0 100%; }
-.danger { color: var(--tk-danger); }
-.diff { flex: none; margin: 4px 8px; padding: 4px 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-bg); font: 11.5px/1.5 var(--tk-font-mono); }
-.diff div { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.diff .add { background: var(--tk-diff-added-bg); }
-.diff .del { background: var(--tk-diff-removed-bg); }
-.foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--tk-border); }
-.said { flex: 1; min-width: 0; color: var(--tk-text-muted); font-size: 11.5px; }
-.said.error { color: var(--tk-danger); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 90px; overflow: auto; }
+.confirm { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 4px 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--tk-danger); border-radius: var(--tk-radius-sm); font-size: 12px; }
+.confirm > span:first-child { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 180px) { .row { padding-left: 10px; } }
 </style>

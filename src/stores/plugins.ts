@@ -8,10 +8,11 @@
 // content is never rebuilt by layout changes.
 
 import { defineStore } from 'pinia'
-import { computed, markRaw, reactive, ref, shallowReactive } from 'vue'
-import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, PluginState, ThemeDefinition, ThemeHandle } from '../plugins/api'
+import { computed, markRaw, reactive, ref, shallowReactive, shallowRef } from 'vue'
+import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, PluginState, FileIconSet, ThemeDefinition, ThemeHandle } from '../plugins/api'
 import { normalizeKeybinding } from '../app/keys'
 import { resolveIcon, type Icon } from '../plugins/icons'
+import { resolveFileIcons, type FileIcons } from '../workspace/fileIcons'
 import { useSettings } from './settings'
 import type { ResolvedTheme } from '../theme/apply'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
@@ -111,6 +112,8 @@ export const usePlugins = defineStore('plugins', () => {
   const actions = ref<ActionEntry[]>([])
   const presets = ref<PresetEntry[]>([])
   const themes = ref<ResolvedTheme[]>([])
+  /** Plugins' icons for the Files tree, oldest first. */
+  const fileIcons = shallowRef<(FileIcons & { plugin: string })[]>([])
   const log = ref<LogEntry[]>([])
   /** Plugins being reloaded: their panels stay in the dock while they re-register. */
   const reloading = new Set<string>()
@@ -359,14 +362,14 @@ export const usePlugins = defineStore('plugins', () => {
 
   /** A definition as the theme Tinkr uses, with what can't be used left out or kept in range. */
   function resolveTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ResolvedTheme {
-    if (def.kind !== 'dark' && def.kind !== 'light') throw new Error(`theme "${id}": "kind" must be "dark" or "light"`)
+    if (def.kind !== 'dark' && def.kind !== 'light' && def.kind !== 'system') throw new Error(`theme "${id}": "kind" must be "dark", "light" or "system"`)
     const bg = def.background
     const isUrl = (s: string) => /^(https?:|data:|blob:|tinkr-plugin:|\/)/.test(s)
     const theme: ResolvedTheme = {
       id,
       plugin,
       name: def.name || id,
-      kind: def.kind,
+      kind: def.kind === 'system' ? null : def.kind,
       // Theme files are written by hand: a value that isn't text is dropped.
       tokens: Object.fromEntries(Object.entries(def.tokens ?? {}).filter(([, v]) => typeof v === 'string')),
       background: bg?.image
@@ -406,6 +409,12 @@ export const usePlugins = defineStore('plugins', () => {
     }
   }
 
+  function registerFileIcons(plugin: string, set: FileIconSet, url: (path: string) => string): Disposable {
+    const resolved = { plugin, ...resolveFileIcons(set, url, (message) => addLog(plugin, 'warn', message)) }
+    fileIcons.value = [...fileIcons.value, resolved]
+    return { dispose: () => void (fileIcons.value = fileIcons.value.filter((s) => s !== resolved)) }
+  }
+
   function beginReload(plugin: string) {
     reloading.add(plugin)
   }
@@ -417,10 +426,10 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   return {
-    dir, safeMode, plugins, panels, commands, actions, presets, themes, log, errors,
+    dir, safeMode, plugins, panels, commands, actions, presets, themes, fileIcons, log, errors,
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
     registerPanel, unregisterPanel, openInstance, removeInstance, isInstance, instancesOf, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
     registerCommand, executeCommand,
-    registerAction, actionsIn, registerPreset, registerTheme, beginReload, endReload,
+    registerAction, actionsIn, registerPreset, registerTheme, registerFileIcons, beginReload, endReload,
   }
 })

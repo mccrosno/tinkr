@@ -3,28 +3,12 @@
 // icon buttons. Their `isActive` / `isEnabled` / `isVisible` are read on every redraw,
 // so buttons follow Tinkr's state (they read reactive stores).
 import type { ActionSlot } from '../plugins/api'
-import { usePlugins, type ActionEntry } from '../stores/plugins'
+import { checkAction as check, runAction as run } from '../plugins/actions'
+import { usePlugins } from '../stores/plugins'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{ slotName: ActionSlot }>()
 const plugins = usePlugins()
-
-/** A plugin's broken `isVisible` etc. must not break the bar: treat a throw as the default. */
-function check(a: ActionEntry, fn: 'isActive' | 'isEnabled' | 'isVisible', fallback: boolean) {
-  try {
-    return a.def[fn] ? !!a.def[fn]!() : fallback
-  } catch {
-    return fallback
-  }
-}
-
-async function run(a: ActionEntry) {
-  try {
-    await a.def.run()
-  } catch (e) {
-    plugins.addLog(a.plugin, 'error', `action "${a.key}" failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
-  }
-}
 </script>
 
 <template>

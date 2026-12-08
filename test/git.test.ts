@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { branchProblem, conflictBlocks } from '../src/git/parse'
+import { branchProblem, conflictBlocks, shortWhen } from '../src/git/parse'
 import { Repo } from '../src/git/repo'
 import type { ProgramRunner } from '../src/plugins/programs'
 
@@ -156,4 +156,8 @@ describe('the Git panel', () => {
     expect(text.slice(0, b!.from) + b!.first + b!.second + text.slice(b!.to)).toBe('a\nmine\ntheirs\nz\n')
     expect(conflictBlocks('=======\n>>>>>>> not a conflict\n')).toEqual([])
   })
+})
+
+test('shortens git relative times', () => {
+  expect(['3 hours ago', '5 months ago', '2 minutes ago', '1 year, 2 months ago', ''].map(shortWhen)).toEqual(['3h', '5mo', '2m', '1y', ''])
 })

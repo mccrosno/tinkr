@@ -11,6 +11,8 @@ import { prefs, type Preference } from '../../app/preferences'
 import type { AgentId } from '../../agent/types'
 import { useMemory, type MemoryEntry, type MemoryGroup } from '../../stores/memory'
 import { useWorkspace } from '../../stores/workspace'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 import SettingRow from './SettingRow.vue'
 
 /** Whether this section is the one on screen: the files are read again when it opens. */
@@ -146,7 +148,8 @@ watch(
       <SettingRow
         v-slot="{ bind }"
         label="Save memories automatically"
-        description="Agents save notes on their own. Off: only when you ask, and Tinkr asks before each new one."
+        description="Agents save notes on their own."
+        tip="Off: only when you ask, and Tinkr asks before each new one."
         :changed="!prefs.memoryAutoSave.isDefault()"
         @reset="prefs.memoryAutoSave.reset()"
       >
@@ -185,13 +188,8 @@ watch(
 
     <!-- A "setting" so that the search above hides it unless something here matches. -->
     <div class="setting rest">
-      <p class="hint">
-        Shared memory is notes the agents save for later chats, and Past chats lets an agent search your earlier ones. Switching one off
-        stops Tinkr offering those tools and notes to that agent. It can still read files on this computer with its ordinary tools.
-      </p>
-      <p class="hint">
-        While on, saved notes and search results are sent to that agent’s provider. OpenCode’s free models may keep what they’re sent and
-        train on it.
+      <p class="hint" title="Shared memory is notes the agents save for later chats; Past chats lets an agent search your earlier ones. Off stops Tinkr offering them to that agent, which can still read files on this computer with its ordinary tools. OpenCode’s free models may keep what they’re sent and train on it.">
+        While on, notes and search results are sent to that agent’s provider.
       </p>
 
       <p v-if="!memory.configDir" class="hint">Files on disk are off, so there is no saved memory. See the Console.</p>
@@ -208,8 +206,8 @@ watch(
               <small v-if="g.projectPath && g.kind === 'other'" :title="g.projectPath">{{ g.projectPath }}</small>
             </div>
             <span v-if="g.missing" class="tk-chip">Folder not found</span>
-            <button v-if="g.kind === 'other' && memory.project" type="button" class="tk-button" data-testid="memory-move" @click="move(g)">Move to the open project</button>
-            <button type="button" class="tk-button" @click="openFolder(g)">Open folder</button>
+            <button v-if="g.kind === 'other' && memory.project" type="button" class="tk-icon-button" title="Move to the open project" aria-label="Move to the open project" data-testid="memory-move" @click="move(g)"><AppIcon :icon="{ path: UI_ICONS.doHere }" :size="16" /></button>
+            <button type="button" class="tk-icon-button" title="Open folder" aria-label="Open folder" @click="openFolder(g)"><AppIcon :icon="{ path: UI_ICONS.folder }" :size="16" /></button>
           </header>
           <p v-if="!g.entries.length" class="none">Nothing saved yet.</p>
           <article v-for="e in g.entries" :key="e.path" :data-memory="e.id" :data-focused="opened === e.path || undefined">
@@ -234,16 +232,16 @@ watch(
                   <textarea v-model="editing.body" class="tk-input" rows="8" :maxlength="MEMORY_LIMITS.body" />
                   <small>{{ editing.body.length }} of {{ MEMORY_LIMITS.body }} characters</small>
                 </label>
-                <div class="buttons">
-                  <button type="submit" class="tk-button" data-testid="memory-save">Save</button>
+                <div class="tk-confirm">
                   <button type="button" class="tk-button" @click="editing = null; error = ''">Cancel</button>
+                  <button type="submit" class="tk-button primary" data-testid="memory-save">Save</button>
                 </div>
               </form>
               <template v-else>
                 <pre>{{ e.body }}</pre>
-                <div class="buttons">
-                  <button type="button" class="tk-button" data-testid="memory-edit" @click="edit(e)">Edit</button>
-                  <button type="button" class="tk-button" data-testid="memory-delete" @click="remove(e)">Delete</button>
+                <div class="tk-actions">
+                  <button type="button" class="tk-icon-button" title="Edit" aria-label="Edit" data-testid="memory-edit" @click="edit(e)"><AppIcon :icon="{ path: UI_ICONS.rename }" /></button>
+                  <button type="button" class="tk-icon-button" title="Delete" aria-label="Delete" data-testid="memory-delete" @click="remove(e)"><AppIcon :icon="{ path: UI_ICONS.trash }" /></button>
                 </div>
               </template>
             </div>
@@ -281,6 +279,4 @@ form { display: flex; flex-direction: column; gap: 8px; }
 form label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
 form .tk-input { width: 100%; min-width: 0; }
 /* A tall box can't be a pill: the corners would cut into the text. */
-textarea.tk-input { resize: vertical; padding: 8px 10px; border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; }
-.buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-</style>
+textarea.tk-input { resize: vertical; padding: 8px 10px; border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; }</style>

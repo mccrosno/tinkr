@@ -20,6 +20,7 @@ import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
 import { viewSharing } from '../capture/sharing'
+import { changeCaptureWindow } from '../capture/views'
 import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
@@ -120,6 +121,14 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
       mount: vueMount(CapturePanel, (ctx) => ({ capture: api.capture, panel: ctx.id })),
     })
     api.commands.register({ id: 'view.capture', title: 'View: Window view', run: () => api.layout.show('capture') })
+    // The view last used; with none open yet, show one for the user to choose in.
+    api.commands.register({
+      id: 'capture.changeWindow',
+      title: 'Window view: change window',
+      run: () => {
+        if (!changeCaptureWindow()) api.layout.show('capture')
+      },
+    })
   }),
   builtIn('console', 'Console', (api) => {
     const badge = () => usePlugins().log.some((l) => l.level === 'error')

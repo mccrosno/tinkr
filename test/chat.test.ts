@@ -130,8 +130,11 @@ class FakeProvider implements AgentProvider {
   }
   /** The answers sent with each question that was answered. */
   questionAnswers: Record<string, string>[] = []
-  async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>) {
+  /** The notes sent with plans that were sent back. */
+  planNotes: string[] = []
+  async respondToPermission(requestId: string, decision: PermissionDecision, answers?: Record<string, string>, note?: string) {
     this.answers.push([requestId, decision])
+    if (note) this.planNotes.push(note)
     if (answers) this.questionAnswers.push(answers)
   }
   async respondToPluginRequest(requestId: string, report: { text: string; isError: boolean; image?: { mediaType: string; data: string } }) {
@@ -721,6 +724,21 @@ describe('modes', () => {
     await chat.respondToPermission('p1', 'allowAuto')
     expect(chat.messages.at(-1)?.permission?.state).toBe('allowed')
     expect(fake.answers).toEqual([['p1', 'allowAuto']])
+    expect(fake.planNotes).toEqual([])
+  })
+
+  test('a plan can be sent back with a note, which never goes with an approval', async () => {
+    await chat.setMode('plan')
+    await chat.send('plan it')
+    start('turn1', 's1', 'plan')
+    const plan = (requestId: string) => fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId, toolName: 'ExitPlanMode', summary: '', plan: '# Plan' })
+    plan('p1')
+    await chat.respondToPermission('p1', 'deny', undefined, false, ' smaller steps ')
+    expect(chat.messages.at(-1)?.permission).toMatchObject({ state: 'denied', revision: 'smaller steps' })
+    plan('p2')
+    await chat.respondToPermission('p2', 'allow', undefined, false, 'ignored')
+    expect(fake.planNotes).toEqual(['smaller steps'])
+    expect(chat.messages.at(-1)?.permission?.revision).toBeUndefined()
   })
 })
 

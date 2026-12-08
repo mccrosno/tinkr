@@ -123,8 +123,8 @@ export interface AgentProvider {
   unsteer(turnId: string, messageId: string): Promise<void>
   /** Change a running turn's mode; answered with a `modeChanged` event. */
   setMode(turnId: string, mode: ChatMode): Promise<void>
-  /** Answer a `permissionRequest` event; `answers` are for one that asked questions. */
-  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers): Promise<void>
+  /** Answer a `permissionRequest` event; `answers` are for one that asked questions, `note` for a plan sent back. */
+  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, note?: string): Promise<void>
   /** Take back what was allowed for a chat: one grant, or all of them. */
   revokeGrant(sessionId: string, grantId?: string): Promise<void>
   /** Answer a `pluginRequest` event with the report the agent reads. */

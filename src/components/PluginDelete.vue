@@ -44,9 +44,9 @@ async function remove() {
       {{ useSettings().source(name) ? 'Changes made to it on this computer are lost.' : 'This may be the only copy.' }}
       <template v-if="neededBy">These plugins need it and will stop: {{ neededBy }}.</template>
     </p>
-    <div class="actions">
-      <button class="tk-button primary" :disabled="deleting" data-action="confirm-remove" @click="remove">{{ deleting ? 'Deleting…' : 'Delete it' }}</button>
-      <button class="tk-button" :disabled="deleting" @click="emit('close')">Cancel</button>
+    <div class="tk-confirm">
+      <button type="button" class="tk-button" :disabled="deleting" data-action="cancel-remove" @click="emit('close')">Cancel</button>
+      <button type="button" class="tk-button danger" :disabled="deleting" data-action="confirm-remove" @click="remove">{{ deleting ? 'Deleting…' : 'Delete' }}</button>
     </div>
     <p v-if="error" class="failed" role="alert">{{ error }}</p>
   </div>
@@ -55,6 +55,5 @@ async function remove() {
 <style scoped>
 .confirm { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }
 .confirm p { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .failed { color: var(--tk-danger); font-size: 12px; }
 </style>

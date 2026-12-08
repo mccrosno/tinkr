@@ -2,7 +2,8 @@
 // The Appearance panel: pick one theme (from Tinkr, from your files or from a plugin),
 // and turn effects (blur) down. Each card previews the theme's colors and picture without
 // applying it. Theme plugins are managed here too, from the ··· on their cards, as the
-// Plugins panel leaves them out; their settings open here, in place of the cards.
+// Plugins panel leaves them out. Their settings, and those of Tinkr's own themes (also
+// from the ···), open here in place of the cards.
 import { computed, nextTick, ref, watch } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import tokensCss from '../styles/tokens.css?raw'
@@ -21,6 +22,8 @@ import { useSettingsView } from '../stores/settingsView'
 import type { ResolvedTheme } from '../theme/apply'
 import { USER_PREFIX, baseTokens, copyTheme } from '../theme/userThemes'
 import { joinPath } from '../workspace/fs'
+import { UI_ICONS } from '../builtins/icons'
+import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PluginDelete from './PluginDelete.vue'
 import PluginFromGit from './PluginFromGit.vue'
@@ -147,14 +150,30 @@ const current = computed(() => themePlugins.value.find((p) => p.name === appeara
 
 const view = useSettingsView()
 const back = ref<HTMLButtonElement>()
-/** The theme plugin whose settings are showing, if it's still there and has some. */
+/** Tinkr's own themes' settings are the "themes" plugin's, with keys "<theme id>.<name>". */
+const BUILT_IN = 'themes:'
+const builtInSettings = (id: string) => {
+  const record = plugins.record('themes')
+  return record ? declaredSettings(record.manifest).settings.filter((s) => s.key.startsWith(`${id}.`)) : []
+}
+/**
+ * Whose settings are showing, if it's still there and has some: a theme plugin (by name),
+ * or one of Tinkr's own themes ("themes:<id>").
+ */
 const editing = computed(() => {
-  const record = themePlugins.value.find((p) => p.name === view.theme)
+  const shown = view.theme
+  if (!shown) return null
+  if (shown.startsWith(BUILT_IN)) {
+    const theme = appearance.themes.find((t) => t.id === shown.slice(BUILT_IN.length))
+    const list = theme ? builtInSettings(theme.id) : []
+    return theme && list.length ? { key: shown, plugin: 'themes', title: theme.name, record: null, settings: list } : null
+  }
+  const record = themePlugins.value.find((p) => p.name === shown)
   const list = record ? declaredSettings(record.manifest).settings : []
-  return record && list.length ? { record, settings: list } : null
+  return record && list.length ? { key: shown, plugin: record.name, title: titleOf(record), record, settings: list } : null
 })
 watch(
-  () => editing.value?.record.name,
+  () => editing.value?.key,
   async (name) => {
     if (!name) return
     await nextTick()
@@ -163,8 +182,10 @@ watch(
   { immediate: true },
 )
 
-/** The theme plugin whose ··· menu is open, and where. */
+/** The card whose ··· menu is open, and where. `name` is its plugin's, or "themes:<id>". */
 const menu = ref<{ key: string; name: string; x: number; y: number; anchor: HTMLElement } | null>(null)
+const menuName = (c: { theme: ResolvedTheme | null; plugin?: PluginRecord }) =>
+  c.plugin ? c.plugin.name : c.theme && c.theme.plugin === 'themes' && builtInSettings(c.theme.id).length ? BUILT_IN + c.theme.id : null
 const deletingName = ref<string | null>(null)
 
 function toggleMenu(key: string, name: string, event: MouseEvent) {
@@ -174,7 +195,9 @@ function toggleMenu(key: string, name: string, event: MouseEvent) {
 }
 
 const menuItems = computed<MenuItem[]>(() => {
-  const p = themePlugins.value.find((x) => x.name === menu.value?.name)
+  const name = menu.value?.name
+  if (name?.startsWith(BUILT_IN)) return [{ label: 'Settings', action: 'settings', run: () => (view.theme = name) }]
+  const p = themePlugins.value.find((x) => x.name === name)
   return p ? pluginMenuItems(p, () => (deletingName.value = p.name)) : []
 })
 
@@ -185,16 +208,18 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 <template>
   <section class="appearance" data-testid="appearance">
     <div v-if="editing" class="scroll theme-settings" data-testid="theme-settings">
-      <button ref="back" type="button" class="tk-button" data-action="back" @click="view.theme = null">← Appearance</button>
       <header>
-        <h3>{{ titleOf(editing.record) }}</h3>
-        <small v-if="editing.record.manifest.version">{{ editing.record.manifest.version }}</small>
+        <button ref="back" type="button" class="tk-icon-button" title="Appearance" aria-label="Back to Appearance" data-action="back" @click="view.theme = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
+        <h3>{{ editing.title }}</h3>
+        <small v-if="editing.record?.manifest.version">{{ editing.record.manifest.version }}</small>
         <span class="spacer" />
-        <button type="button" class="tk-button" :title="editing.record.dir ?? undefined" @click="openPluginFolder(editing.record.name)">Open folder</button>
+        <button v-if="editing.record" type="button" class="tk-icon-button" :title="`Open folder\n${editing.record.dir ?? ''}`" aria-label="Open folder" @click="openPluginFolder(editing.record.name)">
+          <AppIcon :icon="{ path: UI_ICONS.folder }" :size="16" />
+        </button>
       </header>
-      <p v-if="editing.record.manifest.description" class="note">{{ editing.record.manifest.description }}</p>
-      <p v-if="editing.record.state !== 'active'" class="note" role="status">This theme isn’t loaded. Changes are saved, and used once it is.</p>
-      <PluginSettingsForm :key="editing.record.name" :plugin="editing.record.name" :settings="editing.settings" />
+      <p v-if="editing.record?.manifest.description" class="note">{{ editing.record.manifest.description }}</p>
+      <p v-if="editing.record && editing.record.state !== 'active'" class="note" role="status">This theme isn’t loaded. Changes are saved, and used once it is.</p>
+      <PluginSettingsForm :key="editing.key" :plugin="editing.plugin" :settings="editing.settings" />
     </div>
     <!-- Hidden rather than removed, so the cards keep their place while settings show. -->
     <div v-show="!editing" class="scroll">
@@ -220,15 +245,15 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             <span v-else class="kind">{{ UNLOADED[c.plugin!.state] }}</span>
           </button>
           <button
-            v-if="c.plugin"
+            v-if="menuName(c)"
             type="button"
             class="tk-icon-button more"
             data-action="menu"
             aria-haspopup="menu"
             :aria-expanded="menu?.key === c.key"
-            :aria-label="`More for ${titleOf(c.plugin)}`"
+            :aria-label="`More for ${c.plugin ? titleOf(c.plugin) : c.theme!.name}`"
             title="More"
-            @click="toggleMenu(c.key, c.plugin.name, $event)"
+            @click="toggleMenu(c.key, menuName(c)!, $event)"
           >···</button>
         </li>
       </ul>
@@ -245,12 +270,11 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 
       <h2>Your themes</h2>
       <div class="buttons">
-        <button type="button" class="tk-button" data-testid="copy-theme" :disabled="!appearance.folder || copying" @click="makeCopy">Copy this theme to a file</button>
-        <button type="button" class="tk-button" :disabled="!appearance.folder" @click="showFolder">Show themes folder</button>
+        <button type="button" class="quiet" data-testid="copy-theme" :disabled="!appearance.folder || copying" @click="makeCopy">Copy this theme to a file</button>
+        <button type="button" class="quiet" :title="appearance.folder?.dir" :disabled="!appearance.folder" @click="showFolder">Show themes folder</button>
       </div>
-      <p class="note">
-        Each <code>.json</code> file in <code>{{ appearance.folder?.dir ?? '~/.config/tinkr/themes' }}</code> is a theme. Edit
-        one and save it to see the change right away. A mistake in a file is reported in the Console.
+      <p class="note" title="Edit one and save it to see the change right away. A mistake in a file is reported in the Console. Plugins can add themes too (docs/plugins.md).">
+        Each <code>.json</code> file in the themes folder is a theme.
       </p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
@@ -262,15 +286,12 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
           :checked="appearance.reduceEffects === true"
           @change="appearance.setReduceEffects(($event.target as HTMLInputElement).checked)"
         />
-        <span>
+        <span :title="`Blur can be slow where the system draws without a graphics card.${probe ? ` Measured here: ${probe.p95} ms a frame (over 25 ms turns it off by default).` : ''}`">
           Reduce effects
-          <small>Turns off blur behind see-through panels. Blur can be slow where the system draws without a graphics card.</small>
-          <small v-if="probe">Measured here: {{ probe.p95 }} ms a frame with blur (over 25 ms turns it off by default).</small>
-          <small v-else-if="usesBlur && appearance.probing">Measuring how fast blur draws here…</small>
+          <small>Turns off blur behind see-through panels.</small>
+          <small v-if="!probe && usesBlur && appearance.probing">Measuring how fast blur draws here…</small>
         </span>
       </label>
-
-      <p class="hint">Plugins can add themes too: a JSON file with colors and a picture is enough. See docs/plugins.md in Tinkr's repository.</p>
     </div>
     <ContextMenu v-if="menu && menuItems.length" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
   </section>
@@ -293,17 +314,18 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
 .name { font-weight: 600; }
 .theme-settings { padding-top: 10px; }
-.theme-settings header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-top: 12px; }
+.theme-settings header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--tk-border); }
 .theme-settings header small { color: var(--tk-text-muted); font-size: 12px; }
 .theme-settings .spacer { flex: 1; }
-.theme-settings h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.theme-settings h3 { min-width: 0; margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; text-align: left; }
+.quiet:hover:enabled { color: var(--tk-text); }
 .theme-settings .note { margin: 6px 0 12px; }
 .kind { color: var(--tk-text-muted); font-size: 12px; }
 .option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .option input { margin-top: 3px; accent-color: var(--tk-accent); }
 .option small { display: block; color: var(--tk-text-muted); font-size: 12px; }
-.hint { margin-top: 18px; color: var(--tk-text-muted); font-size: 12px; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 14px; }
 .note { margin: 8px 0 0; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .problem { color: var(--tk-danger); }
 </style>

@@ -173,6 +173,8 @@ interface Reply {
   decision: PermissionDecision | 'cancelled'
   /** Their answers, if Claude asked questions. */
   answers?: Answers
+  /** What they want changed, if they sent a plan back. */
+  note?: string
 }
 
 /** A permission request waiting for the user's reply. */
@@ -587,8 +589,8 @@ ${ev.delta.text}` : ev.delta.text
   }
 
   /** The user answered a permission request. */
-  respond(requestId: string, decision: PermissionDecision, answers?: Answers) {
-    this.permissions.get(requestId)?.resolve({ decision, answers })
+  respond(requestId: string, decision: PermissionDecision, answers?: Answers, note?: string) {
+    this.permissions.get(requestId)?.resolve({ decision, answers, note })
   }
 
   /** The app's report for a call to one of Tinkr's tools. */
@@ -696,13 +698,20 @@ ${ev.delta.text}` : ev.delta.text
     // What "for this chat" covers for edits to the project's files.
     const projectGrant = { kind: 'tinkr', key: 'edits:project', label: "Change this project's files" } as const
 
-    // Claude presents its plan. Approving it also picks the mode to carry it out in.
+    // Claude presents its plan. Approving it also picks the mode to carry it out in; every
+    // other answer refuses it, so it stays in plan mode.
     const reviewPlan = async (input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const plan = typeof input.plan === 'string' ? input.plan : ''
-      const { decision: answer } = await this.askUser(turnId, signal, { toolName: PLAN_TOOL, summary: '', plan })
+      const { decision: answer, note } = await this.askUser(turnId, signal, { toolName: PLAN_TOOL, summary: '', plan })
       if (answer === 'cancelled') return stopped
-      if (answer === 'deny') {
-        return { behavior: 'deny', message: "The user wants to keep planning. Don't make changes; wait for them to say what to change in the plan." }
+      if (answer !== 'allow' && answer !== 'allowForChat' && answer !== 'allowAuto') {
+        const changes = note?.trim()
+        return {
+          behavior: 'deny',
+          message: changes
+            ? `The user wants changes to the plan:\n\n${changes}\n\nRevise it and present it again. Don't make changes yet.`
+            : "The user rejected this plan. Don't make changes or present another plan. Say so briefly and wait.",
+        }
       }
       const next: ChatMode = answer === 'allowAuto' ? 'auto' : 'default'
       if (answer === 'allowForChat') this.grants.add(sessionId() ?? '', projectGrant)

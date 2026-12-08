@@ -5,7 +5,8 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
-import { baseName, parentOf, samePath, tauriFs, type DirEntry, type FileSystem } from '../workspace/fs'
+import { baseName, joinPath, parentOf, samePath, tauriFs, type DirEntry, type FileSystem } from '../workspace/fs'
+import { nameProblem } from '../workspace/newEntry'
 import { flattenTree, sortEntries } from '../workspace/tree'
 
 /** Rust-side config/project commands (src-tauri/src/config.rs). Swappable for tests. */
@@ -115,6 +116,20 @@ export const useWorkspace = defineStore('workspace', () => {
     }
   }
 
+  /**
+   * Make an empty file or a folder in `dir`, a folder of the tree. Returns its path;
+   * throws, with something to show the user, rather than overwriting or leaving `dir`.
+   */
+  async function createEntry(dir: string, name: string, isDir: boolean) {
+    const entries = await fs.value.readDir(dir)
+    const problem = nameProblem(name, entries.map((e) => e.name), /^[a-zA-Z]:|\\/.test(dir))
+    if (problem) throw new Error(problem)
+    const path = joinPath(dir, name)
+    await (isDir ? fs.value.createDir(path) : fs.value.createFile(path))
+    await loadDir(dir)
+    return path
+  }
+
   /** Watcher callback: refresh affected folders that are loaded, then tell listeners. */
   async function onDiskChange(paths: string[]) {
     const dirs = new Set<string>()
@@ -134,6 +149,6 @@ export const useWorkspace = defineStore('workspace', () => {
 
   return {
     fs, root, recent, children, expanded, error, name, rows,
-    configure, init, openFolder, pickAndOpen, closeFolder, toggle, loadDir, onDiskChange, onFilesChanged,
+    configure, init, openFolder, pickAndOpen, closeFolder, toggle, loadDir, createEntry, onDiskChange, onFilesChanged,
   }
 })

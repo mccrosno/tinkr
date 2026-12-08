@@ -9,12 +9,15 @@ import { replaceInFiles, replacementFor, type Occurrence, type ReplaceReport } f
 import { matchingFiles, searchProject, type SearchFile, type SearchMatch, type SearchResults } from '../app/projectSearch'
 import { matcher, type SearchOptions } from '../app/searchPattern'
 import { ui } from '../app/ui'
+import { UI_ICONS } from '../builtins/icons'
 import type { ProgramsApi } from '../plugins/api'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
 import { baseName, relativeTo, samePath } from '../workspace/fs'
+import ActionSlot from './ActionSlot.vue'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{ run: ProgramsApi['run'] }>()
 
@@ -227,46 +230,73 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
       <div class="top">
         <button type="button" class="expand" :aria-expanded="replacing" title="Show or hide Replace" aria-label="Show or hide Replace" data-testid="toggle-replace" @click="replacing = !replacing">{{ replacing ? '▾' : '▸' }}</button>
         <div class="fields">
-          <form class="row" role="search" @submit.prevent="search">
-            <input ref="input" v-model="query" class="tk-input" type="search" placeholder="Search" aria-label="Search in files" spellcheck="false" data-tk-part="search.input" data-testid="search-input" />
-            <button
-              v-for="o in OPTIONS"
-              :key="o.key"
-              type="button"
-              class="toggle"
-              :class="o.key"
-              :aria-pressed="options[o.key]"
-              :title="o.title"
-              :aria-label="o.title"
-              data-tk-part="search.option"
-              :data-tk-state="options[o.key] ? 'active' : undefined"
-              :data-testid="`search-${o.key}`"
-              @click="options[o.key] = !options[o.key]"
-            >{{ o.label }}</button>
+          <form class="box" role="search" @submit.prevent="search">
+            <input ref="input" v-model="query" type="search" placeholder="Search" aria-label="Search in files" spellcheck="false" data-tk-part="search.input" data-testid="search-input" />
+            <span class="toggles">
+              <button
+                v-for="o in OPTIONS"
+                :key="o.key"
+                type="button"
+                class="toggle"
+                :class="o.key"
+                :aria-pressed="options[o.key]"
+                :title="o.title"
+                :aria-label="o.title"
+                data-tk-part="search.option"
+                :data-tk-state="options[o.key] ? 'active' : undefined"
+                :data-testid="`search-${o.key}`"
+                @click="options[o.key] = !options[o.key]"
+              >{{ o.label }}</button>
+            </span>
           </form>
-          <form v-if="replacing" class="row" @submit.prevent>
-            <input v-model="replacement" class="tk-input" type="text" placeholder="Replace" aria-label="Replace with" spellcheck="false" data-tk-part="search.replace" data-testid="replace-input" />
-            <button
-              type="button"
-              class="toggle"
-              :aria-pressed="preserveCase"
-              title="Preserve case"
-              aria-label="Preserve case"
-              data-tk-part="search.option"
-              :data-tk-state="preserveCase ? 'active' : undefined"
-              data-testid="preserve-case"
-              @click="preserveCase = !preserveCase"
-            >AB</button>
-            <button type="button" class="toggle" data-tk-part="search.action" data-testid="replace-all" :disabled="stale || busy || !results?.count" title="Replace every match" @click="replaceAll">All</button>
+          <form v-if="replacing" class="box" @submit.prevent>
+            <input v-model="replacement" type="text" placeholder="Replace" aria-label="Replace with" spellcheck="false" data-tk-part="search.replace" data-testid="replace-input" />
+            <span class="toggles">
+              <button
+                type="button"
+                class="toggle"
+                :aria-pressed="preserveCase"
+                title="Preserve case"
+                aria-label="Preserve case"
+                data-tk-part="search.option"
+                :data-tk-state="preserveCase ? 'active' : undefined"
+                data-testid="preserve-case"
+                @click="preserveCase = !preserveCase"
+              >AB</button>
+            </span>
           </form>
-          <button type="button" class="filters-toggle" :aria-expanded="filtering" data-testid="toggle-filters" @click="filtering = !filtering">
-            Files to include or exclude{{ !filtering && (options.include || options.exclude || options.ignored) ? ' (set)' : '' }}
-          </button>
           <div v-if="filtering" class="filters" data-tk-part="search.filters">
-            <input v-model="options.include" class="tk-input" type="text" placeholder="Include, e.g. src, *.ts" aria-label="Files to include" spellcheck="false" data-testid="search-include" @keydown.enter="search" />
-            <input v-model="options.exclude" class="tk-input" type="text" placeholder="Exclude, e.g. *.test.ts" aria-label="Files to exclude" spellcheck="false" data-testid="search-exclude" @keydown.enter="search" />
-            <label class="ignored"><input v-model="options.ignored" type="checkbox" data-testid="search-ignored" /> Also search files git ignores (.env, node_modules…)</label>
+            <div class="box">
+              <input v-model="options.include" type="text" placeholder="Include, e.g. src, *.ts" aria-label="Files to include" spellcheck="false" data-testid="search-include" @keydown.enter="search" />
+            </div>
+            <div class="box">
+              <input v-model="options.exclude" type="text" placeholder="Exclude, e.g. *.test.ts" aria-label="Files to exclude" spellcheck="false" data-testid="search-exclude" @keydown.enter="search" />
+              <span class="toggles">
+                <button
+                  type="button"
+                  class="toggle"
+                  :aria-pressed="options.ignored"
+                  title="Also search files git ignores (.env, node_modules…)"
+                  aria-label="Also search files git ignores"
+                  data-tk-part="search.option"
+                  :data-tk-state="options.ignored ? 'active' : undefined"
+                  data-testid="search-ignored"
+                  @click="options.ignored = !options.ignored"
+                ><AppIcon :icon="{ path: UI_ICONS.ignored }" /></button>
+              </span>
+            </div>
           </div>
+        </div>
+        <!-- A column beside the boxes; in a narrow card, a centred row under them. -->
+        <div class="side">
+          <button type="button" class="tk-icon-button" :aria-expanded="filtering" title="Files to include or exclude" aria-label="Files to include or exclude" data-testid="toggle-filters" @click="filtering = !filtering">
+            <AppIcon :icon="{ path: UI_ICONS.filter }" />
+            <span v-if="!filtering && (options.include || options.exclude || options.ignored)" class="dot" />
+          </button>
+          <button v-if="replacing" type="button" class="tk-icon-button" data-tk-part="search.action" data-testid="replace-all" :disabled="stale || busy || !results?.count" title="Replace every match" aria-label="Replace every match" @click="replaceAll">
+            <AppIcon :icon="{ path: UI_ICONS.replaceAll }" />
+          </button>
+          <ActionSlot slot-name="search.toolbar" />
         </div>
       </div>
       <p v-if="done" class="note" role="status" data-testid="replace-summary">{{ done }}</p>
@@ -277,7 +307,7 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
         <template v-else-if="results.more">Showing the first {{ results.count }} matches. Type more to narrow it down.</template>
         <template v-else>{{ count(results.count, 'match', 'matches') }} in {{ count(results.files.length, 'file') }}</template>
       </p>
-      <p v-else class="note">{{ options.ignored ? 'Searching every file, ignored ones included.' : "Files that git ignores aren't searched. To include them, open “Files to include or exclude”." }}</p>
+      <p v-else class="note">{{ options.ignored ? 'Searching every file, ignored ones included.' : "Ignored files aren't searched." }}</p>
       <div class="results">
         <section v-for="f in results?.files ?? []" :key="f.relative" data-tk-part="search.file">
           <div class="head">
@@ -287,7 +317,7 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
               <span class="folder">{{ folderOf(f.relative) }}</span>
               <span class="badge">{{ f.matches.length }}</span>
             </button>
-            <button v-if="replacing" type="button" class="act" data-tk-part="search.action" title="Replace all in this file" :disabled="stale || busy" @click="replaceFile(f)">Replace</button>
+            <button v-if="replacing" type="button" class="act" data-tk-part="search.action" title="Replace all in this file" :disabled="stale || busy" @click="replaceFile(f)" aria-label="Replace all in this file"><AppIcon :icon="{ path: UI_ICONS.replaceAll }" /></button>
           </div>
           <template v-if="!closed.has(f.relative)">
             <div v-for="m in f.matches" :key="`${m.line}:${m.index}`" class="match" data-tk-part="search.match">
@@ -295,7 +325,7 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
                 <span class="line">{{ m.line }}</span>
                 <span class="text"><span class="before"><span>{{ m.before }}</span></span><template v-if="replacing"><del>{{ m.found }}</del><ins>{{ newText(m) }}</ins></template><mark v-else>{{ m.found }}</mark><span class="after">{{ m.after }}</span></span>
               </button>
-              <button v-if="replacing" type="button" class="act" data-tk-part="search.action" title="Replace this one" :aria-label="`Replace on line ${m.line}`" :disabled="stale || busy" @click="replaceOne(f, m)">Replace</button>
+              <button v-if="replacing" type="button" class="act" data-tk-part="search.action" title="Replace this one" :aria-label="`Replace on line ${m.line}`" :disabled="stale || busy" @click="replaceOne(f, m)"><AppIcon :icon="{ path: UI_ICONS.replace }" /></button>
             </div>
           </template>
         </section>
@@ -305,22 +335,28 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
 </template>
 
 <style scoped>
-.search-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; }
-.top { display: flex; gap: 2px; padding: 8px 8px 4px 2px; }
-.expand { flex: none; align-self: flex-start; width: 18px; height: var(--tk-control-height); padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
-.fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-/* In a narrow card the toggles wrap under the box. */
-.row { display: flex; flex-wrap: wrap; gap: 3px; }
-.row input { flex: 1 1 120px; min-width: 0; }
-.toggle { flex: none; min-width: 26px; padding: 0 5px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); }
+.search-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; container-type: inline-size; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; padding: 8px 6px 4px 2px; }
+.expand { flex: none; width: 18px; height: var(--tk-control-height); padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
+.fields, .filters { display: flex; flex-direction: column; gap: 4px; }
+.fields { flex: 1; min-width: 0; }
+/* A box looks like one field, with its switches inside; they wrap under the text if need be. */
+.box { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; min-height: var(--tk-control-height); padding: 0 3px 0 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface); }
+.box:focus-within { border-color: var(--tk-accent); }
+.box input { flex: 1 1 60px; width: 0; min-width: 0; padding: 3px 4px 3px 10px; border: 0; outline: none; background: none; color: var(--tk-text); }
+.box input::placeholder { color: var(--tk-text-muted); }
+.toggles { display: flex; margin-left: auto; }
+.toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border: 1px solid transparent; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; }
 .toggle.wholeWord { text-decoration: underline; }
+.toggle:hover { color: var(--tk-text); }
 .toggle[aria-pressed='true'] { border-color: var(--tk-accent); background: var(--tk-surface-2); color: var(--tk-text); }
-.toggle:disabled, .act:disabled { opacity: 0.5; }
-.filters-toggle { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 11.5px; }
-.filters-toggle:hover { color: var(--tk-text); }
-.filters { display: flex; flex-direction: column; gap: 4px; }
-.filters input { min-width: 0; }
-.ignored { display: flex; align-items: baseline; gap: 6px; color: var(--tk-text-muted); font-size: 11.5px; }
+.side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.side > :deep(button) { position: relative; flex: none; width: var(--tk-control-height); height: var(--tk-control-height); }
+.dot { position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-accent); }
+@container (max-width: 240px) {
+  .top { padding-right: 4px; }
+  .side { flex: 0 0 100%; flex-direction: row; flex-wrap: wrap; justify-content: center; }
+}
 .note { margin: 0; padding: 2px 10px 6px; color: var(--tk-text-muted); overflow-wrap: anywhere; }
 .error { color: var(--tk-danger); }
 .results { flex: 1; min-height: 0; overflow: auto; padding-bottom: 8px; }
@@ -346,7 +382,8 @@ mark { background: var(--tk-selection); color: inherit; border-radius: 2px; }
 del { background: var(--tk-diff-removed-strong); border-radius: 2px; }
 ins { background: var(--tk-diff-added-strong); border-radius: 2px; text-decoration: none; }
 /* Room is kept for the button, so rows don't move when the pointer arrives. */
-.act { flex: none; margin-right: 6px; padding: 0 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text); font-size: 11px; opacity: 0; }
+.act { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text); opacity: 0; }
+.act:hover:not(:disabled) { background: var(--tk-surface); }
 .head:hover .act, .match:hover .act, .act:focus-visible { opacity: 1; }
 .head:hover .act:disabled, .match:hover .act:disabled { opacity: 0.5; }
 </style>

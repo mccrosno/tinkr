@@ -313,9 +313,12 @@ export interface SlashCommandDefinition {
  * in the Changes panel's history and of a branch in the branch menu; "browser.menu" is the
  * Browser panel's ⋯ menu and "browser.toolbar" its row of buttons. The two browser slots
  * need the "browser" permission. "tasks.menu" is the ⋯ menu of an open task in the Tasks
- * panel. The git, browser and tasks slots are new in 2.0.0.
+ * panel. "search.toolbar" is an icon button beside the Search panel's boxes (under them
+ * when the panel is narrow). "capture.toolbar" is an icon button in a Window view's header,
+ * shown while it is watching; the command "capture.changeWindow" asks for another window in
+ * the view last used. The git, browser, tasks, search and capture slots are new in 2.0.0.
  */
-export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu'
+export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar'
 
 /** What an action in a menu is about: `kind` says which. */
 export type ActionTarget =
@@ -410,6 +413,7 @@ export type PartName =
   | 'browser.address'
   | 'browser.view'
   | 'capture'
+  | 'capture.toolbar'
   | 'capture.view'
   | 'chat.artifact'
   | 'chat.block'
@@ -802,6 +806,36 @@ export interface AppApi {
 }
 
 // ---------------------------------------------------------------------------
+// File icons
+// ---------------------------------------------------------------------------
+
+/**
+ * One icon of a set. A string is written like a panel's `icon` (SVG path data on a 24x24
+ * grid, or the path of an .svg file in the plugin's folder) and drawn in the theme's text
+ * color. `{ image }` keeps its own colors: the path of an .svg file in the folder, or SVG
+ * text starting "<svg" (with its xmlns). It is drawn as a picture, so nothing in it runs.
+ */
+export type FileIconSource = string | { image: string }
+
+/**
+ * Icons for the Files tree. Names and extensions ignore case. A name beats an extension, and
+ * "d.ts" beats "ts". What a set leaves out stays Tinkr's.
+ */
+export interface FileIconSet {
+  /** By whole file name: `{ "package.json": "M..." }`. */
+  files?: Record<string, FileIconSource>
+  /** By extension, without the dot: `{ "ts": "icons/ts.svg" }`. */
+  extensions?: Record<string, FileIconSource>
+  /** By folder name; `open` is for when it's expanded. */
+  folders?: Record<string, FileIconSource | { closed: FileIconSource; open?: FileIconSource }>
+  /** For files Tinkr has no icon of its own for. */
+  file?: FileIconSource
+  /** For folders not named in `folders`, closed and open. */
+  folder?: FileIconSource
+  folderOpen?: FileIconSource
+}
+
+// ---------------------------------------------------------------------------
 // Themes
 // ---------------------------------------------------------------------------
 
@@ -824,8 +858,11 @@ export interface ThemeDefinition {
   /** Unique within the plugin. A plugin's theme is "<plugin>.<id>". */
   id: string
   name: string
-  /** Which built-in color set this theme starts from (its tokens override parts of it). */
-  kind: 'dark' | 'light'
+  /**
+   * Which built-in color set this theme starts from (its tokens override parts of it), or
+   * "system" to follow the OS, for a theme that changes only shapes. "system" is new in 2.0.0.
+   */
+  kind: 'dark' | 'light' | 'system'
   /**
    * Design tokens to change: CSS colors (or other values) by name, e.g.
    * { "accent": "#4f8cff", "bg": "#101418" }. Names may include the "--tk-" prefix.
@@ -1647,6 +1684,8 @@ export interface TinkrApi {
   /** `pickWindow` throws unless plugin.json lists "capture" in `permissions`. Since 1.3.0. */
   capture: CaptureApi
   themes: ThemesApi
+  /** Replace the Files tree's icons. A set registered later wins. Since 2.0.0. */
+  fileIcons: { register(set: FileIconSet): Disposable }
   styles: StylesApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi

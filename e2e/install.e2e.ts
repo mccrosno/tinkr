@@ -64,13 +64,17 @@ const click = (action: string) => js(`${item}.querySelector('[data-action=${acti
 const type = (selector: string, value: string) =>
   js(`(() => { const i = document.querySelector(${JSON.stringify(selector)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('input')) })()`)
 async function install(url: string, version: string) {
-  // The form is behind the "Install from Git" button.
-  await js(`document.querySelector('[data-testid=plugin-install]') || ${panel}.querySelector('[data-action=install-git]').click()`)
+  // The form is behind "Install from Git" in the panel's menu.
+  if (!(await js<boolean>(`!!document.querySelector('[data-testid=plugin-install]')`))) {
+    await js(`${panel}.querySelector('[data-action=plugins-more]').click()`)
+    await sleep(100)
+    await js(`document.querySelector('.context-menu [data-action=install-git]').click()`)
+  }
   await sleep(100)
   await type('[data-testid=plugin-install] input.url', url)
   await type('[data-testid=plugin-install] input.version', version)
   await sleep(100)
-  await js(`document.querySelector('[data-testid=plugin-install] button').click()`)
+  await js(`document.querySelector('[data-testid=plugin-install] [data-action=install]').click()`)
 }
 
 try {
@@ -100,6 +104,7 @@ try {
   const asked = await js<{ name: string; source?: { url: string; ref: string } }[]>(`JSON.parse(JSON.stringify(window.__asked))`)
   if (asked.length !== 1 || asked[0].source?.url !== repo || asked[0].source.ref !== 'v1') throw new Error('unexpected question: ' + JSON.stringify(asked))
   if (!existsSync(join(installed, '.git')) || readdirSync(staging).length) throw new Error('not moved into place')
+  await click('details') // where it came from, and updating it, are in the details
   await until('source shown', `${item}?.innerText.includes('tag v1')`)
   pass('installing a tag asks first (naming the repository), then the plugin runs')
 

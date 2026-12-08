@@ -15,6 +15,8 @@ import { useChat } from '../../stores/chat'
 import { useLayout } from '../../stores/layout'
 import { useTerminal } from '../../stores/terminal'
 import { useWorkspace } from '../../stores/workspace'
+import { PANEL_ICONS, UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 
 const chat = useChat()
 const accounts = useAgentAccounts()
@@ -128,11 +130,14 @@ function logOut(a: AgentInfo) {
       <button type="button" class="tk-button" @click="confirming = null">Cancel</button>
     </div>
     <div v-else class="actions">
-      <button type="button" class="tk-button" :title="`Type '${a.signIn}' into a terminal. Press Enter there to run it.`" @click="toTerminal(a.signIn)">
-        {{ a.id === 'opencode' ? 'Connect a provider' : signedIn(a.id) ? 'Sign in again' : 'Sign in' }}
+      <button v-if="!signedIn(a.id) || a.id === 'opencode'" type="button" class="tk-button" :title="`Type '${a.signIn}' into a terminal. Press Enter there to run it.`" @click="toTerminal(a.signIn)">
+        {{ a.id === 'opencode' ? 'Connect' : 'Sign in' }}
       </button>
-      <button v-if="signedIn(a.id)" type="button" class="tk-button" :disabled="chat.anyRunning" @click="confirming = a.id">Log out…</button>
-      <button type="button" class="tk-button" @click="accounts.refresh(a.id)">Refresh</button>
+      <button v-else type="button" class="tk-icon-button" :title="`Sign in again\nTypes '${a.signIn}' into a terminal`" aria-label="Sign in again" @click="toTerminal(a.signIn)">
+        <AppIcon :icon="{ path: PANEL_ICONS.terminal }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" title="Refresh" aria-label="Refresh" @click="accounts.refresh(a.id)"><AppIcon :icon="{ path: UI_ICONS.refresh }" :size="16" /></button>
+      <button v-if="signedIn(a.id)" type="button" class="quiet" :disabled="chat.anyRunning" @click="confirming = a.id">Log out…</button>
     </div>
   </div>
   <p v-if="missing.length" class="muted">Not installed: {{ missing.map((a) => AGENT_LABELS[a.id]).join(', ') }}. See Agents.</p>
@@ -147,5 +152,7 @@ p { margin: 0; }
 .usage { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .muted { margin: 0; color: var(--tk-text-muted); }
+.quiet { margin-left: auto; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet:hover:enabled { color: var(--tk-text); }
 .problem { margin: 0; color: var(--tk-danger); }
 </style>

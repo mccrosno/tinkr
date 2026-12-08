@@ -259,8 +259,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'setMode', turnId, mode })
   }
 
-  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers) {
-    return this.request({ type: 'permissionResponse', requestId, decision, answers })
+  respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, note?: string) {
+    return this.request({ type: 'permissionResponse', requestId, decision, answers, note })
   }
 
   revokeGrant(sessionId: string, grantId?: string) {

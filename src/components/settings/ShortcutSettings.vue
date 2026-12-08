@@ -4,6 +4,8 @@
 import { computed, ref } from 'vue'
 import { bindingProblem, formatKeybinding, isModifierOnly, keybindingOf } from '../../app/keys'
 import { useKeybindings, type Shortcut } from '../../stores/keybindings'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 
 const keys = useKeybindings()
 const query = ref('')
@@ -72,9 +74,8 @@ function take() {
       <input v-model="query" type="search" placeholder="Search shortcuts" aria-label="Search shortcuts" />
       <button type="button" class="tk-button" :disabled="!keys.changed" @click="keys.resetAll()">Reset all</button>
     </div>
-    <p class="hint">
-      Click a shortcut, then press the new keys. Esc cancels, Backspace removes it. In the terminal, most Ctrl+letter keys
-      go to the shell instead.
+    <p class="hint" title="Esc cancels, Backspace removes it. In the terminal, most Ctrl+letter keys go to the shell instead.">
+      Click a shortcut, then press the new keys.
     </p>
     <ul>
       <li v-for="s in matches" :key="s.id" :data-shortcut="s.id">
@@ -87,7 +88,7 @@ function take() {
             title="Reset to the default"
             :aria-label="`Reset the shortcut for ${s.title}`"
             @click="keys.reset(s.id)"
-          >↺</button>
+          ><AppIcon :icon="{ path: UI_ICONS.rewind }" :size="14" /></button>
           <button
             type="button"
             class="binding"
@@ -104,8 +105,10 @@ function take() {
         <p v-if="problem?.id === s.id && recording === s.id" class="note warn" role="alert">{{ problem.text }}</p>
         <p v-if="taking?.id === s.id" class="note" role="alert">
           <span>{{ formatKeybinding(taking.binding) }} is used by {{ taking.from }}.</span>
-          <button type="button" class="tk-button primary" @click="take">Use it here</button>
-          <button type="button" class="tk-button" @click="taking = null">Cancel</button>
+          <span class="tk-confirm">
+            <button type="button" class="tk-button" @click="taking = null">Cancel</button>
+            <button type="button" class="tk-button primary" title="Use it here" @click="take">Use</button>
+          </span>
         </p>
         <p v-if="clashes(s).length" class="note warn">Also used by {{ clashes(s).join(', ') }}.</p>
       </li>
@@ -131,7 +134,6 @@ li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
 .binding.custom { border-color: var(--tk-accent); }
 .binding.recording { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); color: var(--tk-accent); }
 .note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; font-size: 12px; }
-.note .tk-button { padding: 1px 10px; }
 .warn { color: var(--tk-warn); }
 .empty { padding: 8px 12px; color: var(--tk-text-muted); }
 </style>

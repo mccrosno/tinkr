@@ -138,6 +138,10 @@ export interface ChatMessage {
     start?: StartForm
     /** The user answered "Do it here" to starting a chat. */
     doHere?: boolean
+    /** A plan being sent back: what is typed on its card (undefined = the box is closed). */
+    revising?: string
+    /** What the user asked to have changed in a plan. */
+    revision?: string
     state: PermissionState
   }
 }
@@ -1779,21 +1783,24 @@ export const useChat = defineStore('chat', () => {
   /** After a limit reset, what was read before is wrong. */
   const forgetAgentUsage = (id: AgentId) => void agentLimits.delete(id)
 
-  async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, onlyFirst = false) {
+  async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, onlyFirst = false, note?: string) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
     m.permission.doHere = decision === 'doHere'
     m.permission.state = decision === 'deny' || decision === 'doHere' ? 'denied' : decision === 'allowForChat' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
     m.permission.answers = answers
+    // A note only ever goes with a refusal.
+    const revision = decision === 'deny' ? note?.trim() || undefined : undefined
+    m.permission.revision = revision
     const asked = m.permission.appChange?.startChat
     const conv = asked ? everyConversation().find((c) => c.messages.includes(m)) : undefined
     const form = asked ? (m.permission.start ?? newStartForm(asked)) : null
     if (form && conv && decision !== 'deny' && decision !== 'doHere') conv.startPicks.push({ ...form, onlyFirst })
     // What they typed on the card still counts when the work stays in this chat.
-    const note = form && decision === 'doHere' ? [form.note, ...form.chats.map((c) => c.note)].map((n) => n.trim()).filter(Boolean).join('\n\n') : ''
-    await provider.value?.respondToPermission(requestId, decision, answers)
-    if (note && conv) {
-      conv.queue.push({ id: nextId++, text: note, refs: [], files: [] })
+    const hereNote = form && decision === 'doHere' ? [form.note, ...form.chats.map((c) => c.note)].map((n) => n.trim()).filter(Boolean).join('\n\n') : ''
+    await provider.value?.respondToPermission(requestId, decision, answers, revision)
+    if (hereNote && conv) {
+      conv.queue.push({ id: nextId++, text: hereNote, refs: [], files: [] })
       handOver(conv)
     }
   }

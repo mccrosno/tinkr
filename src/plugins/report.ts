@@ -51,6 +51,7 @@ function registered(name: string) {
     ['actions', mine(r.actions).map((a) => `${a.key} (${a.def.slot})`)],
     ['themes', mine(r.themes).map((t) => t.id)],
     ['layout presets', mine(r.presets).map((p) => p.name)],
+    ['file icons', mine(r.fileIcons).length ? ['for the Files tree'] : []],
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
     ['terminal startup', useTerminal().startupSummary(name)],
     ['tools for Claude', toolsOf(name)],

@@ -9,7 +9,7 @@ import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 28
+export const PROTOCOL_VERSION = 29
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -103,9 +103,10 @@ export type SidecarRequest =
   | { type: 'abort'; turnId: string }
   /**
    * The user's answer to a `permissionRequest`. For one with `questions`: "allow" with
-   * `answers` answers them, and "deny" skips them.
+   * `answers` answers them, and "deny" skips them. For a plan: "deny" with a `note` asks
+   * for it to be revised as the note says (Claude only), and without one rejects it.
    */
-  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers }
+  | { type: 'permissionResponse'; requestId: string; decision: PermissionDecision; answers?: Answers; note?: string }
   /**
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
@@ -444,7 +445,8 @@ export interface OutsideEdit {
  *
  * For a plan (a request with `plan` set): "allow" approves it and goes on in manual
  * mode, "allowForChat" does the same but lets edits through without asking, "allowAuto"
- * approves it and switches to auto mode, and "deny" keeps planning.
+ * approves it and switches to auto mode. Only those three approve one: "deny" rejects it, or
+ * asks for changes (see `permissionResponse`), and plan mode goes on either way.
  */
 /** "doHere" (only on a card to start a chat): don't, and do the work in this chat instead. */
 export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'

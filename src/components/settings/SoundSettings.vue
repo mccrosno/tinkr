@@ -6,6 +6,8 @@ import { prefs, type NumberPreference } from '../../app/preferences'
 import { oldChimesRunning } from '../../sound/events'
 import { playPreview } from '../../sound/preview'
 import { DEFAULT_SOUND, useSounds } from '../../stores/sounds'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 import SettingRow from './SettingRow.vue'
 
 const store = useSounds()
@@ -51,17 +53,17 @@ function test(id: string) {
 
 <template>
   <div class="group">
-    <SettingRow v-slot="{ bind }" label="Play sounds" description="All of them: the ones below and plugins’ own. Volume is also beside the agent dot." :changed="!prefs.soundEnabled.isDefault()" @reset="prefs.soundEnabled.reset()">
+    <SettingRow v-slot="{ bind }" label="Play sounds" tip="All of them: the ones below and plugins’ own. Volume is also beside the agent dot.":changed="!prefs.soundEnabled.isDefault()" @reset="prefs.soundEnabled.reset()">
       <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="sound-enabled" :checked="prefs.soundEnabled.get()" @change="prefs.soundEnabled.set(input($event).checked)" />
     </SettingRow>
-    <SettingRow v-slot="{ bind }" label="Volume" description="For all sounds, in percent." :changed="!prefs.soundVolume.isDefault()" @reset="prefs.soundVolume.reset()">
+    <SettingRow v-slot="{ bind }" label="Volume" description="In percent.":changed="!prefs.soundVolume.isDefault()" @reset="prefs.soundVolume.reset()">
       <input v-bind="bind" type="number" :min="prefs.soundVolume.min" :max="prefs.soundVolume.max" :step="prefs.soundVolume.step" :value="prefs.soundVolume.get()" @change="setNumber(prefs.soundVolume, $event)" />
-      <button type="button" class="tk-button" :disabled="!prefs.soundEnabled.get()" @click="playPreview('done')">Test</button>
+      <button type="button" class="tk-icon-button" title="Play a test sound" aria-label="Play a test sound" :disabled="!prefs.soundEnabled.get()" @click="playPreview('done')"><AppIcon :icon="{ path: UI_ICONS.play }" :size="14" /></button>
     </SettingRow>
     <SettingRow
       v-slot="{ bind }"
       label="Only when I’m not looking"
-      description="Stay quiet while Tinkr is in front and the chat in question is on screen."
+      tip="Stay quiet while Tinkr is in front and the chat in question is on screen."
       :changed="!prefs.soundOnlyWhenAway.isDefault()"
       @reset="prefs.soundOnlyWhenAway.reset()"
     >
@@ -69,8 +71,8 @@ function test(id: string) {
     </SettingRow>
   </div>
 
-  <p v-if="oldChimesRunning()" class="note">
-    The Chimes plugin you have on plays its own sounds for the first three events below, so Tinkr’s stay quiet. Replace it with Chimes 2 (examples/plugins/chimes) or turn it off to use these.
+  <p v-if="oldChimesRunning()" class="note" title="It plays its own sounds for the first three events below, so Tinkr’s stay quiet. Replace it with Chimes 2 (examples/plugins/chimes) or turn it off.">
+    Your Chimes plugin replaces the first three sounds below.
   </p>
 
   <div class="group events">
@@ -81,7 +83,7 @@ function test(id: string) {
         <option v-for="s in store.sounds" :key="s.id" :value="s.id">{{ s.from ? `${s.title} (${s.from})` : s.title }}</option>
         <option v-if="row.missing" :value="row.chosen">{{ row.chosen }} (not available)</option>
       </select>
-      <button type="button" class="tk-button" :disabled="!prefs.soundEnabled.get()" @click="test(row.id)">Test</button>
+      <button type="button" class="tk-icon-button" title="Play it" :aria-label="`Play the sound for “${row.label}”`" :disabled="!prefs.soundEnabled.get()" @click="test(row.id)"><AppIcon :icon="{ path: UI_ICONS.play }" :size="14" /></button>
     </SettingRow>
   </div>
 </template>

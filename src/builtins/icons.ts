@@ -2,8 +2,8 @@
 // Plugins write their icons the same way (see `icon` in src/plugins/api.ts).
 
 export const PANEL_ICONS = {
-  chat: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
-  chats: 'M21 12a8 8 0 0 1-11.5 7.2L4 20.5l1.4-4.8A8 8 0 1 1 21 12z',
+  chat: 'M21 12a8 8 0 0 1-11.5 7.2L4 20.5l1.4-4.8A8 8 0 1 1 21 12z',
+  chats: 'M3 4h12v9H8l-4 3.5V13H3zM18 9h3v8h-1v3.5L16 17h-6v-1',
   git: 'M7 8v8M7 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM7 20a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8c0 5-10 3-10 8',
   files: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20',
@@ -31,7 +31,8 @@ export const UI_ICONS = {
   attach: 'M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8',
   send: 'M12 19V5M6 11l6-6 6 6',
   stop: 'M8 8h8v8H8z',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  // Small circles, not points: as points the dots were too faint to read as a button.
+  more: 'M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2zM12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2zM19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z',
   copy: 'M10 9h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM5 15a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   fork: 'M7 8v8M7 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM7 20a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4zM17 8c0 5-10 3-10 8',
@@ -46,4 +47,21 @@ export const UI_ICONS = {
   folder: 'M3 6h6l2 2h10v11H3z',
   doHere: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',
   first: 'M10 8l3-2v12M10 18h6',
+  open: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
+  play: 'M8 5l11 7-11 7z',
+  refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5',
+  filter: 'M4 5h16l-6 7v6l-4 2v-8z',
+  ignored: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM4 20L20 4',
+  replace: 'M5 6h10a5 5 0 0 1 0 10H6M10 12l-4 4 4 4',
+  // The same arrow with two heads, as "always" is two ticks.
+  replaceAll: 'M5 6h10a5 5 0 0 1 0 10H6M10 12l-4 4 4 4M15 12l-4 4 4 4',
+  chevronRight: 'M9 6l6 6-6 6',
+  tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
+  allFolders: 'M3 9h5l2 2h8v9H3zM7 9V5h5l2 2h7v9h-3',
+  newFile: 'M12 21H6V3h8l5 5v4M14 3v5h5M18 15v6M15 18h6',
+  newFolder: 'M12 19H3V5h6l2 2.5h10V12M18 15v6M15 18h6',
+  minus: 'M5 12h14',
+  pull: 'M12 4v12M7 11l5 5 5-5M5 20h14',
+  pop: 'M12 15V4M8 8l4-4 4 4M5 14v6h14v-6',
+  skip: 'M6 6l9 6-9 6zM18 6v12',
 } as const

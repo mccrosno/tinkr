@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { pluginInstaller } from '../plugins/boot'
 import { usePlugins } from '../stores/plugins'
 
+const emit = defineEmits<{ close: [] }>()
 const plugins = usePlugins()
 const url = ref('')
 const version = ref('')
@@ -45,7 +46,10 @@ async function install() {
         placeholder="Version (optional)"
         spellcheck="false"
       />
-      <button class="tk-button" :disabled="working || !url.trim() || !plugins.dir">{{ working ? 'Installing…' : 'Install' }}</button>
+      <span class="tk-confirm">
+        <button type="button" class="tk-button" data-action="close-install" @click="emit('close')">Cancel</button>
+        <button class="tk-button primary" data-action="install" :disabled="working || !url.trim() || !plugins.dir">{{ working ? 'Installing…' : 'Install' }}</button>
+      </span>
     </div>
     <p class="hint">Plugins are trusted code, so only install ones you trust. Tinkr asks before running it.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>

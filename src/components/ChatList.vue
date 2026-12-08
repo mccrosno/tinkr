@@ -6,11 +6,12 @@
 import { AGENT_LABELS } from '@shared/agents'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import type { ChatSummary } from '../agent/types'
-import { UI_ICONS } from '../builtins/icons'
+import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
 import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
-import { ancestors, buildTrees, inside, newest, type ChatNode } from '../chat/tree'
+import { chatMenu, deleteQuestion } from '../chat/rowMenu'
+import { buildTrees, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
@@ -18,6 +19,7 @@ import { useWorkspace } from '../stores/workspace'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import ContextMenu from './ContextMenu.vue'
 
 const chat = useChat()
 const keys = useKeybindings()
@@ -290,27 +292,47 @@ const deleting = ref<{ id: string; title: string; text: string; choices?: { valu
 
 function remove(id: string, title: string) {
   const agent = everything.value.find((c) => c.sessionId === id)?.agent
-  const from = agent
-    ? `This removes it from Tinkr; ${AGENT_LABELS[agent]} may keep its own copy.`
-    : 'This removes the conversation from Claude Code too.'
-  const count = Object.keys(links.value).filter((c) => ancestors(links.value, c).includes(id)).length
-  deleting.value = {
-    id,
-    title: `Delete “${title}”?`,
-    text: `${from} It can't be undone.`,
-    choices: count
-      ? [
-          { value: 'keep', label: `Keep the ${count === 1 ? 'chat' : `${count} chats`} inside, moved up a level` },
-          { value: 'delete', label: `Delete the ${count === 1 ? 'chat' : `${count} chats`} inside too` },
-        ]
-      : undefined,
-  }
+  deleting.value = deleteQuestion(links.value, id, title, agent ? AGENT_LABELS[agent] : undefined)
 }
 
 async function confirmDelete(choice: string) {
   const id = deleting.value!.id
   deleting.value = null
   await chat.deleteChat(id, choice === 'delete' ? 'delete' : 'keep')
+}
+
+/** The row menu: from its ⋯ button or a right click. */
+const menu = ref<{ x: number; y: number; id: string; title: string; anchor: HTMLElement | null } | null>(null)
+function openMenu(e: MouseEvent, c: ChatSummary) {
+  if (renaming.value === c.sessionId || dragging.value) return
+  const anchor = (e.currentTarget as HTMLElement).closest('button')
+  if (anchor) {
+    if (menu.value?.id === c.sessionId) return void (menu.value = null)
+    const box = anchor.getBoundingClientRect()
+    menu.value = { x: box.left, y: box.bottom + 2, id: c.sessionId, title: c.title, anchor }
+  } else menu.value = { x: e.clientX, y: e.clientY, id: c.sessionId, title: c.title, anchor: null }
+}
+const menuItems = computed(() => {
+  const m = menu.value
+  if (!m) return []
+  return chatMenu(
+    { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running' },
+    { pin: () => togglePin(m.id), rename: () => void startRename(m.id, m.title), remove: () => remove(m.id, m.title) },
+  )
+})
+
+/** The search field is behind a button until it's wanted. */
+const searchOpen = ref(false)
+const searchInput = ref<HTMLInputElement>()
+async function toggleSearch() {
+  if (searchOpen.value) return closeSearch()
+  searchOpen.value = true
+  await nextTick()
+  searchInput.value?.focus()
+}
+function closeSearch() {
+  searchOpen.value = false
+  filter.value = ''
 }
 
 /** What a chat that is running, waiting for you, or finished unseen says in its row. */
@@ -328,7 +350,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         data-testid="this-folder"
         @click="chat.setAllFolders(false)"
       >
-        {{ ws.root ? 'This folder' : 'No folder' }}
+        <AppIcon class="scope-icon" :icon="{ path: PANEL_ICONS.files }" :size="15" />
+        <span class="scope-text">{{ ws.root ? 'This folder' : 'No folder' }}</span>
       </button>
       <button
         type="button"
@@ -337,14 +360,23 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         data-testid="all-folders"
         @click="chat.setAllFolders(true)"
       >
-        All folders
+        <AppIcon class="scope-icon" :icon="{ path: UI_ICONS.allFolders }" :size="15" />
+        <span class="scope-text">All folders</span>
       </button>
     </div>
+      <button v-if="everything.length > 6 || searchOpen" type="button" class="tk-icon-button search-chats" title="Search chats" aria-label="Search chats" :aria-pressed="searchOpen" @click="toggleSearch">
+        <AppIcon :icon="{ path: PANEL_ICONS.search }" :size="16" />
+      </button>
       <button type="button" class="tk-icon-button new-chat" :title="keys.hint('New chat', 'chat.new')" aria-label="New chat" data-testid="new-chat" @click="emit('new-chat')">
         <AppIcon :icon="{ path: UI_ICONS.plus }" :size="18" />
       </button>
     </div>
-    <input v-if="everything.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
+    <div v-if="searchOpen" class="filter">
+      <input ref="searchInput" v-model="filter" type="text" placeholder="Search chats" aria-label="Search chats" @keydown.escape.prevent.stop="closeSearch" />
+      <button type="button" class="tk-icon-button" title="Close search (Esc)" aria-label="Close search" @click="closeSearch">
+        <AppIcon :icon="{ path: UI_ICONS.close }" :size="13" />
+      </button>
+    </div>
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
     <div class="list" :class="{ 'is-dragging': dragging }">
       <section
@@ -363,7 +395,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
           <li
             v-for="{ chat: c, ...row } in group.rows"
             :key="c.sessionId"
-            :class="{ active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, [`drop-${over?.how}`]: dragging && over?.id === c.sessionId && c.sessionId !== dragging }"
+            :class="{ 'menu-open': menu?.id === c.sessionId, active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, [`drop-${over?.how}`]: dragging && over?.id === c.sessionId && c.sessionId !== dragging }"
             :style="{ '--depth': row.depth }"
             :data-status="chat.liveStatus[c.sessionId]"
             :data-depth="row.depth"
@@ -371,6 +403,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
             :data-session="c.sessionId"
             data-tk-part="chat.list.chat"
             @pointerdown="pressRow($event, c.sessionId)"
+            @contextmenu.prevent="openMenu($event, c)"
           >
             <template v-for="(carries, i) in row.rails" :key="i"><span v-if="carries" class="tree-rail" :style="{ '--at': i }" aria-hidden="true" /></template>
             <span v-if="row.depth" class="tree-elbow" :style="{ '--at': row.depth - 1 }" aria-hidden="true" />
@@ -410,28 +443,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               </span>
             </button>
             <span v-if="renaming !== c.sessionId" class="actions">
-              <button
-                type="button"
-                class="tk-icon-button"
-                :title="pins.includes(c.sessionId) ? 'Unpin (drag, or Alt+Up and Down, to reorder)' : 'Pin to the top'"
-                :aria-label="`${pins.includes(c.sessionId) ? 'Unpin' : 'Pin'} ${c.title}`"
-                :aria-pressed="pins.includes(c.sessionId)"
-                @click="togglePin(c.sessionId)"
-              >
-                <AppIcon :icon="{ path: UI_ICONS.pin }" :size="14" />
-              </button>
-              <button type="button" class="tk-icon-button" title="Rename" :aria-label="`Rename ${c.title}`" @click="startRename(c.sessionId, c.title)">
-                <AppIcon :icon="{ path: UI_ICONS.rename }" :size="14" />
-              </button>
-              <button
-                type="button"
-                class="tk-icon-button"
-                :title="chat.liveStatus[c.sessionId] === 'running' ? 'Stop it first' : 'Delete'"
-                :aria-label="`Delete ${c.title}`"
-                :disabled="chat.liveStatus[c.sessionId] === 'running'"
-                @click="remove(c.sessionId, c.title)"
-              >
-                <AppIcon :icon="{ path: UI_ICONS.trash }" :size="14" />
+              <button type="button" class="tk-icon-button" title="Pin, rename, delete" :aria-label="`Actions for ${c.title}`" aria-haspopup="menu" :aria-expanded="menu?.id === c.sessionId" @click.stop="openMenu($event, c)">
+                <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
               </button>
             </span>
             <span v-if="row.hidden.length" class="inside" :title="`${row.hidden.length} inside`">
@@ -449,20 +462,25 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
       {{ chat.allFolders ? 'No chats yet.' : ws.root ? 'No chats in this folder yet.' : 'No chats without a folder yet.' }}
     </p>
     <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
+    <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
     <ConfirmDialog v-if="deleting" :title="deleting.title" :text="deleting.text" :choices="deleting.choices" ok-label="Delete" @ok="confirmDelete" @cancel="deleting = null" />
   </nav>
 </template>
 
 <style scoped>
-.chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: 13px; min-width: 0; }
-.top { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px; min-width: 0; }
+.chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: 13px; min-width: 0; container-type: inline-size; }
+.top { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 8px; min-width: 0; }
 .new-chat { color: var(--tk-accent); }
 .scope { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: var(--tk-radius); background: var(--tk-surface); }
 .scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .scope button[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
+.scope-icon { display: none; }
+.scope-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .folder { color: var(--tk-text); }
-.filter { flex: none; margin: 0 8px; padding: 4px 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
-.filter:focus { border-color: var(--tk-accent); outline: none; }
+.filter { flex: none; display: flex; align-items: center; margin: 0 8px; padding-right: 2px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+.filter:focus-within { border-color: var(--tk-accent); }
+.filter input { flex: 1; min-width: 0; padding: 4px 8px; background: none; border: 0; outline: none; }
+.filter .tk-icon-button { min-width: 22px; height: 22px; }
 .list { flex: 1; overflow: auto; padding-bottom: 4px; }
 h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -498,8 +516,8 @@ li.active { background: var(--tk-selection); }
 /* Row buttons appear on hover or keyboard focus, so long titles get the full width
    otherwise. They take their own room beside the title, never lying over it. */
 .actions { flex: none; display: none; padding-right: 4px; }
-li:hover .actions, li:focus-within .actions { display: flex; }
-li:hover .open, li:focus-within .open { padding-right: 4px; }
+li:hover .actions, li:focus-within .actions, li.menu-open .actions { display: flex; }
+li:hover .open, li:focus-within .open, li.menu-open .open { padding-right: 4px; }
 .actions .tk-icon-button { min-width: 24px; height: 24px; border-radius: var(--tk-radius-sm); }
 .actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
@@ -516,7 +534,18 @@ section.drop-end ul { box-shadow: inset 0 -2px 0 var(--tk-accent); }
 section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
 .drop-hint { position: absolute; inset: 2px 8px auto; height: 32px; display: flex; align-items: center; justify-content: center; margin: 0; font-size: 12px; color: var(--tk-text-muted); background: var(--tk-surface); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); }
 .drop-hint.over { color: var(--tk-text); border-color: var(--tk-accent); }
-.actions .tk-icon-button[aria-pressed='true'] { color: var(--tk-accent); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }
+/* Narrow: the folder choice turns into icons on its own line, and nesting takes less room. */
+@container (max-width: 179px) {
+  .top { flex-wrap: wrap; justify-content: space-between; margin: 0 4px; }
+  .scope { flex-basis: 100%; }
+  .scope button { display: flex; align-items: center; justify-content: center; }
+  .scope-icon { display: block; }
+  .scope-text { display: none; }
+  ul { --indent: 15px; }
+  .inside { gap: 0; padding: 1px 5px; }
+  .inside .tk-status-dot { display: none; }
+  .caret { width: 18px; margin-right: 2px; }
+}
 </style>

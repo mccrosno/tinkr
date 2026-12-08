@@ -10,6 +10,8 @@ import { useLayout } from '../../stores/layout'
 import { usePlugins, type PluginRecord } from '../../stores/plugins'
 import { useSettingsView } from '../../stores/settingsView'
 import { joinPath } from '../../workspace/fs'
+import { UI_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 import PluginSettingsForm from './PluginSettingsForm.vue'
 
 const registry = usePlugins()
@@ -49,7 +51,7 @@ async function open(name: string) {
     <div v-if="!configurable.length" class="empty">
       <p>{{ entries.length ? 'None of your plugins have settings.' : 'You have no plugins yet.' }}</p>
       <p>A plugin lists its settings in its <code>plugin.json</code>, and they appear here. You can ask Claude to add some.</p>
-      <button type="button" class="tk-button" @click="layout.show('plugins')">Manage plugins</button>
+      <button type="button" class="quiet" @click="layout.show('plugins')">Manage plugins</button>
     </div>
     <div v-else class="columns" :class="{ picked: !!picked }">
       <div class="list">
@@ -61,22 +63,23 @@ async function open(name: string) {
             </button>
           </li>
         </ul>
-        <button type="button" class="tk-button" @click="layout.show('plugins')">Manage plugins</button>
+        <button type="button" class="quiet" @click="layout.show('plugins')">Manage plugins</button>
       </div>
       <div v-if="current" class="screen">
-        <button ref="back" type="button" class="tk-button back" data-testid="all-plugins" @click="view.plugin = null">← All plugins</button>
         <header>
+          <button ref="back" type="button" class="tk-icon-button back" title="All plugins" aria-label="All plugins" data-testid="all-plugins" @click="view.plugin = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
           <h2>{{ current.title }}</h2>
           <small v-if="current.record.manifest.version">{{ current.record.manifest.version }}</small>
           <span class="spacer" />
           <button
             type="button"
-            class="tk-button"
+            class="tk-icon-button"
             data-testid="open-plugin-folder"
-            :title="registry.dir ? joinPath(registry.dir, current.name) : undefined"
+            :title="registry.dir ? `Open folder\n${joinPath(registry.dir, current.name)}` : 'Open folder'"
+            aria-label="Open folder"
             @click="openPluginFolder(current.name)"
           >
-            Open folder
+            <AppIcon :icon="{ path: UI_ICONS.folder }" :size="16" />
           </button>
         </header>
         <p v-if="current.record.manifest.description" class="description">{{ current.record.manifest.description }}</p>
@@ -102,17 +105,19 @@ li button:disabled { background: none; color: var(--tk-text-muted); cursor: defa
 .title { font-weight: 600; }
 small { color: var(--tk-text-muted); font-size: 12px; }
 .screen { min-width: 0; padding: 12px 14px 24px; overflow: auto; }
-.back { display: none; margin-bottom: 10px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.back { display: none; }
+header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
-h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+h2 { min-width: 0; margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet:hover { color: var(--tk-text); }
 .description { margin: 0 0 12px; color: var(--tk-text-muted); }
 .off { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 
 @container (max-width: 519px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
   .list { border-right: 0; }
-  .back { display: inline-block; }
+  .back { display: inline-flex; }
   .columns.picked .list, .columns:not(.picked) .screen { display: none; }
   /* The list is the whole page here, so nothing is "the one showing". */
   li button[aria-current] { border-color: var(--tk-border); background: var(--tk-surface); }

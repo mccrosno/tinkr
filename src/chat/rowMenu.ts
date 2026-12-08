@@ -1,0 +1,30 @@
+// What a chat's ⋯ and right-click menu offers, and the question before deleting one.
+// Nested chats (started by other chats) are counted at every depth. Pure.
+
+import { ancestors, type Links } from './tree'
+
+export function chatMenu(chat: { pinned: boolean; running: boolean }, run: { pin(): void; rename(): void; remove(): void }) {
+  return [
+    { label: chat.pinned ? 'Unpin' : 'Pin to the top', action: 'pin', run: run.pin },
+    { label: 'Rename', action: 'rename', run: run.rename },
+    { label: chat.running ? 'Delete (stop it first)' : 'Delete…', action: 'delete', separator: true, danger: true, disabled: chat.running, run: run.remove },
+  ]
+}
+
+/** `agent` is the other agent's name, if the chat isn't Claude's. */
+export function deleteQuestion(links: Links, id: string, title: string, agent?: string) {
+  const from = agent ? `This removes it from Tinkr; ${agent} may keep its own copy.` : 'This removes the conversation from Claude Code too.'
+  const count = Object.keys(links).filter((c) => ancestors(links, c).includes(id)).length
+  const inside = count === 1 ? 'chat' : `${count} chats`
+  return {
+    id,
+    title: `Delete “${title}”?`,
+    text: `${from} It can't be undone.`,
+    choices: count
+      ? [
+          { value: 'keep', label: `Keep the ${inside} inside, moved up a level` },
+          { value: 'delete', label: `Delete the ${inside} inside too` },
+        ]
+      : undefined,
+  }
+}

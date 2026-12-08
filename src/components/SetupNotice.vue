@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { useChat } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
+import CopyButton from './CopyButton.vue'
 
 const chat = useChat()
 const plugins = usePlugins()
@@ -19,10 +20,6 @@ const view = computed(() => {
   if (chat.auth?.state === 'signedOut') return 'signedOut'
   return null
 })
-
-function copy(text: string) {
-  navigator.clipboard.writeText(text).catch(() => {})
-}
 </script>
 
 <template>
@@ -36,7 +33,7 @@ function copy(text: string) {
     <template v-else-if="view === 'missing'">
       <h2>Claude Code isn't installed</h2>
       <p>Tinkr uses your Claude Code installation and its login. Install it in a terminal:</p>
-      <div class="cmd"><code>{{ installCmd }}</code><button class="tk-button" @click="copy(installCmd)">Copy</button></div>
+      <div class="cmd"><code>{{ installCmd }}</code><CopyButton :text="installCmd" label="Copy" /></div>
       <p>Then open a <strong>new</strong> terminal, run <code>claude</code>, and type <code>/login</code>.</p>
       <details v-if="chat.cli?.state === 'missing'">
         <summary>Where Tinkr looked</summary>
@@ -49,7 +46,7 @@ function copy(text: string) {
     <template v-else-if="view === 'outdated' && chat.cli?.state === 'outdated'">
       <h2>Claude Code needs an update</h2>
       <p>You have {{ chat.cli.version }}; Tinkr needs {{ chat.cli.minVersion }} or newer.</p>
-      <div class="cmd"><code>claude update</code><button class="tk-button" @click="copy('claude update')">Copy</button></div>
+      <div class="cmd"><code>claude update</code><CopyButton text="claude update" label="Copy" /></div>
       <div class="actions"><button class="tk-button primary" @click="chat.recheck()">Check again</button></div>
     </template>
 
@@ -75,9 +72,11 @@ function copy(text: string) {
 .notice { margin: 24px auto; max-width: 560px; padding: 16px 20px; background: var(--tk-surface); border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
 h2 { margin: 0 0 8px; font-size: 16px; }
 p { margin: 8px 0; color: var(--tk-text-muted); }
-.cmd { display: flex; gap: 8px; align-items: center; background: var(--tk-code-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 6px 6px 6px 10px; }
-.cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
+.cmd { display: flex; min-width: 0; gap: 8px; align-items: center; background: var(--tk-code-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 3px 4px 3px 10px; }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
 pre { white-space: pre-wrap; background: var(--tk-code-bg); padding: 8px; border-radius: var(--tk-radius-sm); }
 details { color: var(--tk-text-muted); font-size: 13px; }
-.actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.actions { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.actions .tk-button { min-height: 0; height: 28px; padding: 0 14px; }
+.notice { min-width: 0; overflow-wrap: anywhere; }
 </style>

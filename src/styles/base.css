@@ -132,6 +132,13 @@ button.tk-chip[aria-pressed='true'] { border-color: var(--tk-border); color: var
 .tk-actions .tk-button.primary { min-height: 0; height: 28px; padding: 0 14px; }
 .tk-actions .tk-icon-button svg { width: 16px; height: 16px; }
 
+/* The answers to "are you sure?": "Cancel", then the action, at the right. The action is
+   `danger` when it deletes or loses something, `primary` otherwise. */
+.tk-confirm { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.tk-confirm .tk-button { min-height: 0; height: 28px; padding: 0 14px; }
+.tk-button.danger { background: var(--tk-danger-bg); border-color: var(--tk-danger); color: var(--tk-danger); }
+.tk-button.danger:hover:not(:disabled) { border-color: var(--tk-danger); }
+
 /* A panel's content box (the element a panel's `mount` receives) is a flex column that
    fills the panel; `tk-fill` on a child makes it take the rest of the space. */
 .tk-panel-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }

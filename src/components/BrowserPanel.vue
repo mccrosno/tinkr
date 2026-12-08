@@ -3,6 +3,7 @@
 // here: it's a native view that the browser store keeps over `.view`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ActionSlot from './ActionSlot.vue'
+import { UI_ICONS } from '../builtins/icons'
 import PopupBox from './PopupBox.vue'
 import { isLocalUrl } from '../browser/address'
 import type { PanelContext } from '../plugins/api'
@@ -131,7 +132,7 @@ function choose(run: () => unknown) {
       </form>
       <ActionSlot slot-name="browser.toolbar" />
       <button ref="moreButton" class="tk-icon-button" :title="errors ? `More (${errors})` : 'More'" :aria-label="errors ? `More (${errors})` : 'More'" aria-haspopup="menu" @click="openMenu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="UI_ICONS.more" /></svg>
         <span v-if="errors" class="dot" />
       </button>
     </div>

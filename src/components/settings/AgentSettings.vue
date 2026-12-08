@@ -12,6 +12,8 @@ import { modelLabel } from '../../chat/models'
 import { useLayout } from '../../stores/layout'
 import { useTerminal } from '../../stores/terminal'
 import { useWorkspace } from '../../stores/workspace'
+import { PANEL_ICONS } from '../../builtins/icons'
+import AppIcon from '../AppIcon.vue'
 import CopyButton from '../CopyButton.vue'
 import SettingRow from './SettingRow.vue'
 
@@ -44,7 +46,7 @@ async function toTerminal(command: string) {
     <SettingRow
       v-slot="{ bind }"
       label="Default agent"
-      description="What new chats start with. The picker under the message box changes just that chat."
+      tip="What new chats start with. The picker under the message box changes just that chat."
       :changed="chat.defaultAgent !== 'claude'"
       @reset="chat.setDefaultAgent('claude')"
     >
@@ -53,12 +55,11 @@ async function toTerminal(command: string) {
       </select>
     </SettingRow>
   </div>
-  <p class="hint">
-    Each agent is a separate program with its own account, and your messages and files go to its maker. In their chats they ask before
-    changing files or running commands.
+  <p class="hint" title="Each agent is a separate program with its own account. In their chats they ask before changing files or running commands.">
+    Your messages and files go to each agent's maker.
   </p>
-  <p class="hint">
-    OpenCode's free models may keep what you send and train on it (see opencode.ai/docs/zen). Don't use them on code you may not share.
+  <p class="hint" title="They may keep what you send and train on it (see opencode.ai/docs/zen). Don't use them on code you may not share.">
+    OpenCode's free models may train on what you send.
   </p>
   <p v-if="!chat.agents" class="hint">Looking for installed agents…</p>
   <div v-for="a in chat.agents ?? []" :key="a.id" class="agent" :data-agent="a.id">
@@ -70,10 +71,12 @@ async function toTerminal(command: string) {
       <span class="what">{{ step.what }}</span>
       <code>{{ step.command }}</code>
       <CopyButton :text="step.command" :label="`Copy the ${AGENT_LABELS[a.id]} command`" />
-      <button type="button" class="tk-button" title="Open a terminal with the command typed in. Press Enter there to run it." @click="toTerminal(step.command)">To terminal</button>
+      <button type="button" class="tk-icon-button" title="Type it into a terminal. Press Enter there to run it." aria-label="Type it into a terminal" @click="toTerminal(step.command)">
+        <AppIcon :icon="{ path: PANEL_ICONS.terminal }" :size="16" />
+      </button>
     </div>
     <div v-if="a.installed && chat.modelsOf(a.id).length" class="tiers">
-      <span class="about">Models for chats an agent starts. Left on "Same as the chat" unless you name one.</span>
+      <span class="about" title="Left on &quot;Same as the chat&quot; unless you name one.">Models for chats an agent starts.</span>
       <label v-for="tier in TIERS" :key="tier">
         {{ TIER_LABELS[tier] }}
         <select :data-tier="tier" :value="chat.tierModels()[a.id]?.[tier] ?? ''" @change="chat.setTierModel(a.id, tier, ($event.target as HTMLSelectElement).value)">
@@ -89,7 +92,8 @@ async function toTerminal(command: string) {
     <SettingRow
       v-slot="{ bind }"
       label="Local model server"
-      description="For OpenCode: the address of a model server with OpenAI's API, such as Ollama (http://localhost:11434/v1) or LM Studio (http://localhost:1234/v1). Its models then appear in an OpenCode chat's model picker, marked (local). Your files and messages go to whatever is at this address."
+      description="For OpenCode. Your files and messages go there."
+      tip="The address of a model server with OpenAI's API, such as Ollama (http://localhost:11434/v1) or LM Studio (http://localhost:1234/v1). Its models then appear in an OpenCode chat's model picker, marked (local)."
       :changed="!!localServer"
       @reset="setLocalServer('')"
     >

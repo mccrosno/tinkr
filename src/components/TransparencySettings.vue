@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The see-through settings, shown in Settings and in the Appearance panel: the desktop
+// The see-through settings, shown in the Appearance panel: the desktop
 // behind the window, and how much of it (or of the theme's picture) shows through the
 // panels, one by one if wanted, and through the window behind them.
 import { computed } from 'vue'
@@ -22,7 +22,7 @@ const ABOUT: Record<Backdrop, string> = {
 const chosen = computed(() => appearance.choices.backdrop)
 const inEffect = computed(() => appearance.transparency.backdrop)
 const themeSays = computed(() => (appearance.theme.backdrop ? NAMES[appearance.theme.backdrop] : 'off'))
-const backdropDescription = computed(() => (inEffect.value ? ABOUT[inEffect.value] : 'Show the desktop behind Tinkr.'))
+const backdropTip = computed(() => (inEffect.value ? ABOUT[inEffect.value] : 'Show the desktop behind Tinkr.'))
 /** Is there anything to see through to? */
 const behind = computed(() => !!inEffect.value || !!appearance.theme.background)
 
@@ -41,7 +41,7 @@ const of = (id: string) => appearance.transparency.panel[id] ?? appearance.trans
       v-if="appearance.supported.length"
       v-slot="{ bind }"
       label="See through the window"
-      :description="backdropDescription"
+      :tip="backdropTip"
       :changed="chosen !== undefined"
       @reset="appearance.setBackdrop(undefined)"
     >
@@ -56,7 +56,8 @@ const of = (id: string) => appearance.transparency.panel[id] ?? appearance.trans
     <SettingRow
       v-slot="{ bind }"
       label="Panels see-through"
-      :description="behind ? 'For every panel. Menus stay solid.' : 'Turn on see-through, or pick a theme with a picture.'"
+      :description="behind ? undefined : 'Needs see-through or a picture.'"
+      tip="For every panel. Menus stay solid."
       :changed="appearance.choices.panels !== undefined"
       @reset="appearance.setPanels(undefined)"
     >
@@ -68,7 +69,7 @@ const of = (id: string) => appearance.transparency.panel[id] ?? appearance.trans
       v-if="inEffect"
       v-slot="{ bind }"
       label="Window see-through"
-      description="The theme’s color or picture behind the panels and bars. Lower it for more of the theme, raise it for more of the desktop."
+      tip="The theme’s color or picture behind the panels and bars. Lower it for more of the theme, raise it for more of the desktop."
       :changed="appearance.choices.frame !== undefined"
       @reset="appearance.setFrame(undefined)"
     >

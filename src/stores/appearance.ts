@@ -32,8 +32,14 @@ export const useAppearance = defineStore('appearance', () => {
   const settings = useSettings()
   const styles = usePluginStyles()
 
-  /** Every theme to choose from: System first, then what plugins registered. */
-  const themes = computed<ResolvedTheme[]>(() => [SYSTEM_THEME, ...plugins.themes])
+  /**
+   * Every theme to choose from: System first, then what plugins registered. The built-in
+   * "themes" plugin registers System too, with the user's settings for it.
+   */
+  const themes = computed<ResolvedTheme[]>(() => [
+    plugins.themes.find((t) => t.id === 'system') ?? SYSTEM_THEME,
+    ...plugins.themes.filter((t) => t.id !== 'system'),
+  ])
   const selectedId = computed(() => settings.appValue<string>(KEY_THEME, 'system'))
   /** null = never decided (the blur check decides the first time a theme uses blur). */
   const reduceEffects = computed(() => settings.appValue<boolean | null>(KEY_REDUCE, null))

@@ -429,6 +429,10 @@ export function createApi(
       onDidChange: (listener) => listen(() => watch(() => useAppearance().revision, guard('a themes.onDidChange listener', () => listener()))),
     },
 
+    fileIcons: {
+      register: (set) => register(() => registry.registerFileIcons(plugin.name, set, fileUrl)),
+    },
+
     styles: {
       add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },

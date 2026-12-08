@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // The Plugins panel: every plugin, built-in or on disk, with its state (themes are in the
-// Appearance panel instead). Plugins on disk
-// can be turned on or off, reloaded, deleted, opened in the file manager, and (if
-// broken) handed to Claude to fix. New ones can be asked of Claude or installed from git; those can be updated.
-import { computed, ref } from 'vue'
+// Appearance panel instead). A plugin on disk is one line, and its name opens the details;
+// problems and questions show either way. Those on disk can be turned on or off, reloaded,
+// deleted, opened in the file manager, and (if broken) handed to Claude to fix. New ones can
+// be asked of Claude or installed from git; those can be updated.
+import { computed, reactive, ref } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { UI_ICONS } from '../builtins/icons'
 import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToCreate, askClaudeToFix } from '../plugins/chatRequests'
@@ -12,6 +14,8 @@ import { declaredDependencies } from '../plugins/dependencies'
 import { pluginMenuItems } from '../plugins/menu'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
+import { useSettingsView } from '../stores/settingsView'
+import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PluginDelete from './PluginDelete.vue'
 import PluginFromGit from './PluginFromGit.vue'
@@ -36,10 +40,21 @@ const STATE: Record<PluginRecord['state'], string> = {
   blocked: 'Waiting for a plugin',
 }
 
-/** States with a "Turn on" button. */
+/** States whose switch is off. */
 const isOff = (state: PluginRecord['state']) => state === 'disabled' || state === 'awaiting-approval' || state === 'paused'
 
+/** On and Off are what the switch shows; the other states are also said in words. */
+const stateNote = (state: PluginRecord['state']) => (state === 'active' || state === 'disabled' ? '' : STATE[state])
+
+const titleOf = (p: PluginRecord) => p.manifest.displayName ?? p.name
+
+/** The plugins whose details are open. */
+const opened = reactive(new Set<string>())
+const toggleDetails = (name: string) => void (opened.delete(name) || opened.add(name))
+
 const tasksOf = (p: PluginRecord) => declaredTasks(p.manifest).tasks
+/** A task not answered yet is a question, so it shows with the details closed too. */
+const shownTasksOf = (p: PluginRecord) => tasksOf(p).filter((t) => opened.has(p.name) || taskStatus(p.name, t) === 'ask')
 const runsOf = (name: string) => backgroundRuns.filter((r) => r.plugin === name)
 
 /** "a, b 1.2.0 or newer": the required or the optional plugins this one lists. */
@@ -68,6 +83,15 @@ const filtered = computed(() => {
 })
 
 const showInstallForm = ref(false)
+const showBuiltIn = ref(false)
+
+/** The built-ins with something to set, and the section of Settings it is in. */
+const BUILT_IN_SECTIONS: Record<string, string> = { chat: 'Chat', editor: 'Editor', terminal: 'Terminal', browser: 'Browser' }
+
+function showSettings(section: string) {
+  useSettingsView().showSection(section)
+  void plugins.executeCommand('view.settings').catch(() => {}) // logged to the Console
+}
 
 /**
  * Turn a plugin on or off from its switch. The click is cancelled so that the switch only
@@ -89,17 +113,35 @@ async function flip(name: string, event: MouseEvent) {
   show()
 }
 
-/** The plugin whose ··· menu is open, and where. */
-const menu = ref<{ name: string; x: number; y: number; anchor: HTMLElement } | null>(null)
+/** The open menu: the header's, the filter's or one plugin's. */
+const menu = ref<{ key: string; x: number; y: number; anchor: HTMLElement } | null>(null)
 
-function toggleMenu(name: string, event: MouseEvent) {
+function toggleMenu(key: string, event: MouseEvent) {
   const anchor = event.currentTarget as HTMLElement
   const r = anchor.getBoundingClientRect()
-  menu.value = menu.value?.name === name ? null : { name, x: r.left, y: r.bottom + 4, anchor }
+  menu.value = menu.value?.key === key ? null : { key, x: r.left, y: r.bottom + 4, anchor }
 }
 
 const menuItems = computed<MenuItem[]>(() => {
-  const p = onDisk.value.find((x) => x.name === menu.value?.name)
+  const key = menu.value?.key
+  if (!key) return []
+  if (key === 'header') {
+    return [
+      { label: 'Install from Git…', action: 'install-git', run: () => (showInstallForm.value = true) },
+      { label: 'Open plugins folder', action: 'plugins-folder', title: `Plugins live in ${plugins.dir ?? '~/.config/tinkr/plugins'} and reload when their files change.`, run: openPluginsFolder },
+    ]
+  }
+  if (key === 'filter') {
+    return FILTERS.map((f) => ({
+      label: f.label,
+      action: `filter-${f.value}`,
+      hint: `${filter.value === f.value ? '✓ ' : ''}${onDisk.value.filter(f.has).length}`,
+      run: () => (filter.value = f.value),
+    }))
+  }
+  const [kind, name] = key.split(':')
+  if (kind === 'built-in') return [{ label: 'Settings', action: 'settings', run: () => showSettings(BUILT_IN_SECTIONS[name!]!) }]
+  const p = onDisk.value.find((x) => x.name === name)
   return p ? pluginMenuItems(p, () => (asking.value = asking.value === p.name ? null : p.name)) : []
 })
 
@@ -112,32 +154,34 @@ function openPluginsFolder() {
 <template>
   <section class="plugins" data-testid="plugins-panel">
     <header class="bar">
-      <input v-model="search" class="tk-input search" type="search" placeholder="Search plugins" aria-label="Search plugins" />
-      <span class="filters">
-        <button v-for="f in FILTERS" :key="f.value" type="button" class="tk-chip" :aria-pressed="filter === f.value" @click="filter = f.value">{{ f.label }} {{ onDisk.filter(f.has).length }}</button>
+      <div class="search">
+        <input v-model="search" type="search" placeholder="Search plugins" aria-label="Search plugins" />
+        <button type="button" class="tk-chip filter" data-action="filter" aria-haspopup="menu" :aria-expanded="menu?.key === 'filter'" :aria-pressed="filter !== 'all'" title="Show all, on or off" @click="toggleMenu('filter', $event)">
+          {{ FILTERS.find((f) => f.value === filter)!.label }}
+          <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="12" />
+        </button>
+      </div>
+      <span class="buttons">
+        <button type="button" class="tk-icon-button new" data-action="new-plugin" :disabled="!plugins.dir" title="New plugin with Claude" aria-label="New plugin with Claude" @click="askClaudeToCreate()">
+          <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
+        </button>
+        <button type="button" class="tk-icon-button" data-action="plugins-more" aria-haspopup="menu" :aria-expanded="menu?.key === 'header'" title="More" aria-label="More" @click="toggleMenu('header', $event)">
+          <AppIcon :icon="{ path: UI_ICONS.more }" />
+        </button>
       </span>
-      <span class="spacer" />
-      <button class="tk-button" :title="`Plugins live in ${plugins.dir ?? '~/.config/tinkr/plugins'} and reload when their files change.`" @click="openPluginsFolder">Plugins folder</button>
-      <button class="tk-button" data-action="install-git" :aria-expanded="showInstallForm" @click="showInstallForm = !showInstallForm">Install from Git</button>
-      <button class="tk-button primary" :disabled="!plugins.dir" @click="askClaudeToCreate()">New plugin with Claude</button>
     </header>
     <div class="scroll">
       <div v-if="showInstallForm" class="install-section">
-        <PluginInstall />
+        <PluginInstall @close="showInstallForm = false" />
       </div>
       <p v-if="hasThemePlugins" class="elsewhere">Themes are in <button type="button" class="link" data-action="show-appearance" @click="showAppearance">Appearance</button>.</p>
       <div v-if="!onDisk.length" class="tk-empty">
         <strong>No plugins yet</strong>
-        <span>Ask Claude to write one, or install from git above.</span>
+        <span>Ask Claude to write one, or install one from Git in the menu above.</span>
       </div>
-      <ul v-else class="list">
-        <li v-for="p in filtered" :key="p.name" :class="p.state" :data-plugin="p.name">
+      <ul v-else-if="filtered.length" class="list tk-group">
+        <li v-for="p in filtered" :key="p.name" :class="{ bad: p.state === 'error', off: isOff(p.state) }" :data-plugin="p.name">
           <div class="row">
-            <div class="main">
-              <strong>{{ p.manifest.displayName ?? p.name }}</strong>
-              <span v-if="p.manifest.version" class="version">{{ p.manifest.version }}</span>
-              <span class="state">{{ STATE[p.state] }}</span>
-            </div>
             <!-- `.prevent`: the switch shows the plugin's state, which only changes if it really turns on or off. -->
             <input
               type="checkbox"
@@ -147,89 +191,120 @@ function openPluginsFolder() {
               :checked="!isOff(p.state)"
               :disabled="p.state === 'loading'"
               :title="isOff(p.state) ? 'Turn on' : 'Turn off'"
-              :aria-label="`${p.manifest.displayName ?? p.name} on`"
+              :aria-label="`${titleOf(p)} on`"
               @click.prevent="flip(p.name, $event)"
             />
-            <button type="button" class="tk-icon-button" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.name === p.name" :aria-label="`More for ${p.manifest.displayName ?? p.name}`" title="More" @click="toggleMenu(p.name, $event)">···</button>
+            <button type="button" class="name" data-action="details" :aria-expanded="opened.has(p.name)" :title="p.manifest.description ? `${titleOf(p)}\n${p.manifest.description}` : titleOf(p)" @click="toggleDetails(p.name)">{{ titleOf(p) }}</button>
+            <span v-if="stateNote(p.state)" class="state">{{ stateNote(p.state) }}</span>
+            <button type="button" class="tk-icon-button more" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.key === `plugin:${p.name}`" :aria-label="`More for ${titleOf(p)}`" title="More" @click="toggleMenu(`plugin:${p.name}`, $event)">
+              <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
+            </button>
           </div>
-          <div v-if="p.manifest.description" class="desc">{{ p.manifest.description }}</div>
-          <div v-if="p.manifest.permissions?.length" class="meta">Can use: {{ p.manifest.permissions.join(', ') }}</div>
-          <div v-if="dependenciesOf(p, false)" class="meta">Needs: {{ dependenciesOf(p, false) }}</div>
-          <div v-if="dependenciesOf(p, true)" class="meta">Works with: {{ dependenciesOf(p, true) }}</div>
-          <div v-if="p.state === 'blocked'" class="blocked" role="status">Not running: it {{ p.error }}.</div>
-          <ul v-if="tasksOf(p).length || runsOf(p.name).length" class="tasks">
-            <li v-for="t in tasksOf(p)" :key="t.id" class="task">
-              <span class="label" :title="t.description">Background task: {{ t.title }}</span>
-              <span class="state">{{ taskStatus(p.name, t) === 'allowed' ? 'Allowed' : 'Not allowed' }}</span>
-              <button class="tk-button" data-action="background-task" @click="answerTask(p.name, t, taskStatus(p.name, t) !== 'allowed')">
-                {{ taskStatus(p.name, t) === 'allowed' ? "Don't allow" : 'Allow' }}
+          <div v-show="opened.has(p.name)" class="details">
+            <div v-if="p.manifest.description" class="meta">{{ p.manifest.description }}</div>
+            <div v-if="p.manifest.version" class="meta">Version {{ p.manifest.version }}</div>
+            <div v-if="p.manifest.permissions?.length" class="meta">Can use: {{ p.manifest.permissions.join(', ') }}</div>
+            <div v-if="dependenciesOf(p, false)" class="meta">Needs: {{ dependenciesOf(p, false) }}</div>
+            <div v-if="dependenciesOf(p, true)" class="meta">Works with: {{ dependenciesOf(p, true) }}</div>
+            <PluginFromGit :name="p.name" />
+          </div>
+          <div v-if="p.state === 'blocked'" class="meta below" role="status">Not running: it {{ p.error }}.</div>
+          <ul v-if="shownTasksOf(p).length || runsOf(p.name).length" class="tasks below">
+            <li v-for="t in shownTasksOf(p)" :key="t.id">
+              <span class="label" :title="`Background task: ${t.title}\n${t.description}`">Task: {{ t.title }}</span>
+              <template v-if="taskStatus(p.name, t) === 'allowed'">
+                <span class="allowed" title="Allowed" aria-label="Allowed" role="img"><AppIcon :icon="{ path: UI_ICONS.check }" :size="14" /></span>
+                <button type="button" class="tk-icon-button" data-action="background-task" title="Don't allow" aria-label="Don't allow" @click="answerTask(p.name, t, false)">
+                  <AppIcon :icon="{ path: UI_ICONS.close }" :size="14" />
+                </button>
+              </template>
+              <span v-else class="tk-actions">
+                <button type="button" class="tk-button primary" data-action="background-task" @click="answerTask(p.name, t, true)">Allow</button>
+                <button v-if="taskStatus(p.name, t) === 'ask'" type="button" class="tk-icon-button" data-action="refuse-task" title="Don't allow" aria-label="Don't allow" @click="answerTask(p.name, t, false)">
+                  <AppIcon :icon="{ path: UI_ICONS.close }" :size="14" />
+                </button>
+              </span>
+            </li>
+            <li v-for="r in runsOf(p.name)" :key="r.key">
+              <span class="label" :title="`${r.title} (${r.about})`">{{ r.queued ? 'Waiting' : 'Running' }}: {{ r.title }} ({{ r.about }})</span>
+              <button type="button" class="tk-icon-button" data-action="stop-run" title="Stop" aria-label="Stop" @click="r.stop()">
+                <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
               </button>
             </li>
-            <li v-for="r in runsOf(p.name)" :key="r.key" class="task">
-              <span class="label">{{ r.queued ? 'Waiting' : 'Running' }}: {{ r.title }} ({{ r.about }})</span>
-              <button class="tk-button" data-action="stop-run" @click="r.stop()">Stop</button>
-            </li>
           </ul>
-          <div v-if="p.state === 'error'" class="error">
+          <div v-if="p.state === 'error'" class="problem below">
             <pre>{{ p.error }}</pre>
-            <button class="tk-button" @click="askClaudeToFix(p.name, p.error ?? '')">Ask Claude to fix</button>
+            <span class="tk-actions"><button type="button" class="tk-button primary" data-action="fix" title="Ask Claude to fix" @click="askClaudeToFix(p.name, p.error ?? '')">Fix</button></span>
           </div>
-          <PluginDelete v-if="asking === p.name" :name="p.name" @close="asking = null" />
-          <PluginFromGit :name="p.name" />
+          <div v-if="asking === p.name" class="below"><PluginDelete :name="p.name" @close="asking = null" /></div>
         </li>
       </ul>
-      <div v-if="filtered.length === 0 && onDisk.length > 0" class="tk-empty">
+      <div v-else class="tk-empty">
         <span>No results</span>
       </div>
       <div v-if="builtIn.length" class="builtin-section">
-        <h2>Built in</h2>
-        <ul class="builtin">
-          <li v-for="p in builtIn" :key="p.name">
-            <div class="head">
-              <span>{{ p.manifest.displayName ?? p.name }}</span>
-              <span class="state">{{ STATE[p.state] }}</span>
-            </div>
+        <button type="button" class="fold" data-action="built-in" :aria-expanded="showBuiltIn" @click="showBuiltIn = !showBuiltIn">
+          <AppIcon :icon="{ path: showBuiltIn ? UI_ICONS.chevronDown : UI_ICONS.chevronRight }" :size="14" />
+          Built in ({{ builtIn.length }})
+        </button>
+        <ul v-if="showBuiltIn" class="builtin tk-group">
+          <li v-for="p in builtIn" :key="p.name" :data-builtin="p.name">
+            <span class="label" :title="titleOf(p)">{{ titleOf(p) }}</span>
+            <span v-if="p.state !== 'active'" class="state">{{ STATE[p.state] }}</span>
+            <button v-if="BUILT_IN_SECTIONS[p.name]" type="button" class="tk-icon-button more" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.key === `built-in:${p.name}`" :aria-label="`More for ${titleOf(p)}`" title="More" @click="toggleMenu(`built-in:${p.name}`, $event)">
+              <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
+            </button>
           </li>
         </ul>
       </div>
     </div>
-    <ContextMenu v-if="menu && menuItems.length" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
+    <ContextMenu v-if="menu && menuItems.length" :key="menu.key" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
   </section>
 </template>
 
 <style scoped>
-.plugins { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--tk-border); }
-.search { flex: 1 1 160px; min-width: 0; }
-.spacer { flex: 1; }
-.filters { display: flex; gap: 8px; }
+.plugins { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; container-type: inline-size; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--tk-border); }
+.search { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; min-height: var(--tk-control-height); padding: 0 4px 0 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface); }
+.search:focus-within { border-color: var(--tk-accent); }
+.search input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--tk-text); outline: none; }
+.search input::placeholder { color: var(--tk-text-muted); }
+.filter { cursor: pointer; }
+.buttons { display: flex; gap: 2px; margin-left: auto; }
+.new, .new:hover:not(:disabled) { background: var(--tk-accent); color: var(--tk-on-accent); }
+.new:hover:not(:disabled) { background: var(--tk-accent-hover); }
+.scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: 8px 10px 10px; }
+.scroll > * { flex: none; }
+.scroll > .tk-empty { flex: 1 0 auto; }
 .elsewhere { margin: 0 0 8px; color: var(--tk-text-muted); font-size: 12px; }
 .link { padding: 0; border: 0; background: none; font: inherit; color: var(--tk-accent); cursor: pointer; }
-.scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
-.install-section { margin-bottom: 12px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
-.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.list li { border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 10px; }
-.list li.error { border-color: var(--tk-danger); }
-.row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
-.main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.main strong { color: var(--tk-text); }
-.version, .state { color: var(--tk-text-muted); font-size: 12px; }
-.list li.active .state { color: var(--tk-ok); }
-.list li.error .state { color: var(--tk-danger); }
-.desc { margin: 6px 0 0; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
-.meta { margin: 2px 0 0; color: var(--tk-text-muted); font-size: 12px; }
-.blocked { margin: 4px 0 0; overflow-wrap: anywhere; color: var(--tk-text-muted); font-size: 12px; }
-.tasks { margin-top: 6px; list-style: none; padding: 0; gap: 4px; }
-.tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; margin: 2px 0; }
-.tasks .label { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
-.error { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.error pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
-.builtin-section { margin-top: 16px; }
-.builtin-section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 0 0 6px; }
-.builtin { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.builtin li { border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 6px 10px; }
-.head { display: flex; align-items: center; gap: 8px; }
-.head > span { color: var(--tk-text-muted); font-size: 12px; }
-.empty { color: var(--tk-text-muted); }
-code { font-family: var(--tk-font-mono); font-size: 12px; }
+.install-section { margin-bottom: 8px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
+ul { list-style: none; margin: 0; padding: 0; }
+.list > li { padding: 5px 6px 5px 10px; }
+.list > li.bad { box-shadow: inset 2px 0 0 var(--tk-danger); }
+.row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.name { flex: 1; min-width: 0; overflow: hidden; padding: 3px 0; border: 0; background: none; color: var(--tk-text); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.off .name { color: var(--tk-text-muted); }
+.state { min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.bad .state { color: var(--tk-danger); }
+.details { display: flex; flex-direction: column; gap: 3px; padding: 2px 4px 4px 42px; }
+.below { margin-top: 4px; padding: 0 4px 2px 42px; }
+.meta { color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tasks .label { flex: 1 1 90px; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.allowed { display: inline-flex; color: var(--tk-ok); }
+.problem { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.problem pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
+.builtin-section { margin-top: 12px; }
+.fold { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; padding: 2px 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.fold:hover { color: var(--tk-text); }
+.builtin li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 6px 2px 10px; }
+.builtin .label { flex: 1; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* Narrow: the details lose their indent, and a row's ⋯ waits for the pointer or the keyboard. */
+@container (max-width: 220px) {
+  .scroll { padding: 6px; }
+  .details, .below { padding-left: 2px; }
+  .row .more { display: none; }
+  .row:hover .more, .row:focus-within .more, .row .more[aria-expanded='true'] { display: inline-flex; }
+}
 </style>

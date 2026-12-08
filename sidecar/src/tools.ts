@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
@@ -160,6 +160,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
       return clip(str('image_path') || str('html_path') || str('title') || 'a page')
     case CALL_PLUGIN_TOOL:
       return clip(`${str('plugin')}: ${str('tool')}`)
+    case READ_TASK_TOOL:
+      return clip(str('id'))
     default:
       if (dataToolName(name)) return clip(describeData(dataToolName(name)!, str, i))
       if (CHANGE_TOOLS.has(name)) return clip(changeLine(name, i))
@@ -245,6 +247,8 @@ export type PolicyDecision =
   | { kind: 'deny'; message: string }
   /** Ask about one of the browser tools. */
   | { kind: 'ask'; browser: true; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
+  /** read_task, which the gate asks about unless the task is the chat's own. */
+  | { kind: 'ask'; task: true; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** A shared-memory or past-chat call that the data gate judges (dataGate.ts). */
   | { kind: 'ask'; data: true; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** Ask about a call to a plugin's tool. */
@@ -340,6 +344,8 @@ export async function coveredAnywhere(files: string[], pluginsDir?: string): Pro
 export function decide(toolName: string, input: unknown, project: string | undefined, pluginsDir?: string, planning = false): PolicyDecision {
   if (PLUGIN_TOOLS.has(toolName) || FREE_DATA_TOOLS.has(toolName)) return { kind: 'allow' }
   if (GATED_DATA_TOOLS.has(toolName)) return { kind: 'ask', data: true }
+  // Even while planning: it only looks. Whether the user is asked is the gate's (tinkrGate.ts).
+  if (toolName === READ_TASK_TOOL) return { kind: 'ask', task: true }
   // Even while planning, since none of them changes the user's files; always asked.
   if (BROWSER_TOOLS.has(toolName)) return { kind: 'ask', browser: true }
   if (toolName === CALL_PLUGIN_TOOL) {

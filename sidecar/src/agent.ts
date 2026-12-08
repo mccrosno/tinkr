@@ -19,7 +19,7 @@ import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, RECORD_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
 import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant } from './grants'
@@ -687,6 +687,7 @@ ${ev.delta.text}` : ev.delta.text
             { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
             { take: (approval) => this.takeApproval(turnId, approval) },
             { take: (approval, tool) => this.takePage(turnId, approval, tool) },
+            { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
           )
         : []),
       ...(dataContext ? dataTools(dataContext, data!.shared) : []),
@@ -793,7 +794,7 @@ ${ev.delta.text}` : ev.delta.text
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
-      if ('browser' in policy || 'pluginCall' in policy || policy.appChange) return askTinkr(toolName, input, signal)
+      if ('task' in policy || 'browser' in policy || 'pluginCall' in policy || policy.appChange) return askTinkr(toolName, input, signal)
       // The user's "Bypass permissions": everything Tinkr wouldn't refuse goes ahead.
       if (bypassing()) return { behavior: 'allow', updatedInput: input }
       if (policy.outside) return askOutside(toolName, input, signal)
@@ -916,6 +917,13 @@ ${ev.delta.text}` : ev.delta.text
         : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
     }
 
+    // read_task always goes to the permission check, which gives it the approval it can't
+    // run without and asks about a task that isn't this chat's own.
+    const beforeReadTask: HookCallback = async (input) =>
+      input.hook_event_name === 'PreToolUse' && input.tool_name === READ_TASK_TOOL
+        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+        : {}
+
     // Every browser tool goes to the permission check, in every mode and whatever allow
     // rules the user's Claude Code settings have.
     const beforeBrowser: HookCallback = async (input) =>
@@ -1011,6 +1019,7 @@ ${ev.delta.text}` : ev.delta.text
                 { matcher: [...PLUGIN_TOOLS].join('|'), hooks: [allowPluginTool] },
                 { matcher: [...CHANGE_TOOLS].join('|'), hooks: [beforeChange] },
                 { matcher: CALL_PLUGIN_TOOL, hooks: [beforePluginCall] },
+                { matcher: READ_TASK_TOOL, hooks: [beforeReadTask] },
                 { matcher: [...BROWSER_TOOLS].join('|'), hooks: [beforeBrowser] },
               ]
             : []),

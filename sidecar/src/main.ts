@@ -102,8 +102,8 @@ async function handle(line: string) {
       others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers, req.note)
     case 'pluginResponse':
-      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start })
-      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start })
+      others.answerApp(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start, task: req.task })
+      return agent.answerPluginRequest(req.requestId, { text: req.text, isError: req.isError, image: req.image, recording: req.recording, stills: req.stills, check: req.check, page: req.page, password: req.password, start: req.start, task: req.task })
     case 'listChats':
       return answer(req.requestId, async () => {
         const dir = req.allFolders ? null : chatFolder(req.cwd)

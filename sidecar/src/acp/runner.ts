@@ -156,6 +156,7 @@ export class AcpRunner {
           { roots: { project: folder, pluginsDir }, show },
           { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
           { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
+          { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(

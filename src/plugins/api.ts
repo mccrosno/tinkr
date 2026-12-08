@@ -40,6 +40,8 @@ export type Permission =
   | 'agent'
   /** Read the Claude plan's usage limits (`api.usage`, and running "/usage"). Since 0.5.0. */
   | 'usage'
+  /** See which tasks chats and plugins are running, not what they say (`api.tasks`). Since 2.0.0. */
+  | 'tasks'
   /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
@@ -80,7 +82,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.capture` needs "1.3.0"). An older
+   * needs "1.1.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -803,6 +805,45 @@ export interface AppApi {
   /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
   reducedMotion(): boolean
   onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
+}
+
+// ---------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------
+
+/**
+ * A task from the Tasks panel: a sub-agent or background command of an open chat, or a
+ * plugin's background run. Nothing of what it was asked, did or answered is included.
+ */
+export interface TaskSummary {
+  /** Stable while Tinkr runs. */
+  id: string
+  type: 'agent' | 'command' | 'workflow' | 'other' | 'plugin'
+  /** The short line the panel shows (at most 120 characters). */
+  title: string
+  status: 'running' | 'paused' | 'completed' | 'failed' | 'stopped'
+  /** False while the agent is waiting for it. */
+  background: boolean
+  /** The chat that started it (as in `AgentReply.chatId`); null for a plugin's run. */
+  chatId: string | null
+  /** Which agent runs it: "claude", "codex"... */
+  agent: string
+  /** The plugin whose run it is; otherwise null. */
+  plugin: string | null
+  model: string | null
+  /** Milliseconds since the epoch; null if not known (a reopened chat's tasks). */
+  startedAt: number | null
+  endedAt: number | null
+  tokens: number | null
+  toolUses: number | null
+}
+
+/** Read only: a plugin can't stop or change a task. */
+export interface TasksApi {
+  /** Running ones first, then the newest. */
+  list(): TaskSummary[]
+  /** A task appeared, went away, changed status or went to the background. */
+  onDidChange(listener: (tasks: TaskSummary[]) => void): Disposable
 }
 
 // ---------------------------------------------------------------------------
@@ -1670,6 +1711,8 @@ export interface TinkrApi {
   }
   /** Throws unless plugin.json lists "usage" in `permissions`. Since 0.5.0. */
   usage: UsageApi
+  /** Throws unless plugin.json lists "tasks" in `permissions`. Since 2.0.0. */
+  tasks: TasksApi
   /** `moveTo` throws unless plugin.json lists "pointer". Since 0.6.0. */
   pointer: PointerApi
   commands: {

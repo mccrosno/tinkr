@@ -66,7 +66,7 @@ const ALL_CHATS = { kind: 'tinkr', key: 'chats:all', label: 'Search and read pas
 /** Characters that don't show, or reorder what does: written out, so nothing is approved unseen. */
 // A lone U+FE0F after an emoji is left alone: it only picks the colored form.
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e\p{Default_Ignorable_Code_Point}]/gu
-const visible = (text: string) =>
+export const visible = (text: string) =>
   text.replace(HIDDEN, (c, at: number) => (c === '\ufe0f' && /\p{Extended_Pictographic}$/u.test(text.slice(0, at)) ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`))
 
 const scopeName = (scope: 'global' | 'project') => (scope === 'global' ? 'global (every project)' : 'this project')

@@ -36,6 +36,7 @@ import type {
   Question,
   SlashCommandInfo,
   SteerState,
+  TaskCheck,
   TaskInfo,
   TodoItem,
   TurnOutcome,
@@ -57,6 +58,8 @@ import { formatHelperReplies, type HelperReply } from '../chat/helperReply'
 import { MAX_ORDER, applyOrder, placePin } from '../chat/order'
 import { ancestors, cantMove, depthOf, lift, setParent } from '../chat/tree'
 import { applyStep, formatCompaction, upsertTask, type StepEntry } from '../chat/tasks'
+import { checkTaskReport, listTasksReport, readTaskReport, type TaskSources } from '../app/tasksTool'
+import { runHistory } from '../plugins/backgroundTasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
@@ -231,6 +234,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',
+  mcp__tinkr__list_tasks: 'Looking at the tasks',
+  mcp__tinkr__read_task: 'Reading a task',
   mcp__tinkr__change_layout: 'Arranging the panels',
   mcp__tinkr__move_pointer: 'Moving your pointer',
   mcp__tinkr__start_chat: 'Starting another chat',
@@ -246,7 +251,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
 }
 
 /** Does what the agent's plugin tools ask for, and reports back. */
-export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck; page?: string }>
+export type PluginRequestHandler = (ask: PluginAsk) => Promise<{ text: string; isError: boolean; image?: ReportImage; check?: PluginToolCheck; page?: string; task?: TaskCheck }>
 
 /**
  * One conversation: what the chat shows, and the turn it may have running. Several can
@@ -682,8 +687,10 @@ export const useChat = defineStore('chat', () => {
   const taskGroups = computed(() =>
     everyConversation()
       .filter((c) => c.tasks.length)
-      .map((c) => ({ key: c.key, title: titleOf(c), tasks: c.tasks, busy: !!c.activeTurnId, claude: agentOf(c) === 'claude' })),
+      .map((c) => ({ key: c.key, title: titleOf(c), tasks: c.tasks, busy: !!c.activeTurnId, claude: agentOf(c) === 'claude', agent: agentOf(c) })),
   )
+  /** The same tasks and plugins' runs, for `api.tasks` and the agents' task tools. */
+  const taskSources = (): TaskSources => ({ groups: taskGroups.value, runs: runHistory, stepsOf })
 
   /** A reopened chat's sub-agents are read from what Claude Code saved of them. */
   async function loadSavedTasks() {
@@ -1385,6 +1392,9 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')
+      else if (ask.action === 'listTasks') report = listTasksReport(taskSources(), conversationOf(turnId)?.key ?? null)
+      else if (ask.action === 'checkTask') report = checkTaskReport(taskSources(), ask.id, conversationOf(turnId)?.key ?? null)
+      else if (ask.action === 'readTask') report = readTaskReport(taskSources(), ask.id)
       else {
         if (!pluginRequestHandler) throw new Error('plugins are not available')
         report = await pluginRequestHandler(ask)
@@ -2134,6 +2144,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, stopChat, startedChat, moveChat, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
-    branching, branchAt, agent, activityDetail, tasks, taskGroups, loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

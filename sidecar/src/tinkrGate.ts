@@ -6,11 +6,11 @@
 import { randomUUID } from 'node:crypto'
 import { GUARDED_SETTINGS, type AppChange, type PermissionDecision, type PluginAsk, type PluginToolCheck, type SidecarEvent } from '../../shared/protocol'
 import { browserToolName, gateBrowser, type BrowserAsk, type BrowserToolName } from './browserTools'
-import { gateDataTool, type DataAccess } from './dataGate'
+import { gateDataTool, visible, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, RECORD_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
 import { chatsToStart } from '../../shared/startChat'
 import { CHANGE_TOOLS } from './pluginTools'
 import { decide, describeChange, describePluginCall } from './tools'
@@ -23,6 +23,7 @@ export class ToolApprovals {
   private pages = new Map<string, { turnId: string; tool: BrowserToolName; ask: BrowserAsk }>()
   private calls = new Map<string, { turnId: string; check: PluginToolCheck }>()
   private asks = new Map<string, { turnId: string; ask: DataAsk }>()
+  private tasks = new Map<string, { turnId: string; id: string }>()
   /** Calls to plugin tools running now, to cancel when their turn is stopped. */
   private running = new Map<string, string>()
 
@@ -53,6 +54,20 @@ export class ToolApprovals {
     return held.ask
   }
 
+  /** A task that read_task may read, as checked. */
+  task(turnId: string, id: string) {
+    const approval = randomUUID()
+    this.tasks.set(approval, { turnId, id })
+    return approval
+  }
+
+  takeTask(turnId: string, approval: string) {
+    const held = this.tasks.get(approval)
+    if (!held || held.turnId !== turnId) return undefined
+    this.tasks.delete(approval)
+    return held.id
+  }
+
   /** Use up the approval of a browser call, for the tool it was given for. */
   takePage(turnId: string, approval: string, tool: BrowserToolName) {
     const page = this.pages.get(approval)
@@ -75,6 +90,7 @@ export class ToolApprovals {
     for (const [approval, call] of this.calls) if (call.turnId === turnId) this.calls.delete(approval)
     for (const [approval, page] of this.pages) if (page.turnId === turnId) this.pages.delete(approval)
     for (const [approval, held] of this.asks) if (held.turnId === turnId) this.asks.delete(approval)
+    for (const [approval, held] of this.tasks) if (held.turnId === turnId) this.tasks.delete(approval)
     const running = [...this.running].filter(([, turn]) => turn === turnId).map(([callId]) => callId)
     for (const callId of running) this.running.delete(callId)
     return running
@@ -219,6 +235,34 @@ async function gateCommand(input: Record<string, unknown>, gate: ToolGate): Prom
 }
 
 /**
+ * read_task. The chat's own task is free. Anything else (another chat's, a plugin's, or
+ * one the app can't place) is asked about every time, in every mode, bypass included.
+ */
+async function gateReadTask(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const report = await gate.askApp({ action: 'checkTask', id: String(input.id ?? '') }, CHECK_TIMEOUT_MS)
+  const task = report.task
+  if (report.isError || !task) return { refused: report.text }
+  if (task.own !== true) {
+    const line = visible(`${task.title} (from ${task.from})`)
+    const answer = await gate.askUser({
+      toolName: READ_TASK_TOOL,
+      summary: line,
+      detail: visible([`${task.kind}: ${task.title}`, `From: ${task.from}`, `Id: ${task.id}`].join('\n')),
+      appChange: {
+        verb: "read a task from outside this chat",
+        once: true,
+        askInAuto: true,
+        kept: true,
+        note: "What it was asked and did is sent to this chat's model.",
+      },
+    })
+    if (answer === 'cancelled') return { stopped: true }
+    if (answer !== 'allow' && answer !== 'allowForChat') return { refused: DECLINED }
+  }
+  return { input: { id: task.id, approval: gate.approvals.task(gate.turnId, task.id) } }
+}
+
+/**
  * A call to a plugin's tool. The app checks it first, so the user is never asked about one
  * that can't run, and is shown exactly what will.
  */
@@ -247,6 +291,8 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
 export async function gateTinkrTool(toolName: string, input: Record<string, unknown>, asked: ToolGate): Promise<Gated> {
   // Judged by their own table, which knows about bypass: some are asked about even then.
   if (DATA_TOOLS.has(toolName)) return gateDataTool(toolName, input, asked)
+  // Before bypass answers for the user: another chat's task is asked about even then.
+  if (toolName === READ_TASK_TOOL) return gateReadTask(input, asked)
   // "Allow once", so nothing is remembered from an answer the user didn't give.
   const gate: ToolGate = asked.bypass && !keepsAsking(toolName, input) ? { ...asked, askUser: async () => 'allow' } : asked
   const policy = decide(toolName, input, gate.project, gate.pluginsDir, gate.planning)

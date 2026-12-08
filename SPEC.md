@@ -500,6 +500,14 @@ Replaces "independent, no result" above for helpers.
 - **ACP sub-agents** (Codex, Gemini, Grok, OpenCode): Tinkr advertises `clientCapabilities.subagents` and reads `subagent_update`, child `session/update`s and child permission requests (`sidecar/src/acp/subagents.ts`), which go through the same checks and say who is asking. Stop only where the agent offers it. The turn waits up to 10 minutes for sub-agents still working after the reply. Not saved with the chat.
 - **Tried with real Claude turns (2026-12-08):** a chosen sub-agent model, sending a running command to the background, and a reopened chat's sub-agents. **Not tried:** backgrounding a sub-agent, and which ACP agents send sub-agents.
 
+## Listing tasks (2.0.0, protocol 30)
+Read only, over what the Tasks panel holds (`app/tasksTool.ts`): open chats' tasks and plugins' runs. Nothing can be stopped or changed.
+
+- **Plugins:** `api.tasks.list` / `onDidChange`, permission `tasks`. No prompts, steps, summaries, errors, results or chat titles (a title is often the first message). A task's title is its short description, cut to 120 characters; for a background command that can be the command.
+- **Agents:** `list_tasks` (free, the same fields) and `read_task`. The chat's own task is free; another chat's, a plugin's run, or any asked from a turn the app can't place is asked about every time ("once" only), Plan and Bypass included. `read_task` runs only on a one-time approval for the checked id, and returns at most about 30,000 characters, newest steps first to be kept. Both tools count as outside content. Offered like `list_panels` (with a plugins folder).
+- **Limits:** a reopened chat's saved sub-agents are listed only once the Tasks panel has loaded them.
+- **Checked:** unit tests and the typecheck. **Not tried:** the running app or a real agent turn.
+
 ## Agents running slash commands (2.0.0)
 `run_command` (`command`), a Tinkr tool for every agent, so "run /compact" can be asked for in words (the author's rule: any command the user can type, unless it is made the user's only).
 

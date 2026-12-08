@@ -22,9 +22,10 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Pick the mode (Auto, Manual or Plan), model and effort for each chat.
 - Claude's questions are answered on a card in the chat, one at a time or all at once.
 - See who is signed in to each agent and how much of your limit is used, and sign in or out, from Settings. Buttons there open each vendor's page for adding usage credits (Tinkr buys nothing itself), and Codex's free limit resets can be used from its card.
+- In Plan mode, approve a plan (running on in Auto or Manual), send it back with changes, or reject it.
 - Chats nest under the ones that started them and can report back; you see their instructions and model before they start.
 - Slash commands (which you can also ask an agent to run), `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
-- A Tasks panel for sub-agents, background commands and plugin tasks, with each sub-agent's whole conversation.
+- A Tasks panel for sub-agents, background commands and plugin tasks, with each sub-agent's whole conversation. Plugins and agents can list tasks, but not stop them.
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 
 **Code**
@@ -32,12 +33,12 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Select code and press Ctrl+L to ask about it or request a change.
 - A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, take pictures and, on Windows, click and type with a cursor you can watch, or run JavaScript, asking you first. You can also turn the page into a picture and mark it up. Windows and Linux (macOS untested).
 - A Window view panel that shows another window live, such as a 3D app or a running game. You pick it in your system's picker; it's view only.
-- A file tree, a CodeMirror editor, project-wide search and replace, and a built-in terminal.
+- A file tree with file and folder icons (which icon-theme plugins can replace), a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 - Git: switch, create, merge and rebase branches from the title bar, and stage, commit, push, stash and reset in the Changes panel. Diffs and merge conflicts open in the editor, and Claude can help resolve a conflict.
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
-- Built-in themes, see-through windows, animated backgrounds, and your own themes as JSON files.
+- Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.
 - Ask Claude for a screenshot or a short recording of the window, shown in the chat or saved into your project. Recordings can be WebP, GIF, MP4 or WebM. (Recording has only been tested on Windows.)

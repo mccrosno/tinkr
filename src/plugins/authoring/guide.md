@@ -683,6 +683,21 @@ false and `windows` is empty. A report up to a minute old is reused (`maxAgeMs`,
 15000), and it rejects until Claude Code is ready, so catch errors and try again later.
 Refresh on `api.app.onDidFinishTurn` or every few minutes, not faster.
 
+## Tasks
+
+`api.tasks` (`"permissions": ["tasks"]`, `"minTinkr": "2.0.0"`) lists what the Tasks panel
+shows: sub-agents and background commands of every open chat, and plugins' background runs.
+
+```js
+const running = api.tasks.list().filter((t) => t.status === 'running')
+api.tasks.onDidChange((tasks) => update(tasks)) // appeared, left, changed status or backgrounded
+```
+
+Each has `id`, `type` (`'agent' | 'command' | 'workflow' | 'other' | 'plugin'`), `title`,
+`status`, `background`, `chatId`, `agent`, `plugin`, `model`, `startedAt`, `endedAt`,
+`tokens` and `toolUses` (null where not known). There are no prompts, steps or results, and
+a plugin can't stop or change a task. Listeners are removed with the plugin.
+
 ## The Browser panel
 
 `api.browser` (`"permissions": ["browser"]`, `"minTinkr": "1.1.0"`) sends Tinkr's built-in
@@ -1017,7 +1032,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.pointer` and
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.pointer` and
   `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.

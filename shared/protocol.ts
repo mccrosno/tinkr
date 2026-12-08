@@ -9,7 +9,7 @@ import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 29
+export const PROTOCOL_VERSION = 30
 
 export const MAX_BLOCK_NOTES = 20
 export const MAX_BLOCK_NOTE_CHARS = 600
@@ -113,7 +113,7 @@ export type SidecarRequest =
    * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
    * frames of it for Claude to see.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -502,6 +502,7 @@ export type BrowserAsk =
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * "listTasks", "checkTask", "readTask": look at the Tasks panel's tasks (read only).
  * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
  * "startChat": spin off another chat that runs on its own. "renameChat": give a chat a new title.
  * "checkCommand": may this slash command be run for the agent, before the user is asked.
@@ -531,6 +532,12 @@ export type PluginAsk =
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
   | { action: 'listPanels' }
+  /** The tasks of every open chat and plugins' runs, without their content. */
+  | { action: 'listTasks' }
+  /** Before read_task: which task, and whose (answered with `task`). */
+  | { action: 'checkTask'; id: string }
+  /** What a task was asked and did. The user has said yes where one was needed. */
+  | { action: 'readTask'; id: string }
   | ({ action: 'changeLayout' } & LayoutChange)
   | { action: 'movePointer'; panel?: string; x?: number; y?: number }
   /** Start another chat with `prompt` as its first message, running beside this one. The app answers with the new chat's id. */
@@ -620,6 +627,17 @@ export interface AppChange {
   startChat?: { chats: ChatToStart[]; agent?: AgentId; nest: boolean; report: boolean }
   /** With `startChat`: titles of the chats to start after it, which approving covers too. */
   followUps?: string[]
+}
+
+/** The answer to "checkTask": which task read_task names, and whether it is the asking chat's own. */
+export interface TaskCheck {
+  /** As list_tasks gives it: the chat (or "plugin") and the task. */
+  id: string
+  own: boolean
+  kind: string
+  title: string
+  /** Where it is from, for the card: a chat or a plugin. */
+  from: string
 }
 
 /** The answer to "checkStartChat"; neither means an ordinary request. */

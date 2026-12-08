@@ -188,6 +188,9 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return changeLayout(ask)
     case 'movePointer':
       return movePointer(ask)
+    case 'listTasks':
+    case 'checkTask':
+    case 'readTask':
     case 'startChat':
     case 'renameChat':
     case 'checkCommand':

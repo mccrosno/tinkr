@@ -86,6 +86,7 @@ function powers(plugin: string): string[] {
     [permissions.includes('fs'), 'read and write files in the open folder'],
     [permissions.includes('agent'), 'send messages to Claude and read the conversation'],
     [permissions.includes('pointer'), 'move your mouse pointer'],
+    [permissions.includes('tasks'), 'see which tasks your chats are running'],
   ]
   return said.flatMap(([has, what]) => (has ? [what] : []))
 }

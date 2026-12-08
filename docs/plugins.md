@@ -43,6 +43,8 @@ Claude's replies can contain **blocks** that Tinkr draws in place: stats, charts
 
 `api.browser` (permission "browser", `"minTinkr": "1.1.0"`) opens a web page in the Browser panel (`open`, `back`, `forward`, `reload`, `state`, `onDidChange`). A plugin can't read what the page holds, and its overlays don't draw over web pages.
 
+`api.tasks` (permission "tasks", `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks across chats (`list`) and hears when one appears or changes status (`onDidChange`): kind, short title, status, chat, model and times, but no prompts, steps or results. A plugin can't stop or change a task.
+
 `api.capture` (permission "capture", `"minTinkr": "1.3.0"`) shows another window live, as the Window view panel does: `pickWindow()`, called from a click, opens the system's picker and gives a `MediaStream` for a `<video>`. A plugin can also add its own button to the built-in panel's header (the `capture.toolbar` action slot, `"minTinkr": "2.0.0"`), and the `capture.changeWindow` command asks for another window there.
 
 Pictures open in a floating viewer where they can be zoomed and, since 1.4.0, marked up. A plugin's `api.ui.showImage` gets the "Mark up" button too, and `api.editor.open` on a picture file (PNG, JPEG, GIF or WebP) shows it in that viewer instead of an editor tab.

@@ -11,19 +11,26 @@ import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
 import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
 import { chatMenu, deleteQuestion } from '../chat/rowMenu'
+import { chatProjects } from '../app/chatProjects'
+import type { ChatProject } from '../chat/projects'
 import { buildTrees, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
+import { describeRemoval, useWorktrees, type RemovalPlan } from '../stores/worktrees'
+import { useNotifications } from '../stores/notifications'
+import { recordFor } from '../app/worktreeRecords'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
+import TreeLines from './TreeLines.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ContextMenu from './ContextMenu.vue'
 
 const chat = useChat()
 const keys = useKeybindings()
 const ws = useWorkspace()
+const worktrees = useWorktrees()
 const emit = defineEmits<{
   'new-chat': []
   /** A chat of this folder was picked: the Chat panel should be on screen. */
@@ -40,7 +47,13 @@ const renameInput = ref<HTMLInputElement[]>()
  * The listed chats, plus any open ones the list doesn't have: a new chat not saved yet, or
  * one running in another folder. They go first, being the most recent.
  */
-const everything = computed(() => [...chat.liveChats.filter((e) => !chat.chats.some((c) => c.sessionId === e.sessionId)), ...chat.chats])
+const everything = computed(() => {
+  const listed = [...chat.chats, ...chat.projectChats.filter((e) => !chat.chats.some((c) => c.sessionId === e.sessionId))]
+  return [...chat.liveChats.filter((e) => !listed.some((c) => c.sessionId === e.sessionId)), ...listed]
+})
+const projects = computed(() => chatProjects.all())
+const members = computed(() => chatProjects.members())
+const projectOf = (id: string) => (projects.value.some((p) => p.id === members.value[id]) ? members.value[id]! : null)
 const showsFolder = (c: ChatSummary) => chat.allFolders || !chat.isHere(c.folder)
 const shown = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -55,14 +68,51 @@ const links = computed(() => chatLinks.get())
 const closed = computed(() => closedChats.get())
 const searching = computed(() => !!filter.value.trim())
 /** Searching lists what matches flat; otherwise chats are nested under the ones that started them. */
-const trees = computed(() => buildTrees(shown.value, searching.value ? {} : links.value, pins.value, childOrder.get()))
+const trees = computed(() => {
+  // A chat is only drawn under one of the same project.
+  const same = Object.fromEntries(Object.entries(links.value).filter(([child, parent]) => projectOf(child) === projectOf(parent)))
+  return buildTrees(shown.value, searching.value ? {} : same, pins.value, childOrder.get())
+})
+/** Searching lists every match together; otherwise a project's chats are under it. */
+const inProject = (id: string) => (searching.value ? null : projectOf(id))
 const rootChats = computed(() => {
-  const roots = trees.value.roots
+  const roots = trees.value.roots.filter((n) => !inProject(n.chat.sessionId))
   // A tree is listed by whatever in it changed last.
   const dated = roots.map((n) => ({ ...n.chat, lastModified: newest(n) }))
   return order.value.length ? applyOrder(dated, order.value) : dated.sort((a, b) => b.lastModified - a.lastModified)
 })
 const restIds = computed(() => rootChats.value.map((c) => c.sessionId))
+
+interface ProjectGroup {
+  project: ChatProject
+  rows: Row[]
+  open: boolean
+  count: number
+  says: string
+  status: 'waiting' | 'running' | 'idle'
+}
+const projectGroups = computed<ProjectGroup[]>(() => {
+  if (searching.value) return []
+  return projects.value.map((project) => {
+    const nodes = trees.value.roots.filter((n) => projectOf(n.chat.sessionId) === project.id)
+    const sorted = nodes.map((n) => ({ ...n.chat, lastModified: newest(n) }))
+    const ordered = order.value.length ? applyOrder(sorted, order.value) : sorted.sort((a, b) => b.lastModified - a.lastModified)
+    const byId = new Map(nodes.map((n) => [n.chat.sessionId, n]))
+    const all = nodes.flatMap((n) => [n, ...inside(n)])
+    const waiting = all.filter((n) => chat.liveStatus[n.chat.sessionId] === 'waiting').length
+    const running = all.filter((n) => chat.liveStatus[n.chat.sessionId] === 'running').length
+    // Its chats are one level in from the project's row.
+    const rows = project.closed ? [] : ordered.flatMap((c, i) => rowsOf(byId.get(c.sessionId)!, 1, [], i === ordered.length - 1))
+    return {
+      project,
+      rows,
+      open: !project.closed,
+      count: all.length,
+      status: waiting ? ('waiting' as const) : running ? ('running' as const) : ('idle' as const),
+      says: waiting ? `${waiting} needs you` : running ? `${running} running` : all.length === 1 ? '1 chat' : `${all.length} chats`,
+    }
+  })
+})
 
 interface Row {
   chat: ChatSummary
@@ -101,10 +151,22 @@ const groups = computed(() => {
     ? [{ label: 'Chats', chats: rootChats.value, manual: true }]
     : groupByDay(rootChats.value)
   const byId = new Map(trees.value.roots.map((n) => [n.chat.sessionId, n]))
-  const listed = days.map((g) => ({ label: g.label, manual: g.manual, pinned: false, rows: g.chats.flatMap((c) => rowsOf(byId.get(c.sessionId)!)) }))
+  const listed = days.filter((g) => g.chats.length).map((g) => ({ label: g.label, manual: g.manual, pinned: false, rows: g.chats.flatMap((c) => rowsOf(byId.get(c.sessionId)!)) }))
   // While a chat is dragged the Pinned group is there even if empty, as a place to drop it.
   const pinned = trees.value.pinned.flatMap((n) => rowsOf(n))
   return pinned.length || dragging.value ? [{ label: 'Pinned', manual: false, pinned: true, rows: pinned }, ...listed] : listed
+})
+
+/** The list as drawn: pinned, the projects (a list each), then the other chats by day. */
+const sections = computed(() => {
+  const plain = groups.value.map((g) => ({ ...g, key: g.label, kind: g.pinned ? ('pinned' as const) : ('rest' as const), parts: [{ project: null as ProjectGroup | null, rows: g.rows }] }))
+  if (searching.value) return plain
+  const own = {
+    key: 'tk-projects', label: 'Projects', manual: false, pinned: false, kind: 'projects' as const, rows: [] as Row[],
+    parts: projectGroups.value.map((p) => ({ project: p as ProjectGroup | null, rows: p.rows })),
+  }
+  const at = plain[0]?.pinned ? 1 : 0
+  return [...plain.slice(0, at), own, ...plain.slice(at)]
 })
 
 const statusOf = (id: string) => chat.liveStatus[id] ?? 'idle'
@@ -114,7 +176,7 @@ function fold(id: string) {
 /** The chats next to `id` under the same parent, as shown. */
 function siblings(id: string) {
   const parent = links.value[id]
-  const rows = groups.value.flatMap((g) => g.rows)
+  const rows = [...groups.value, ...projectGroups.value].flatMap((g) => g.rows)
   const under = rows.find((r) => r.chat.sessionId === parent)
   return under ? rows.filter((r) => links.value[r.chat.sessionId] === parent && !pins.value.includes(r.chat.sessionId)).map((r) => r.chat.sessionId) : []
 }
@@ -124,7 +186,7 @@ function siblings(id: string) {
 // Done with the pointer, not the browser's drag and drop, which the window doesn't give us.
 const dragging = ref<string | null>(null)
 /** Where a drop would land: before, into or after a row, or (id: null) at the end of a section. */
-type Place = { id: string | null; how: 'before' | 'into' | 'after'; section: 'pinned' | 'rest' }
+type Place = { id: string | null; how: 'before' | 'into' | 'after'; section: 'pinned' | 'rest' | 'projects'; project?: string }
 const over = ref<Place | null>(null)
 /** The press that may become a drag, until the pointer has moved far enough. */
 let press: { id: string; x: number; y: number } | null = null
@@ -164,6 +226,11 @@ function placeAt(x: number, y: number): Place | null {
   const target = document.elementFromPoint(x, y)
   const section = target?.closest<HTMLElement>('section[data-section]')
   if (!section || !target?.closest('.list')) return null
+  if (section.dataset.section === 'projects') {
+    const onProject = target.closest<HTMLElement>('li[data-project-row]')
+    if (onProject) return { id: null, how: 'into', section: 'projects', project: onProject.dataset.projectRow }
+    if (!target.closest('li[data-session]')) return null
+  }
   const which = section.dataset.section === 'pinned' ? 'pinned' : 'rest'
   const row = target.closest<HTMLElement>('li[data-session]')
   if (!row) return { id: null, how: 'after', section: which }
@@ -174,6 +241,16 @@ function placeAt(x: number, y: number): Place | null {
 
 /** Put the dragged chat where it was dropped. */
 function place(id: string, to: Place) {
+  if (to.project) {
+    chat.moveToProject(id, to.project)
+    pinnedChats.set(unpin(pins.value, id))
+    return
+  }
+  // Dropped among another project's chats, or out of them all, it goes there first.
+  if (to.section !== 'pinned' && to.how !== 'into' && to.id !== id) {
+    const target = to.id ? projectOf(to.id) : null
+    if (target !== projectOf(id)) chat.moveToProject(id, target)
+  }
   const pinnedRoot = to.section === 'pinned' && (to.id === null || !links.value[to.id] || pins.value.includes(to.id))
   if (pinnedRoot && (to.how !== 'into' || to.id === null)) {
     const next = to.how === 'after' && to.id ? (pins.value[pins.value.indexOf(to.id) + 1] ?? null) : to.id
@@ -196,7 +273,7 @@ function place(id: string, to: Place) {
   pinnedChats.set(unpin(pins.value, id))
   // The first move at the top level fixes the order they're in now, so only that one chat
   // changes place. Dropping a nested chat at the end just brings it out.
-  if (!parent && (to.id !== null || wasRoot)) chatOrder.set(placePin(restIds.value, id, before, MAX_ORDER))
+  if (!parent && !projectOf(id) && (to.id !== null || wasRoot)) chatOrder.set(placePin(restIds.value, id, before, MAX_ORDER))
 }
 
 function endDrag() {
@@ -315,11 +392,69 @@ function openMenu(e: MouseEvent, c: ChatSummary) {
 const menuItems = computed(() => {
   const m = menu.value
   if (!m) return []
+  const folder = everything.value.find((c) => c.sessionId === m.id)?.folder ?? null
   return chatMenu(
-    { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running' },
-    { pin: () => togglePin(m.id), rename: () => void startRename(m.id, m.title), remove: () => remove(m.id, m.title) },
+    { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id) },
+    {
+      pin: () => togglePin(m.id),
+      rename: () => void startRename(m.id, m.title),
+      remove: () => remove(m.id, m.title),
+      removeWorktree: () => void askRemoveWorktree(folder!),
+      moveToProject: (project) => chat.moveToProject(m.id, project),
+    },
+    projects.value,
   )
 })
+
+// Projects: made from the section's +, opened by their name, folded by their caret.
+const naming = ref(false)
+const newName = ref('')
+const newInput = ref<HTMLInputElement>()
+async function startProject() {
+  naming.value = true
+  newName.value = ''
+  await nextTick()
+  newInput.value?.focus()
+}
+function finishProject(save: boolean) {
+  if (!naming.value) return
+  naming.value = false
+  const made = save ? chatProjects.create(newName.value) : null
+  if (made) openProject(made.id)
+}
+function openProject(id: string) {
+  if (swallowClick) return
+  emit('show-chat')
+  chat.openProject(id)
+}
+const foldProject = (p: ChatProject) => chatProjects.change(p.id, { closed: !p.closed })
+
+// Worktrees Tinkr made for chats: marked with ⑂, and removable from the menu after every
+// check in stores/worktrees.ts, with the ignored files that would go named in the question.
+const worktreeOf = (folder: string | null) => recordFor(folder)
+const worktreeTip = (folder: string | null) => {
+  const r = worktreeOf(folder)
+  return r ? `In a worktree of ${baseName(r.source)}: ${r.path}, branch ${r.branch}` : ''
+}
+const removing = ref<{ plan: RemovalPlan; title: string; text: string; items: string[] } | null>(null)
+async function askRemoveWorktree(folder: string) {
+  chat.chatsError = ''
+  try {
+    const plan = await worktrees.planRemoval(folder)
+    removing.value = { plan, ...describeRemoval(plan) }
+  } catch (e) {
+    chat.chatsError = `Not removed: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
+async function confirmRemoveWorktree() {
+  const plan = removing.value!.plan
+  removing.value = null
+  try {
+    useNotifications().show({ level: 'info', text: await worktrees.remove(plan) })
+  } catch (e) {
+    chat.chatsError = `Not removed: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
 
 /** The search field is behind a button until it's wanted. */
 const searchOpen = ref(false)
@@ -380,35 +515,72 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
     <div class="list" :class="{ 'is-dragging': dragging }">
       <section
-        v-for="group in groups"
-        :key="group.label"
+        v-for="group in sections"
+        :key="group.key"
         :aria-label="group.label"
-        :data-section="group.pinned ? 'pinned' : 'rest'"
-        :class="{ 'drop-end': dragging && over?.section === (group.pinned ? 'pinned' : 'rest') && over.id === null, floating: group.pinned && !group.rows.length }"
+        :data-section="group.kind"
+        :class="{ 'drop-end': dragging && over?.section === group.kind && over.id === null && !over.project, floating: group.pinned && !group.rows.length }"
       >
-        <h3 v-if="!(group.pinned && !group.rows.length)">
+        <h3 v-if="group.kind === 'projects'">
+          Projects
+          <button type="button" class="tk-icon-button add-project" title="New project" aria-label="New project" data-testid="new-project" @click="startProject">
+            <AppIcon :icon="{ path: UI_ICONS.plus }" :size="14" />
+          </button>
+        </h3>
+        <h3 v-else-if="!(group.pinned && !group.rows.length)">
           {{ group.label }}
           <button v-if="group.manual" type="button" class="by-date" title="Go back to listing chats by day" @click="chatOrder.set([])">Sort by date</button>
         </h3>
         <p v-if="group.pinned && !group.rows.length" class="drop-hint" :class="{ over: over?.section === 'pinned' }">Drop here to pin</p>
-        <ul>
+        <input
+          v-if="group.kind === 'projects' && naming"
+          ref="newInput"
+          v-model="newName"
+          class="rename new-name"
+          placeholder="Project name"
+          aria-label="Project name"
+          maxlength="60"
+          @keydown.enter.prevent="finishProject(true)"
+          @keydown.escape.prevent="finishProject(false)"
+          @blur="finishProject(true)"
+        />
+        <ul v-for="part in group.parts" :key="part.project?.project.id ?? 'chats'">
           <li
-            v-for="{ chat: c, ...row } in group.rows"
+            v-if="part.project"
+            class="project"
+            :class="{ active: chat.currentProject === part.project.project.id && !chat.sessionId, 'drop-into': dragging && over?.project === part.project.project.id }"
+            :style="{ '--depth': 0 }"
+            :data-project-row="part.project.project.id"
+            data-tk-part="chat.list.project"
+            :data-status="part.project.status"
+          >
+            <TreeLines :depth="0" :last="true" :rails="[]" :nested="part.project.count > 0" :open="part.project.open" />
+            <button type="button" class="open" :title="part.project.project.name" @click="openProject(part.project.project.id)">
+              <span class="project-mark" aria-hidden="true" />
+              <span class="words">
+                <span class="name">{{ part.project.project.name }}</span>
+                <span class="when"><span :class="{ status: part.project.status !== 'idle' }" :data-status="part.project.status">{{ part.project.says }}</span></span>
+              </span>
+            </button>
+            <button v-if="part.project.count" type="button" class="caret" :class="{ shut: !part.project.open }" :aria-expanded="part.project.open" :aria-label="`${part.project.open ? 'Hide' : 'Show'} the chats of ${part.project.project.name}`" @click="foldProject(part.project.project)">
+              <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
+            </button>
+          </li>
+          <li
+            v-for="{ chat: c, ...row } in part.rows"
             :key="c.sessionId"
             :class="{ 'menu-open': menu?.id === c.sessionId, active: c.sessionId === chat.sessionId, dragged: c.sessionId === dragging, [`drop-${over?.how}`]: dragging && over?.id === c.sessionId && c.sessionId !== dragging }"
             :style="{ '--depth': row.depth }"
             :data-status="chat.liveStatus[c.sessionId]"
-            :data-depth="row.depth"
+            :data-depth="row.depth - (group.kind === 'projects' ? 1 : 0)"
+            :data-project="projectOf(c.sessionId) ?? undefined"
             :aria-current="c.sessionId === chat.sessionId ? 'true' : undefined"
             :data-session="c.sessionId"
             data-tk-part="chat.list.chat"
             @pointerdown="pressRow($event, c.sessionId)"
             @contextmenu.prevent="openMenu($event, c)"
           >
-            <template v-for="(carries, i) in row.rails" :key="i"><span v-if="carries" class="tree-rail" :style="{ '--at': i }" aria-hidden="true" /></template>
-            <span v-if="row.depth" class="tree-elbow" :style="{ '--at': row.depth - 1 }" aria-hidden="true" />
-            <span v-if="row.depth && !row.last" class="tree-rail" :style="{ '--at': row.depth - 1 }" aria-hidden="true" />
-            <span v-if="row.nested && row.open" class="tree-stem" :style="{ '--at': row.depth }" aria-hidden="true" />
+            <TreeLines :depth="row.depth" :last="row.last" :rails="row.rails" :nested="row.nested" :open="row.open" />
             <input
               v-if="renaming === c.sessionId"
               ref="renameInput"
@@ -434,6 +606,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               <span class="words">
                 <span class="name">{{ c.title }}</span>
                 <span class="when">
+                  <span v-if="worktreeOf(c.folder)" class="worktree" :title="worktreeTip(c.folder)" aria-label="In a worktree" data-tk-part="chat.list.worktree">⑂</span>
                   <template v-if="showsFolder(c)"><span class="folder">{{ folderLabel(c) }}</span><span aria-hidden="true">·</span></template>
                   <span v-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
                   <span v-else class="ago">{{ timeAgo(c.lastModified) }}</span>
@@ -458,12 +631,13 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         </ul>
       </section>
     </div>
-    <p v-if="!everything.length && !chat.chatsError" class="empty">
+    <p v-if="!everything.length && !projects.length && !chat.chatsError" class="empty">
       {{ chat.allFolders ? 'No chats yet.' : ws.root ? 'No chats in this folder yet.' : 'No chats without a folder yet.' }}
     </p>
     <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
     <ConfirmDialog v-if="deleting" :title="deleting.title" :text="deleting.text" :choices="deleting.choices" ok-label="Delete" @ok="confirmDelete" @cancel="deleting = null" />
+    <ConfirmDialog v-if="removing" :title="removing.title" :text="removing.text" :items="removing.items" ok-label="Remove" @ok="confirmRemoveWorktree" @cancel="removing = null" />
   </nav>
 </template>
 
@@ -477,6 +651,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 .scope-icon { display: none; }
 .scope-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .folder { color: var(--tk-text); }
+.worktree { flex: none; color: var(--tk-accent); }
 .filter { flex: none; display: flex; align-items: center; margin: 0 8px; padding-right: 2px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .filter:focus-within { border-color: var(--tk-accent); }
 .filter input { flex: 1; min-width: 0; padding: 4px 8px; background: none; border: 0; outline: none; }
@@ -486,13 +661,6 @@ h3 { display: flex; align-items: center; justify-content: space-between; margin:
 ul { list-style: none; margin: 0; padding: 0; }
 li { position: relative; display: flex; align-items: center; padding-left: calc(12px + var(--depth, 0) * var(--indent)); }
 ul { --indent: 22px; --dot-y: calc(var(--tk-row-padding) + 9px); --line: var(--tk-tree-width); }
-/* The connectors: from a chat's dot down, curving into the dot of each chat under it.
-   Drawn over the row's highlight, so a line is never cut by it. */
-.tree-rail, .tree-stem, .tree-elbow { position: absolute; z-index: 1; left: calc(17px + var(--at) * var(--indent) - var(--line) / 2); pointer-events: none; }
-.tree-rail, .tree-stem { width: var(--line); bottom: 0; background: var(--tk-tree-line); }
-.tree-rail { top: 0; }
-.tree-stem { top: calc(var(--dot-y) + 5px); }
-.tree-elbow { top: 0; width: calc(var(--indent) - 5px + var(--line) / 2); height: calc(var(--dot-y) + var(--line) / 2); border-left: var(--line) solid var(--tk-tree-line); border-bottom: var(--line) solid var(--tk-tree-line); border-bottom-left-radius: 10px; box-sizing: border-box; }
 li:hover, li:focus-within { background: var(--tk-surface-2); }
 li.active { background: var(--tk-selection); }
 .open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: var(--tk-row-padding) 12px var(--tk-row-padding) 0; border: 0; border-radius: 0; background: none; text-align: left; }
@@ -502,6 +670,12 @@ li.active { background: var(--tk-selection); }
 .caret { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
 .caret:hover { color: var(--tk-text); }
 .caret.shut { rotate: -90deg; }
+/* A project's mark sits where a chat's status dot does, so the tree lines meet it. */
+.project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--tk-accent); }
+.project .name { font-weight: 600; }
+.status[data-status='idle'] { font-weight: inherit; }
+.add-project { min-width: 22px; height: 18px; }
+.rename.new-name { display: block; width: calc(100% - 16px); box-sizing: border-box; }
 .from { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A chat that is running or wants you is picked out by its status text, not by color alone. */
 .status { flex: none; font-weight: 600; }

@@ -11,6 +11,8 @@ export type TerminalStatus = 'starting' | 'running' | 'exited' | 'failed'
 export interface TerminalTab {
   key: number
   title: string
+  /** The title it was opened with; without one, the shell's name is used once it starts. */
+  name?: string
   cwd: string
   status: TerminalStatus
   /** The shell's process id once it has started. */
@@ -75,10 +77,10 @@ export const useTerminal = defineStore('terminal', () => {
   // reactive proxies, and writes must go through them for the UI to update.
   const find = (key: number) => tabs.value.find((t) => t.key === key)
 
-  /** Add a terminal tab working in `cwd` and show it. Its shell starts when the view calls `start`. */
-  function create(cwd: string) {
+  /** Add a terminal tab working in `cwd` (titled `name`, if given) and show it. Its shell starts when the view calls `start`. */
+  function create(cwd: string, name?: string) {
     const key = nextKey++
-    tabs.value.push({ key, title: 'Terminal', cwd, status: 'starting', pid: null, exitCode: null, error: null })
+    tabs.value.push({ key, title: name ?? 'Terminal', name, cwd, status: 'starting', pid: null, exitCode: null, error: null })
     activeKey.value = key
     visible.value = true
     return key
@@ -188,7 +190,7 @@ export const useTerminal = defineStore('terminal', () => {
     // Already exited (a shell that failed instantly)? Then leave its status alone.
     if (t.status === 'starting') t.status = 'running'
     t.pid = session.pid
-    t.title = uniqueTitle(session.shellName, key)
+    t.title = uniqueTitle(t.name ?? session.shellName, key)
     // The shell's own name: the tab's title gets numbered ("pwsh 2").
     if (t.status === 'running') announce({ key, cwd: t.cwd, shell: session.shellName })
   }
@@ -237,9 +239,13 @@ export const useTerminal = defineStore('terminal', () => {
     if (!tabs.value.length) visible.value = false
   }
 
-  /** Close every terminal (switching or closing the project folder). */
-  function closeAll() {
-    for (const t of [...tabs.value]) close(t.key)
+  /**
+   * Close every terminal (switching or closing the project folder), except those `keep`
+   * says yes to: switching to a folder keeps the terminals already working in it (a new
+   * worktree's Setup, say).
+   */
+  function closeAll(keep: (tab: TerminalTab) => boolean = () => false) {
+    for (const t of [...tabs.value]) if (!keep(t)) close(t.key)
   }
 
   /** Show or hide the panel. Showing an empty panel opens a terminal in `cwd`. */

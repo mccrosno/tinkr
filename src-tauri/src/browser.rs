@@ -418,11 +418,24 @@ mod supported {
     }
 
     /// The few DevTools commands an agent's clicking, typing and scripts need
-    /// (src/browser/control.ts). Windows only: WebKit has no such protocol for the app.
-    /// Tinkr's sidecar asks the user before any of it.
+    /// (src/browser/control.ts), and the user's "pick an element" (src/browser/pick.ts).
+    /// Windows only: WebKit has no such protocol for the app. Tinkr's sidecar asks the
+    /// user before an agent does any of it.
     #[tauri::command]
     pub async fn browser_devtools(app: AppHandle, method: String, params: String) -> Result<String, String> {
-        const ALLOWED: [&str; 4] = ["Runtime.evaluate", "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText"];
+        const ALLOWED: [&str; 11] = [
+            "Runtime.evaluate",
+            "Input.dispatchMouseEvent",
+            "Input.dispatchKeyEvent",
+            "Input.insertText",
+            "Runtime.callFunctionOn",
+            "DOM.enable",
+            "DOM.disable",
+            "DOM.resolveNode",
+            "Overlay.enable",
+            "Overlay.disable",
+            "Overlay.setInspectMode",
+        ];
         if !ALLOWED.contains(&method.as_str()) {
             return Err("That command isn't allowed.".into());
         }
@@ -515,8 +528,15 @@ mod windows_extras {
     use super::supported::{claims, emit};
     use super::{Bounds, BrowserEvent, Chord};
 
-    /// DevTools events that carry console messages, uncaught errors and failed requests.
-    const DEVTOOLS_EVENTS: [&str; 3] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"];
+    /// DevTools events that carry console messages, uncaught errors and failed requests, and
+    /// the two that end picking an element. The engine sends these; a page can't.
+    const DEVTOOLS_EVENTS: [&str; 5] = [
+        "Runtime.consoleAPICalled",
+        "Runtime.exceptionThrown",
+        "Log.entryAdded",
+        "Overlay.inspectNodeRequested",
+        "Overlay.inspectModeCanceled",
+    ];
 
     /// A message longer than this is dropped rather than sent on.
     const LONGEST_MESSAGE: usize = 64 * 1024;

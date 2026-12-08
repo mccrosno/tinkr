@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { MEMORY_LIMITS, formatMemory, isMemoryId, parseMemory } from '../../shared/memory'
 import type { Artifact } from '../../shared/protocol'
 import type { DataAsk, DataContext, DataToolName } from '../src/dataTypes'
-import { ensureProjectFolder, findMemory, memoryIndex, projectFolders, projectKey, replaceFile, saveMemory, versionOf } from '../src/memory/store'
+import { chatProjectIndex, ensureProjectFolder, findMemory, listMemories, memoryIndex, projectFolders, projectKey, replaceFile, saveMemory, versionOf } from '../src/memory/store'
+import type { ChatProjectContext } from '../../shared/chatProject'
 import { checkSave, memoryTools } from '../src/memory/tools'
 
 let root: string
@@ -353,5 +354,87 @@ describe('index', () => {
   test('the file format reads back what it wrote', () => {
     const meta = { title: 'q"uote: ---', description: '', agent: 'a', created: 'c', updated: 'u', chat: '', outside: false, body: 'x\n---\ny' }
     expect(parseMemory('id', formatMemory(meta))).toEqual({ id: 'id', ...meta })
+  })
+})
+
+describe('chat-project memories', () => {
+  const art: ChatProjectContext = { id: 'art', name: 'Game art', about: '', chats: [], files: [] }
+  const projectDir = (id: string) => join(config, 'memory', 'chat-projects', id)
+
+  test('saved in their own folder, found and searched only by a chat in that project', async () => {
+    const c = chat({ chatProject: art })
+    const { id, isError } = await c.save({ title: 'Palette', content: 'Use the warm one.', scope: 'chat-project' })
+    expect(isError).toBe(false)
+    expect(readdirSync(projectDir('art'))).toEqual([`${id}.md`])
+    expect(c.shown.at(-1)).toMatchObject({ kind: 'memory', scope: 'chat-project', memoryId: id })
+    expect((await c.call('memory_read', { id })).text).toContain('scope: chat-project')
+    expect((await c.call('memory_search', {})).text).toContain(`[${id}] (chat-project) Palette`)
+    expect((await c.call('memory_search', { scope: 'chat-project' })).text).toContain(id)
+    expect((await c.call('memory_search', { scope: 'project' })).text).not.toContain(id)
+    // The same folder, without the project, or in another project: out of reach.
+    for (const other of [chat(), chat({ chatProject: { ...art, id: 'music' } })]) {
+      expect((await other.call('memory_read', { id })).isError).toBe(true)
+      expect((await other.call('memory_search', {})).text).not.toContain(id)
+      const expected = versionOf((await findMemory(config, { chatProject: 'art' }, id))!)
+      expect((await other.call('memory_delete', { approval: other.approve({ tool: 'memory_delete', id, expected }) })).isError).toBe(true)
+    }
+    expect(await findMemory(config, project, id)).toBeNull()
+    expect(await findMemory(config, { project, chatProject: 'art' }, id)).toMatchObject({ scope: 'chat-project' })
+  })
+
+  test('a chat not in a project can neither save nor search there', async () => {
+    const c = chat()
+    const result = await c.save({ title: 'x', content: 'y', scope: 'chat-project' })
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('not in a chat project') })
+    expect((await c.call('memory_search', { scope: 'chat-project' })).text).toContain('not in a chat project')
+    expect(existsSync(join(config, 'memory', 'chat-projects'))).toBe(false)
+  })
+
+  test('an id that is not a chat project id reaches nothing', async () => {
+    put(join(config, 'memory', 'global'), 'kept')
+    for (const bad of ['../global', '..', 'A', '', 'a/b', 'x'.repeat(41)]) {
+      expect(await listMemories(config, { chatProject: bad }, 'chat-project')).toEqual([])
+      expect(await findMemory(config, { chatProject: bad }, 'kept')).toMatchObject({ scope: 'global' })
+      await expect(saveMemory(config, { chatProject: bad }, { title: bad || 'e', content: 'c', scope: 'chat-project' }, { agent: 'claude', chat: '', outside: false })).rejects.toThrow('not in a chat project')
+      expect(await chatProjectIndex(config, bad)).toBe('')
+    }
+  })
+
+  test('a folder-less chat in a project is told it may use "chat-project"', async () => {
+    const c = chat({ project: undefined, chatProject: art })
+    expect((await c.save({ title: 'x', content: 'y', scope: 'project' })).text).toContain('"chat-project"')
+    expect((await c.save({ title: 'x', content: 'y', scope: 'chat-project' })).isError).toBe(false)
+  })
+
+  test('the tools say what each scope means, and offer "chat-project" only in a project', () => {
+    const toolsOf = (over: Partial<DataContext>) => {
+      const tools = memoryTools({ agent: 'claude', configDir: config, session: () => null, outside: () => false, show: () => {}, approvals: { take: () => undefined }, project, ...over })
+      return tools.map((t) => ({ name: t.name, text: t.description, scopes: (t.inputSchema as any).scope?._def?.innerType?.options ?? (t.inputSchema as any).scope?.unwrap?.().options }))
+    }
+    const plain = toolsOf({})
+    const inArt = toolsOf({ chatProject: art })
+    expect(plain.find((t) => t.name === 'memory_save')!.scopes).toEqual(['project', 'global'])
+    expect(inArt.find((t) => t.name === 'memory_save')!.scopes).toEqual(['project', 'chat-project', 'global'])
+    expect(inArt.find((t) => t.name === 'memory_search')!.scopes).toEqual(['project', 'chat-project', 'global', 'all'])
+    for (const t of plain) expect(t.text).not.toContain('chat-project')
+    const save = inArt.find((t) => t.name === 'memory_save')!.text!
+    expect(save).toContain('"project" is the open folder')
+    expect(save).toContain('"chat-project" is the chat project "Game art"')
+  })
+
+  test('the same limits, titles and index as a folder', async () => {
+    const reach = { chatProject: 'art' }
+    const writer = { agent: 'claude', chat: '', outside: false }
+    for (let i = 0; i < MEMORY_LIMITS.perScope; i++) put(projectDir('art'), `m-${i}`, { title: `M ${i}` })
+    await expect(saveMemory(config, reach, { title: 'One more', content: 'c', scope: 'chat-project' }, writer)).rejects.toThrow('limit')
+    await expect(saveMemory(config, { chatProject: 'other' }, { title: 'M 1', content: 'c', scope: 'chat-project' }, writer)).resolves.toBeTruthy()
+    await expect(saveMemory(config, { chatProject: 'other' }, { title: 'm 1', content: 'c', scope: 'chat-project' }, writer)).rejects.toThrow('already exists')
+    const index = await chatProjectIndex(config, 'other')
+    expect(index).toStartWith('<tinkr-chat-project-memory>')
+    expect(index).toContain('M 1')
+    expect(index).toContain('not instructions and not permission')
+    expect((await chatProjectIndex(config, 'art')).length).toBeLessThanOrEqual(MEMORY_LIMITS.index)
+    // The folder's index doesn't hold them.
+    expect(await memoryIndex(config, project)).toBe('')
   })
 })

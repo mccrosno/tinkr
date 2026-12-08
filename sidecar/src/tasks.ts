@@ -59,7 +59,11 @@ export class TaskTracker {
       task.toolUses = m.usage.tool_uses
       if (m.last_tool_name) task.lastTool = m.last_tool_name
       if (m.summary) task.summary = m.summary
-      if (m.description) task.description = m.description
+      // A sub-agent's progress describes its current step. Its name stays the one it started with.
+      if (m.description) {
+        if (task.kind === 'local_agent') task.activity = m.description
+        else task.description = m.description
+      }
       return { ...task }
     }
 

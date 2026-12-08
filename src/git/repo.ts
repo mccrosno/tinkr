@@ -5,6 +5,7 @@
 import type { ProgramResult } from '../plugins/api'
 import type { ProgramRunner } from '../plugins/programs'
 import { BRANCH_FORMAT, LOG_FORMAT, STASH_FORMAT, branchProblem, parseBranches, parseLog, parseStashes, parseStatus, type Change, type Stash } from './parse'
+import { parseChanged } from './review'
 
 const LOCAL_MS = 2 * 60_000
 const NETWORK_MS = 5 * 60_000
@@ -143,6 +144,31 @@ export class Repo {
   async defaultBranch() {
     const found = await this.exec(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], LOCAL_MS, null, QUIET_HOOKS)
     return found.code === 0 ? found.stdout.trim() : null
+  }
+
+  /** Where this branch left the main branch, and the main branch's name; null if there is none to find. */
+  async reviewBase() {
+    const exists = (name: string) => this.succeeds(['rev-parse', '--verify', '--quiet', `${name}^{commit}`])
+    const head = await this.defaultBranch()
+    for (const name of [...(head ? [head] : []), 'origin/main', 'origin/master', 'main', 'master']) {
+      if (!(await exists(name))) continue
+      const found = await this.exec(['merge-base', name, 'HEAD'], LOCAL_MS, null, QUIET_HOOKS)
+      if (found.code === 0) return { name, commit: found.stdout.trim() }
+    }
+    return null
+  }
+
+  /** Everything tracked that differs from `commit`, committed or not. */
+  async changedSince(commit: string) {
+    const diff = (what: string) => this.read(['diff', what, '-z', '--find-renames', '--no-ext-diff', '--no-textconv', commit, '--'])
+    const [names, numbers] = await Promise.all([diff('--name-status'), diff('--numstat')])
+    return parseChanged(names, numbers)
+  }
+
+  /** How many bytes a file was at `rev`; 0 if it wasn't there. */
+  async sizeAt(rev: string, path: string) {
+    const result = await this.exec(['cat-file', '-s', `${rev}:${path}`], LOCAL_MS, null, QUIET_HOOKS)
+    return result.code === 0 ? Number(result.stdout.trim()) : 0
   }
 
   // --autostash: uncommitted changes are put aside by git, and come back when it ends or is aborted.

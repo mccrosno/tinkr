@@ -31,6 +31,7 @@ const MEANS: Record<string, string> = {
   agent: 'send messages to Claude and read the conversation',
   usage: "see your agents' plans (Claude, Codex and the others), how much of their limits you've used, and this chat's estimated cost",
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
+  projects: 'see your chat projects (their names, folders and which chats are in them, not what they say) and add sections to their overviews',
   tasks: 'see which sub-agents, background commands and plugin tasks are running, with their short titles, in every chat (not what they are asked or say)',
   pointer: "move your mouse pointer inside Tinkr whenever Tinkr is in front, hold it in an area while you drag something of the plugin's, and see how you move the mouse during that drag",
 }

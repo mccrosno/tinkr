@@ -31,6 +31,8 @@ export interface ViewerPicture {
   name: string
   /** The attachment waiting in the message box this is, which a marked-up copy takes the place of. */
   replace?: number
+  /** Open straight into marking it up. */
+  marking?: boolean
 }
 
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/

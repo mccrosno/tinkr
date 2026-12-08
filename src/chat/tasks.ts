@@ -3,6 +3,7 @@
 // in test/tasks.test.ts.
 
 import { versionName } from './models'
+import { escapeHtml } from '../ui/richTip'
 import type { StepUpdate, TaskInfo } from '../agent/types'
 
 /** One step of a sub-agent's work: a tool it called, or something it said. */
@@ -50,13 +51,36 @@ export function applyStep(steps: StepEntry[] | undefined, update: StepUpdate): S
 
 export const isLive = (t: TaskInfo) => t.status === 'running' || t.status === 'paused'
 
+/** Agent types that say nothing about the work, so a title leaves them out. */
+const PLAIN_AGENTS = new Set(['general-purpose', 'claude'])
+
 /** "Explore: find the config loader", or just the description. */
-export const taskTitle = (t: TaskInfo) => (t.agentType ? `${t.agentType}: ${t.description}` : t.description)
+export const taskTitle = (t: TaskInfo) => (t.agentType && !PLAIN_AGENTS.has(t.agentType) ? `${t.agentType}: ${t.description}` : t.description)
+
+/** The second line of a task's row: what it is doing now, or how it ended. */
+export function taskDoing(t: TaskInfo): string {
+  // A command's summary is often its own description again.
+  if (t.summary && t.summary !== t.description) return t.summary
+  if (!isLive(t)) return statusLabel(t)
+  // The tool an agent reports back with is Claude Code's own business.
+  if (t.lastTool === 'SubagentHandback') return 'Finishing'
+  if (t.activity) return t.activity
+  if (t.lastTool) return `Using ${t.lastTool}`
+  return isAgentTask(t) ? 'Starting' : 'Running'
+}
+
+/**
+ * The hover tip of a row in the Tasks panel (an "html" tip): the whole title and what it is
+ * doing, which the row cuts off. Both are escaped. It ends in a tag, so words ending in
+ * "(Enter)" aren't taken for a shortcut.
+ */
+export const rowTip = (title: string, doing: string) => `<div><b>${escapeHtml(title)}</b></div><div>${escapeHtml(doing)}</div>`
 
 /** What kind of thing it is, in words. */
 export function taskKind(t: TaskInfo): string {
   if (t.kind === 'local_agent' || t.agentType) return 'Sub-agent'
-  if (t.kind === 'local_bash') return 'Background command'
+  // A command Claude is waiting on is listed too, but it isn't in the background.
+  if (t.kind === 'local_bash') return t.background ? 'Background command' : 'Command'
   if (t.kind === 'local_workflow') return 'Workflow'
   return 'Task'
 }

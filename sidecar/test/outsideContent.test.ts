@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import { OutsideFlag, acpReadsOutside, chatReadOutside, commandReachesOut, grokReadsOutside, messageReadsOutside, toolReadsOutside, transcriptReadsOutside } from '../src/outsideContent'
+import { isProjectFile } from '../src/chatProject'
 
 let dir: string
 let project: string
@@ -235,4 +236,43 @@ test('variables used as paths, clipboards and other fetchers count', () => {
   for (const command of ['cat $TMPDIR/x', 'cat $OLDPWD/x', 'cat $PWD/../other', 'cat $SOMEWHERE/x', 'wl-paste', 'xclip -o', 'pbpaste', 'dig example.com', 'pip3.12 install x'])
     expect([command, commandReachesOut(command, project)]).toEqual([command, true])
   for (const command of ['ls', 'echo $?', 'bun test']) expect([command, commandReachesOut(command, project)]).toEqual([command, false])
+})
+
+describe("a chat project's added files", () => {
+  // Kept in Tinkr's config folder, outside any chat's folder: reading one is outside content.
+  const added = () => join(dir, 'config', 'chat-projects', 'art', 'files', 'notes.md')
+
+  test('reading one counts, for Claude, in a transcript and for the other agents', async () => {
+    await mkdir(join(dir, 'config', 'chat-projects', 'art', 'files'), { recursive: true })
+    await writeFile(added(), 'Make the hero blue.')
+    for (const [name, input] of [['Read', { file_path: added() }], ['Grep', { pattern: 'hero', path: join(dir, 'config', 'chat-projects') }], ['Glob', { pattern: '*.md', path: join(dir, 'config', 'chat-projects', 'art') }], ['Bash', { command: `cat "${added()}"` }]] as const) {
+      expect([name, toolReadsOutside(name, input, project)]).toEqual([name, true])
+    }
+    expect(messageReadsOutside(`see @"${added()}"`, 0, project)).toBe(true)
+    const read = [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: added() } }] } }] as unknown as SessionStoreEntry[]
+    expect(transcriptReadsOutside(read, project)).toBe(true)
+    expect(acpReadsOutside({ kind: 'read', locations: [{ path: added() }] }, 'codex', project)).toBe(true)
+    expect(grokReadsOutside('read_file', { file_path: added() }, project)).toBe(true)
+    // Also in a chat without a folder.
+    expect(toolReadsOutside('Read', { file_path: added() }, undefined)).toBe(true)
+  })
+})
+
+describe('reading a project file for the chat', () => {
+  test('covers only the listed files that are really in the project folder', async () => {
+    const config = await mkdtemp(join(tmpdir(), 'tk-project-'))
+    const folder = join(config, 'chat-projects', 'game')
+    await mkdir(folder, { recursive: true })
+    const art = join(folder, 'art.png')
+    const unlisted = join(folder, 'other.png')
+    const secret = join(config, 'settings.json')
+    for (const file of [art, unlisted, secret]) await writeFile(file, 'x')
+    const project = { id: 'game', name: 'Game', about: '', chats: [], files: [art, secret, join(folder, '..', '..', 'settings.json')] }
+    expect(await isProjectFile(art, project, config)).toBe(true)
+    expect(await isProjectFile(unlisted, project, config)).toBe(false)
+    // Listed, but outside the project's folder.
+    expect(await isProjectFile(secret, project, config)).toBe(false)
+    expect(await isProjectFile(join(folder, 'missing.png'), { ...project, files: [join(folder, 'missing.png')] }, config)).toBe(false)
+    await rm(config, { recursive: true, force: true })
+  })
 })

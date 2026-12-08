@@ -10,7 +10,7 @@ import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
 import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
-import { configDir, memoryDir } from './configDir'
+import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
 import { chatsToStart, followUpTitles } from '../../shared/startChat'
 import { FREE_DATA_TOOLS, GATED_DATA_TOOLS, dataToolName } from './dataNames'
@@ -90,19 +90,28 @@ export function followLinks(path: string): string {
   }
 }
 
-/** Is an edit of `target` one of Tinkr's shared memory files? `base` is the chat's folder. */
-export function inSharedMemory(target: string, base: string, pluginsDir?: string, platform: NodeJS.Platform = process.platform) {
+/** Is an edit of `target` inside `folder`, however the path is written? `base` is the chat's folder. */
+function inTinkrFolder(target: string, base: string, folder: string, platform: NodeJS.Platform) {
   const anyCase = platform === 'win32' || platform === 'darwin'
   // Windows drops trailing dots and spaces from a name, and ":" names a stream of a file.
   const tidy = (p: string) =>
     platform === 'win32' ? p.split(sep).map((part, i) => (i === 0 || part === '..' || part === '.' ? part : part.split(':')[0]!.replace(/[. ]+$/, ''))).join(sep) : p
-  const memory = memoryDir(configDir(pluginsDir))
   const expanded = expandHome(target)
   const written = isAbsolute(expanded) ? expanded : `${base}${sep}${expanded}`
   const named = tidy(resolve(written))
   const targets = [named, followLinks(named), followLinks(tidy(written))]
-  const roots = [resolve(memory), followLinks(resolve(memory))]
+  const roots = [resolve(folder), followLinks(resolve(folder))]
   return targets.some((path) => roots.some((root) => isInside(path, root, anyCase)))
+}
+
+/** Is an edit of `target` one of Tinkr's shared memory files (chat projects' included)? `base` is the chat's folder. */
+export function inSharedMemory(target: string, base: string, pluginsDir?: string, platform: NodeJS.Platform = process.platform) {
+  return inTinkrFolder(target, base, memoryDir(configDir(pluginsDir)), platform)
+}
+
+/** Is an edit of `target` in the folder where the app keeps chat projects' added files? */
+export function inChatProjectFiles(target: string, base: string, pluginsDir?: string, platform: NodeJS.Platform = process.platform) {
+  return inTinkrFolder(target, base, chatProjectsDir(configDir(pluginsDir)), platform)
 }
 
 /** Theme plugins live in folders beside the plugins folder. */
@@ -138,6 +147,7 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
   if (target) return shortPath(target, cwd)
   switch (name) {
     case 'Bash':
+    case 'PowerShell':
       return clip(str('command').split('\n')[0])
     case 'Glob':
     case 'Grep':
@@ -219,7 +229,8 @@ export function describePluginCall({ plugin, tool, input, powers }: PluginToolCh
 export function permissionDetail(name: string, input: unknown): string | undefined {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   if (EDIT_TOOLS.has(name)) return editPreview(i)
-  if (name === 'Bash' && typeof i.command === 'string') return i.command
+  // Without the command here, the card asks the user to allow something it doesn't show.
+  if ((name === 'Bash' || name === 'PowerShell') && typeof i.command === 'string') return i.command
   if (name === 'WebFetch' && typeof i.url === 'string') return i.url
   return undefined
 }
@@ -331,7 +342,7 @@ export async function coveredAnywhere(files: string[], pluginsDir?: string): Pro
  *   panels: deny while planning, otherwise ask. The `PreToolUse` hook lets ordinary changes through in
  *   auto mode; guarded ones (see `describeChange`) are asked about in every mode.
  * - The shared-memory and past-chat tools: the free ones allow, the rest go to the data gate.
- * - Edits to Tinkr's shared memory files: deny, whoever asks.
+ * - Edits to Tinkr's shared memory files, and to chat projects' added files: deny, whoever asks.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
  * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
@@ -369,6 +380,10 @@ export function decide(toolName: string, input: unknown, project: string | undef
     // Only the memory tools write there: they ask, and keep who wrote what.
     if (inSharedMemory(target, project ?? homedir(), pluginsDir)) {
       return { kind: 'deny', message: "That's Tinkr's shared memory, which Claude can't edit directly. Use memory_save or memory_delete." }
+    }
+    // The files the user added to chat projects: only the user changes them, in the app.
+    if (inChatProjectFiles(target, project ?? homedir(), pluginsDir)) {
+      return { kind: 'deny', message: "That's where Tinkr keeps the files the user added to chat projects. Only the user changes them, in Tinkr." }
     }
     if (isClaudeOwnFile(path)) return { kind: 'allow' }
     if (pluginsDir && isInside(path, settingsFile(pluginsDir))) {

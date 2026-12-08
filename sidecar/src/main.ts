@@ -11,8 +11,10 @@ import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
 import { branchChat, deleteChat, listChats, loadChat, renameChat } from './history'
+import { readCardData } from './artifactStore'
 import { findCli } from './cli'
-import { askSideQuestion, readCommands, readUsage } from './sessionInfo'
+import { askSideQuestion, readCommands, readMcpStatus, readUsage } from './sessionInfo'
+import { rewindFiles } from './checkpoints'
 import { MIN_CLI_VERSION, SDK_VERSION } from './sdkVersion.generated'
 
 const emit = (event: SidecarEvent) => process.stdout.write(JSON.stringify(event) + '\n')
@@ -61,7 +63,7 @@ async function handle(line: string) {
       })
     case 'send':
       if (req.agent && req.agent !== 'claude')
-        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks, pluginsDir: req.pluginsDir, mode: req.mode, shared: req.shared })
+        return others.send({ turnId: req.turnId, agent: req.agent, sessionId: req.resumeSessionId, text: req.text, cwd: req.cwd, model: req.model, effort: req.effort, localServer: req.localServer, blocks: req.blocks, pluginsDir: req.pluginsDir, mode: req.mode, shared: req.shared, chatProject: req.chatProject })
       // Make sure the CLI has been checked before the first turn.
       if (cli.state !== 'ok') await status()
       return agent.send(req.turnId, req.resumeSessionId, req.text, {
@@ -78,6 +80,7 @@ async function handle(line: string) {
         messageId: req.messageId,
         resumeAt: req.resumeAt,
         shared: req.shared,
+        chatProject: req.chatProject,
       })
     case 'steer':
       return agent.steer(req.turnId, req.messageId, req.text, req.attachments)
@@ -118,6 +121,10 @@ async function handle(line: string) {
         const items = other ? other.items : await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd)
         emit({ type: 'chatHistory', requestId: req.requestId, items, ...(other ? { agent: other.agent } : {}) })
       })
+    case 'loadCard':
+      return answer(req.requestId, async () => {
+        emit({ type: 'card', requestId: req.requestId, data: await readCardData(defaultArtifactsDir(), req.sessionId, req.cardId) })
+      })
     case 'renameChat':
       return answer(req.requestId, async () => {
         if (await others.chats.read(req.sessionId)) await others.chats.rename(req.sessionId, req.title)
@@ -141,6 +148,14 @@ async function handle(line: string) {
     case 'getUsage':
       return answer(req.requestId, async () => {
         emit({ type: 'usageReport', requestId: req.requestId, report: await readUsage(usableCli(), req.cwd) })
+      })
+    case 'rewindFiles':
+      return answer(req.requestId, async () => {
+        emit({ type: 'filesRewound', requestId: req.requestId, result: await rewindFiles(usableCli(), req) })
+      })
+    case 'mcpStatus':
+      return answer(req.requestId, async () => {
+        emit({ type: 'mcpStatusList', requestId: req.requestId, servers: await readMcpStatus(usableCli(), req.cwd) })
       })
     case 'sideQuestion':
       return answer(req.requestId, async () => {

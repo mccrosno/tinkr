@@ -24,6 +24,10 @@ export interface StoredChat {
   told?: string
   /** The agent has been given the shared memory index (once per chat). */
   memoryTold?: boolean
+  /** The chat project (by id) the agent was last told about with its instructions; none if it wasn't in one. */
+  chatProjectTold?: string
+  /** The chat project (by id) whose memory index the agent has been given. */
+  chatProjectMemoryTold?: string
   /**
    * The chat has read content from outside its folder, or may have (see
    * outsideContent.ts). Anything but a clear `false` counts as true.

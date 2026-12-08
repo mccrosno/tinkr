@@ -3,7 +3,7 @@
 // them. A row shows what it is, its model, what it's doing and how long. Opening one
 // shows its whole conversation like a chat, with ways to carry it on.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { type StepEntry, carryOnPrompt, formatDuration, formatTokens, isAgentTask, isLive, statusLabel, taskKind, taskModel, taskTitle } from '../chat/tasks'
+import { type StepEntry, carryOnPrompt, formatDuration, formatTokens, isAgentTask, isLive, rowTip, statusLabel, taskKind, taskModel, taskTitle } from '../chat/tasks'
 import { modelLabel, modelPickerOptions } from '../chat/models'
 import type { TaskInfo } from '../agent/types'
 import { useChat } from '../stores/chat'
@@ -16,6 +16,9 @@ import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PickerMenu from './PickerMenu.vue'
 import TaskTranscript from './TaskTranscript.vue'
+import TreeLines from './TreeLines.vue'
+import MessageBody from './MessageBody.vue'
+import { resultOf, taskRows } from '../chat/taskTree'
 
 const chat = useChat()
 const layout = useLayout()
@@ -27,7 +30,18 @@ const now = ref(Date.now())
 const timer = setInterval(() => (now.value = Date.now()), 1000)
 onBeforeUnmount(() => clearInterval(timer))
 
-const groups = computed(() => chat.taskGroups.map((g) => ({ ...g, tasks: [...g.tasks].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt) })))
+const groups = computed(() => chat.taskGroups)
+
+/** Rows folded shut. */
+const shut = ref(new Set<string>())
+function fold(id: string) {
+  const next = new Set(shut.value)
+  if (!next.delete(id)) next.add(id)
+  shut.value = next
+}
+const trees = computed(() =>
+  groups.value.map((g) => ({ ...g, rows: taskRows(g.tasks, shut.value, g.asking, (t) => resultOf(chat.stepsOf(t.toolUseId, g.key))) })),
+)
 
 /** The task being looked at, or null for the list. */
 const open = ref<{ key: string; id: string } | null>(null)
@@ -37,9 +51,12 @@ const steps = computed(() => chat.stepsOf(task.value?.toolUseId, open.value?.key
 
 // A time of 0 is a saved task, whose times weren't kept.
 const took = (t: TaskInfo) => (t.startedAt ? formatDuration((t.endedAt ?? now.value) - t.startedAt) : '')
+/** "4 tools · 42k", leaving out what wasn't reported. */
+const counts = (t: TaskInfo) =>
+  [t.toolUses ? `${t.toolUses} ${t.toolUses === 1 ? 'tool' : 'tools'}` : '', t.tokens ? formatTokens(t.tokens).replace(' tokens', '') : ''].filter(Boolean).join(' · ')
+const result = computed(() => (task.value && !isLive(task.value) && isAgentTask(task.value) ? resultOf(steps.value) : ''))
 const numbers = (t: TaskInfo) =>
   [took(t), t.toolUses ? `${t.toolUses} tool ${t.toolUses === 1 ? 'call' : 'calls'}` : null, t.tokens ? formatTokens(t.tokens) : null].filter(Boolean).join(' · ')
-const doing = (t: TaskInfo) => t.summary || (isLive(t) ? (t.lastTool ? `Using ${t.lastTool}` : 'Starting') : statusLabel(t))
 
 /** Only a turn that is still running can stop or move one of its tasks. */
 const canStop = computed(() => !!task.value && isLive(task.value) && !!group.value?.busy && !task.value.noStop)
@@ -139,7 +156,11 @@ const modelName = (t: TaskInfo) => {
           <template v-if="!task.background && isLive(task)"> · Claude is waiting for it</template>
         </p>
         <p v-if="task.error" class="error">{{ task.error }}</p>
-        <TaskTranscript v-if="isAgentTask(task)" :prompt="task.prompt" :from="`${chat.agentLabel}, from ${group!.title}`" :steps="steps" :live="isLive(task)" />
+        <template v-if="isAgentTask(task) && result">
+          <div class="result"><span class="meta">Result</span><MessageBody :text="result" /></div>
+          <details><summary class="meta">Instructions and steps</summary><TaskTranscript :prompt="task.prompt" :from="`${chat.agentLabel}, from ${group!.title}`" :steps="steps" :live="isLive(task)" /></details>
+        </template>
+        <TaskTranscript v-else-if="isAgentTask(task)" :prompt="task.prompt" :from="`${chat.agentLabel}, from ${group!.title}`" :steps="steps" :live="isLive(task)" />
         <template v-else>
           <pre v-if="task.prompt" class="command">{{ task.prompt }}</pre>
           <p class="meta">{{ task.summary || 'Its output goes back to the chat when it ends.' }}</p>
@@ -161,23 +182,35 @@ const modelName = (t: TaskInfo) => {
     </template>
 
     <div v-else-if="groups.length || runHistory.length" class="groups">
-      <div v-for="g in groups" :key="g.key" class="group" data-tk-part="tasks.group">
+      <div v-for="g in trees" :key="g.key" class="group" data-tk-part="tasks.group">
         <h2 class="group-title" :title="g.title">{{ g.title }}</h2>
-        <button v-for="t in g.tasks" :key="t.id" type="button" class="row" :class="t.status" :data-task="t.id" data-tk-part="tasks.row" :data-tk-state="t.status" :title="taskTitle(t)" @click="open = { key: g.key, id: t.id }">
-          <span class="dot" aria-hidden="true" />
-          <span class="main">
-            <span class="line">
-              <span class="title">{{ taskTitle(t) }}</span>
-              <span v-if="t.model" class="tk-chip">{{ modelName(t) }}</span>
+        <ul>
+          <li v-for="r in g.rows" :key="r.task.id" :style="{ '--depth': r.depth }">
+            <TreeLines :depth="r.depth" :last="r.last" :rails="r.rails" :nested="r.nested" :open="r.open" />
+            <button type="button" class="row" :class="r.state" :data-task="r.task.id" data-tk-part="tasks.row" :data-tk-state="r.task.status" :title="rowTip(r.title, r.doing)" data-tk-tip="html" :aria-description="r.doing" @click="open = { key: g.key, id: r.task.id }">
+              <span class="dot" :class="{ square: !isAgentTask(r.task) }" aria-hidden="true" />
+              <span class="main">
+                <span class="line">
+                  <span class="title">{{ r.title }}</span>
+                  <span v-if="r.task.model" class="tk-chip">{{ modelName(r.task) }}</span>
+                </span>
+                <span class="doing">{{ r.doing }}</span>
+              </span>
+              <span class="time">{{ took(r.task) }}<span v-if="counts(r.task)">{{ counts(r.task) }}</span></span>
+            </button>
+            <span v-if="r.hidden.length" class="inside">
+              <span v-for="h in r.hidden.slice(0, 5)" :key="h.id" class="small" :class="h.state" />
+              {{ r.hidden.length }}
             </span>
-            <span class="doing">{{ doing(t) }}</span>
-          </span>
-          <span class="time">{{ took(t) }}</span>
-        </button>
+            <button v-if="r.nested" type="button" class="caret" :class="{ shut: !r.open }" :aria-expanded="r.open" :aria-label="`${r.open ? 'Hide' : 'Show'} the tasks under ${r.title}`" @click="fold(r.task.id)">
+              <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
+            </button>
+          </li>
+        </ul>
       </div>
       <div v-if="runHistory.length" class="group" data-tk-part="tasks.group">
         <h2 class="group-title">Plugins</h2>
-        <button v-for="r in runHistory" :key="r.key" type="button" class="row" :class="r.status" data-tk-part="tasks.row" :data-tk-state="r.status" @click="openRun = r.key">
+        <button v-for="r in runHistory" :key="r.key" type="button" class="row" :class="r.status" data-tk-part="tasks.row" :data-tk-state="r.status" data-tk-tip="html" :title="rowTip(r.title, `${r.plugin} · ${RUN_STATUS[r.status]}`)" :aria-description="`${r.plugin} · ${RUN_STATUS[r.status]}`" @click="openRun = r.key">
           <span class="dot" aria-hidden="true" />
           <span class="main">
             <span class="line">
@@ -212,10 +245,28 @@ const modelName = (t: TaskInfo) => {
 .foot { border-top: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
 .groups { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 10px; }
+ul { list-style: none; margin: 0; padding: 0; --indent: 22px; --dot-y: 11px; --line: var(--tk-tree-width); --tree-x: 10px; }
+li { position: relative; display: flex; align-items: center; padding-left: calc(var(--depth, 0) * var(--indent)); border-radius: var(--tk-radius-sm); }
+li:hover { background: var(--tk-surface-2); }
+.tasks { container-type: inline-size; }
+@container (max-width: 260px) { ul { --indent: 15px; } }
+li .row { flex: 1; }
+.dot.square { border-radius: 2px; }
+li .row .dot { position: relative; z-index: 2; }
+.waiting .dot { background: var(--tk-status-waiting); }
+.time { display: flex; flex-direction: column; align-items: flex-end; }
+.inside { flex: none; display: flex; align-items: center; gap: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: 999px; color: var(--tk-text-muted); font-size: 11px; }
+.small { width: 6px; height: 6px; border-radius: 50%; background: var(--tk-text-muted); }
+.small.running { background: var(--tk-accent); }
+.small.waiting { background: var(--tk-status-waiting); }
+.small.completed { background: var(--tk-ok); }
+.small.failed { background: var(--tk-danger); }
+.caret { flex: none; display: flex; padding: 4px; border: 0; background: none; color: var(--tk-text-muted); cursor: pointer; }
+.caret.shut { rotate: -90deg; }
+.result { padding: 8px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); }
 .group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .group-title { margin: 0; padding: 0 6px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; font-weight: 600; }
 .row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
-.row:hover { background: var(--tk-surface-2); }
 .dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--tk-text-muted); }
 .running .dot, .paused .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
 .completed .dot { background: var(--tk-ok); }

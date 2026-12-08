@@ -12,6 +12,7 @@ import type { ChatMode, EffortLevel } from '../agent/types'
 import type { TinkrApi } from '../plugins/api'
 import { CHAT_MODES, useChat } from '../stores/chat'
 import { useLayout } from '../stores/layout'
+import { useMcp } from '../stores/mcp'
 import { useSlash } from '../stores/slash'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -177,6 +178,17 @@ export function registerSlashCommands(api: TinkrApi) {
         `- **Chat id:** ${chat.sessionId ?? 'not started yet'}`,
       ]
       reply(lines.join('\n'))
+    },
+  })
+
+  define({
+    name: 'mcp',
+    // It starts Claude Code's MCP servers to ask them, so only the user asks for it.
+    userOnly: true,
+    description: "Show how Claude Code's MCP servers are doing",
+    run(_args, { reply }) {
+      if (claudeOnly('MCP status is shown for Claude chats only.', reply)) return
+      useMcp().show()
     },
   })
 

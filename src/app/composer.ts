@@ -6,6 +6,7 @@ import { parseSlash } from '../chat/slash'
 import { useChat } from '../stores/chat'
 import { useLayout } from '../stores/layout'
 import { useSlash } from '../stores/slash'
+import { useWorktrees } from '../stores/worktrees'
 
 /** Returns true if the message box should be emptied. */
 export async function submitComposer(): Promise<boolean> {
@@ -13,7 +14,11 @@ export async function submitComposer(): Promise<boolean> {
   const text = chat.draft.trim()
   const parsed = parseSlash(text)
   // A command takes no code references or files: those stay in the box for the next message.
-  if (!parsed) return chat.send(chat.draft)
+  if (!parsed) {
+    // "New worktree" under the box of a new chat: the message goes to a chat there.
+    const worktrees = useWorktrees()
+    return worktrees.wantedNow ? worktrees.startInNewWorktree() : chat.send(chat.draft)
+  }
 
   const found = useSlash().resolve(parsed.name)
   if (!found) {

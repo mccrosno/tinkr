@@ -1,5 +1,5 @@
 // Tinkr's built-in plugins: the Chat, Chats, Files, Search, Editor and Terminal panels, the
-// Console, Window view, Plugins and Settings panels, and "core" (the app's commands and shortcuts). They use
+// Console, Window view, Plugins, Settings and Scheduled panels, and "core" (the app's commands and shortcuts). They use
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
@@ -16,6 +16,8 @@ import GitPanel from '../components/git/GitPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
 import SearchPanel from '../components/SearchPanel.vue'
 import SettingsPanel from '../components/SettingsPanel.vue'
+import SchedulePanel from '../components/SchedulePanel.vue'
+import { UI_ICONS } from './icons'
 import TasksPanel from '../components/TasksPanel.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
 import { ui } from '../app/ui'
@@ -29,6 +31,7 @@ import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useGit } from '../stores/git'
 import { usePlugins } from '../stores/plugins'
+import { useSchedules } from '../stores/schedules'
 import { useSettingsView } from '../stores/settingsView'
 import { useWorkspace } from '../stores/workspace'
 import { core } from './core'
@@ -138,6 +141,13 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
     // A dot while something is running: a sub-agent or a background command is worth a look.
     const badge = () => useChat().tasks.some(isLive)
     api.panels.register({ id: 'tasks', title: 'Tasks', location: 'right', icon: icon.tasks, badge, mount: vueMount(TasksPanel) })
+  }),
+  builtIn('scheduled', 'Scheduled chats', (api) => {
+    // Opening the panel is all a command or plugin can do: entries are made and run by the user (SPEC.md "Scheduled chats").
+    const badge = () => useSchedules().entries.some((e) => useSchedules().running(e.id))
+    const buttons = [{ title: 'New scheduled chat\nRuns only while Tinkr is open. A missed run happens once, at the next start.', icon: UI_ICONS.plus, run: () => void (useSchedules().editing = 'new') }]
+    api.panels.register({ id: 'scheduled', title: 'Scheduled', location: 'right', icon: icon.scheduled, badge, buttons, mount: vueMount(SchedulePanel) })
+    api.commands.register({ id: 'view.scheduled', title: 'View: Scheduled chats', run: () => api.layout.show('scheduled') })
   }),
   builtIn('plugins', 'Plugin manager', (api) => {
     api.panels.register({ id: 'plugins', title: 'Plugins', location: 'right', icon: icon.plugins, mount: vueMount(PluginsPanel) })

@@ -4,10 +4,11 @@
 // tool call that made it, so a reopened chat can put it back in the same place.
 // Failing to read or write is never an error for the chat: the card just isn't kept.
 
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Artifact } from '../../shared/protocol'
+import type { Artifact, CardLater } from '../../shared/protocol'
+import { pictureSize } from '../../src/chat/pictureSize'
 
 export interface StoredArtifact {
   /** The tool call (`toolUseId`) that showed it; null if that wasn't known (it goes at the end). */
@@ -49,6 +50,48 @@ export async function readArtifacts(dir: string, sessionId: string): Promise<Sto
   } catch {
     return []
   }
+}
+
+/** Data up to this long goes with the history: asking for it separately would gain nothing. */
+const INLINE_MOST = 64 * 1024
+
+/**
+ * A card as the history sends it: a big picture, sound or video without its data, which the
+ * app asks for once the chat is on screen. Sent along, screenshots made opening a chat take
+ * seconds, since everything had to cross to the window before any of it could be drawn.
+ */
+export function leaveForLater(entry: StoredArtifact): StoredArtifact {
+  const a = entry.artifact
+  if ((a.kind !== 'image' && a.kind !== 'audio' && a.kind !== 'video') || typeof a.data !== 'string' || a.data.length <= INLINE_MOST) return entry
+  // The size is in the first bytes of the file (a JPEG can have a thumbnail ahead of it).
+  const size = a.kind === 'image' ? pictureSize(Buffer.from(a.data.slice(0, 256 * 1024), 'base64')) : null
+  const later: CardLater = size ?? {}
+  return { ...entry, artifact: { ...a, data: '', later } }
+}
+
+/** How long a chat's cards stay in memory after one was last asked for. */
+const KEEP_MS = 30_000
+let kept: { stamp: string; data: Promise<Map<string, string>>; timer?: ReturnType<typeof setTimeout> } | null = null
+
+/**
+ * One card's data. The app asks for a chat's cards one after another, so the file is read
+ * once for all of them rather than once each (it can be tens of megabytes).
+ */
+export async function readCardData(dir: string, sessionId: string, cardId: string): Promise<string | null> {
+  const file = fileOf(dir, sessionId)
+  const info = file && (await stat(file).catch(() => null))
+  if (!info) return null
+  const stamp = `${file} ${info.mtimeMs} ${info.size}`
+  if (kept?.stamp !== stamp) {
+    clearTimeout(kept?.timer)
+    const data = readArtifacts(dir, sessionId).then((all) => new Map(all.flatMap((e) => ('data' in e.artifact ? [[e.artifact.id, e.artifact.data] as const] : []))))
+    kept = { stamp, data }
+  }
+  const mine = kept
+  clearTimeout(mine.timer)
+  mine.timer = setTimeout(() => kept === mine && (kept = null), KEEP_MS)
+  mine.timer.unref?.()
+  return (await mine.data).get(cardId) ?? null
 }
 
 /** Add a card to a chat's file. */

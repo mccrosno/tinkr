@@ -123,8 +123,17 @@ button.tk-chip[aria-pressed='true'] { border-color: var(--tk-border); color: var
 
 /* The hover tip (ui/tooltip.ts): looks like a menu, and never takes the mouse. */
 .tk-tooltip { position: fixed; z-index: 2147483000; display: flex; align-items: center; gap: 8px; max-width: min(320px, calc(100vw - 12px)); padding: 4px 9px; pointer-events: none; background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); box-shadow: var(--tk-shadow); color: var(--tk-text); font-size: 12px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; animation: tk-tooltip-in 0.12s ease-out; }
-.tk-tooltip kbd { flex: none; color: var(--tk-text-muted); font-size: 11px; }
-.tk-tooltip kbd[hidden] { display: none; }
+.tk-tooltip > kbd { flex: none; color: var(--tk-text-muted); font-size: 11px; }
+.tk-tooltip > kbd[hidden] { display: none; }
+/* A tip that asked for Markdown or HTML: line breaks come from its tags, and it is kept small. */
+.tk-tooltip .tk-rich { min-width: 0; max-height: calc(100vh - 24px); overflow: hidden; white-space: normal; }
+.tk-rich :is(p, div, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) { margin: 0; }
+.tk-rich > * + * { margin-top: 4px; }
+.tk-rich :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; }
+.tk-rich :is(ul, ol) { padding-left: 18px; }
+.tk-rich pre { white-space: pre-wrap; }
+.tk-rich blockquote { padding-left: 8px; border-left: 2px solid var(--tk-border); }
+.tk-rich :is(th, td) { padding: 0 8px 0 0; text-align: left; }
 @keyframes tk-tooltip-in { from { opacity: 0; translate: 0 -3px; } }
 
 /* A row of compact answers: one short word for what goes ahead, icons for the rest. */

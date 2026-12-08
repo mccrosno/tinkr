@@ -6,9 +6,11 @@
 //   memory/global/<id>.md
 //   memory/projects/<key>/project.json      {"path": "...", "name": "..."}
 //   memory/projects/<key>/<id>.md
+//   memory/chat-projects/<project id>/<id>.md   a chat project's (shared/chatProject.ts)
 // A project's folder is found by the `path` in its project.json; <key> only names new ones.
+// "project" is the open folder; "chat-project" is a group of chats the user made.
 
-export type MemoryScope = 'global' | 'project'
+export type MemoryScope = 'global' | 'project' | 'chat-project'
 
 export interface MemoryMeta {
   title: string

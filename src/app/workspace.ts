@@ -11,6 +11,7 @@ import { useReview } from '../stores/review'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { samePath } from '../workspace/fs'
+import { isInside } from './worktreeRecords'
 
 /**
  * The chat works in the open folder, and switching folders starts a new conversation.
@@ -28,9 +29,10 @@ export function keepChatInFolder() {
  * shells (a dev server, say). Returns true if it's OK to continue. Claude's unreviewed
  * changes stay on disk either way, so they don't need a warning.
  */
-export async function confirmLeave() {
+export async function confirmLeave(destination?: string) {
   const files = useEditor().dirtyCount
-  const shells = useTerminal().runningCount
+  const terminal = useTerminal()
+  const shells = terminal.tabs.filter((t) => terminal.isRunning(t.key) && !staysOpen(t.cwd, destination)).length
   if (!files && !shells) return true
   const lines = []
   if (files) lines.push(`You have unsaved changes in ${files} file(s).`)
@@ -43,27 +45,34 @@ export async function confirmLeave() {
   })
 }
 
+/**
+ * A terminal working in the folder being opened stays open: one started there while
+ * another folder was on screen (a new worktree's Setup command) belongs to it already.
+ */
+const staysOpen = (cwd: string, destination: string | null | undefined) => !!destination && isInside(cwd, destination)
+
 /** Everything that belongs to the old folder: its tabs, terminals and pending review. */
-function leaveFolder() {
+function leaveFolder(destination: string | null) {
   useEditor().closeAll()
-  useTerminal().closeAll()
+  useTerminal().closeAll((t) => staysOpen(t.cwd, destination))
   useReview().clear()
 }
 
 /**
  * Open a folder (a path, or pick one). Opening it yourself brings the Files panel to
  * the front; `showFiles: false` leaves the panels as they are (when a chat from another
- * folder is being opened from the Chats list).
+ * folder is being opened from the Chats list). `confirmed`: the caller has already asked
+ * with `confirmLeave`.
  */
-export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {} } = {}) {
-  if (!(await confirmLeave())) return
+export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {}, confirmed = false } = {}) {
+  if (!confirmed && !(await confirmLeave(path))) return
   onLeaving() // the user can't cancel from here on
   const ws = useWorkspace()
   const before = ws.root
   if (path) await ws.openFolder(path)
   else await ws.pickAndOpen()
   if (ws.root !== before) {
-    leaveFolder()
+    leaveFolder(ws.root)
     if (showFiles) useLayout().show('files')
   }
 }
@@ -71,7 +80,7 @@ export async function openFolder(path?: string, { showFiles = true, onLeaving = 
 export async function closeFolder({ onLeaving = () => {} } = {}) {
   if (!(await confirmLeave())) return
   onLeaving()
-  leaveFolder()
+  leaveFolder(null)
   await useWorkspace().closeFolder()
 }
 

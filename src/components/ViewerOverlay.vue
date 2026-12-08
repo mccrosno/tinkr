@@ -42,6 +42,10 @@ watch(
     }
     if (!before) focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (isMarking) return
+    if (item !== before && item.picture?.marking) {
+      markingId.value = item.id
+      return
+    }
     await nextTick() // the content's element exists after this
     // Something may have replaced or closed it while waiting.
     if (mine !== turn || !host.value) return

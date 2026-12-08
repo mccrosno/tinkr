@@ -19,6 +19,13 @@
 //
 // Everything a plugin registers is removed when it's unloaded (disabled, deleted, or
 // reloaded after a change on disk), so plugins rarely need cleanup code of their own.
+//
+// A `title` on an element a plugin draws is shown as Tinkr's hover tip, in plain text. Since
+// 2.1.0 an element can add data-tk-tip="markdown" or data-tk-tip="html" to have its title
+// formatted: basic text, lists, code and tables only, with every attribute, link, picture
+// and script removed. Escape any text in it that isn't your own (file names, web text). A
+// screen reader reads the title as written, so add aria-description where that reads badly.
+// This is for elements only: `title` and `tooltip` in register calls stay plain text.
 
 /** Something that can be undone; `register` calls return one. */
 export interface Disposable {
@@ -42,6 +49,8 @@ export type Permission =
   | 'usage'
   /** See which tasks chats and plugins are running, not what they say (`api.tasks`). Since 2.0.0. */
   | 'tasks'
+  /** See the user's chat projects and add sections to their overviews (`api.projects`). Since 2.1.0. */
+  | 'projects'
   /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
@@ -232,6 +241,12 @@ export interface PanelDefinition {
   isEnabled?(): boolean
   /** True = a dot on the rail icon: something wants a look. Read on every redraw, so keep it cheap. */
   badge?(): boolean
+  /**
+   * Icon buttons in the card's header, beside its ⋯, while this panel is in front: for the
+   * panel's one or two main actions ("New…"). `icon` is SVG path data, as above. At most 3.
+   * Since 2.1.0.
+   */
+  buttons?: { title: string; icon: string; run(): void }[]
   /** No longer used: since the interface refresh, every panel can be closed from its menu. */
   closable?: boolean
   /**
@@ -320,7 +335,7 @@ export interface SlashCommandDefinition {
  * shown while it is watching; the command "capture.changeWindow" asks for another window in
  * the view last used. The git, browser, tasks, search and capture slots are new in 2.0.0.
  */
-export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar'
+export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar' | 'project.menu'
 
 /** What an action in a menu is about: `kind` says which. */
 export type ActionTarget =
@@ -328,6 +343,8 @@ export type ActionTarget =
   | { kind: 'branch'; name: string; remote: boolean; current: boolean; repository: string }
   | { kind: 'page'; url: string; title: string }
   | { kind: 'task'; title: string; type: 'agent' | 'command' | 'plugin'; status: string }
+  /** For "project.menu", the ⋯ menu of a chat project's overview. Since 2.1.0. */
+  | { kind: 'project'; id: string; name: string }
 
 /** What a "selection" action receives. */
 export interface SelectionInfo {
@@ -400,6 +417,7 @@ export type PartName =
   | 'chat.composer'
   | 'chat.input'
   | 'chat.toolbar'
+  | 'chat.worktree'
   | 'chat.attach'
   | 'chat.picker'
   | 'chat.send'
@@ -427,12 +445,18 @@ export type PartName =
   | 'chat.changes'
   | 'chat.list'
   | 'chat.list.chat'
+  | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'
   | 'chat.helperReply'
   | 'chat.start'
   | 'chat.tasksLine'
   | 'chat.tool.background'
+  | 'chat.list.project'
+  | 'project'
+  | 'project.header'
+  | 'project.section'
+  | 'project.gallery.item'
   | 'tasks.header'
   | 'tasks.group'
   | 'tasks.row'
@@ -745,6 +769,8 @@ export type AgentName = 'claude' | 'codex' | 'gemini' | 'grok' | 'opencode'
 
 /** A chat: who it is, and what it can do. Nothing said in it is included. Since 1.1.0. */
 export interface ChatContext {
+  /** The chat project it is in, or null (see `api.projects`). Since 2.1.0. */
+  projectId: string | null
   /** Tinkr's id for the chat. Stable while Tinkr runs; remember `sessionId` across restarts. */
   id: string
   agent: AgentName
@@ -836,6 +862,36 @@ export interface TaskSummary {
   endedAt: number | null
   tokens: number | null
   toolUses: number | null
+}
+
+/**
+ * A chat project: a named group of chats the user made. Its About text, memories and
+ * gallery aren't included. Since 2.1.0.
+ */
+export interface ProjectSummary {
+  id: string
+  name: string
+  /** Folders whose new chats join it. */
+  folders: string[]
+  /** Session ids of its chats. */
+  chats: string[]
+}
+
+/** A section of your own on every project's overview, under Tinkr's. Since 2.1.0. */
+export interface ProjectSection {
+  /** Unique within the plugin. */
+  id: string
+  title: string
+  /** Draw into `el` for that project. What it returns is called when the section goes. */
+  mount(el: HTMLElement, project: { id: string; name: string }): void | (() => void)
+}
+
+/** Read only, apart from your own sections. Since 2.1.0. */
+export interface ProjectsApi {
+  list(): ProjectSummary[]
+  /** A project was made, changed or deleted, or chats moved in or out. */
+  onDidChange(listener: (projects: ProjectSummary[]) => void): Disposable
+  registerSection(section: ProjectSection): Disposable
 }
 
 /** Read only: a plugin can't stop or change a task. */
@@ -1713,6 +1769,8 @@ export interface TinkrApi {
   usage: UsageApi
   /** Throws unless plugin.json lists "tasks" in `permissions`. Since 2.0.0. */
   tasks: TasksApi
+  /** Throws unless plugin.json lists "projects" in `permissions`. Since 2.1.0. */
+  projects: ProjectsApi
   /** `moveTo` throws unless plugin.json lists "pointer". Since 0.6.0. */
   pointer: PointerApi
   commands: {

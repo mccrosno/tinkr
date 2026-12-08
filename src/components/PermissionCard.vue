@@ -35,6 +35,7 @@ const verb = computed(() => {
   if (isEdit.value) return `edit ${props.request.summary}`
   switch (props.request.toolName) {
     case 'Bash':
+    case 'PowerShell':
     // The other agents' names for it (ACP's kinds, and Grok's own tool names).
     case 'execute':
     case 'run_terminal_command':

@@ -13,6 +13,7 @@ import { LIMITS, match } from '../src/chats/search'
 import { chatProject, projectTest, type PastChat } from '../src/chats/sources'
 import { chatTools } from '../src/chats/tools'
 import type { DataAsk, DataContext } from '../src/dataTypes'
+import type { ChatProjectContext } from '../../shared/chatProject'
 
 const saved = { claude: process.env.CLAUDE_CONFIG_DIR, tinkr: process.env.TINKR_CONFIG_DIR }
 const limits = { ...LIMITS }
@@ -83,13 +84,14 @@ afterAll(async () => {
 })
 
 /** The tools as a chat would have them. `asks` are the approvals the gate handed out. */
-function tools(over: { project?: string; session?: string; asks?: Record<string, DataAsk> } = {}) {
+function tools(over: { project?: string; session?: string; asks?: Record<string, DataAsk>; chatProject?: ChatProjectContext } = {}) {
   const asks = new Map(Object.entries(over.asks ?? {}))
   const ctx: DataContext = {
     agent: 'claude',
     project: 'project' in over ? over.project : project,
     configDir: join(root, 'tinkr'),
     session: () => over.session ?? null,
+    ...(over.chatProject ? { chatProject: over.chatProject } : {}),
     outside: () => false,
     show: () => {},
     approvals: {
@@ -292,6 +294,41 @@ describe('chats_read', () => {
     expect(body.chat_id).toBe(id(3))
     const wrongTool = tools({ asks: { s: { tool: 'chats_search', input: { all_projects: true } } } })
     expect((await wrongTool.read({ chat_id: id(3), approval: 's' })).isError).toBe(true)
+  })
+})
+
+describe("a chat project's chats", () => {
+  const art = (chats: string[]): ChatProjectContext => ({ id: 'art', name: 'Art', about: '', chats, files: [] })
+
+  test('are searched by default and read freely, whatever their folder', async () => {
+    const t = tools({ chatProject: art([id(3), 'acp-loose']) })
+    expect(await t.ids({ query: 'zebra' })).toEqual(['acp-loose', 'acp-here', id(3), id(1)])
+    expect((await t.read({ chat_id: id(3) })).body.chat_id).toBe(id(3))
+    expect((await t.read({ chat_id: 'acp-loose' })).body.chat_id).toBe('acp-loose')
+    // Others elsewhere still need the user's OK.
+    expect((await t.read({ chat_id: id(5) })).text).toContain("user's OK")
+    expect((await t.read({ chat_id: id(4) })).text).toContain("user's OK")
+    // The chat asking is still left out, even when it is a member.
+    expect(await tools({ chatProject: art([id(3)]), session: id(3) }).ids({ query: 'zebra' })).toEqual(['acp-here', id(1)])
+    // Without a folder: the folder-less chats and the project's.
+    expect(await tools({ project: undefined, chatProject: art([id(3)]) }).ids()).toEqual(['acp-loose', id(5), id(3)])
+  })
+
+  test('the list comes only from the request: arguments cannot widen it', async () => {
+    const t = tools({ chatProject: art([id(3)]) })
+    for (const extra of [{ chatProject: art([id(5)]) }, { chats: [id(5)] }, { projectChats: [id(5)] }, { chat_project: 'art' }]) {
+      // Unknown arguments are dropped by the schema, so they never reach the search.
+      expect(await t.ids({ query: 'zebra', ...extra })).not.toContain(id(5))
+      expect((await t.read({ chat_id: id(5), ...extra })).text).toContain("user's OK")
+    }
+    // A member id that isn't a listed chat is still not a path.
+    expect((await tools({ chatProject: art(['../x']) }).read({ chat_id: '../x' })).text).toContain('no past chat')
+  })
+
+  test('the tool says so only in a project', () => {
+    const description = (over: Parameters<typeof tools>[0]) => chatTools({ agent: 'claude', project, configDir: root, session: () => null, outside: () => false, show: () => {}, approvals: { take: () => undefined }, ...over } as DataContext).find((t) => t.name === 'chats_search')!.description
+    expect(description({})).not.toContain('chat project')
+    expect(description({ chatProject: art([]) })).toContain("this chat's chat project in any folder")
   })
 })
 

@@ -16,6 +16,7 @@ import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
+import AppIcon from './AppIcon.vue'
 import EmptyDock from './EmptyDock.vue'
 import PanelHost from './PanelHost.vue'
 import PanelMenu from './PanelMenu.vue'
@@ -321,6 +322,19 @@ function keySash(e: KeyboardEvent, sash: Sash) {
             @keydown.self.enter.prevent="layout.show(id)"
             @keydown.self.space.prevent="layout.show(id)"
           />
+        </div>
+        <div v-if="plugins.panels.get(c.front)?.buttons?.length" class="tk-panel-buttons">
+          <button
+            v-for="(b, i) in plugins.panels.get(c.front)!.buttons"
+            :key="i"
+            type="button"
+            class="tk-icon-button"
+            :title="b.title"
+            :aria-label="b.title"
+            @click="plugins.pressPanelButton(c.front, i)"
+          >
+            <AppIcon :icon="{ path: b.icon }" :size="16" />
+          </button>
         </div>
         <PanelMenu :ref="(menu) => keepMenu(c.id, menu)" :card="c" />
       </header>

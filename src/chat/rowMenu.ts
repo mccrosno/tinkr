@@ -3,12 +3,28 @@
 
 import { ancestors, type Links } from './tree'
 
-export function chatMenu(chat: { pinned: boolean; running: boolean }, run: { pin(): void; rename(): void; remove(): void }) {
-  return [
+/** `worktree`: the chat works in a worktree Tinkr made, which the menu offers to remove. */
+export function chatMenu(
+  chat: { pinned: boolean; running: boolean; worktree?: boolean; project?: string | null },
+  run: { pin(): void; rename(): void; remove(): void; removeWorktree?(): void; moveToProject?(project: string | null): void },
+  projects: readonly { id: string; name: string }[] = [],
+) {
+  type Item = { label: string; action: string; run(): void; separator?: boolean; danger?: boolean; disabled?: boolean }
+  const move = run.moveToProject
+  const moves: Item[] = move
+    ? [
+        ...projects.filter((p) => p.id !== chat.project).map((p) => ({ label: `Move to ${p.name}`, action: `project:${p.id}`, run: () => move(p.id) })),
+        ...(chat.project ? [{ label: 'Remove from project', action: 'leaveProject', run: () => move(null) }] : []),
+      ]
+    : []
+  const items: Item[] = [
     { label: chat.pinned ? 'Unpin' : 'Pin to the top', action: 'pin', run: run.pin },
     { label: 'Rename', action: 'rename', run: run.rename },
+    ...moves.map((m, i) => ({ ...m, separator: i === 0 })),
+    ...(chat.worktree && run.removeWorktree ? [{ label: 'Remove worktree…', action: 'removeWorktree', separator: true, run: () => run.removeWorktree!() }] : []),
     { label: chat.running ? 'Delete (stop it first)' : 'Delete…', action: 'delete', separator: true, danger: true, disabled: chat.running, run: run.remove },
   ]
+  return items
 }
 
 /** `agent` is the other agent's name, if the chat isn't Claude's. */

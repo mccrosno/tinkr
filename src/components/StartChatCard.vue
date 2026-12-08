@@ -11,6 +11,8 @@ import type { EffortLevel } from '../agent/types'
 import PickerMenu from './PickerMenu.vue'
 import AppIcon from './AppIcon.vue'
 import { UI_ICONS } from '../builtins/icons'
+import { slugFrom, worktreeNames } from '../git/worktree'
+import { useWorktrees } from '../stores/worktrees'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
@@ -67,6 +69,17 @@ const start = computed(() => {
   return several.value ? `Start all ${asked.value.chats.length}` : 'Start'
 })
 const input = (e: Event) => e.target as HTMLInputElement
+
+// A new worktree per chat, beside this project: offered in a repository's top folder. Only
+// this box asks for one; nothing the agent sends can.
+const worktrees = useWorktrees()
+void worktrees.refreshOffer()
+const worktreeTip = computed(() => {
+  const o = worktrees.offer
+  if (!o) return ''
+  const name = worktreeNames(o.repoName, slugFrom(wanted.value.title)).folderName
+  return `${several.value ? 'Each chat gets' : 'The chat gets'} a folder beside this one (like ../${name}) on a new branch, from ${o.base.label} as last committed, and the project's Setup command runs there.`
+})
 </script>
 
 <template>
@@ -113,6 +126,9 @@ const input = (e: Event) => e.target as HTMLInputElement
     <div class="options">
       <label><input type="checkbox" :checked="form.nest" @change="form.nest = input($event).checked" /> Nest under this chat</label>
       <label><input type="checkbox" :checked="form.report" @change="form.report = input($event).checked" /> {{ several ? 'Send replies back here, together' : 'Send its reply back here' }}</label>
+      <label v-if="worktrees.offer" :title="worktreeTip" data-testid="start-worktree">
+        <input type="checkbox" :checked="form.worktree" @change="form.worktree = input($event).checked" /> {{ several ? 'Each in a new worktree' : 'In a new worktree' }}
+      </label>
     </div>
     <div v-if="followUps.length" class="then">
       <span class="note">Then, without asking again:</span>

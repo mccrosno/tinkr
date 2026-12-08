@@ -5,6 +5,7 @@
 //                                   manual             auto               plan      bypass
 //   memory_search, memory_read      free               free               free      free
 //   chats, this project             free               free               free      free
+//   chats of the chat project       free               free               free      free
 //   chats, another project          ask (chat grant)   ask (chat grant)   ask       free
 //   new memory, nothing outside     free               free               refused   free
 //   new memory, outside content     ask (chat grant)   ask (chat grant)   refused   free
@@ -20,8 +21,11 @@
 // arguments it was called with. Whatever `approval` the agent sent is thrown away.
 // Anything that can't be checked is refused.
 
+import type { ChatProjectContext } from '../../shared/chatProject'
+import type { MemoryScope } from '../../shared/memory'
 import type { AppChange, PermissionDecision, SharedAccess } from '../../shared/protocol'
-import { allChats, chatProject, folderLabel } from './chats/sources'
+import { inChatProject } from './chatProject'
+import { allChats, chatProject as whoseChat, folderLabel } from './chats/sources'
 import { dataToolName, switchedOn } from './dataNames'
 import type { DataAsk, SaveInput } from './dataTypes'
 import type { Grants } from './grants'
@@ -39,6 +43,11 @@ export interface DataAccess {
   outside: () => boolean
   /** False for an agent whose reading Tinkr can't see all of: the card says so. */
   seesAll: boolean
+  /**
+   * The chat project the turn is in, checked (`checkChatProject`); left out = none. Its
+   * memories are reachable, and its chats free to read. Only the request sets it, never a call.
+   */
+  chatProject?: ChatProjectContext
 }
 
 export interface DataGate {
@@ -69,7 +78,15 @@ const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e\p{Default_
 export const visible = (text: string) =>
   text.replace(HIDDEN, (c, at: number) => (c === '\ufe0f' && /\p{Extended_Pictographic}$/u.test(text.slice(0, at)) ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`))
 
-const scopeName = (scope: 'global' | 'project') => (scope === 'global' ? 'global (every project)' : 'this project')
+const scopeName = (scope: MemoryScope, data: DataAccess) =>
+  scope === 'global'
+    ? 'global (every project)'
+    : scope === 'chat-project'
+      ? `the chat project "${data.chatProject?.name ?? ''}" (its chats in every folder)`
+      : 'this project (the open folder)'
+
+/** What the chat reaches: its folder, and its chat project's memories. */
+const reachOf = (gate: DataGate, data: DataAccess) => ({ project: gate.project, chatProject: data.chatProject?.id })
 
 /**
  * Ask about a change to a memory. "Allow for the rest of the chat" covers every memory
@@ -108,14 +125,14 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
   const approved = (ask: DataAsk): Gated => ({ input: { ...(ask as Extract<DataAsk, { tool: 'memory_save' }>).input, approval: gate.approvals.data(gate.turnId, ask) } })
 
   if (input.id !== undefined) {
-    const old = await findMemory(data.configDir, gate.project, input.id)
+    const old = await findMemory(data.configDir, reachOf(gate, data), input.id)
     if (!old) return { refused: `There is no memory "${input.id}" that this chat can reach.` }
     // A replaced memory keeps its scope, so none is passed on.
     const { scope: _, ...kept } = input
     input = kept
     const detail = [
       `Memory: ${old.id}`,
-      `Scope: ${scopeName(old.scope)}`,
+      `Scope: ${scopeName(old.scope, data)}`,
       `Title: ${input.title}`,
       `Description: ${input.description === undefined ? `(unchanged) ${old.description}` : input.description}`,
       '',
@@ -139,12 +156,15 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
 
   const own = projectOf(gate.project)
   const scope = input.scope ?? (own ? 'project' : 'global')
-  if (scope === 'project' && !own) return { refused: 'This chat has no project folder, so it can only save global memories. Use scope "global".' }
+  if (scope === 'project' && !own)
+    return { refused: `This chat has no project folder, so it can't save project memories. Use scope "global"${data.chatProject ? ' or "chat-project"' : ''}.` }
+  if (scope === 'chat-project' && !data.chatProject)
+    return { refused: 'This chat is not in a chat project, so it has no chat-project memories. Use scope "project" (the open folder) or "global".' }
   input = { ...input, scope }
   const outside = readOutside(data)
   // Bypass asks nothing about what a chat read; the user's own "ask about every memory" still holds.
   if ((outside && !gate.bypass) || !data.shared.autoSave) {
-    const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
+    const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope, data)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
     const reason = outside ? why(data) : 'Saving memories automatically is off in Settings, so every new one is asked about.'
     const refused = await askMemory(gate, toolName, input.title, detail, 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
     if (refused) return refused
@@ -161,9 +181,9 @@ const why = (data: DataAccess) =>
 async function gateDelete(toolName: string, args: Record<string, unknown>, gate: DataGate, data: DataAccess): Promise<Gated> {
   if (gate.planning) return { refused: PLANNING }
   const id = typeof args.id === 'string' ? args.id : ''
-  const old = id ? await findMemory(data.configDir, gate.project, id) : null
+  const old = id ? await findMemory(data.configDir, reachOf(gate, data), id) : null
   if (!old) return { refused: `There is no memory "${id}" that this chat can reach.` }
-  const detail = [`Memory: ${old.id}`, `Scope: ${scopeName(old.scope)}`, `Title: ${old.title}`, `Description: ${old.description}`, '', old.body].join('\n')
+  const detail = [`Memory: ${old.id}`, `Scope: ${scopeName(old.scope, data)}`, `Title: ${old.title}`, `Description: ${old.description}`, '', old.body].join('\n')
   // As for replacing one: bypass asks nothing, auto asks only after outside content, manual always. It can't be undone.
   const outside = readOutside(data)
   if (!gate.bypass && (outside || !gate.auto)) {
@@ -210,9 +230,10 @@ async function gateSearch(toolName: string, args: Record<string, unknown>, gate:
 
 async function gateRead(toolName: string, input: Record<string, unknown>, gate: DataGate): Promise<Gated> {
   const id = typeof input.chat_id === 'string' ? input.chat_id : ''
-  const where = id ? await chatProject(id, gate.project) : null
-  if (where === 'current') return { input }
-  if (where !== 'other') return { refused: 'There is no past chat with that id. Use chats_search to find one.' }
+  const where = id ? await whoseChat(id, gate.project) : null
+  if (where === null) return { refused: 'There is no past chat with that id. Use chats_search to find one.' }
+  // This folder's chats, and the chat project's in any folder. The list is the request's, never the call's.
+  if (where === 'current' || inChatProject(gate.data?.chatProject, id)) return { input }
   const chat = (await allChats()).find((c) => c.id === id)
   const title = chat?.title ?? id
   const detail = [`Chat: ${title}`, `Folder: ${chat ? folderLabel(chat) : 'unknown'}`, `Agent: ${chat?.agent ?? 'unknown'}`, `Id: ${id}`].join('\n')

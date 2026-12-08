@@ -27,14 +27,21 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Slash commands (which you can also ask an agent to run), `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
 - A Tasks panel for sub-agents, background commands and plugin tasks, with each sub-agent's whole conversation. Plugins and agents can list tasks, but not stop them.
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
+- Rewind a Claude chat to any message, and optionally put back the files Claude edited since (shell commands' changes aren't undone). `/mcp` shows whether Claude Code's MCP servers are connected.
+- Group chats into projects, each with an overview: your notes for every chat in it, a gallery, and memory the chats share.
+- Start a chat in its own git worktree, and remove the worktree safely when you're done.
+- Scheduled chats: have Tinkr start a chat every weekday morning, weekly or every few hours, while it's open.
 
 **Code**
 - Review Claude's edits chunk by chunk, and accept or reject each one.
 - Select code and press Ctrl+L to ask about it or request a change.
 - A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, take pictures and, on Windows, click and type with a cursor you can watch, or run JavaScript, asking you first. You can also turn the page into a picture and mark it up. Windows and Linux (macOS untested).
-- A Window view panel that shows another window live, such as a 3D app or a running game. You pick it in your system's picker; it's view only.
+- A Window view panel that shows another window live, such as a 3D app or a running game. You pick it in your system's picker; it's view only, and you can zoom in or mark up a snapshot.
 - A file tree with file and folder icons (which icon-theme plugins can replace), a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 - Git: switch, create, merge and rebase branches from the title bar, and stage, commit, push, stash and reset in the Changes panel. Diffs and merge conflicts open in the editor, and Claude can help resolve a conflict.
+- See the branch's pull request, checks and comments in the Changes panel (needs `gh`), and review the whole branch against main with line comments you hand to the agent.
+- Pick an element on a page in the Browser panel and it goes into your message, with a picture of it (Windows).
+- Save each project's dev, test and setup commands and run them from the title bar.
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.

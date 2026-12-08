@@ -18,6 +18,7 @@ import { submitComposer } from '../src/app/composer'
 import { registerSlashCommands } from '../src/builtins/slash'
 import { useAgentStatus } from '../src/app/agentStatus'
 import { chatLinks } from '../src/app/chatTree'
+import { worktreeRecords } from '../src/app/worktreeRecords'
 import { parseHelperReplies } from '../src/chat/helperReply'
 import { useAgentAccounts } from '../src/stores/agentAccounts'
 
@@ -95,6 +96,11 @@ class FakeProvider implements AgentProvider {
     return { items, agent: this.agentOfChat.get(sessionId) }
   }
   agentOfChat = new Map<string, 'codex' | 'grok'>()
+  cards = new Map<string, string>()
+  async loadCard(sessionId: string, cardId: string) {
+    this.historyCalls.push(`card ${sessionId} ${cardId}`)
+    return this.cards.get(cardId) ?? null
+  }
   async listAgentModels() {
     return [
       { value: 'default', displayName: 'Default', description: '', efforts: ['low' as const, 'high' as const] },
@@ -1483,6 +1489,19 @@ describe('fork and rewind', () => {
 describe('which chat is which, for plugins', () => {
   const plugin = () => createApi({ name: 'p', manifest: { name: 'p', permissions: ['agent'] }, dir: null, builtIn: false }).api
 
+  test("a reopened chat's pictures are fetched after it is shown, newest first", async () => {
+    const card = (id: string) => ({ kind: 'artifact' as const, artifact: { id, kind: 'image' as const, title: id, mediaType: 'image/png', data: '', later: { width: 4, height: 3 } } })
+    fake.transcripts.set('pics', [card('first'), card('second'), card('gone')])
+    fake.cards.set('first', 'AAAA')
+    fake.cards.set('second', 'BBBB')
+    const chat = useChat()
+    expect(await chat.openChat('pics')).toBe(true)
+    await Bun.sleep(0)
+    expect(fake.historyCalls.filter((c) => c.startsWith('card '))).toEqual(['card pics gone', 'card pics second', 'card pics first'])
+    expect(chat.messages.map((m) => m.artifact)).toMatchObject([{ data: 'AAAA' }, { data: 'BBBB' }, { data: '', later: { failed: true } }])
+    expect(chat.messages[0]!.artifact).toHaveProperty('later', undefined)
+  })
+
   test('a new chat has an id before it has a session, and keeps it when reopened', async () => {
     const api = plugin()
     chat.setAgent('codex')
@@ -1858,7 +1877,7 @@ describe('started chats: helpers and separate ones', () => {
     fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p', toolName: 'mcp__tinkr__start_chat', summary: 's', appChange: { verb: 'start 2 chats', once: true, startChat: asked } })
     const message = chat.messages.find((m) => m.permission?.requestId === 'p')!
     fake.emit({ type: 'status', cli: { state: 'ok', path: '/claude', version: '2.1.331' }, auth: { state: 'subscription', plan: 'Claude Pro' }, models: [{ value: 'haiku', displayName: 'Haiku', description: '', efforts: [] }] })
-    message.permission!.start = { nest: false, report: false, note: 'Be brief.', tab: 0, chats: [{ note: '', model: 'haiku', effort: null }, { note: 'Only README.', model: null, effort: null }] }
+    message.permission!.start = { nest: false, report: false, worktree: false, note: 'Be brief.', tab: 0, chats: [{ note: '', model: 'haiku', effort: null }, { note: 'Only README.', model: null, effort: null }] }
     await chat.respondToPermission('p', 'allow')
     fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action: 'startChat', ...asked })
     await settle()
@@ -1872,5 +1891,85 @@ describe('started chats: helpers and separate ones', () => {
     await finish('turn1', 'parent', 'aborted')
     await finish('turn2', 'child')
     expect(fake.sent).toHaveLength(2)
+  })
+})
+
+describe('started chats in a new worktree', () => {
+  let chat: ReturnType<typeof useChat>
+  let fake: FakeProvider
+  let asked: string[][]
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    chat = useChat()
+    fake = new FakeProvider()
+    await chat.connect(fake)
+    await chat.setProject('/p')
+    asked = []
+    chat.setWorktreeMaker(async (source, name) => {
+      asked.push([source, name])
+      return { folder: `/p-${name.toLowerCase()}`, branch: `tinkr/${name.toLowerCase()}` }
+    })
+    await chat.send('please')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'parent', model: 'claude' })
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const wanted = { chats: [{ title: 'Typos', prompt: 'check' }], nest: true, report: false }
+  const card = async (worktree: boolean) => {
+    fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId: 'p', toolName: 'mcp__tinkr__start_chat', summary: 's', appChange: { verb: 'start a chat', once: true, startChat: wanted } })
+    const message = chat.messages.find((m) => m.permission?.requestId === 'p')!
+    message.permission!.start = { nest: true, report: false, worktree, note: '', tab: 0, chats: [{ note: '', model: null, effort: null }] }
+    await chat.respondToPermission('p', 'allow')
+  }
+  const startChat = async () => {
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'r', action: 'startChat', ...wanted })
+    await settle()
+  }
+
+  test('ticked on the card: the chat works in the worktree made for it, and the agent is told where', async () => {
+    await card(true)
+    await startChat()
+    expect(asked).toEqual([['/p', 'Typos']])
+    expect(fake.sent.at(-1)).toMatchObject({ text: 'check', cwd: '/p-typos' })
+    expect((fake.pluginAnswers.at(-1)![1] as { text: string }).text).toContain('in a new git worktree, /p-typos, on branch tinkr/typos')
+  })
+
+  test('not ticked, or no card at all (Bypass, a follow-up): no worktree', async () => {
+    await card(false)
+    await startChat()
+    await startChat() // no card this time
+    expect(asked).toEqual([])
+    expect(fake.sent.slice(1).map((s) => s.cwd)).toEqual(['/p', '/p'])
+  })
+
+  test("if the worktree can't be made, that chat isn't started and the agent hears why", async () => {
+    chat.setWorktreeMaker(async () => {
+      throw new Error('git said no')
+    })
+    await card(true)
+    await startChat()
+    expect(fake.sent).toHaveLength(1)
+    const answer = fake.pluginAnswers.at(-1)![1]
+    expect(answer.isError).toBe(true)
+    expect(answer.text).toContain('git said no')
+  })
+
+  test("a project's list has the chats of the worktrees made from it", async () => {
+    worktreeRecords.add({ path: '/p-typos', source: '/p', branch: 'tinkr/typos', base: 'main', created: 1 })
+    fake.chats.set('/p', [{ sessionId: 'a', title: 'Here', folder: '/p', lastModified: 1 }])
+    fake.chats.set('/p-typos', [{ sessionId: 'b', title: 'There', folder: '/p-typos', lastModified: 2 }])
+    await chat.refreshChats()
+    expect(chat.chats.map((c) => c.sessionId)).toEqual(['b', 'a'])
+    expect(chat.isHere('/p-typos')).toBe(false) // opened through its own folder
+  })
+
+  test('the picks of a chat not started yet carry over', () => {
+    chat.newChat()
+    chat.setAgent('codex')
+    const picks = chat.draftChoices()
+    chat.newChat()
+    chat.applyDraftChoices(picks)
+    expect(chat.agentId).toBe('codex')
+    expect(chat.busyIn('/p')).toBe(true) // the parent's turn is still running there
+    expect(chat.busyIn('/elsewhere')).toBe(false)
   })
 })

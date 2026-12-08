@@ -304,7 +304,9 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
     const gated = await gateBrowser(name, input, { ...gate, insist: asked.askUser })
     if (!('ask' in gated)) return gated
     const approval = gate.approvals.page(gate.turnId, name, gated.ask)
-    return { input: { ...(gated.ask.action === 'browserOpen' ? { url: gated.ask.url } : {}), approval } }
+    // The call's inputs stay, since the tool checks them before it runs. What runs is the
+    // stored ask the approval names, not these.
+    return { input: { ...input, ...(gated.ask.action === 'browserOpen' ? { url: gated.ask.url } : {}), approval } }
   }
   if ('pluginCall' in policy) return gatePluginCall(input, gate)
   if (toolName === RUN_COMMAND_TOOL) return gateCommand(input, gate)

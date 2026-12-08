@@ -15,11 +15,14 @@ import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
 import GrantsMenu from './GrantsMenu.vue'
 import PickerMenu, { type PickerOption } from './PickerMenu.vue'
+import WorktreeToggle from './WorktreeToggle.vue'
+import { useWorktrees } from '../stores/worktrees'
 
 const props = defineProps<{ canSubmit: boolean; sendKey: string; newLineKey: string }>()
 const emit = defineEmits<{ attach: [] }>()
 const chat = useChat()
 const plugins = usePlugins()
+const worktrees = useWorktrees()
 
 /** What a mode means in this chat: each agent's Manual and Auto work its own way. */
 function describeMode(mode: ChatMode): string {
@@ -104,6 +107,7 @@ const moreOptions = computed<PickerOption[]>(() => {
       tick(prefixed('model:', modelOptions.value)),
     )
   }
+  if (worktrees.offered) out.push({ value: 'worktree', label: 'New worktree', action: true, checked: worktrees.wanted })
   if (chat.grants.length) {
     group('grants', `Allowed in this chat: ${chat.grants.length}`, [
       ...chat.grants.map((g) => ({ value: `grant:${g.id}`, label: `Take back: ${g.label}`, action: true })),
@@ -119,6 +123,7 @@ const moreOptions = computed<PickerOption[]>(() => {
 function pickMore(value: string) {
   const rest = value.slice(value.indexOf(':') + 1)
   if (value === 'attach') emit('attach')
+  else if (value === 'worktree') worktrees.choose(!worktrees.wanted)
   else if (value === 'grants-all') void chat.revokeGrant()
   else if (value.startsWith('agent:')) pickAgent(rest)
   else if (value.startsWith('mode:')) chat.setMode(rest as ChatMode)
@@ -178,6 +183,7 @@ const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for
           :options="modelOptions"
           @pick="pickModel"
         />
+        <WorktreeToggle />
         <ActionSlot slot-name="chat-toolbar" />
       </div>
       <PickerMenu

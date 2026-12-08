@@ -5,11 +5,11 @@ import type { SavedTask } from '@shared/protocol'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, StartCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest, type TaskCheck } from '@shared/protocol'
-import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, PermissionDecision, SendOptions } from './types'
+import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, FileRewind, McpServerInfo, PermissionDecision, RewindFilesRequest, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' | 'subagentList' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset', 'subagentList'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'filesRewound' | 'mcpStatusList' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' | 'subagentList' | 'card' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'filesRewound', 'mcpStatusList', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset', 'subagentList', 'card'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -39,6 +39,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'thinkingTokens':
     case 'compacting':
     case 'compacted':
+    case 'mcpServers':
     case 'fileWillChange':
     case 'fileChanged':
     case 'permissionRequest':
@@ -57,8 +58,11 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'chatBranch':
     case 'commandList':
     case 'usageReport':
+    case 'filesRewound':
+    case 'mcpStatusList':
     case 'sideAnswer':
     case 'subagentList':
+    case 'card':
     case 'backgroundResult':
     case 'backgroundFileResult':
     case 'account':
@@ -200,6 +204,11 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return r.type === 'chatHistory' ? { items: r.items, agent: r.agent } : { items: [] }
   }
 
+  async loadCard(sessionId: string, cardId: string): Promise<string | null> {
+    const r = await this.ask({ type: 'loadCard', sessionId, cardId })
+    return r.type === 'card' ? r.data : null
+  }
+
   async renameChat(sessionId: string, title: string, cwd?: string) {
     await this.ask({ type: 'renameChat', sessionId, title, cwd })
   }
@@ -212,6 +221,18 @@ export class ClaudeSidecarProvider implements AgentProvider {
     const r = await this.ask({ type: 'branchChat', sessionId, messageId, how, cwd })
     if (r.type !== 'chatBranch') throw new Error('the agent sent no answer')
     return r.branch
+  }
+
+  async rewindFiles(request: RewindFilesRequest): Promise<FileRewind> {
+    const r = await this.ask({ type: 'rewindFiles', ...request })
+    if (r.type !== 'filesRewound') throw new Error('the agent sent no answer')
+    return r.result
+  }
+
+  async mcpStatus(cwd?: string): Promise<McpServerInfo[]> {
+    const r = await this.ask({ type: 'mcpStatus', cwd })
+    if (r.type !== 'mcpStatusList') throw new Error('the agent sent no answer')
+    return r.servers
   }
 
   async listCommands(cwd?: string): Promise<SlashCommandInfo[]> {

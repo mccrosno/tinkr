@@ -2,8 +2,11 @@
 // plugins' elements too, so nothing has to be written differently: while an element is
 // hovered or focused its titles are taken off (which is what stops the native tip) and
 // put back afterwards. The text is held here, never in an attribute (`inspect_ui` must not
-// be able to read what is on screen). The parts that need no page are tested in
+// be able to read what is on screen). A title is plain text unless its element opts in with
+// `data-tk-tip` (richTip.ts). The parts that need no page are tested in
 // test/tooltip.test.ts.
+
+import { type TipFormat, renderTip, tipText } from './richTip'
 
 /** Waiting before the first tip; moving on to another control shows its tip at once. */
 const DELAY_MS = 350
@@ -15,6 +18,12 @@ const EDGE = 6
 export function splitShortcut(title: string): { text: string; keys: string } {
   const found = /^([^\n]*) \(((?:Ctrl|Alt|Shift|Meta|Cmd|Esc|Enter|F\d|⌘|⌥|⇧|⌃)[^()\n]{0,20})\)$/.exec(title)
   return found ? { text: found[1]!, keys: found[2]! } : { text: title, keys: '' }
+}
+
+/** How the element asked for its title to be read; null (the usual) is plain text. */
+export function tipFormat(el: { getAttribute(name: string): string | null }): TipFormat | null {
+  const value = el.getAttribute('data-tk-tip')
+  return value === 'markdown' || value === 'html' ? value : null
 }
 
 type Box = { left: number; top: number; width: number; height: number }
@@ -77,10 +86,17 @@ export function startTooltips(doc: Document = document) {
   }
 
   function show() {
-    const title = taken.find((t) => t.title)?.title
-    if (!anchor?.isConnected || !title) return hide()
-    const parts = splitShortcut(title)
-    words.textContent = parts.text
+    const held = taken.find((t) => t.title)
+    if (!anchor?.isConnected || !held) return hide()
+    const parts = splitShortcut(held.title)
+    // Only the element that holds the title says how it is read, never one around it.
+    const format = tipFormat(held.el)
+    words.className = format ? 'tk-rich' : ''
+    if (format) {
+      const html = renderTip(parts.text, format)
+      if (!html) return hide()
+      words.innerHTML = html
+    } else words.textContent = parts.text
     keys.textContent = parts.keys
     keys.hidden = !parts.keys
     // The browser view is cut out around floating things, so the tip shows over a page.
@@ -106,9 +122,10 @@ export function startTooltips(doc: Document = document) {
       const title = el.getAttribute('title')!
       // The title was an icon button's name; keep it one while the title is away.
       const labelled = !!title && !el.hasAttribute('aria-label') && !el.textContent?.trim()
-      if (labelled) el.setAttribute('aria-label', title)
+      const format = tipFormat(el)
+      if (labelled) el.setAttribute('aria-label', format ? tipText(renderTip(title, format)) : title)
       el.removeAttribute('title')
-      changes.observe(el, { attributes: true, attributeFilter: ['title'] })
+      changes.observe(el, { attributes: true, attributeFilter: ['title', 'data-tk-tip'] })
       taken.push({ el, title, labelled })
     }
     timer = win.setTimeout(show, Date.now() - hiddenAt < WARM_MS ? 0 : DELAY_MS)

@@ -487,7 +487,7 @@ Replaces "independent, no result" above for helpers.
 ## Compact controls and hover tips (2.0.0)
 
 - **Icons first** (the author's choice): where an icon says it, use an icon button with a `title`. A choice that starts or allows something keeps one short word ("Allow", "Start"); its other answers are icons (`.tk-actions`). Confirmations are the exception (the author's choice): two words, "Cancel" then the action, right-aligned, the action in the danger style when it deletes or loses something (`.tk-confirm`).
-- **Hover tips** (`src/ui/tooltip.ts`, part `tooltip`): Tinkr draws its own for every `title`, plugins' included, taking the attribute off while hovered or focused and putting it back. A trailing "(Ctrl+N)" is set apart, and a new line starts a second line.
+- **Hover tips** (`src/ui/tooltip.ts`, part `tooltip`): Tinkr draws its own for every `title`, plugins' included, taking the attribute off while hovered or focused and putting it back. A trailing "(Ctrl+N)" is set apart, and a new line starts a second line. Since 2.1.0 an element can opt in to formatting with `data-tk-tip="markdown"` or `"html"` (`src/ui/richTip.ts`): the output is rebuilt from a list of tags with no attributes at all. It is never on by default, as titles hold outside text. The Tasks panel's rows use it. Not seen in the running app.
 - **Search:** each switch is inside the box it changes (ignored files in "exclude"); filters and replace all are icons in a column beside the boxes, a centred row under them below 240px. Plugins add buttons there (`search.toolbar`).
 - **Editor, Terminal, Console, Window view:** review rows (editor and above the message box) are "Accept" plus a reject icon, and chunk buttons are icons. Tabs show × only when current or hovered (an unsaved file shows its dot until hovered). The Console's bar is filter, errors toggle and ⋯ (one plugin, Clear). Window view's header is status, stop and ⋯ (change window, add view); no built-in change icon (the author's choice), plugins add one with `capture.toolbar` and the `capture.changeWindow` command. Not seen in the running app.
 
@@ -515,6 +515,19 @@ Read only, over what the Tasks panel holds (`app/tasksTool.ts`): open chats' tas
 - **Running:** held on the asking chat (`Conversation.pendingCommand`, one at a time) and run when its reply ends successfully, ahead of queued messages; dropped after a stop or an error. The message box isn't touched. The agent's own and `prompt` commands are sent to that chat; the app's commands and panels act on the chat on screen, so they are not run if the user has switched away.
 - **The user's only:** `/mode auto` (Bypass has no command), sign-in, permission and configuration commands of the agents (`USER_ONLY`), and any plugin command registered with `userOnly`. Cards can only be answered by the user.
 - **Not tried:** a real agent turn using it.
+
+## Chat projects (2.1.0, decided 2026-12-08)
+
+A named group of chats with a shared overview. In the interface "project" means this; in code the older `project` is still the open folder, and the new thing is `chatProject` (memory scope `chat-project`).
+
+- **Membership** (`src/chat/projects.ts`, `app/chatProjects.ts`): saved in settings.json as `chat.projects` and `chat.projectMembers`, kept out of `settingsCatalog.ts`. A chat is in one at most. A new chat joins by its folder (or the folder its worktree came from), a helper joins its parent's, and moving a chat takes what is nested under it. Agents can't move chats between projects: `move_chat` refuses.
+- **Chat list:** a Projects section above the days, in "This folder" too, listing every project and its chats from any folder.
+- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Gallery, Project memory, Folders, plugins' sections. A chat started there runs in the open folder.
+- **Shared** (sent with each message as `chatProject`, `shared/chatProject.ts`): the user's About text and added files' paths; the `chat-project` memory scope, under the same gate as the folder's; and `chats_search` / `chats_read` free between the project's chats, across folders.
+- **Gallery** (`app/projectGallery.ts`): the chats' artifact files and the user's added files in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
+- **Plugins:** `api.projects` (permission `projects`), `ChatContext.projectId`, the `project.menu` slot and the `project*` parts.
+- **Deleting a project** keeps its chats and attached folders and removes `chat-projects/<id>/` and `memory/chat-projects/<id>/`; if that fails the project stays.
+- **Limits:** Chat-project memories aren't listed in Settings, Memory. Other agents keep an old About in their context after it changes.
 
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
@@ -1050,7 +1063,7 @@ Built after Milestone 11 (no protocol or Rust change; one new capability, `fs:al
 
 - Hovering one of the user's messages shows Copy, Fork and Rewind. Both branch actions go back to just **before** that message and put it back in the message box. Fork does it in a copy (`forkSession`, "(fork)" in the title); rewind does it to the same chat.
 - Rewind changes nothing on disk until the next message, which is sent with `resumeSessionAt` (`send.resumeAt`). Until then the chat is kept in memory; after an app restart it shows in full again.
-- Neither restores files. Claude Code's file checkpointing (`enableFileCheckpointing`, `rewindFiles`) isn't used.
+- Fork never touches files. Since 2.1.0 Rewind in a Claude chat can put files back (see "Rewind with files").
 - The app gives each message a UUID (`send.messageId`), which the transcript keeps. `branchChat` looks up its parent entry (protocol 16). A message added to a running turn has no id until the chat is loaded again.
 - Rewinding past a compaction is refused (fork instead): `loadChat` rebuilds compacted chats from every compaction in the file, so the dropped part would come back.
 - Going back to a chat's first message starts a new chat; the old one stays in history.
@@ -1229,3 +1242,62 @@ How it works:
 - Revise and reject are both "deny" on the wire, so neither can approve. A `note` on `permissionResponse` makes it a revision: Claude is told the changes and to present the plan again. Without one Claude is told not to present another, to say so briefly and wait. The turn isn't interrupted, and plan mode goes on.
 - Only "allow", "allowForChat" and "allowAuto" approve a plan; any other answer refuses it.
 - Other agents have no plan mode, so they never show this card.
+
+## Run commands (2.1.0)
+
+- A ▷ in the title bar lists the open project's commands, its Setup command and "Edit commands…". Choosing one opens a terminal tab named after it in the project folder and types the command once the shell has started. An entry can hold several lines, each run in its own tab ("API 1", "API 2"), one tab after another without waiting for a command to finish. Setup is one line. Rows are reordered by their handle or Alt+Up and Alt+Down.
+- They are kept in `settings.json` (`run.commands`, by folder) and never read from the project, so cloning a repository can't run anything. No agent tool, plugin API or registered command can add or run them.
+- A worktree made by Tinkr shares its project's commands (`run.shared`, saved by Tinkr rather than read from `.git`) and runs Setup (`runSetup` in `src/app/runCommands.ts`).
+- Checked with unit tests and a command sent to PowerShell in a real ConPTY. Not seen in the running app.
+
+## Pull request status and branch review (2.1.0)
+
+- **Pull request line:** under the Changes header, read with the user's own `gh` (`pr view`, and a GET of the line comments); nothing is written. Hidden when `origin` isn't github.com or `gh` is missing, signed out or failing. No timer: it looks when the branch or its commits change, on focus or expand after a minute, and on Refresh. "Create pull request" only opens GitHub's compare page.
+- **Untrusted text:** titles, comments and check names are stripped of control and direction characters, drawn as text only, and quoted with a warning when put in the message box. Nothing is sent by itself.
+- **Compare with main:** in the Changes ⋯ menu. The default branch is `origin/HEAD`, else origin/main, origin/master, main or master; the diff is from the merge base to the working tree, plus untracked files. Read only. Comments (a + on a line, or on a file) are kept in memory and put in the message box as one message with code reference chips.
+- **Not done:** comments on removed lines, GitHub Enterprise, more than 100 line comments.
+- Checked with `test/branchReview.test.ts`. Not seen in the running app or against a real `gh`.
+
+## Pick an element (2.1.0)
+
+- A button in the Browser panel's header lets the user click an element on the page; it becomes a chip in the message box, not sent. Windows only.
+- The outline and the click are the engine's own inspect mode (DevTools `Overlay`), so the page never gets the click and can't fake a pick. Esc, navigation, hiding or closing the panel, and an agent's click or keypress cancel.
+- The details are read by a fixed script in the page, so they are untrusted: capped, one line each, escaped, and sent in a `<page-element>` block labelled as the page's words. Field values are never read, password fields are refused, and there is no picture when a filled field or a frame is inside. The address loses its query and non-route fragment.
+- Claude also gets a cropped picture; other agents get text.
+- Checked with unit tests, the typecheck and `cargo check`. Not tried in the running app, so whether WebView2 honours inspect mode is unproven.
+
+## Rewind with files (2.1.0)
+
+- Claude turns run with Claude Code's file checkpointing (`enableFileCheckpointing`): it copies a file before its Write, Edit, MultiEdit or NotebookEdit tool changes it, per user message. Shell commands' changes are not tracked and never undone.
+- Rewind first asks for a dry run (`rewindFiles` with `dryRun`, from a CLI that resumes the chat and sends nothing; it adds only metadata lines to the transcript) and shows a card with a "Restore N files" switch (on), then Cancel and Rewind. A message with nothing to put back rewinds the chat at once; one without a checkpoint (sent before 2.1.0, or added to a running turn) offers the chat only.
+- Claude Code can't tell whether a file changed after Claude's edit, so the sidecar keeps a record: after each edit (a `PostToolUse` hook, sub-agents included), a sha256 of the file in `~/.config/tinkr/checkpoints/<chat id>.json`, carried to a new id on resume. Files that no longer match are tagged "changed since", files with no record "not sure", and the main button is then `danger`.
+- A real rewind is refused unless a fresh dry run still matches what the card showed (`expect`). The files it replaces are first copied to `~/.config/tinkr/rewound/<time>-<chat>/` with `files.json` (kept 30 days).
+- Putting files back is held back while a file it would replace has unsaved editor text, or another chat is running or waiting in the same folder. Afterwards open tabs reload and the review refreshes. The chat is checked first, so a chat that can't be rewound leaves files alone.
+- Checked with unit tests and `bun sidecar/scripts/rewind-smoke.ts` (real CLI, Haiku). Not tried in the running app.
+
+## MCP status (2.1.0)
+
+- `/mcp` (Tinkr's own and user-only, so agents can't run it) opens a card over the message box listing Claude Code's MCP servers for the chat's folder: connected, needs sign-in, failed (error on hover), connecting or off, with a refresh icon. Status only: servers are added and changed with `claude mcp`. Claude chats only.
+- The card asks a short-lived CLI (`mcpStatus`). Each Claude turn also reports its servers (`mcpServers` event), which drives a small dot under the message box: red when one failed, amber when one needs sign-in. The dot goes once the card has shown those problems, until they change (kept in memory only).
+- Only names, states, scope, tool counts and cleaned errors leave the sidecar (`redactSecrets` in `sidecar/src/mcpStatus.ts`), never server configuration.
+- Checked with unit tests and against the real CLI's status answer. The card and dot haven't been seen in the running app, and no real failed server has been tried.
+
+## Chats in a worktree (2.1.0)
+
+- A new chat can work in a new git worktree beside the project: the worktree toggle in the message box's toolbar, or the start-chat card's "In a new worktree" box. Offered only at the top folder of a repository with a commit.
+- The folder is `<repo>-<slug>` beside the project and the branch `tinkr/<slug>`, named from the first message (the title, from the card) and numbered when taken. It starts from the branch checked out, as last committed, with `--no-track`; uncommitted changes and ignored files stay in the source folder.
+- From the message box: ask about leaving the folder, make the worktree, open it, carry over the chat's picks, run Setup, then send. Card chats run behind the chat on screen. Opening a folder keeps the terminals already working in it.
+- Only the user's tick on the card makes one: the agent's request has no say, and Bypass and approved follow-ups never make one.
+- Records are in `settings.json` (`git.worktrees`, out of reach of `change_setting`). A project's chat list includes its worktrees' chats, marked ⑂.
+- **Removing** (the chat's ⋯ menu): only recorded worktrees; refused while it is the open folder, a chat or terminal is working there, it is locked, an operation is stopped half way, or there are changes or untracked files. The dialog names the ignored files that would be deleted. `git worktree remove` without `--force`; the branch is deleted (`git branch -d`) only if all its commits are elsewhere.
+- Checked with unit tests on throwaway repositories (Windows). Not tried in the running app or by a real agent using the card.
+
+## Scheduled chats (2.1.0)
+
+- A Scheduled panel lists entries: name, prompt, folder (or none), agent and model, mode, and a schedule: weekdays, every day or weekly at a time, or every 1 to 24 hours. No cron syntax. Header: title and New; each entry's ⋯ has Edit, Run now, Open last run, Pause/Resume and Delete.
+- A run starts a new chat behind the one on screen, titled "<name> · <date>". Permission cards wait as usual. Never Bypass; Plan only for Claude; new entries default to Manual.
+- Only while Tinkr is open. It looks every 30 s by the wall clock and when the window comes back. Only the latest slot is due, so missed runs happen once. A new entry, a changed schedule or a resume counts from then. Times of day are local: a time the clock skips runs once when it lands, one that happens twice runs once.
+- A slot that comes while the entry's last run is going waits for it. At most 3 scheduled chats run at once. A missing folder skips the slot once, with a toast.
+- Copies sharing a config folder agree through `<config>/schedule/`: `<id>@<slot>.run` (one copy takes a slot) and `<id>.lock` (a run going; stale after 3 minutes).
+- Only the user makes entries: they are in `settings.json` (`schedule.entries`), outside `settingsCatalog.ts`, not in the plugin API and never read from a project. An entry changed on disk while a window runs waits there for Allow.
+- Checked with `test/schedule.test.ts`. Not tried in the running app, with two real copies, or through real sleep or a daylight-saving change.

@@ -4,7 +4,7 @@
 // page. A page is drawn in an iframe that is sandboxed (its own origin, so it can't reach
 // Tinkr or the user's files) and under a content policy that lets it run scripts and styles
 // but load nothing from outside.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Artifact } from '../agent/types'
 import { COPIED_MS } from '../chat/copy'
 import { useNotifications } from '../stores/notifications'
@@ -23,7 +23,14 @@ function loaded(e: Event) {
   if (img.naturalHeight) ratio.value = img.naturalWidth / img.naturalHeight
 }
 /** As wide as the chat allows, but no wider than a picture of this shape can be at 70% of the window's height. */
-const cardStyle = computed(() => (props.artifact.kind === 'image' && ratio.value ? { width: `min(100%, calc(70vh * ${ratio.value}))` } : {}))
+const cardStyle = computed(() => (props.artifact.kind === 'image' && shape.value ? { width: `min(100%, calc(70vh * ${shape.value}))` } : {}))
+/** A reopened chat's picture, sound or video that hasn't been fetched yet. */
+const later = computed(() => ('later' in props.artifact ? props.artifact.later : undefined))
+/** Until it has loaded, the shape its size says, so it takes the room it will need. */
+const shape = computed(() => {
+  const { width, height } = later.value ?? {}
+  return ratio.value || (width && height ? width / height : 0)
+})
 const copied = ref(false)
 
 const src = computed(() => (props.artifact.kind === 'image' ? `data:${props.artifact.mediaType};base64,${props.artifact.data}` : ''))
@@ -47,10 +54,19 @@ function expand() {
 
 /**
  * A sound or video plays from a blob URL rather than a data URL: a long base64 string in `src` is
- * slow to seek in. Made once (an artifact never changes) and released with the card.
+ * slow to seek in. Made when the data is there (a reopened chat's comes later) and released with the card.
  */
-const mediaSrc = props.artifact.kind === 'audio' || props.artifact.kind === 'video' ? blobUrl(props.artifact.data, props.artifact.mediaType) : ''
-onBeforeUnmount(() => mediaSrc && URL.revokeObjectURL(mediaSrc))
+const mediaSrc = ref('')
+const release = () => mediaSrc.value && URL.revokeObjectURL(mediaSrc.value)
+watch(
+  () => (props.artifact.kind === 'audio' || props.artifact.kind === 'video' ? props.artifact.data : ''),
+  (data) => {
+    release()
+    mediaSrc.value = data && (props.artifact.kind === 'audio' || props.artifact.kind === 'video') ? blobUrl(data, props.artifact.mediaType) : ''
+  },
+  { immediate: true },
+)
+onBeforeUnmount(release)
 function blobUrl(base64: string, type: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   return URL.createObjectURL(new Blob([bytes], { type }))
@@ -79,7 +95,10 @@ async function copyImage() {
 
 <template>
   <figure class="artifact" :style="cardStyle" data-tk-part="chat.artifact" :data-tk-kind="artifact.kind" data-testid="artifact">
-    <button v-if="artifact.kind === 'image'" class="picture" title="View larger" aria-label="View the picture larger" @click="enlarge">
+    <div v-if="later" class="later" :class="artifact.kind" :style="artifact.kind === 'audio' ? {} : { aspectRatio: shape || 16 / 9 }" role="status">
+      {{ later.failed ? "Couldn't load this" : 'Loading…' }}
+    </div>
+    <button v-else-if="artifact.kind === 'image'" class="picture" title="View larger" aria-label="View the picture larger" @click="enlarge">
       <img :src="src" :alt="artifact.title" @load="loaded" />
     </button>
     <audio v-else-if="artifact.kind === 'audio'" class="sound" controls preload="metadata" :src="mediaSrc" :aria-label="artifact.title" />
@@ -101,7 +120,7 @@ async function copyImage() {
       <span class="spacer" />
       <button v-if="artifact.kind === 'html' && wanted > PAGE_HEIGHTS.fit" class="tk-button small" @click="tall = !tall">{{ tall ? 'Shorter' : 'Taller' }}</button>
       <button v-if="artifact.kind === 'html'" class="tk-button small" data-testid="expand-page" @click="expand">Expand</button>
-      <button v-if="canCopy" class="tk-button small icon-only" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
+      <button v-if="canCopy" :disabled="!!later" class="tk-button small icon-only" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
       </button>
     </figcaption>
@@ -113,6 +132,8 @@ async function copyImage() {
 .picture { display: block; width: 100%; padding: 0; border: 0; background: var(--tk-code-bg); cursor: zoom-in; }
 /* The card is already the picture's shape (see `cardStyle`), so the picture just fills it: no bands around it. */
 .picture img { display: block; width: 100%; height: auto; }
+.later { display: flex; align-items: center; justify-content: center; width: 100%; max-height: 70vh; background: var(--tk-code-bg); color: var(--tk-text-muted); font-size: 12px; }
+.later.audio { height: 70px; }
 .video { display: block; width: 100%; max-height: 70vh; background: var(--tk-code-bg); }
 /* The player is the card: as wide as the chat, its height the webview's own. */
 .sound { display: block; width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; background: var(--tk-code-bg); }

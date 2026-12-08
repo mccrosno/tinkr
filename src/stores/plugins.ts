@@ -40,6 +40,7 @@ export interface PanelEntry {
   icon: Icon | null
   isEnabled?: () => boolean
   badge?: () => boolean
+  buttons?: NonNullable<PanelDefinition['buttons']>
   /** The persistent container; `mount` filled it. */
   el: HTMLElement
   visible: boolean
@@ -198,6 +199,10 @@ export const usePlugins = defineStore('plugins', () => {
       // Called on `def`, so a plugin can use `this` in them.
       isEnabled: def.isEnabled && (() => def.isEnabled!()),
       badge: def.badge && (() => def.badge!()),
+      // A plugin's own objects, so anything unusable is dropped rather than drawn.
+      ...(Array.isArray(def.buttons)
+        ? { buttons: def.buttons.filter((b) => typeof b?.title === 'string' && typeof b.icon === 'string' && typeof b.run === 'function').slice(0, 3) }
+        : {}),
       el: markRaw(el),
       visible: false,
       ...(def.multiple ? { multiple: true } : {}),
@@ -299,6 +304,18 @@ export const usePlugins = defineStore('plugins', () => {
       return fn ? !!fn() : fallback
     } catch {
       return fallback
+    }
+  }
+  /** A press of a panel's header button. A throw is logged against its plugin. */
+  function pressPanelButton(id: string, index: number) {
+    const panel = panels.get(id)
+    const button = panel?.buttons?.[index]
+    if (!panel || !button) return
+    const failed = (e: unknown) => addLog(panel.plugin, 'error', `"${button.title}" in panel "${id}" failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
+    try {
+      void Promise.resolve(button.run()).catch(failed)
+    } catch (e) {
+      failed(e)
     }
   }
   const panelEnabled = (id: string) => ask(panels.get(id)?.isEnabled, true)
@@ -428,7 +445,7 @@ export const usePlugins = defineStore('plugins', () => {
   return {
     dir, safeMode, plugins, panels, commands, actions, presets, themes, fileIcons, log, errors,
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
-    registerPanel, unregisterPanel, openInstance, removeInstance, isInstance, instancesOf, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge,
+    registerPanel, unregisterPanel, openInstance, removeInstance, isInstance, instancesOf, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge, pressPanelButton,
     registerCommand, executeCommand,
     registerAction, actionsIn, registerPreset, registerTheme, registerFileIcons, beginReload, endReload,
   }

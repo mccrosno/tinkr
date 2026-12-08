@@ -6,7 +6,9 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
+import { projectSummaries } from '../app/chatProjects'
 import { taskSummaries } from '../app/tasksTool'
+import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
 import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
@@ -33,7 +35,7 @@ import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../wor
 import { createAlerts } from './alerts'
 import { isAgentId } from '@shared/agents'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createNotifications } from './notifications'
@@ -351,6 +353,32 @@ export function createApi(
     },
 
     usage: needs('usage', 'usage', { ...usage }),
+
+    projects: needs('projects', 'projects', {
+      list: () => projectSummaries(),
+      onDidChange(listener: (projects: ProjectSummary[]) => void) {
+        const tell = guard('a projects.onDidChange listener', listener)
+        return listen(() => watch(() => JSON.stringify(projectSummaries()), () => tell(projectSummaries())))
+      },
+      registerSection(section: ProjectSection) {
+        const mount = guard('a project section', (el: HTMLElement, project: { id: string; name: string }) => section.mount(el, project))
+        const entry = {
+          key: fullId(section.id),
+          section,
+          mount: (el: HTMLElement, project: { id: string; name: string }) => {
+            const cleanup = mount(el, project)
+            return () => {
+              if (typeof cleanup === 'function') guard("a project section's cleanup", cleanup)()
+              el.replaceChildren()
+            }
+          },
+        }
+        return register(() => {
+          useProjectSections().add(entry)
+          return { dispose: () => useProjectSections().remove(entry) }
+        })
+      },
+    }),
 
     tasks: needs('tasks', 'tasks', {
       list: () => taskSummaries(useChat().taskSources()),

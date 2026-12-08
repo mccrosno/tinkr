@@ -4,13 +4,18 @@
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import type { Change } from '../../git/parse'
+import { useBranchReview } from '../../stores/branchReview'
 import { useGit } from '../../stores/git'
 import AppIcon from '../AppIcon.vue'
 import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
+import BranchReview from './BranchReview.vue'
 import Conflicts from './Conflicts.vue'
 import History from './History.vue'
+import PullRequest from './PullRequest.vue'
 
 const git = useGit()
+const review = useBranchReview()
+const pull = ref<InstanceType<typeof PullRequest>>()
 const message = ref('')
 const folded = ref<Record<string, boolean>>({})
 const doomed = ref<Change | null>(null)
@@ -84,7 +89,8 @@ const moreItems = (): MenuItem[] => [
   { label: 'Fetch', run: () => void git.act((r) => r.fetch(), 'Fetched.') },
   { label: 'Force push (with lease)…', disabled: !status.value?.upstream, run: () => (forcing.value = true) },
   { label: 'Stash changes', separator: true, disabled: !anything.value, run: () => void git.act((r) => r.stashPush(message.value.trim()), 'Stashed your changes.') },
-  { label: 'Refresh', run: () => void git.refresh() },
+  { label: `Compare with ${git.mainBranch?.replace(/^origin\//, '') ?? 'main'}`, separator: true, disabled: !status.value?.head, run: () => void review.start() },
+  { label: 'Refresh', run: () => void Promise.all([git.refresh(), pull.value?.look()]) },
 ]
 async function force() {
   forcing.value = false
@@ -99,7 +105,8 @@ async function force() {
     <span v-if="git.error">{{ git.error }}</span>
   </div>
   <div v-else class="git-panel" data-testid="git-panel" data-tk-part="git">
-    <div v-if="!git.operation" class="compose">
+    <BranchReview v-if="review.open" />
+    <div v-if="!review.open && !git.operation" class="compose">
       <textarea v-model="message" class="tk-input" data-tk-part="git.message" rows="1" placeholder="Message" title="Commit message (Ctrl+Enter)" aria-label="Commit message" @keydown.ctrl.enter="go()" />
       <span class="go">
         <button v-if="syncing" type="button" class="tk-button primary main" data-tk-part="git.commit" title="Sync changes: pull, then push" :disabled="git.busy" @click="sync">
@@ -118,9 +125,11 @@ async function force() {
         </button>
       </span>
     </div>
-    <div v-if="git.busy || git.error || git.said" class="said" role="status" :class="{ error: git.error }">{{ git.busy ? 'Working…' : (git.error ?? git.said) }}</div>
+    <!-- Kept while comparing, so it isn't asked for again on the way back. -->
+    <PullRequest v-show="!review.open" ref="pull" />
+    <div v-if="!review.open && (git.busy || git.error || git.said)" class="said" role="status" :class="{ error: git.error }">{{ git.busy ? 'Working…' : (git.error ?? git.said) }}</div>
 
-    <div class="files">
+    <div v-if="!review.open" class="files">
       <div v-if="forcing" class="confirm" role="alert">
         <span>Replace <b>{{ status.upstream }}</b> with your branch? It is refused if someone else has pushed since your last fetch.</span>
         <span class="tk-confirm">

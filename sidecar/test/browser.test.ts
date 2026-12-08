@@ -7,13 +7,14 @@ import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { z } from 'zod'
 import type { ChatMode, PermissionDecision, SidecarEvent } from '../../shared/protocol'
 import type { Env } from '../src/acp/agents'
 import { ChatStore } from '../src/acp/chatStore'
 import type { Transport } from '../src/acp/connection'
 import { AcpRunner } from '../src/acp/runner'
 import { Agent } from '../src/agent'
-import { BROWSER_TOOLS, BROWSER_TOOL_NAMES, describeBrowserCall } from '../src/browserTools'
+import { BROWSER_TOOLS, BROWSER_TOOL_NAMES, browserTools, describeBrowserCall } from '../src/browserTools'
 import { decide } from '../src/tools'
 
 const PLUGINS = '/home/me/.config/tinkr/plugins'
@@ -76,6 +77,23 @@ describe('Claude', () => {
     expect(t.agent.takePage('t1', approval, 'browser_screenshot')).toBeUndefined()
     expect(t.agent.takePage('t1', approval, 'browser_read')).toEqual({ action: 'browserRead', origin: 'http://localhost:3000' })
     expect(t.agent.takePage('t1', approval, 'browser_read')).toBeUndefined()
+  })
+
+  // Claude Code checks what the permission check hands back against the tool's schema.
+  test('an allowed call keeps its inputs, so the tool accepts it', async () => {
+    const tools = browserTools(async () => ({ text: '', isError: false }), () => {}, { take: () => undefined })
+    const calls: [string, Record<string, unknown>][] = [
+      ['browser_open', { url: LOCAL }],
+      ['browser_click', { ref: 3 }],
+      ['browser_type', { ref: 4, text: 'hi', submit: true }],
+      ['browser_scroll', { direction: 'down' }],
+      ['browser_js', { code: 'document.title' }],
+    ]
+    for (const [name, input] of calls) {
+      const { updatedInput } = await claude().call(name, 'allow', input)
+      expect(updatedInput).toMatchObject(input)
+      expect(z.object(tools.find((t) => t.name === name)!.inputSchema).safeParse(updatedInput).success).toBe(true)
+    }
   })
 
   test('"for this chat" covers one tool on one site', async () => {

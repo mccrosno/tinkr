@@ -12,6 +12,7 @@ import { chordOf, keyEventOf, type Chord } from '../browser/chords'
 import { consoleEntry, withEntry, type ConsoleEntry } from '../browser/console'
 import { setBrowserFocus } from '../browser/focus'
 import { nativeBrowser, type BrowserAction, type BrowserEvent, type BrowserHost } from '../browser/native'
+import { describeNode, startInspect, stopInspect, type PickResult } from '../browser/pick'
 import { floatingElements, placementOf, type Box, type Placement } from '../browser/placement'
 import { visibleRect } from '../ui/visible'
 import { useKeybindings } from './keybindings'
@@ -166,6 +167,10 @@ export const useBrowser = defineStore('browser', () => {
   }
 
   function reset() {
+    round++
+    picking.value = false
+    picked.value = null
+    sendKeys()
     open.value = false
     loading.value = canBack.value = canForward.value = crashed.value = false
     url.value = title.value = ''
@@ -180,9 +185,72 @@ export const useBrowser = defineStore('browser', () => {
     await host.action('clear')
   }
 
+  // --- Picking an element (src/browser/pick.ts) --------------------------------
+  const picking = ref(false)
+  /** The element the user clicked, with its picture's bytes, for the panel to put in the chat. */
+  const picked = ref<(PickResult & { png: ArrayBuffer | null }) | null>(null)
+  /** Goes up whenever picking starts or the page changes, so late answers are dropped. */
+  let round = 0
+
+  async function startPick() {
+    if (!open.value || picking.value) return
+    const mine = ++round
+    picking.value = true
+    notice.value = null
+    sendKeys()
+    try {
+      await startInspect(host.devtools)
+      // Cancelled while it was starting: take the outline away again.
+      if (mine !== round || !picking.value) return void (await stopInspect(host.devtools))
+      await action('focus')
+    } catch (e) {
+      if (mine !== round) return
+      await stopPick()
+      notice.value = { text: `Couldn't start picking: ${e instanceof Error ? e.message : String(e)}`, url: '' }
+    }
+  }
+
+  async function stopPick() {
+    if (!picking.value) return
+    round++
+    picking.value = false
+    sendKeys()
+    if (open.value) await stopInspect(host.devtools)
+  }
+
+  async function pickNode(params: string) {
+    if (!picking.value) return
+    const id = (JSON.parse(params) as { backendNodeId?: unknown }).backendNodeId
+    const from = url.value
+    await stopPick()
+    const mine = round
+    if (typeof id !== 'number') return
+    try {
+      await host.devtools('DOM.enable', {})
+      const found = await describeNode(host.devtools, id, from).finally(() => host.devtools('DOM.disable', {}).catch(() => {}))
+      if (mine !== round) return
+      if (found === 'password') return void (notice.value = { text: "Password fields can't be picked.", url: '' })
+      if (!found) return void (notice.value = { text: "Couldn't read that element.", url: '' })
+      let png: ArrayBuffer | null = null
+      if (found.place) {
+        // A moment for the outline to be gone from the picture.
+        await new Promise((r) => setTimeout(r, 150))
+        png = await picture().catch(() => null)
+      }
+      // The page changed while the picture was taken: it may show another one.
+      picked.value = { ...found, png: mine === round ? png : null }
+    } catch (e) {
+      if (mine === round) notice.value = { text: `Couldn't read that element: ${e instanceof Error ? e.message : String(e)}`, url: '' }
+    }
+  }
+
   /** The page's address, title and text as JSON, for Claude's `browser_read`. */
   const readText = () => host.text()
-  const devtools = (method: string, params: object) => host.devtools(method, params)
+  async function devtools(method: string, params: object) {
+    // An agent's click while the user is picking would count as the user's pick.
+    if (method.startsWith('Input.')) await stopPick()
+    return host.devtools(method, params)
+  }
   /** A PNG of the page, for `browser_screenshot`. */
   async function picture() {
     sync()
@@ -211,6 +279,7 @@ export const useBrowser = defineStore('browser', () => {
   function onEvent(e: BrowserEvent) {
     switch (e.type) {
       case 'url':
+        if (e.url !== url.value) leftPage()
         url.value = e.url
         if (rememberedUrl(e.url)) useSettings().setAppValue(LAST_URL, rememberedUrl(e.url))
         break
@@ -221,6 +290,7 @@ export const useBrowser = defineStore('browser', () => {
         loading.value = e.loading
         // A new page starts with an empty console.
         if (e.loading) {
+          leftPage()
           entries.value = []
           notice.value = null
           crashed.value = false
@@ -247,22 +317,42 @@ export const useBrowser = defineStore('browser', () => {
         else notice.value = { text: "The page tried to open an address that isn't a web page.", url: '' }
         break
       case 'devtools': {
+        if (e.method === 'Overlay.inspectNodeRequested') return void pickNode(e.params)
+        if (e.method === 'Overlay.inspectModeCanceled') return void stopPick()
         const entry = consoleEntry(e.method, e.params)
         if (entry) entries.value = withEntry(entries.value, entry)
         break
       }
       case 'crashed':
+        leftPage()
         crashed.value = true
         loading.value = false
         break
     }
   }
 
+  /** Another page: stop picking, and forget a pick still being read. */
+  function leftPage() {
+    round++
+    if (!picking.value) return
+    picking.value = false
+    sendKeys()
+    void stopInspect(host.devtools)
+  }
+
   // --- Shortcuts --------------------------------------------------------------
   /** Puts the cursor in the address bar, as in any browser. */
   const ADDRESS_KEY = 'ctrl+l'
 
+  /** Tinkr's shortcuts that the view takes from the page. */
+  let claimed: string[] = []
+  function sendKeys() {
+    const bindings = picking.value ? [...claimed, 'escape'] : claimed
+    void host.keys(bindings.map(chordOf).filter((c): c is Chord => !!c)).catch(() => {})
+  }
+
   function runShortcut(chord: Chord) {
+    if (picking.value && chord.key === chordOf('escape')!.key) return void stopPick()
     const event = keyEventOf(chord)
     if (!event) return
     const command = useKeybindings().commandForKey(event)
@@ -285,7 +375,8 @@ export const useBrowser = defineStore('browser', () => {
       () => [...new Set([ADDRESS_KEY, ...keys.shortcuts.filter((s) => s.where === 'app' && s.binding).map((s) => s.binding!)])],
       (bindings, before) => {
         if (before && bindings.join(' ') === before.join(' ')) return
-        void host.keys(bindings.map(chordOf).filter((c): c is Chord => !!c)).catch(() => {})
+        claimed = bindings
+        sendKeys()
       },
       { immediate: true },
     )
@@ -293,7 +384,7 @@ export const useBrowser = defineStore('browser', () => {
 
   return {
     supported, open, url, title, loading, canBack, canForward, crashed, notice, entries,
-    errorCount, capturing, captureAnyway, addressFocus,
+    errorCount, capturing, captureAnyway, addressFocus, picking, picked, startPick, stopPick,
     attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture, devtools,
   }
 })

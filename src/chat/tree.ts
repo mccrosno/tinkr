@@ -55,6 +55,30 @@ export function lift(links: Links, id: string): Record<string, string> {
 /** Every chat under `node`, in the order they're shown. */
 export const inside = (node: ChatNode): ChatNode[] => node.children.flatMap((c) => [c, ...inside(c)])
 
+export type LiveStatus = 'waiting' | 'running' | 'unseen'
+/** Most urgent first. */
+const URGENCY: readonly LiveStatus[] = ['waiting', 'running', 'unseen']
+
+/**
+ * What a folded row says about the chats inside it. `status` is the most urgent among them,
+ * `says` the line to show in place of the row's own (null: the row's own comes first), and
+ * `breakdown` all of them, for the count's tip. A chat waiting for you inside beats a row
+ * that is only running; otherwise the row's own status wins over the same one inside.
+ */
+export function foldedStatus(own: LiveStatus | undefined, hidden: readonly (LiveStatus | undefined)[]) {
+  const count = (s: LiveStatus | undefined) => hidden.filter((h) => h === s).length
+  const words = (s: LiveStatus, n: number) =>
+    s === 'waiting' ? `${n} need${n === 1 ? 's' : ''} you` : s === 'running' ? `${n} running` : `${n} finished`
+  const status = URGENCY.find((s) => count(s))
+  const rank = (s: LiveStatus | undefined) => (s ? URGENCY.indexOf(s) : URGENCY.length)
+  const idle = count(undefined)
+  return {
+    status,
+    says: status && rank(status) < rank(own) ? words(status, count(status)) : null,
+    breakdown: [...URGENCY.filter((s) => count(s)).map((s) => words(s, count(s))), ...(idle ? [`${idle} idle`] : [])].join(', '),
+  }
+}
+
 /** When anything in the tree last changed: a tree is listed under that day. */
 export const newest = (node: ChatNode) => Math.max(node.chat.lastModified, ...inside(node).map((n) => n.chat.lastModified))
 

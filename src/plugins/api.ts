@@ -445,6 +445,7 @@ export type PartName =
   | 'chat.changes'
   | 'chat.list'
   | 'chat.list.chat'
+  | 'chat.list.inside'
   | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'

@@ -11,6 +11,8 @@ describe("sub-agents' model", () => {
 
   test('Claude is told the rules only when the choice is its own', () => {
     expect(subagentPrompt('auto')).toContain('what a mistake would cost')
-    expect(subagentPrompt('sonnet')).toContain('leave `model` out')
+    expect(subagentPrompt('sonnet')).toContain('set `model` to "sonnet"')
+    expect(subagentPrompt('chat', 'claude-opus-5-5')).toContain('set `model` to "opus"')
+    expect(subagentPrompt('chat')).toContain('leave `model` out')
   })
 })

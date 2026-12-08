@@ -957,7 +957,8 @@ ${ev.delta.text}` : ev.delta.text
       return {}
     }
 
-    // The user's choice of model for sub-agents, for a call that names none.
+    // The user's choice of model for sub-agents, for a call that names none. A backstop: the
+    // prompt asks Claude to name it, as auto mode refuses a call changed here.
     const setSubagentModel: HookCallback = async (input) => {
       if (input.hook_event_name !== 'PreToolUse') return {}
       const given = input.tool_input as Record<string, unknown>
@@ -976,7 +977,7 @@ ${ev.delta.text}` : ev.delta.text
         preset: 'claude_code',
         append: [
           TINKR_PROMPT,
-          subagentPrompt(subagents.setting),
+          subagentPrompt(subagents.setting, subagents.chatModel),
           CLAUDE_BLOCKS_PROMPT,
           pluginBlocksPrompt(blocks),
           pluginsDir ? pluginPrompt(pluginsDir) : '',

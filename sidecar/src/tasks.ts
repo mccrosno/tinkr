@@ -81,7 +81,10 @@ export class TaskTracker {
       if (!task) return null
       task.status = m.status
       task.endedAt ??= this.now()
-      if (m.summary) task.summary = m.summary
+      // A sub-agent that hands its report straight to Claude has only a note to Claude here.
+      // Without a summary the panel says how the task ended.
+      if (m.summary?.startsWith("This agent's report was delivered to you")) delete task.summary
+      else if (m.summary) task.summary = m.summary
       if (m.usage) {
         task.tokens = m.usage.total_tokens
         task.toolUses = m.usage.tool_uses

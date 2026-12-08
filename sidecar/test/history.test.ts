@@ -104,6 +104,14 @@ describe('toHistory', () => {
     ])
   })
 
+  test("a sub-agent's report isn't shown as the user's message", () => {
+    const items = toHistory([
+      entry('user', 'Another Claude session sent a message:\n<agent-message from="a1">\nDone.\n</agent-message>'),
+      entry('user', 'Another Claude session sent a message: what does that mean?'),
+    ])
+    expect(items).toEqual([{ kind: 'user', text: 'Another Claude session sent a message: what does that mean?', attachments: [], messageId: expect.any(String) }])
+  })
+
   test('a plain-string prompt, and attachments (images keep their data)', () => {
     const items = toHistory([
       entry('user', 'plain'),

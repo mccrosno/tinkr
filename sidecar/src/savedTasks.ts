@@ -3,6 +3,9 @@
 // reading at the bottom; tested in test/savedTasks.test.ts.
 
 import { getSubagentMessages, listSubagents, type SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import { readdir, readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { SavedTask, StepUpdate } from '../../shared/protocol'
 import { STEP_LIMITS, stepInput } from './steps'
 import { describeTool } from './tools'
@@ -21,7 +24,10 @@ export const resultOf = (content: unknown) =>
     .join('\n')
     .slice(0, STEP_LIMITS.output)
 
-export function savedTask(id: string, messages: SessionMessage[], cwd?: string): SavedTask | null {
+/** What Claude Code notes beside a sub-agent's transcript. */
+export type SubagentMeta = { description?: string; agentType?: string; toolUseId?: string }
+
+export function savedTask(id: string, messages: SessionMessage[], cwd?: string, meta: SubagentMeta = {}): SavedTask | null {
   const steps = new Map<string, StepUpdate>()
   let prompt = ''
   let model: string | undefined
@@ -42,15 +48,35 @@ export function savedTask(id: string, messages: SessionMessage[], cwd?: string):
     }
   }
   if (!prompt && !steps.size) return null
-  const description = prompt.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Sub-agent'
+  const description = meta.description || prompt.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Sub-agent'
   return {
-    task: { id, toolUseId: id, kind: 'local_agent', description, prompt, status: 'completed', background: false, startedAt: 0, ...(model ? { model } : {}) },
+    task: { id, toolUseId: meta.toolUseId || id, kind: 'local_agent', description, prompt, status: 'completed', background: false, startedAt: 0, ...(meta.agentType ? { agentType: meta.agentType } : {}), ...(model ? { model } : {}) },
     steps: [...steps.values()].slice(-MAX_STEPS),
   }
 }
 
+/**
+ * A sub-agent's meta file. The SDK doesn't give it, so it is read from beside the
+ * transcript; without it the task is still shown, named by its prompt.
+ */
+export async function readMeta(sessionId: string, id: string, projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')): Promise<SubagentMeta> {
+  if (![sessionId, id].every((part) => /^[\w-]+$/.test(part))) return {} // they become file names
+  for (const folder of await readdir(projects).catch(() => [])) {
+    const text = await readFile(join(projects, folder, sessionId, 'subagents', `agent-${id}.meta.json`), 'utf8').catch(() => null)
+    if (text === null) continue
+    try {
+      const raw = JSON.parse(text) as Record<string, unknown>
+      const string = (v: unknown) => (typeof v === 'string' ? v : undefined)
+      return { description: string(raw.description), agentType: string(raw.agentType), toolUseId: string(raw.toolUseId) }
+    } catch {
+      return {}
+    }
+  }
+  return {}
+}
+
 export async function savedTasks(sessionId: string, dir: string): Promise<SavedTask[]> {
   const ids = await listSubagents(sessionId, { dir })
-  const read = await Promise.all(ids.slice(-MAX_AGENTS).map(async (id) => savedTask(id, await getSubagentMessages(sessionId, id, { dir }), dir)))
+  const read = await Promise.all(ids.slice(-MAX_AGENTS).map(async (id) => savedTask(id, await getSubagentMessages(sessionId, id, { dir }), dir, await readMeta(sessionId, id))))
   return read.filter((t) => t !== null)
 }

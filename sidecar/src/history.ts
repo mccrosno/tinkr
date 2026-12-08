@@ -55,6 +55,7 @@ export function isBookkeeping(text: string) {
   return (
     t.startsWith('[Request interrupted by user') ||
     t.startsWith('<task-notification>') || // background work finishing: Claude Code tells Claude, the user didn't write it
+    /^Another Claude session sent a message:\s*<agent-message /.test(t) || // a sub-agent's report, handed to Claude
     t.startsWith('<command-name>') ||
     t.startsWith('<command-message>') ||
     t.startsWith('<local-command-') ||

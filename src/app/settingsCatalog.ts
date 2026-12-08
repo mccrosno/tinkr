@@ -17,6 +17,7 @@ import { useRail } from '../stores/rail'
 import { useSettings } from '../stores/settings'
 import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
+import { PANEL_ROWS } from './panelSettings'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
 import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
@@ -29,6 +30,7 @@ export type Accepts =
   | { kind: 'list'; options: readonly string[] }
   /** A keyboard shortcut such as "Ctrl+Alt+K", or "none". */
   | { kind: 'shortcut' }
+  | { kind: 'text' }
 
 export interface CatalogSetting {
   key: string
@@ -58,6 +60,8 @@ export function describeAccepts(accepts: Accepts) {
       return `a list of any of ${quoted(accepts.options)}`
     case 'shortcut':
       return 'a shortcut such as "Ctrl+Alt+K", or "none"'
+    case 'text':
+      return 'a line of text'
   }
 }
 
@@ -74,6 +78,7 @@ export function problemWith(accepts: Accepts, value: unknown): string | null {
       case 'list':
         return Array.isArray(value) && value.every((v) => accepts.options.includes(v))
       case 'shortcut':
+      case 'text':
         return typeof value === 'string'
     }
   })()
@@ -252,11 +257,33 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.soundEnabled, "Play sounds, Tinkr's and plugins'"),
     number(prefs.soundVolume, 'How loud sounds are, in percent'),
     flag(prefs.soundOnlyWhenAway, "No event sound while Tinkr is in front and what it's about is on screen"),
+    ...panelPageSettings(),
     ...soundEventSettings(),
     flag(prefs.notifyEnabled, 'Desktop notifications when Claude finishes, hits an error or needs you'),
     flag(prefs.notifyOnlyWhenAway, "No desktop notification while Tinkr is the window in front"),
     ...Object.entries(BUILT_IN_EVENTS).map(([id, e]) => flag(notifyEventPref(id), `Desktop notification: "${e.title}"`)),
   ]
+}
+
+/** The settings the panels' pages are made of (panelSettings.ts). */
+function panelPageSettings(): CatalogSetting[] {
+  return Object.entries(PANEL_ROWS).flatMap(([page, rows]) =>
+    rows.map((row) => {
+      const label = `${page}: ${row.label}`
+      switch (row.type) {
+        case 'flag': {
+          const { set } = row
+          return set ? { ...flag(row.pref, label), set: (v: unknown) => set(v as boolean), reset: () => set(row.pref.fallback) } : flag(row.pref, label)
+        }
+        case 'number':
+          return number(row.pref, label)
+        case 'choice':
+          return choice(row.pref, label, row.options)
+        case 'text':
+          return preference(row.pref, label, { kind: 'text' })
+      }
+    }),
+  )
 }
 
 /** Each sound event's switch and chosen sound, plugins' events included. */

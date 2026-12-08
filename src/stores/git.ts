@@ -1,6 +1,7 @@
 // What the title bar and the Changes panel know about the open folder's repository, and
 // running what the user asks of it, one thing at a time.
 
+import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { openInEditor, openOutsideFile } from '../app/openFile'
@@ -71,7 +72,7 @@ export const useGit = defineStore('git', () => {
         unpushed.value = []
         return
       }
-      const [now, list, saved, log, op, main] = await Promise.all([found.status(), found.branches(), found.stashes(), found.graph(), found.operation(), found.defaultBranch()])
+      const [now, list, saved, log, op, main] = await Promise.all([found.status(), found.branches(), found.stashes(), found.graph(prefs.gitHistoryLimit.get()), found.operation(), found.defaultBranch()])
       const stopped = op === 'rebase' ? ((await found.log('REBASE_HEAD', 1).catch(() => []))[0]?.subject ?? null) : null
       if (turn !== reading) return // a newer reading is on its way
       if (repo.value?.root !== found.root) {
@@ -109,6 +110,7 @@ export const useGit = defineStore('git', () => {
     started = true
     watch(() => ws.root, () => void refresh(), { immediate: true })
     ws.onFilesChanged(soon)
+    watch(() => prefs.gitHistoryLimit.get(), soon)
     window.addEventListener('focus', soon)
     // An agent may have committed or switched through a command the file watcher can't see.
     watch(() => useChat().busy, (working) => working || soon())

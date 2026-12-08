@@ -38,6 +38,7 @@ import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
+import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
 import { tauriRunner, type ProgramRunner } from './programs'
 import { declaredSettings, settingValue } from './settingsSchema'
@@ -156,6 +157,19 @@ export function createApi(
     if (/(^|[\\/])\.\.([\\/]|$)/.test(path)) throw new Error(`${path}: ".." isn't allowed in paths`)
     const absolute = /^([a-zA-Z]:[\\/]|[\\/])/.test(path) ? path : joinPath(root, root.includes('\\') ? path.replaceAll('/', '\\') : path)
     if (!isInside(absolute, root)) throw new Error(`${path} is outside the open folder`)
+    return absolute
+  }
+
+  /** `projectPath` for something to move or delete: never the open folder itself. */
+  function entryPath(path: string) {
+    // "." names the folder it's in, and Windows ignores dots and spaces ending a name, so
+    // "./." or "..." could mean the open folder without looking like it.
+    const absolute = projectPath(path).replace(/[\/]\.(?=[\/]|$)/g, '')
+    const root = useWorkspace().root!
+    if (samePath(absolute, root)) throw new Error("the open folder itself can't be moved or removed")
+    if (absolute.slice(root.length).split(/[\/]/).some((name) => /[. ]$/.test(name))) {
+      throw new Error(`${path}: a name to move or remove can't end in "." or a space`)
+    }
     return absolute
   }
 
@@ -506,8 +520,17 @@ export function createApi(
         readText: async (path: string) => fs.readText(projectPath(path)),
         writeText: async (path: string, text: string) => fs.writeText(projectPath(path), text),
         readDir: async (path: string) => (await fs.readDir(projectPath(path))).map((e) => ({ name: e.name, isDir: e.isDir })),
+        readBytes: async (path: string) => fs.readBytes(projectPath(path)),
+        writeBytes: async (path: string, bytes: Uint8Array) => fs.writeBytes(projectPath(path), bytes),
+        createDir: async (path: string) => fs.ensureDir(projectPath(path)),
+        remove: async (path: string) => fs.remove(entryPath(path)),
+        rename: async (from: string, to: string) => fs.rename(entryPath(from), entryPath(to)),
       }),
     },
+
+    // No permission: a folder of the plugin's own, and a file the user picks themselves.
+    data: createDataApi(plugin.name, fs),
+    files: { save: (options) => saveFileAs(fs, options) },
 
     editor: {
       open: async (path) => {
@@ -521,6 +544,10 @@ export function createApi(
       ...needs('agent', 'agent', {
         send: (text: string) => useChat().send(text),
         setDraft: (text: string) => useChat().setDraft(text),
+        async attach(picture: Blob, name = 'picture.png') {
+          if (!(picture instanceof Blob) || !picture.type.startsWith('image/')) throw new Error('agent.attach takes a picture as a Blob (what canvas.toBlob gives)')
+          return !!(await useChat().putAttachment(new File([picture], name.slice(0, 120), { type: picture.type })))
+        },
         addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }) {
           const root = useWorkspace().root
           useChat().addRef({ ...ref, purpose: ref.purpose ?? 'question', relPath: relativeTo(root, ref.path).replaceAll('\\', '/') })

@@ -6,10 +6,10 @@ import type { DirEntry } from './fs'
 export const IGNORED = new Set(['.git', 'node_modules', 'target', '.DS_Store', 'Thumbs.db', '__pycache__', '.venv', '.idea'])
 
 /** Folders first, then files, each sorted case-insensitively with numbers in order. */
-export function sortEntries(entries: DirEntry[]): DirEntry[] {
+export function sortEntries(entries: DirEntry[], hidden: ReadonlySet<string> = IGNORED): DirEntry[] {
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
   return entries
-    .filter((e) => !IGNORED.has(e.name))
+    .filter((e) => !hidden.has(e.name))
     .sort((a, b) => (a.isDir === b.isDir ? collator.compare(a.name, b.name) : a.isDir ? -1 : 1))
 }
 

@@ -9,7 +9,7 @@ import { CALL_PLUGIN_TOOL as CALL, PLUGIN_TOOLS, pluginTools } from '../src/plug
 import { decide, describePluginCall, describeTool } from '../src/tools'
 
 const PLUGINS = '/home/me/.config/tinkr/plugins'
-const checked: PluginToolCheck = { plugin: 'notes', tool: 'search', revision: 'r1', input: { q: 'milk' }, powers: ['run these programs: gh'], timeoutMs: 20_000 }
+const checked: PluginToolCheck = { plugin: 'notes', tool: 'search', revision: 'r1', input: { q: 'milk' }, powers: ['run these programs: gh'], load: 'l1', readOnly: false, timeoutMs: 20_000 }
 
 function turn(mode: ChatMode = 'default') {
   const events: SidecarEvent[] = []
@@ -43,7 +43,7 @@ function turn(mode: ChatMode = 'default') {
 }
 
 /** Answer the card for a call and give back the permission result. */
-async function answered(t: ReturnType<typeof turn>, decision: 'allow' | 'allowForChat' | 'deny', n = 1) {
+async function answered(t: ReturnType<typeof turn>, decision: 'allow' | 'allowForChat' | 'allowPlugin' | 'deny', n = 1) {
   const result = t.ask()
   t.agent.respond((await t.card(n)).requestId, decision)
   return result
@@ -57,12 +57,13 @@ describe('which mode asks', () => {
     expect((await answered(auto, 'allow'))!.behavior).toBe('allow')
   })
 
-  test('plan mode refuses calls, but not listing', async () => {
-    expect(await turn('plan').hook()).toBe('deny')
-    expect(await turn('default').hook('plan')).toBe('deny')
-    const plan = turn('plan')
-    expect(await plan.ask()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('plan mode') })
-    expect(plan.events).toEqual([]) // not even checked
+  test('plan mode refuses tools that change things, but not listing', async () => {
+    for (const [mode, reported] of [['plan', 'plan'], ['default', 'plan']] as const) {
+      const t = turn(mode)
+      expect(await t.hook(reported)).toBe('ask')
+      expect(await t.ask()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('plan mode') })
+      expect(t.cards()).toEqual([]) // the user isn't asked
+    }
     expect(PLUGIN_TOOLS.has('mcp__tinkr__list_plugin_tools')).toBe(true)
     expect(PLUGIN_TOOLS.has(CALL)).toBe(false)
     expect(decide('mcp__tinkr__list_plugin_tools', {}, undefined, PLUGINS, true)).toEqual({ kind: 'allow' })
@@ -151,8 +152,39 @@ describe('only an approved call runs', () => {
     expect(asked).toEqual([])
   })
 
+  test('pictures follow the text, and are noted so they are not shown again', async () => {
+    const t = turn()
+    const input = (await answered(t, 'allow') as { updatedInput: Record<string, unknown> }).updatedInput
+    const sent: string[] = []
+    const tool = pluginTools(
+      async () => ({ text: 'drawn', isError: false, attachments: [{ type: 'image', mediaType: 'image/png', data: 'AAAA' }] }),
+      { roots: {}, show: () => {}, sending: (data) => sent.push(data) },
+      { take: (approval) => t.agent.takeApproval('t1', approval) },
+    ).find((x) => x.name === 'call_plugin_tool')!
+    expect((await tool.handler(input as never, {})).content).toEqual([
+      { type: 'text', text: 'drawn' },
+      { type: 'image', data: 'AAAA', mimeType: 'image/png' },
+    ])
+    expect(sent).toEqual(['AAAA'])
+  })
+
   test('an app that never answers is given up on', async () => {
     const t = turn()
     expect(await t.agent.askApp('t1', { action: 'listPluginTools' }, 10)).toMatchObject({ isError: true, text: expect.stringContaining("didn't answer in time") })
+  })
+})
+
+describe("allowing all of a plugin's tools", () => {
+  test('covers its other tools, and the card offers it', async () => {
+    const t = turn()
+    await answered(t, 'allowPlugin')
+    expect(t.cards()[0]).toMatchObject({ appChange: { allowPlugin: "Allow all of notes's tools for this chat" } })
+    expect((await t.ask())!.behavior).toBe('allow')
+    expect(t.cards()).toHaveLength(1)
+  })
+
+  test('a list of short lists is shown a row to a line', () => {
+    const rows = Array.from({ length: 3 }, () => Array.from({ length: 32 }, () => 1))
+    expect(describePluginCall({ ...checked, input: { rows } }).detail.split('\n')).toHaveLength(7)
   })
 })

@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import {
   cleanEntries,
   cleanEntry,
+  cleanRepeat,
+  fromChoice,
+  toChoice,
+  type RepeatChoice,
   describeRepeat,
   describeWhen,
   draftProblem,
@@ -433,5 +437,41 @@ describe('claims as files', () => {
     await a.tidy(['s-1'])
     const names = [...f.files.keys()].map((p) => p.slice(dir.length + 1)).sort()
     expect(names).toEqual(['s-1@3.run', 's-1@4.run', 's-1@5.run', `s-new@${now - HOUR}.run`])
+  })
+})
+
+describe('chosen days and repeats that skip', () => {
+  const choice = (over: Partial<RepeatChoice>): RepeatChoice => ({ unit: 'weeks', every: 1, days: [1, 3, 5], at: '9:00', ...over })
+
+  test('chosen days run on those days only', () => {
+    const r = fromChoice(choice({}), at(2026, 12, 8, 10))
+    expect(r).toEqual({ kind: 'days', days: [1, 3, 5], weeks: 1, at: '9:00' })
+    // Tuesday the 8th: next is Wednesday the 9th, last was Monday the 7th.
+    expect(nextSlot(r, 0, at(2026, 12, 8, 10))).toBe(at(2026, 12, 9, 9))
+    expect(latestSlot(r, 0, at(2026, 12, 8, 10))).toBe(at(2026, 12, 7, 9))
+    expect(describeRepeat(r)).toBe('Mon, Wed, Fri 9:00')
+  })
+
+  test('every 2 weeks starts at the first upcoming day, then skips a week', () => {
+    const r = fromChoice(choice({ every: 2, days: [1] }), at(2026, 12, 8, 10))
+    expect(nextSlot(r, 0, at(2026, 12, 8, 10))).toBe(at(2026, 12, 14, 9))
+    expect(nextSlot(r, 0, at(2026, 12, 14, 10))).toBe(at(2026, 12, 28, 9))
+    expect(cleanRepeat(r)).toEqual(r)
+  })
+
+  test('every 10 days counts across months and a clock change', () => {
+    const r = fromChoice(choice({ unit: 'days', every: 10 }), at(2026, 3, 1, 8))
+    expect(nextSlot(r, 0, at(2026, 3, 1, 10))).toBe(at(2026, 3, 11, 9))
+    expect(latestSlot(r, 0, at(2026, 3, 30))).toBe(at(2026, 3, 21, 9))
+  })
+
+  test('the plain choices keep the older kinds', () => {
+    for (const r of [{ kind: 'daily', at: '9:00' }, { kind: 'weekdays', at: '9:00' }, { kind: 'weekly', day: 2, at: '9:00' }, { kind: 'hours', every: 3 }] as Repeat[])
+      expect(fromChoice(toChoice(r), 0)).toEqual(r)
+  })
+
+  test('no days, or too long a gap, is refused', () => {
+    expect(cleanRepeat(fromChoice(choice({ days: [] }), 0))).toBeNull()
+    expect(cleanRepeat(fromChoice(choice({ every: 13 }), 0))).toBeNull()
   })
 })

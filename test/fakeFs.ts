@@ -70,8 +70,24 @@ export class FakeFs implements FileSystem {
     if (!this.dirs.has(path.slice(0, path.lastIndexOf('/')))) throw new Error(`no such folder: ${path}`)
     this.dirs.add(path)
   }
+  async ensureDir(path: string) {
+    this.addDir(path)
+  }
+  async rename(from: string, to: string) {
+    const text = this.files.get(from)
+    const bytes = this.binary.get(from)
+    if (text === undefined && bytes === undefined) throw new Error(`no such file: ${from}`)
+    this.files.delete(from)
+    this.binary.delete(from)
+    this.files.delete(to)
+    this.binary.delete(to)
+    if (text !== undefined) this.files.set(to, text)
+    else this.binary.set(to, bytes!)
+    this.writes.push(to)
+  }
   async remove(path: string) {
-    if (!this.files.delete(path) && !this.binary.delete(path)) throw new Error(`no such file: ${path}`)
+    const empty = this.dirs.has(path) && ![...this.dirs, ...this.files.keys(), ...this.binary.keys()].some((p) => p.startsWith(path + '/'))
+    if (!this.files.delete(path) && !this.binary.delete(path) && !(empty && this.dirs.delete(path))) throw new Error(`no such file: ${path}`)
     this.writes.push(path)
   }
   async size(path: string) {

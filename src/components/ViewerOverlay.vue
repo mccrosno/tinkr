@@ -7,10 +7,11 @@
 // Escape lead out of it.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useViewer } from '../stores/viewer'
+import { UI_ICONS } from '../builtins/icons'
 import MarkupEditor from './MarkupEditor.vue'
 
 const viewer = useViewer()
-const closeButton = ref<HTMLButtonElement>()
+const root = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 let focusBefore: HTMLElement | null = null
 let cleanup: (() => void) | null = null
@@ -52,7 +53,7 @@ watch(
     const result = item.mount(host.value)
     if (typeof result === 'function') cleanup = result
     // Back from the editor (or it was replaced), the focused element is gone: take the keyboard.
-    if (!before || wasMarking) closeButton.value?.focus()
+    if (!before || wasMarking) root.value?.focus()
   },
   { flush: 'post' },
 )
@@ -81,6 +82,8 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div
     v-if="viewer.current"
+    ref="root"
+    tabindex="-1"
     class="viewer"
     :class="{ marking }"
     data-tk-part="viewer"
@@ -103,8 +106,12 @@ function onKeydown(e: KeyboardEvent) {
       <span class="title">{{ viewer.current.title }}</span>
       <span v-if="viewer.current.note" class="note" :title="viewer.current.note">{{ viewer.current.note }}</span>
       <span class="spacer" />
-      <button v-if="viewer.current.picture" type="button" class="tk-button" data-testid="viewer-markup" @click="markingId = viewer.current.id">Mark up</button>
-      <button ref="closeButton" class="tk-button" aria-label="Close" @click="viewer.close()">Close</button>
+      <button v-if="viewer.current.picture" type="button" class="tk-icon-button" data-testid="viewer-markup" title="Mark up" aria-label="Mark up" @click="markingId = viewer.current.id">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="UI_ICONS.pencil" /></svg>
+      </button>
+      <button type="button" class="tk-icon-button" title="Close (Esc)" aria-label="Close" @click="viewer.close()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="UI_ICONS.close" /></svg>
+      </button>
     </header>
     <!-- A click on the empty space around the content closes it; the content itself doesn't. -->
     <div v-if="!marking" class="stage" @click.self="viewer.close()">
@@ -115,13 +122,14 @@ function onKeydown(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.viewer { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); }
+.viewer { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); outline: none; }
 /* Solid while marking: the canvas redraws often, and blurring behind it would cost each time. */
 .viewer.marking { background: var(--tk-bg); backdrop-filter: none; }
-header { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; color: var(--tk-text-muted); font-size: 13px; }
+header { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; color: var(--tk-text-muted); font-size: 13px; }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }
 .spacer { flex: 1; }
+header svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* `min-height: 0` lets the stage shrink below its content, so the content's percentages have a size to measure. */
 .stage { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px 16px; }
 .content { min-width: 0; min-height: 0; }

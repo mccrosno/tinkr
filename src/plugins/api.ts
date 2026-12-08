@@ -445,6 +445,7 @@ export type PartName =
   | 'chat.changes'
   | 'chat.list'
   | 'chat.list.chat'
+  | 'chat.list.inside'
   | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'
@@ -453,6 +454,11 @@ export type PartName =
   | 'chat.tasksLine'
   | 'chat.tool.background'
   | 'chat.list.project'
+  | 'schedule.form'
+  | 'schedule.repeat'
+  | 'schedule.day'
+  | 'schedule.time'
+  | 'schedule.time.list'
   | 'project'
   | 'project.header'
   | 'project.section'
@@ -1016,6 +1022,41 @@ export interface WorkspaceApi {
   writeText(path: string, text: string): Promise<void>
   /** Names in a folder; `isDir` for subfolders. */
   readDir(path: string): Promise<{ name: string; isDir: boolean }[]>
+  /** A file as it is on disk, for pictures and other files that aren't text. Since 2.2.0. */
+  readBytes(path: string): Promise<Uint8Array>
+  /** Since 2.2.0. */
+  writeBytes(path: string, bytes: Uint8Array): Promise<void>
+  /** Make a folder and any missing above it. Since 2.2.0. */
+  createDir(path: string): Promise<void>
+  /** Delete a file or an empty folder, for good. Since 2.2.0. */
+  remove(path: string): Promise<void>
+  /** Move or rename; a file already at `to` is replaced. Since 2.2.0. */
+  rename(from: string, to: string): Promise<void>
+}
+
+/**
+ * A folder of the plugin's own, the same whatever folder is open, kept when the plugin is
+ * updated or removed. No permission needed. Paths are relative with "/"; missing folders
+ * are made when writing; a file is at most 20 MB, and a write never leaves half a file.
+ * Since 2.2.0.
+ */
+export interface PluginDataApi {
+  readText(path: string): Promise<string>
+  writeText(path: string, text: string): Promise<void>
+  readBytes(path: string): Promise<Uint8Array>
+  writeBytes(path: string, bytes: Uint8Array): Promise<void>
+  /** Names in a folder; the data folder itself when `path` is left out. */
+  list(path?: string): Promise<{ name: string; isDir: boolean }[]>
+  /** Delete a file or an empty folder. */
+  remove(path: string): Promise<void>
+}
+
+export interface SaveFileOptions {
+  /** The file name the dialog suggests. */
+  name?: string
+  data: string | Uint8Array
+  /** E.g. [{ name: 'PNG picture', extensions: ['png'] }]. */
+  filters?: { name: string; extensions: string[] }[]
 }
 
 export interface EditorApi {
@@ -1031,11 +1072,19 @@ export interface EditorApi {
 /** Needs the "agent" permission. */
 /** One input of a tool offered to Claude. Since 0.7.0. */
 export interface ClaudeToolInput {
-  type: 'string' | 'number' | 'boolean' | 'array'
-  /** What it is, for Claude. At most 500 characters. */
+  /**
+   * "object" (with `properties`) is since 2.2.0, and so is "picture": the agent names a
+   * picture ("attached:1" is the newest one the user attached to the chat, or a path to an
+   * image in the chat's folder, which needs the "fs" permission) and `run` gets a
+   * `ToolPicture`. A picture can't be inside a list or object.
+   */
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'picture'
+  /** What it is, for Claude. At most 500 characters. May be left out for `items`. */
   description: string
-  /** What an array holds. */
-  items?: 'string' | 'number'
+  /** What an array holds: "string", "number", or since 2.2.0 a definition of its own. */
+  items?: 'string' | 'number' | Omit<ClaudeToolInput, 'description' | 'optional'> & { description?: string }
+  /** An object's fields. At most 4 levels deep. Since 2.2.0. */
+  properties?: Record<string, ClaudeToolInput>
   /** The only values allowed (for an array, of each item). */
   enum?: string[] | number[]
   /** Claude may leave it out. Inputs are required otherwise. */
@@ -1044,6 +1093,51 @@ export interface ClaudeToolInput {
   maxLength?: number
   /** The most items in an array. 1000 unless set, at most 100,000. */
   maxItems?: number
+}
+
+/** What `run` gets for a "picture" input. Since 2.2.0. */
+export interface ToolPicture {
+  name: string
+  mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  /** Base64. */
+  data: string
+}
+
+/** The chat whose agent is calling a tool, which may not be the one on screen. Since 2.2.0. */
+export interface ClaudeToolCaller {
+  /** As `ChatContext.id`. */
+  chatId: string
+  sessionId: string | null
+  agent: AgentName
+  /** The folder that chat works in; it may differ from `workspace.root()`. */
+  folder: string | null
+}
+
+/**
+ * Something sent to the agent along with a tool's message. Only pictures so far; other
+ * kinds would be new `type`s. Since 2.2.0.
+ */
+export interface ClaudeToolAttachment {
+  type: 'image'
+  mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  /**
+   * The file's bytes in base64, or a whole `data:` URL of the same type (what
+   * `canvas.toDataURL()` gives). At most 5 MB of base64 and 2000 px on a side.
+   */
+  data: string
+  /** What the picture shows, for the agent. At most 200 characters. */
+  label?: string
+}
+
+/** What a tool's `run` returns. */
+export interface ClaudeToolResult {
+  ok: boolean
+  message: string
+  /**
+   * At most 8, 10 MB of base64 together. Left out when `ok` is false (a failure can only
+   * be text). An older Tinkr ignores them. Since 2.2.0.
+   */
+  attachments?: ClaudeToolAttachment[]
 }
 
 /** A tool Claude can run. Since 0.7.0. */
@@ -1060,8 +1154,9 @@ export interface ClaudeToolDefinition {
    */
   run(
     input: Record<string, any>,
-    ctx: { signal: AbortSignal },
-  ): { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>
+    /** `chat` (since 2.2.0) is null if the chat can't be told. */
+    ctx: { signal: AbortSignal; chat: ClaudeToolCaller | null },
+  ): ClaudeToolResult | Promise<ClaudeToolResult>
   /** 20,000 unless set, at most 600,000 (10 minutes). */
   timeoutMs?: number
   /**
@@ -1070,6 +1165,12 @@ export interface ClaudeToolDefinition {
    * A message with `ok: false` is cut at 10,000.
    */
   maxResultChars?: number
+  /**
+   * Say the tool changes nothing (it only looks). In plan mode the user is then asked
+   * about it instead of it being refused. Tinkr can't check this, so be truthful.
+   * Since 2.2.0.
+   */
+  readOnly?: boolean
 }
 
 export interface AgentApi {
@@ -1089,6 +1190,11 @@ export interface AgentApi {
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
   setDraft(text: string): void
+  /**
+   * Add a picture to the message box of the chat on screen, without sending. False if it
+   * couldn't be added (the message box then says why). Since 2.2.0.
+   */
+  attach(picture: Blob, name?: string): Promise<boolean>
   /** Add a code reference chip to the message box (like "Ask Claude" on a selection). */
   addReference(ref: { path: string; fromLine: number; toLine: number; text: string; purpose?: 'question' | 'change' }): void
   /** True while Claude is replying. */
@@ -1794,6 +1900,13 @@ export interface TinkrApi {
   chat: ChatApi
   app: AppApi
   workspace: WorkspaceApi
+  /** Since 2.2.0. */
+  data: PluginDataApi
+  /**
+   * Ask the user where to save a file, then save it there. Answers the path, or null if
+   * they cancel. Since 2.2.0.
+   */
+  files: { save(options: SaveFileOptions): Promise<string | null> }
   editor: EditorApi
   /**
    * Throws unless plugin.json lists "agent" in `permissions`; `registerTool` needs

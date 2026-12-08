@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // A scheduled chat's form: name, prompt, folder, agent and model, mode and schedule.
 // Saved only on Save. Bypass is never offered.
-import { computed, onMounted, ref, watch } from 'vue'
+import { prefs } from '../app/preferences'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { AGENT_IDS, AGENT_LABELS, agentFeatures, type AgentId } from '@shared/agents'
-import { MAX_HOURS, MAX_NAME, MAX_PROMPT, SCHEDULE_MODES, SCHEDULE_MODE_LABELS, draftProblem, type Repeat, type ScheduleDraft, type ScheduleEntry, type ScheduleMode } from '../app/schedule'
+import { MAX_EVERY, MAX_NAME, MAX_PROMPT, SCHEDULE_MODES, SCHEDULE_MODE_LABELS, describeWhen, draftProblem, fromChoice, nextSlot, toChoice, type Repeat, type RepeatUnit, type ScheduleDraft, type ScheduleEntry, type ScheduleMode } from '../app/schedule'
 import { modelLabel } from '../chat/models'
 import { useChat } from '../stores/chat'
 import { tauriHost, useWorkspace } from '../stores/workspace'
 import PickerMenu, { type PickerOption } from './PickerMenu.vue'
+import TimeField, { HOUR12 } from './TimeField.vue'
 import { baseName, samePath } from '../workspace/fs'
 
 const props = defineProps<{ entry: ScheduleEntry | null }>()
@@ -16,13 +18,7 @@ const chat = useChat()
 const ws = useWorkspace()
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-type Kind = Repeat['kind']
-const KINDS: { value: Kind; label: string }[] = [
-  { value: 'weekdays', label: 'Weekdays' },
-  { value: 'daily', label: 'Every day' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'hours', label: 'Every N hours' },
-]
+const UNITS: RepeatUnit[] = ['hours', 'days', 'weeks']
 
 const e = props.entry
 const name = ref(e?.name ?? '')
@@ -31,11 +27,9 @@ const folder = ref<string | null>(e ? e.folder : ws.root)
 const agent = ref<AgentId>(e?.agent ?? chat.defaultAgent)
 const model = ref(e?.model ?? 'default')
 // A new entry asks before changing anything: nobody is there when it runs.
-const mode = ref<ScheduleMode>(e?.mode ?? 'default')
-const kind = ref<Kind>(e?.repeat.kind ?? 'weekdays')
-const at = ref(e && e.repeat.kind !== 'hours' ? e.repeat.at.padStart(5, '0') : '08:00')
-const day = ref(e?.repeat.kind === 'weekly' ? e.repeat.day : 1)
-const every = ref(e?.repeat.kind === 'hours' ? e.repeat.every : 4)
+const mode = ref<ScheduleMode>(e?.mode ?? prefs.scheduledMode.get())
+const saved = toChoice(e?.repeat ?? { kind: prefs.scheduledDays.get(), at: prefs.scheduledTime.get() })
+const when = reactive({ ...saved, days: [...saved.days] })
 const error = ref('')
 const nameField = ref<HTMLInputElement>()
 
@@ -49,6 +43,8 @@ const folders = computed(() => {
   for (const f of [folder.value, ws.root, ...ws.recent]) if (f && !list.some((x) => samePath(x, f))) list.push(f)
   return list
 })
+
+if (!modes.value.includes(mode.value)) mode.value = 'default'
 
 watch(agent, (id) => {
   void chat.loadModels(id)
@@ -80,13 +76,34 @@ const modelOptions = computed<PickerOption[]>(() => {
 const modeOptions = computed<PickerOption[]>(() =>
   modes.value.map((m) => ({ value: m, label: SCHEDULE_MODE_LABELS[m], description: m === 'default' ? 'It waits for your answer whenever it asks' : undefined })),
 )
-const dayOptions = DAYS.map((d, i) => ({ value: String(i), label: d }))
+const unitOptions = computed<PickerOption[]>(() => UNITS.map((u) => ({ value: u, label: Number(when.every) === 1 ? u.slice(0, -1) : u })))
 
-function repeat(): Repeat {
-  if (kind.value === 'hours') return { kind: 'hours', every: Number(every.value) }
-  if (kind.value === 'weekly') return { kind: 'weekly', day: Number(day.value), at: at.value }
-  return { kind: kind.value, at: at.value }
+function pickUnit(unit: RepeatUnit) {
+  when.unit = unit
+  when.every = Math.min(when.every || 1, MAX_EVERY[unit])
 }
+function step(by: number) {
+  when.every = Math.max(1, Math.min(MAX_EVERY[when.unit], Math.round(Number(when.every) || 0) + by))
+}
+function toggleDay(day: number) {
+  when.days = when.days.includes(day) ? when.days.filter((d) => d !== day) : [...when.days, day].sort()
+}
+
+/** The saved repeat while it is untouched, so the weeks or days it counts don't move. */
+function repeat(): Repeat {
+  if (e && JSON.stringify(when) === JSON.stringify(saved)) return e.repeat
+  return fromChoice(when, Date.now())
+}
+
+/** "Next run: Mon 8:00", or nothing while the choice can't be saved. */
+const next = computed(() => {
+  const r = repeat()
+  const probe = { name: 'x', prompt: 'x', folder: null, agent: agent.value, model: 'default', mode: mode.value, repeat: r }
+  if (draftProblem(probe)) return ''
+  const now = Date.now()
+  const since = e && r === e.repeat ? e.since : now
+  return `Next run ${describeWhen(nextSlot(r, since, now), now, HOUR12)}`
+})
 
 function save() {
   const draft: ScheduleDraft = { name: name.value.trim(), prompt: prompt.value.trim(), folder: folder.value, agent: agent.value, model: model.value, mode: mode.value, repeat: repeat() }
@@ -101,7 +118,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <form class="form" data-testid="schedule-form" @submit.prevent="save" @keydown.escape.stop="emit('cancel')">
+  <form class="form" data-testid="schedule-form" data-tk-part="schedule.form" @submit.prevent="save" @keydown.escape.stop="emit('cancel')">
     <input ref="nameField" v-model="name" class="tk-input name" :maxlength="MAX_NAME" placeholder="Name" aria-label="Name" />
     <div class="box">
       <textarea v-model="prompt" rows="3" :maxlength="MAX_PROMPT" placeholder="What to ask" aria-label="What to ask" />
@@ -112,14 +129,24 @@ onMounted(() => {
         <PickerMenu label="Model" below :value="model" :options="modelOptions" @pick="model = $event" />
       </div>
     </div>
-    <div class="when">
-      <PickerMenu label="When" below :value="kind" :options="KINDS" @pick="kind = $event as Kind" />
-      <PickerMenu v-if="kind === 'weekly'" label="Day" below :value="String(day)" :options="dayOptions" @pick="day = Number($event)" />
-      <input v-if="kind !== 'hours'" v-model="at" type="time" class="tk-input time" aria-label="Time" required />
-      <label v-else class="every">
-        <input v-model.number="every" type="number" class="tk-input hours" min="1" :max="MAX_HOURS" aria-label="Hours" />
-        hours
-      </label>
+    <div class="when" data-tk-part="schedule.repeat">
+      <div class="line">
+        <span class="word">Every</span>
+        <span class="stepper">
+          <button type="button" aria-label="Fewer" :disabled="when.every <= 1" @click="step(-1)">−</button>
+          <input v-model.number="when.every" inputmode="numeric" aria-label="Repeat every" @change="step(0)" @keydown.up.prevent="step(1)" @keydown.down.prevent="step(-1)" />
+          <button type="button" aria-label="More" :disabled="when.every >= MAX_EVERY[when.unit]" @click="step(1)">+</button>
+        </span>
+        <PickerMenu label="Unit" below :value="when.unit" :options="unitOptions" @pick="pickUnit($event as RepeatUnit)" />
+        <template v-if="when.unit !== 'hours'">
+          <span class="word">at</span>
+          <TimeField v-model="when.at" />
+        </template>
+      </div>
+      <div v-if="when.unit === 'weeks'" class="days" role="group" aria-label="Days">
+        <button v-for="(d, i) in DAYS" :key="d" type="button" class="day" data-tk-part="schedule.day" :data-tk-day="i" :data-tk-state="when.days.includes(i) ? 'active' : undefined" :aria-pressed="when.days.includes(i)" :aria-label="d" :title="d" @click="toggleDay(i)">{{ d.slice(0, 2) }}</button>
+      </div>
+      <p v-if="next" class="next" aria-live="polite">{{ next }}</p>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="tk-confirm">
@@ -135,12 +162,24 @@ onMounted(() => {
 .box { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-bg); }
 .box:focus-within { border-color: var(--tk-accent); }
 textarea { box-sizing: border-box; width: 100%; min-height: 60px; max-height: 240px; field-sizing: content; padding: 4px 6px; border: 0; outline: none; background: none; color: var(--tk-text); font: inherit; resize: none; }
-.tools, .when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.when { gap: 8px; }
-.when :deep(.picker) { border: 1px solid var(--tk-border); padding: 0 10px; color: var(--tk-text); }
-.time, .hours { box-sizing: border-box; min-height: 0; height: 28px; padding: 0 8px; border-radius: var(--tk-radius-sm); font-size: 12.5px; }
-.every { display: flex; align-items: center; gap: 6px; color: var(--tk-text-muted); }
-.hours { width: 64px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.when { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.word { color: var(--tk-text-muted); font-size: 12.5px; }
+.line :deep(.picker) { border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); padding: 0 8px 0 10px; color: var(--tk-text); }
+.stepper { display: inline-flex; align-items: center; height: 28px; box-sizing: border-box; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); overflow: hidden; }
+.stepper:focus-within { border-color: var(--tk-accent); }
+.stepper button { width: 24px; height: 100%; padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
+.stepper button:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
+.stepper button:disabled { opacity: 0.4; }
+/* The stepper clips what is outside it, so its buttons' focus ring goes inside. */
+.stepper button:focus-visible { outline-offset: -2px; }
+.stepper input { width: 28px; padding: 0; border: 0; outline: none; background: none; color: var(--tk-text); font: inherit; font-size: 12.5px; text-align: center; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 264px; }
+.day { height: 28px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: none; color: var(--tk-text-muted); font-size: 12px; }
+.day:hover { border-color: var(--tk-text-muted); color: var(--tk-text); }
+.day[aria-pressed='true'] { background: var(--tk-accent); border-color: var(--tk-accent); color: var(--tk-on-accent); font-weight: 600; }
+.next { margin: 0; color: var(--tk-text-muted); font-size: 12px; }
 .error { margin: 0; color: var(--tk-danger); font-size: 12px; }
 .tk-confirm { gap: 8px; }
 .tk-confirm .tk-button { min-width: 72px; }

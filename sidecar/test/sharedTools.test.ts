@@ -137,7 +137,7 @@ describe("Tinkr's tools for the other agents", () => {
     const fake = fakeAgent(async (agent) => {
       result = await agent.mcp('tools/call', { name: 'call_plugin_tool', arguments: { plugin: 'notes', tool: 'search', input: { q: 'a' }, approval: 'made-up' } })
     })
-    const check = { plugin: 'notes', tool: 'search', input: { q: 'checked' }, powers: [], revision: 'r1', timeoutMs: 1000 }
+    const check = { plugin: 'notes', tool: 'search', input: { q: 'checked' }, powers: [], revision: 'r1', load: 'l1', readOnly: false, timeoutMs: 1000 }
     const t = await runnerWith(fake.make, ['allow'], (action) => (action === 'checkPluginTool' ? { text: '', isError: false, check } : { text: 'found it', isError: false }))
     await t.send('go', null)
     expect(t.cards()).toHaveLength(1)

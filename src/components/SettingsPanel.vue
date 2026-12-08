@@ -10,6 +10,8 @@ import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
+import { chatOrder } from '../app/pinnedChats'
+import { PANEL_PAGES, PANEL_ROWS } from '../app/panelSettings'
 import type { ChatMode, EffortLevel } from '../agent/types'
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { TINKR_VERSION } from '../plugins/version'
@@ -31,6 +33,7 @@ import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
 import NotificationSettings from './settings/NotificationSettings.vue'
+import PanelRows from './settings/PanelRows.vue'
 import PictureSitesSettings from './settings/PictureSitesSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 
@@ -43,7 +46,11 @@ const rail = useRail()
 const settings = useSettings()
 const view = useSettingsView()
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Chat', 'Editor', 'Terminal', 'Browser', 'Sound', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
+/** The pages written out below; the others are rows alone. */
+const WRITTEN = ['Chat', 'Editor', 'Terminal', 'Browser', 'Chats']
+const ROW_PAGES = PANEL_PAGES.map((p) => p.name).filter((n) => !WRITTEN.includes(n))
+const isPanel = (name: string) => PANEL_PAGES.some((p) => p.name === name)
 /** What the "Clear browsing data" button last did. */
 const cleared = ref('')
 async function clearBrowsingData() {
@@ -53,6 +60,10 @@ async function clearBrowsingData() {
 
 const scroller = ref<HTMLElement>()
 const currentSection = ref<string>(SECTIONS[0])
+/** The panel page last looked at, where "Panels" goes back to. */
+const lastPanel = ref<string>(PANEL_PAGES[0].name)
+/** The entry of the side list that is on: every panel's page is under "Panels". */
+const entry = computed(() => (isPanel(currentSection.value) ? 'Panels' : currentSection.value))
 const query = ref('')
 const nothingFound = ref(false)
 
@@ -63,7 +74,8 @@ function goTo(section: string) {
   query.value = ''
   searching.value = false
   view.page = 'tinkr'
-  currentSection.value = section
+  currentSection.value = section === 'Panels' ? lastPanel.value : section
+  if (isPanel(currentSection.value)) lastPanel.value = currentSection.value
 }
 /** The drop-down's choice: a section, or the plugins' settings (no section has an empty name). */
 function choose(value: string) {
@@ -177,7 +189,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
       <button v-if="searching" type="button" class="tk-icon-button" title="Close search (Esc)" aria-label="Close search" @click="closeSearch"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
       <input v-if="searching" ref="searchBox" v-model="query" type="search" class="tk-input" placeholder="Search settings" aria-label="Search settings" @keydown.esc="closeSearch" />
       <template v-else>
-        <select class="jump" aria-label="Go to section" :value="view.page === 'plugins' ? '' : currentSection" @change="choose(select($event).value)">
+        <select class="jump" aria-label="Go to section" :value="view.page === 'plugins' ? '' : entry" @change="choose(select($event).value)">
           <option v-for="n in SECTIONS" :key="n" :value="n">{{ n }}</option>
           <option value="">Plugin settings</option>
         </select>
@@ -187,7 +199,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
     <div class="side">
       <input v-model="query" type="search" class="tk-input search" placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" />
       <nav aria-label="Settings sections">
-        <button v-for="n in SECTIONS" :key="n" type="button" :data-go="n" :aria-pressed="view.page === 'tinkr' && !query.trim() && currentSection === n" @click="goTo(n)">{{ n }}</button>
+        <button v-for="n in SECTIONS" :key="n" type="button" :data-go="n" :aria-pressed="view.page === 'tinkr' && !query.trim() && entry === n" @click="goTo(n)">{{ n }}</button>
         <button type="button" class="plugins" data-page="plugins" :aria-pressed="view.page === 'plugins'" @click="choose('')">Plugin settings</button>
       </nav>
     </div>
@@ -196,6 +208,14 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
     <PluginSettings v-if="view.page === 'plugins'" />
     <!-- Hidden rather than removed, so it keeps its place while the other page shows. -->
     <div v-show="view.page === 'tinkr'" class="tinkr">
+      <template v-if="entry === 'Panels' && !query.trim()">
+        <select class="panel-jump tk-input" aria-label="Panel" :value="currentSection" @change="goTo(select($event).value)">
+          <option v-for="p in PANEL_PAGES" :key="p.id" :value="p.name">{{ p.name }}</option>
+        </select>
+        <nav class="panel-list" aria-label="Panels">
+          <button v-for="p in PANEL_PAGES" :key="p.id" type="button" :data-panel="p.id" :aria-pressed="currentSection === p.name" @click="goTo(p.name)">{{ p.name }}</button>
+        </nav>
+      </template>
       <div ref="scroller" class="scroll">
         <div class="column">
         <p v-if="nothingFound && !inAppearance" class="hint">No setting matches “{{ query }}”.</p>
@@ -300,15 +320,6 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             <select v-bind="bind" data-testid="start-card" :value="prefs.startCard.get()" @change="prefs.startCard.set(input($event).value as StartCardLayout)">
               <option v-for="o in START_CARD_LAYOUTS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
-          </SettingRow>
-          <SettingRow
-            v-slot="{ bind }"
-            label="Deepest chat nesting"
-            description="1 to 5 levels." tip="How many levels of chats can be nested under a chat in the Chats list."
-            :changed="!prefs.chatDepth.isDefault()"
-            @reset="prefs.chatDepth.reset()"
-          >
-            <input v-bind="bind" type="number" data-testid="chat-depth" :min="prefs.chatDepth.min" :max="prefs.chatDepth.max" step="1" :value="prefs.chatDepth.get()" @change="setNumber(prefs.chatDepth, $event)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -487,6 +498,30 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
         </section>
 
+        <section data-section="Chats">
+        <h2>Chats</h2>
+        <div class="group">
+          <PanelRows :rows="PANEL_ROWS.Chats!" />
+          <SettingRow label="Order" :description="chatOrder.get().length ? 'Your own order, from dragging chats.' : 'Newest first. Drag chats to make your own order.'">
+            <button type="button" class="tk-button" :disabled="!chatOrder.get().length" @click="chatOrder.set([])">Sort by date</button>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Deepest chat nesting"
+            description="1 to 5 levels." tip="How many levels of chats can be nested under a chat in the Chats list."
+            :changed="!prefs.chatDepth.isDefault()"
+            @reset="prefs.chatDepth.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="chat-depth" :min="prefs.chatDepth.min" :max="prefs.chatDepth.max" step="1" :value="prefs.chatDepth.get()" @change="setNumber(prefs.chatDepth, $event)" />
+          </SettingRow>
+        </div>
+        </section>
+
+        <section v-for="name in ROW_PAGES" :key="name" :data-section="name">
+        <h2>{{ name }}</h2>
+        <div class="group"><PanelRows :rows="PANEL_ROWS[name]!" /></div>
+        </section>
+
         <section data-section="Sound">
         <h2>Sound</h2>
         <SoundSettings />
@@ -496,7 +531,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         <section data-section="Shortcuts">
         <h2>Keyboard shortcuts</h2>
-        <div class="group"><ShortcutSettings /></div>
+        <ShortcutSettings />
 
         </section>
 
@@ -553,6 +588,13 @@ nav .plugins { overflow: visible; }
   .side { display: flex; flex-direction: column; gap: 6px; position: absolute; inset: 0 auto 0 0; width: 170px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--tk-border); }
   .search { flex: none; width: 100%; }
   .pane, .error { margin-left: 170px; }
+}
+.panel-jump { flex: none; margin: 8px 12px 0; }
+.panel-list { display: none; }
+@container (min-width: 700px) {
+  .tinkr { flex-direction: row; }
+  .panel-jump { display: none; }
+  .panel-list { display: flex; flex: none; width: 130px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--tk-border); }
 }
 /* The search hides rows, which set their own `display`. */
 .tinkr :deep([hidden]) { display: none !important; }

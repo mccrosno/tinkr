@@ -98,7 +98,7 @@ const ARTICLES: Record<string, Article> = {
   scheduled: {
     title: 'Scheduled chats',
     body: () => [
-      '- Open the Scheduled panel ("View: Scheduled chats") and press + to add one: a name, what to ask, a folder (or none), the agent and model, the mode (Manual, Auto or Plan; never Bypass), and when: weekdays, every day or weekly at a time, or every few hours.',
+      '- Open the Scheduled panel ("View: Scheduled chats") and press + to add one: a name, what to ask, a folder (or none), the agent and model, the mode (Manual, Auto or Plan; never Bypass), and when: every so many hours, days or weeks. For weeks, pick any days of the week; days and weeks run at a time you choose.',
       '- Each run starts a new chat behind the one on screen, only while Tinkr is open. A run missed while closed or asleep happens once. In Manual mode it waits for your answers like any chat.',
       '- ··· on an entry edits, runs it now, opens its last run, pauses or deletes it. Agents can\'t create or change scheduled chats. An entry changed outside this window waits until you choose Allow.',
     ],
@@ -108,7 +108,7 @@ const ARTICLES: Record<string, Article> = {
     body: () => [
       '- A picture opens large in the viewer: click one in the message box or the chat, or open a PNG, JPEG, GIF or WebP file (up to 50 MB; an SVG opens as text). Pictures plugins show open there too.',
       '- In the viewer: the wheel zooms, dragging moves, double-click switches between the whole picture and a closer look. Escape or Close leaves.',
-      '- "Mark up" at the top has these tools (key in brackets): select and move (V), pen (P), highlighter (H), line (L), arrow (A), box (B), ellipse (E), text (T), numbered pin (N), select an area as a box or lasso (S) and crop (C). There are eight colors and three widths.',
+      '- "Mark up" (the pencil at the top) has these tools (key in brackets): select and move (V), pen (P), highlighter (H), line (L), arrow (A), box (B), ellipse (E), text (T), numbered pin (N), select an area as a box or lasso (S) and crop (C). There are eight colors and three widths.',
       '- Pins and areas are numbered, and each can have a note, listed beside the picture. Double-click a text or numbered mark with the select tool to edit it. Enter finishes text or a note; Shift+Enter starts a new line.',
       '- Keys while marking up: Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Delete removes the selected mark, + and - zoom, 0 shows the whole picture, hold Space or the middle button to move, Ctrl+C copy, Ctrl+S save, Escape steps back and finally leaves. These keys are fixed, and Tinkr\'s own shortcuts wait until you leave.',
       '- "Add to message" attaches the marked picture and puts the numbered notes in the message. From a picture still waiting in the message box it is "Update attachment" and takes its place. Chats with agents that don\'t take attachments don\'t offer it.',
@@ -217,6 +217,7 @@ const ARTICLES: Record<string, Article> = {
       '- At the top, + asks Claude for a new plugin, ⋯ installs one from a Git repository or opens the plugins folder, and the button in the search box shows all, on or off. Tinkr asks before running a plugin it has not seen.',
       '- "Built in" unfolds Tinkr\'s own parts; the ⋯ on Chat, Editor, Terminal and Browser opens their settings.',
       '- Ask Claude to add or change something in Tinkr and it can write a plugin.',
+      '- A card for a plugin\'s tool can allow just that tool for the chat (double tick) or all of that plugin\'s tools (plug icon), until the plugin reloads. In Plan mode only tools that say they change nothing can run.',
       '- If a plugin breaks the window, press Ctrl+Alt+Shift+S for safe mode, which turns plugins off.',
     ],
   },

@@ -7,6 +7,7 @@
 // and back to a hidden "parking" box when the panel leaves the layout, so a panel's
 // content is never rebuilt by layout changes.
 
+import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
 import { computed, markRaw, reactive, ref, shallowReactive, shallowRef } from 'vue'
 import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, PanelDefinition, PanelLocation, PluginManifest, PluginState, FileIconSet, ThemeDefinition, ThemeHandle } from '../plugins/api'
@@ -99,7 +100,6 @@ export interface LogEntry {
   text: string
 }
 
-const MAX_LOG = 500
 let nextLog = 1
 
 export const usePlugins = defineStore('plugins', () => {
@@ -149,7 +149,8 @@ export const usePlugins = defineStore('plugins', () => {
 
   function addLog(plugin: string, level: LogEntry['level'], text: string) {
     log.value.push({ id: nextLog++, time: Date.now(), plugin, level, text })
-    if (log.value.length > MAX_LOG) log.value.splice(0, log.value.length - MAX_LOG)
+    const most = prefs.consoleLines.get()
+    if (log.value.length > most) log.value.splice(0, log.value.length - most)
   }
 
   function clearLog() {

@@ -20,6 +20,23 @@ export type Repeat =
   /** `day`: 0 is Sunday, as `Date.getDay`. */
   | { kind: 'weekly'; day: number; at: string }
   | { kind: 'hours'; every: number }
+  /**
+   * Chosen days of the week, every `weeks` weeks. `from` ("2026-12-14") is a date in a
+   * week that runs; it is only needed to tell those weeks apart, so only when `weeks` > 1.
+   */
+  | { kind: 'days'; days: number[]; weeks: number; at: string; from?: string }
+  /** Every `every` days, counted from the date `from`. */
+  | { kind: 'interval'; every: number; at: string; from: string }
+
+/** What the form offers: "every N hours, days or weeks". */
+export type RepeatUnit = 'hours' | 'days' | 'weeks'
+export interface RepeatChoice {
+  unit: RepeatUnit
+  every: number
+  /** For weeks: the days picked (0 is Sunday). */
+  days: number[]
+  at: string
+}
 
 export interface ScheduleEntry {
   /** Letters, digits and "-" only: it names files in the config folder. */
@@ -49,6 +66,7 @@ export const MAX_ENTRIES = 50
 export const MAX_NAME = 100
 export const MAX_PROMPT = 20_000
 export const MAX_HOURS = 24
+export const MAX_EVERY: Record<RepeatUnit, number> = { hours: MAX_HOURS, days: 90, weeks: 12 }
 const HOUR = 3_600_000
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -68,6 +86,21 @@ export function formatTime(at: string) {
   return t ? `${t.h}:${String(t.m).padStart(2, '0')}` : at
 }
 
+const whole = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
+
+/** A date as "2026-12-14" (local). */
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** Whole days since 1970 of a calendar date, so daylight saving never makes a day short. */
+const dayNumber = (y: number, m: number, d: number) => Math.round(Date.UTC(y, m, d) / (24 * HOUR))
+/** Weeks start on Sunday; day 0 (1 Jan 1970) was a Thursday. */
+const weekNumber = (day: number) => Math.floor((day + 4) / 7)
+const mod = (a: number, n: number) => ((a % n) + n) % n
+
+function parseDate(value: unknown): number | null {
+  const m = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null
+  return m ? dayNumber(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+}
+
 export function cleanRepeat(value: unknown): Repeat | null {
   if (!isRecord(value)) return null
   const at = typeof value.at === 'string' && parseTime(value.at) ? formatTime(value.at) : null
@@ -78,7 +111,16 @@ export function cleanRepeat(value: unknown): Repeat | null {
     case 'weekly':
       return at && Number.isInteger(value.day) && (value.day as number) >= 0 && (value.day as number) <= 6 ? { kind: 'weekly', day: value.day as number, at } : null
     case 'hours':
-      return Number.isInteger(value.every) && (value.every as number) >= 1 && (value.every as number) <= MAX_HOURS ? { kind: 'hours', every: value.every as number } : null
+      return whole(value.every, 1, MAX_HOURS) ? { kind: 'hours', every: value.every } : null
+    case 'days': {
+      if (!at || !Array.isArray(value.days) || !whole(value.weeks, 1, MAX_EVERY.weeks)) return null
+      const days = [...new Set(value.days.filter((d) => whole(d, 0, 6)))].sort()
+      if (!days.length) return null
+      if (value.weeks === 1) return { kind: 'days', days, weeks: 1, at }
+      return parseDate(value.from) === null ? null : { kind: 'days', days, weeks: value.weeks, at, from: value.from as string }
+    }
+    case 'interval':
+      return at && whole(value.every, 2, MAX_EVERY.days) && parseDate(value.from) !== null ? { kind: 'interval', every: value.every, at, from: value.from as string } : null
     default:
       return null
   }
@@ -135,8 +177,57 @@ export function draftProblem(d: ScheduleDraft): string | null {
   if (!d.name.trim()) return 'Give it a name.'
   if (!d.prompt.trim()) return 'Write what to ask.'
   if (d.prompt.length > MAX_PROMPT) return `The prompt is longer than ${MAX_PROMPT} characters.`
-  if (!cleanRepeat(d.repeat)) return d.repeat.kind === 'hours' ? `Every 1 to ${MAX_HOURS} hours.` : 'Give a time such as 8:00.'
+  if (!cleanRepeat(d.repeat)) return repeatProblem(d.repeat)
   return null
+}
+
+function repeatProblem(r: Repeat) {
+  if (r.kind === 'hours') return `Every 1 to ${MAX_HOURS} hours.`
+  if (!parseTime(r.at)) return 'Give a time such as 8:00.'
+  if (r.kind === 'interval') return `Every 1 to ${MAX_EVERY.days} days.`
+  if (r.kind === 'days' && !r.days.length) return 'Pick at least one day.'
+  return `Every 1 to ${MAX_EVERY.weeks} weeks.`
+}
+
+/** The choice the form shows for a saved repeat. */
+export function toChoice(r: Repeat): RepeatChoice {
+  const base = { every: 1, days: [1, 2, 3, 4, 5], at: r.kind === 'hours' ? '8:00' : r.at }
+  switch (r.kind) {
+    case 'hours':
+      return { ...base, unit: 'hours', every: r.every }
+    case 'daily':
+      return { ...base, unit: 'days' }
+    case 'interval':
+      return { ...base, unit: 'days', every: r.every }
+    case 'weekdays':
+      return { ...base, unit: 'weeks' }
+    case 'weekly':
+      return { ...base, unit: 'weeks', days: [r.day] }
+    case 'days':
+      return { ...base, unit: 'weeks', every: r.weeks, days: [...r.days] }
+  }
+}
+
+/**
+ * The repeat to save for a choice. The plain ones keep their older kinds. A repeat that
+ * skips days or weeks counts from its first run after `now`, so that is never put off.
+ */
+export function fromChoice(c: RepeatChoice, now: number): Repeat {
+  const every = Number(c.every)
+  if (c.unit === 'hours') return { kind: 'hours', every }
+  const at = parseTime(c.at) ? formatTime(c.at) : c.at
+  const days = [...c.days].sort()
+  const first = () => {
+    if (!parseTime(at)) return dateKey(new Date(now))
+    const any: Repeat = c.unit === 'days' || !days.length ? { kind: 'daily', at } : { kind: 'days', days, weeks: 1, at }
+    return dateKey(new Date(nextSlot(any, now, now)))
+  }
+  if (c.unit === 'days') return every === 1 ? { kind: 'daily', at } : { kind: 'interval', every, at, from: first() }
+  if (every !== 1) return { kind: 'days', days, weeks: every, at, from: first() }
+  if (days.length === 7) return { kind: 'daily', at }
+  if (days.join() === '1,2,3,4,5') return { kind: 'weekdays', at }
+  if (days.length === 1) return { kind: 'weekly', day: days[0]!, at }
+  return { kind: 'days', days, weeks: 1, at }
 }
 
 /** Does a slot for this repeat fall on the day starting at `day` (local midnight)? */
@@ -144,8 +235,17 @@ function onDay(repeat: Exclude<Repeat, { kind: 'hours' }>, day: Date) {
   const weekday = day.getDay()
   if (repeat.kind === 'weekdays') return weekday >= 1 && weekday <= 5
   if (repeat.kind === 'weekly') return weekday === repeat.day
+  const today = dayNumber(day.getFullYear(), day.getMonth(), day.getDate())
+  if (repeat.kind === 'interval') return mod(today - parseDate(repeat.from)!, repeat.every) === 0
+  if (repeat.kind === 'days') {
+    if (!repeat.days.includes(weekday)) return false
+    return repeat.weeks === 1 || mod(weekNumber(today) - weekNumber(parseDate(repeat.from)!), repeat.weeks) === 0
+  }
   return true
 }
+
+/** More days than any repeat goes without a slot (every 90 days, or 12 weeks). */
+const LONGEST_GAP = 100
 
 /** The slot on the local date of `day`, at the repeat's time. */
 function slotOn(repeat: Exclude<Repeat, { kind: 'hours' }>, day: Date) {
@@ -164,8 +264,7 @@ export function latestSlot(repeat: Repeat, since: number, now: number): number |
     return k >= 1 ? since + k * period : null
   }
   const today = new Date(now)
-  // Eight days back reaches last week's slot for a weekly entry.
-  for (let back = 0; back <= 8; back++) {
+  for (let back = 0; back <= LONGEST_GAP; back++) {
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back)
     if (!onDay(repeat, day)) continue
     const slot = slotOn(repeat, day)
@@ -183,13 +282,13 @@ export function nextSlot(repeat: Repeat, since: number, now: number): number {
     return since + k * period
   }
   const today = new Date(now)
-  for (let ahead = 0; ahead <= 8; ahead++) {
+  for (let ahead = 0; ahead <= LONGEST_GAP; ahead++) {
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + ahead)
     if (!onDay(repeat, day)) continue
     const slot = slotOn(repeat, day)
     if (slot > now && slot > since) return slot
   }
-  return now + 7 * 24 * HOUR // not reached: every repeat has a day within a week
+  return now + LONGEST_GAP * 24 * HOUR // not reached: every repeat has a day within the gap
 }
 
 /**
@@ -204,24 +303,39 @@ export function dueSlot(entry: Pick<ScheduleEntry, 'repeat' | 'since' | 'paused'
   return last !== null && slot <= last ? null : slot
 }
 
-/** "Weekdays 8:00", "Mondays 9:30", "Every 3 hours". */
-export function describeRepeat(repeat: Repeat): string {
+/** "14:05", or "2:05 PM" on a 12-hour clock. */
+export function clockLabel(at: string, hour12 = false) {
+  const t = parseTime(at)
+  if (!t || !hour12) return formatTime(at)
+  return `${t.h % 12 || 12}:${String(t.m).padStart(2, '0')} ${t.h < 12 ? 'AM' : 'PM'}`
+}
+
+/** "Weekdays 8:00", "Mon, Wed, Fri 9:30", "Every 2 weeks on Tue 9:00", "Every 3 hours". */
+export function describeRepeat(repeat: Repeat, hour12 = false): string {
+  const time = repeat.kind === 'hours' ? '' : clockLabel(repeat.at, hour12)
+  const short = (d: number) => DAY_NAMES[d]!.slice(0, 3)
   switch (repeat.kind) {
     case 'daily':
-      return `Daily ${formatTime(repeat.at)}`
+      return `Daily ${time}`
     case 'weekdays':
-      return `Weekdays ${formatTime(repeat.at)}`
+      return `Weekdays ${time}`
     case 'weekly':
-      return `${DAY_NAMES[repeat.day]}s ${formatTime(repeat.at)}`
+      return `${DAY_NAMES[repeat.day]}s ${time}`
     case 'hours':
       return repeat.every === 1 ? 'Every hour' : `Every ${repeat.every} hours`
+    case 'interval':
+      return `Every ${repeat.every} days ${time}`
+    case 'days': {
+      const days = repeat.days.map(short).join(', ')
+      return repeat.weeks === 1 ? `${days} ${time}` : `Every ${repeat.weeks} weeks on ${days} ${time}`
+    }
   }
 }
 
 /** "today 8:00", "tomorrow 8:00", "Mon 8:00" or "Dec 24 8:00". */
-export function describeWhen(at: number, now: number): string {
+export function describeWhen(at: number, now: number, hour12 = false): string {
   const d = new Date(at)
-  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
+  const time = clockLabel(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, hour12)
   const startOf = (t: number) => {
     const x = new Date(t)
     return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()

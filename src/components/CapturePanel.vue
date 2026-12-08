@@ -2,6 +2,7 @@
 // The Window view panel: another window, watched live (Blender or a running game, say).
 // The user picks it in the system's picker. Nothing is sent to that window. Hiding the panel
 // keeps watching; closing it stops.
+import { prefs } from '../app/preferences'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import { canPan, clampView, fitView, isFit, panBy, toggleZoom, wheelFactor, zoomAt, type Size, type View } from '../app/pictureZoom'
@@ -70,7 +71,7 @@ const whole = ref(true)
 // A window smaller than the panel still fills it, as before: count it as that much larger.
 const enlarged = computed(() => {
   const from = source.value
-  return from && area.value.width ? Math.max(1, Math.min(area.value.width / from.width, area.value.height / from.height)) : 1
+  return prefs.captureEnlarge.get() && from && area.value.width ? Math.max(1, Math.min(area.value.width / from.width, area.value.height / from.height)) : 1
 })
 const picture = computed<Size | null>(() => source.value && { width: source.value.width * enlarged.value, height: source.value.height * enlarged.value })
 const percent = computed(() => Math.round(view2.value.scale * enlarged.value * 100))

@@ -4,7 +4,7 @@
 import type { SavedTask } from '@shared/protocol'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, StartCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest, type TaskCheck } from '@shared/protocol'
+import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportAttachment, StartCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest, type TaskCheck } from '@shared/protocol'
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, FileRewind, McpServerInfo, PermissionDecision, RewindFilesRequest, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
@@ -288,8 +288,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'revokeGrant', sessionId, grantId })
   }
 
-  respondToPluginRequest(requestId: string, { text, isError, image, recording, stills, check, page, password, start, task }: { text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }) {
-    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}), ...(page !== undefined ? { page } : {}), ...(password ? { password } : {}), ...(start ? { start } : {}), ...(task ? { task } : {}) })
+  respondToPluginRequest(requestId: string, { text, isError, attachments, image, recording, stills, check, page, password, start, task }: { text: string; isError: boolean; attachments?: ReportAttachment[]; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }) {
+    return this.request({ type: 'pluginResponse', requestId, text, isError, ...(attachments ? { attachments } : {}), ...(image ? { image } : {}), ...(recording ? { recording } : {}), ...(stills ? { stills } : {}), ...(check ? { check } : {}), ...(page !== undefined ? { page } : {}), ...(password ? { password } : {}), ...(start ? { start } : {}), ...(task ? { task } : {}) })
   }
 
   async getAgentAccount(agent: AgentId) {

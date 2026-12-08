@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { prefs } from '../app/preferences'
 import { computed, nextTick, ref, watch } from 'vue'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import { UI_ICONS } from '../builtins/icons'
@@ -92,7 +93,7 @@ const rows = computed(() => {
   return list
 })
 
-const indent = (depth: number) => ({ paddingLeft: `${8 + depth * 14}px` })
+const indent = (depth: number) => ({ paddingLeft: `${8 + depth * prefs.filesIndent.get()}px` })
 const icon = (entryName: string, isDir: boolean, open = false) => iconOf(entryName, isDir, open, plugins.fileIcons)
 
 /** The right-click menu (on a row) or the header's ··· menu. */

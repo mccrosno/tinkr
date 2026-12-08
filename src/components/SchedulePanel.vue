@@ -6,6 +6,7 @@ import { storeToRefs } from 'pinia'
 import { AGENT_LABELS } from '@shared/agents'
 import { SCHEDULE_MODE_LABELS, describeRepeat, describeWhen, nextSlot, type ScheduleDraft, type ScheduleEntry } from '../app/schedule'
 import { UI_ICONS } from '../builtins/icons'
+import { HOUR12 } from './TimeField.vue'
 import { useSchedules } from '../stores/schedules'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
@@ -22,7 +23,7 @@ const notes = ref<Record<string, string>>({})
 
 const editingEntry = computed(() => schedules.entries.find((e) => e.id === editing.value) ?? null)
 
-const about = (e: ScheduleEntry) => `${describeRepeat(e.repeat)} · ${e.folder ? baseName(e.folder) : 'No folder'}`
+const about = (e: ScheduleEntry) => `${describeRepeat(e.repeat, HOUR12)} · ${e.folder ? baseName(e.folder) : 'No folder'}`
 const details = (e: ScheduleEntry) => [e.name, e.folder ?? 'No folder', `${AGENT_LABELS[e.agent]}, ${SCHEDULE_MODE_LABELS[e.mode]} mode`, '', e.prompt].join('\n')
 /** Said beside the row; a problem gets a line of its own under it. */
 const isShort = (state: State) => state.kind === 'next' || state.kind === 'paused' || state.kind === 'running'
@@ -36,7 +37,7 @@ function stateOf(e: ScheduleEntry): State {
   const last = schedules.results[e.id]
   if (last && last.kind !== 'started' && !e.paused) return { kind: 'problem', text: last.text }
   if (e.paused) return { kind: 'paused', text: 'Paused' }
-  return { kind: 'next', text: describeWhen(nextSlot(e.repeat, e.since, schedules.now), schedules.now) }
+  return { kind: 'next', text: describeWhen(nextSlot(e.repeat, e.since, schedules.now), schedules.now, HOUR12) }
 }
 
 function toggleMenu(id: string, event: MouseEvent) {

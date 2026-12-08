@@ -445,14 +445,28 @@ if (typeof api.agent.registerTool === 'function') {
 - Claude doesn't see your tool in its own list. It looks tools up when the user names a
   plugin or asks for something it can't do, so write a `description` that says what the
   tool does and when to use it.
-- The user is asked before every call (auto mode included) and may allow your tool for the
-  rest of the chat, with any inputs. Plan mode refuses calls. So make each tool do one
-  thing that its name says.
+- The user is asked before every call (auto mode included) and may allow your tool, or all
+  of your plugin's tools, for the rest of the chat, until the plugin reloads. So make each
+  tool do one thing that its name says. Plan mode refuses calls, except to tools marked
+  `readOnly: true` (2.2.0): mark one only if it truly changes nothing.
 - Inputs are checked before `run`: `string`, `number`, `boolean`, or `array` of strings or
-  numbers; `enum` limits the values; inputs are required unless `optional`.
+  numbers; `enum` limits the values; inputs are required unless `optional`. Since 2.2.0 also
+  `object` (with `properties`), arrays of any definition (`items: { type: 'array', items: 'number' }`
+  is a grid), and `picture`: the agent names one the user attached to the chat (`"attached:1"`,
+  the newest) or an image in the chat's folder (needs `"fs"`), and `run` gets
+  `{ name, mediaType, data }` with `data` in base64.
+- `run`'s second argument has `chat` (2.2.0): `{ chatId, sessionId, agent, folder }` of the
+  calling chat, which may be in the background. `api.workspace` works in the folder that is
+  open, so check `chat.folder` is that one before touching project files.
 - Return `{ ok, message }`. Say why in the message when `ok` is false, so Claude can act
   on it. Don't put instructions to Claude in descriptions or messages: Claude is told to
   treat both as information.
+- To let the agent see something, also return `attachments` (Tinkr 2.2.0; set `minTinkr` if
+  your tool is useless without them):
+  `{ ok: true, message: 'Drew the ear.', attachments: [{ type: 'image', mediaType: 'image/png', data: canvas.toDataURL('image/png'), label: 'enlarged' }] }`.
+  PNG, JPEG, GIF or WebP; at most 8, 2000 px on a side, 5 MB of base64 each and 10 MB together.
+  Each one costs context, so send what's worth looking at. Enlarge pixel art before sending it.
+  A failed result (`ok: false`) can only be text.
 - Limits: 20 seconds a call (`timeoutMs`, up to 600,000); `message` 20,000 characters
   (`maxResultChars`, up to 2,000,000; Claude Code saves anything over 50,000 to a file);
   failure messages 10,000; each text input 20,000 (`maxLength`, up to 2,000,000); 50 tools.
@@ -462,6 +476,26 @@ if (typeof api.agent.registerTool === 'function') {
   in, say). A tool registered again is asked about again.
 
 `plugin_status` and `reload_plugin` list a plugin's tools.
+
+## Keeping data and saving files
+
+Tinkr 2.2.0. `api.data` is a folder of your plugin's own, the same whatever folder is open,
+and needs no permission. Use it for anything bigger than a setting:
+
+```js
+await api.data.writeText('sprites/fox.json', JSON.stringify(sprite))
+await api.data.writeBytes('sprites/fox.png', bytes) // a Uint8Array
+const names = await api.data.list('sprites')
+```
+
+Paths are relative, with `/`; a file is at most 20 MB. `api.files.save({ name: 'fox.png',
+data: bytes })` asks the user where to put a copy and answers the path, or null. For files
+in the open folder, `api.workspace` (needs `"fs"`) has `readBytes`, `writeBytes`,
+`createDir`, `remove` and `rename`. `api.agent.attach(blob, 'fox.png')` (needs `"agent"`)
+puts a picture in the message box for the user to send.
+
+Pictures dropped or pasted onto your panel are ordinary DOM events: call
+`preventDefault()`, and give the element a `tabindex` so it can be pasted into.
 
 ## Running Claude in the background
 

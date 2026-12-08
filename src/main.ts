@@ -92,9 +92,9 @@ review.onChanged(async (path) => {
 void useBrowser().init()
 
 // Claude's Tinkr tools: reload and inspect plugins, change settings, turn plugins on or off.
-chat.setPluginRequestHandler(async (ask) => {
+chat.setPluginRequestHandler(async (ask, caller) => {
   await pluginsReady()
-  return answerPluginTool(pluginLoader(), ask)
+  return answerPluginTool(pluginLoader(), ask, undefined, caller)
 })
 
 // Sounds for a finished reply, an error and a question (the user chooses which).

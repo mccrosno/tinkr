@@ -15,6 +15,7 @@ import { pluginMenuItems } from '../plugins/menu'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
 import { useSettingsView } from '../stores/settingsView'
+import { PANEL_PAGES } from '../app/panelSettings'
 import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PluginDelete from './PluginDelete.vue'
@@ -86,7 +87,7 @@ const showInstallForm = ref(false)
 const showBuiltIn = ref(false)
 
 /** The built-ins with something to set, and the section of Settings it is in. */
-const BUILT_IN_SECTIONS: Record<string, string> = { chat: 'Chat', editor: 'Editor', terminal: 'Terminal', browser: 'Browser' }
+const BUILT_IN_SECTIONS: Record<string, string> = Object.fromEntries(PANEL_PAGES.map((p) => [p.id, p.name]))
 
 function showSettings(section: string) {
   useSettingsView().showSection(section)

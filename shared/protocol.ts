@@ -119,9 +119,10 @@ export type SidecarRequest =
    * The app's answer to a `pluginRequest`: `text` is the report Claude reads, and
    * `isError` says the plugin isn't working. `image` is a picture Claude is to see too
    * (the `screenshot` tool). For `record`, `recording` is the file and `stills` are
-   * frames of it for Claude to see.
+   * frames of it for Claude to see. `attachments` are what a plugin's tool returned
+   * for the agent besides its text.
    */
-  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }
+  | { type: 'pluginResponse'; requestId: string; text: string; isError: boolean; attachments?: ReportAttachment[]; image?: ReportImage; recording?: ReportImage; stills?: ReportStill[]; check?: PluginToolCheck; page?: string; password?: boolean; start?: StartCheck; task?: TaskCheck }
   // Conversation history. Each of these is answered by an event with the same
   // `requestId`: `chatList`, `chatHistory`, or `requestDone` (also used for failures).
   // `cwd` means the same as in `send` (omitted = chats without a folder).
@@ -331,6 +332,9 @@ export interface UsageReport {
   extra?: { used: number | null; limit: number | null; currency?: string }
 }
 
+/** One thing a plugin's tool sends the agent besides text, already checked by the app. */
+export type ReportAttachment = { type: 'image' } & ReportImage
+
 /** A picture in an answer to a tool call. */
 export interface ReportImage {
   /** "image/png". */
@@ -519,7 +523,7 @@ export interface OutsideEdit {
  * asks for changes (see `permissionResponse`), and plan mode goes on either way.
  */
 /** "doHere" (only on a card to start a chat): don't, and do the work in this chat instead. */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowPlugin' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -675,10 +679,16 @@ export interface PluginToolCheck {
   input: Record<string, unknown>
   /** What the plugin can do with its permissions, in words, for the card. */
   powers: string[]
+  /** Which load of the plugin this is, for allowing all its tools until it reloads. */
+  load: string
+  /** The plugin says the tool changes nothing, so it may be asked about in plan mode. */
+  readOnly: boolean
   timeoutMs: number
 }
 
 export interface AppChange {
+  /** A plugin's tool: the card also offers to allow all of this plugin's tools. */
+  allowPlugin?: string
   /** Finishes "Claude wants to ...", e.g. "turn on the plugin notes". */
   verb: string
   /** Only this one change can be allowed: there's no "for this chat". */

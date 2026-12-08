@@ -531,7 +531,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         <section data-section="Shortcuts">
         <h2>Keyboard shortcuts</h2>
-        <div class="group"><ShortcutSettings /></div>
+        <ShortcutSettings />
 
         </section>
 

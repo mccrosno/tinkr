@@ -130,7 +130,7 @@ function take() {
     </p>
     <section v-for="g in groups" :key="g.name" class="area" :aria-label="g.name">
     <h3>{{ g.name }}</h3>
-    <ul>
+    <ul class="card">
       <li v-for="s in g.rows" :key="s.id" :data-shortcut="s.id">
         <div class="line">
           <span class="title" :title="`${s.title}\n${s.id}`">{{ s.short }}</span>
@@ -172,15 +172,17 @@ function take() {
 </template>
 
 <style scoped>
-.tools { display: flex; align-items: center; gap: 4px; padding: 9px 8px 0 12px; }
+.tools { display: flex; align-items: center; gap: 4px; }
 .search { flex: 1; min-width: 0; display: flex; align-items: center; height: var(--tk-control-height); padding: 0 3px 0 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-bg); }
 .search:focus-within, .search.listening { border-color: var(--tk-accent); }
 .search input { flex: 1; min-width: 0; padding: 0; background: none; border: 0; outline: none; }
 .search .tk-icon-button { flex: none; min-width: 24px; height: 24px; }
 .by-key[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-accent); }
-.hint { margin: 6px 12px 8px; color: var(--tk-text-muted); font-size: 12px; }
+.hint { margin: 6px 2px 0; color: var(--tk-text-muted); font-size: 12px; }
 ul { list-style: none; margin: 0; padding: 0; }
-li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
+li { padding: 3px 12px; }
+li + li { border-top: 1px solid var(--tk-border); }
+.card { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
 /* In a narrow panel the keys go under the name instead of squeezing it. */
 .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-height: 30px; }
 .title { flex: 1 1 130px; min-width: 0; }
@@ -193,6 +195,6 @@ li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
 .warn { color: var(--tk-warn); }
 /* A heading with nothing left under it (the Settings search hides rows) goes too. */
 .area:not(:has(li:not([hidden]))) { display: none; }
-h3 { margin: 0; padding: 12px 12px 4px; border-top: 1px solid var(--tk-border); font-size: 12px; font-weight: 600; }
-.empty { margin: 0; border-top: 1px solid var(--tk-border); padding: 8px 12px; color: var(--tk-text-muted); }
+h3 { margin: 0; padding: 18px 2px 6px; font-size: 13px; font-weight: 600; }
+.empty { margin: 0; padding: 12px 2px; color: var(--tk-text-muted); }
 </style>

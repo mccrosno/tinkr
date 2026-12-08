@@ -9,6 +9,7 @@ import { bindingProblem, formatKeybinding, isModifierOnly, keybindingOf } from '
 import { useKeybindings, type Shortcut } from '../../stores/keybindings'
 import { UI_ICONS } from '../../builtins/icons'
 import AppIcon from '../AppIcon.vue'
+import ContextMenu from '../ContextMenu.vue'
 
 const keys = useKeybindings()
 const query = ref('')
@@ -17,6 +18,12 @@ const plugins = usePlugins()
 const byKey = ref(false)
 const pressed = ref('')
 const box = ref<HTMLInputElement>()
+const more = ref<HTMLButtonElement>()
+const menu = ref<{ x: number; y: number } | null>(null)
+function toggleMenu() {
+  const r = more.value!.getBoundingClientRect()
+  menu.value = menu.value ? null : { x: r.right - 200, y: r.bottom + 4 }
+}
 async function toggleByKey() {
   byKey.value = !byKey.value
   pressed.value = query.value = ''
@@ -98,18 +105,25 @@ function take() {
 <template>
   <div class="shortcuts" data-testid="shortcuts">
     <div class="tools">
-      <input
-        ref="box"
-        :type="byKey ? 'text' : 'search'"
-        :value="byKey ? (pressed ? formatKeybinding(pressed) : '') : query"
-        :readonly="byKey"
-        :placeholder="byKey ? 'Press the keys to look up (Esc to stop)' : 'Search shortcuts'"
-        aria-label="Search shortcuts"
-        @input="query = ($event.target as HTMLInputElement).value"
-        @keydown="onSearchKey"
-      />
-      <button type="button" class="tk-button by-key" :aria-pressed="byKey" title="Find what a key press does" @click="toggleByKey">By keys</button>
-      <button type="button" class="tk-button" :disabled="!keys.changed" @click="keys.resetAll()">Reset all</button>
+      <div class="search" :class="{ listening: byKey }">
+        <input
+          ref="box"
+          :type="byKey ? 'text' : 'search'"
+          :value="byKey ? (pressed ? formatKeybinding(pressed) : '') : query"
+          :readonly="byKey"
+          :placeholder="byKey ? 'Press keys (Esc stops)' : 'Search shortcuts'"
+          aria-label="Search shortcuts"
+          @input="query = ($event.target as HTMLInputElement).value"
+          @keydown="onSearchKey"
+        />
+        <button type="button" class="tk-icon-button by-key" :aria-pressed="byKey" title="Search by pressing keys" aria-label="Search by pressing keys" @click="toggleByKey">
+          <AppIcon :icon="{ path: UI_ICONS.keyboard }" :size="16" />
+        </button>
+      </div>
+      <button ref="more" type="button" class="tk-icon-button" title="More" aria-label="More" aria-haspopup="menu" :aria-expanded="!!menu" @click="toggleMenu">
+        <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
+      </button>
+      <ContextMenu v-if="menu" v-bind="menu" :anchor="more" :items="[{ label: 'Reset all to defaults', disabled: !keys.changed, run: () => keys.resetAll() }]" @close="menu = null" />
     </div>
     <p class="hint" title="Esc cancels, Backspace removes it. In the terminal, most Ctrl+letter keys go to the shell instead.">
       Click a shortcut, then press the new keys.
@@ -158,10 +172,12 @@ function take() {
 </template>
 
 <style scoped>
-.tools { display: flex; gap: 8px; padding: 9px 12px 0; }
-/* The search box gives up room, not the button. */
-.tools .tk-button { flex: none; }
-.tools input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+.tools { display: flex; align-items: center; gap: 4px; padding: 9px 8px 0 12px; }
+.search { flex: 1; min-width: 0; display: flex; align-items: center; height: var(--tk-control-height); padding: 0 3px 0 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-bg); }
+.search:focus-within, .search.listening { border-color: var(--tk-accent); }
+.search input { flex: 1; min-width: 0; padding: 0; background: none; border: 0; outline: none; }
+.search .tk-icon-button { flex: none; min-width: 24px; height: 24px; }
+.by-key[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-accent); }
 .hint { margin: 6px 12px 8px; color: var(--tk-text-muted); font-size: 12px; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
@@ -178,6 +194,5 @@ li { padding: 3px 12px; border-top: 1px solid var(--tk-border); }
 /* A heading with nothing left under it (the Settings search hides rows) goes too. */
 .area:not(:has(li:not([hidden]))) { display: none; }
 h3 { margin: 0; padding: 12px 12px 4px; border-top: 1px solid var(--tk-border); font-size: 12px; font-weight: 600; }
-.by-key[aria-pressed='true'] { border-color: var(--tk-accent); color: var(--tk-accent); }
 .empty { margin: 0; border-top: 1px solid var(--tk-border); padding: 8px 12px; color: var(--tk-text-muted); }
 </style>

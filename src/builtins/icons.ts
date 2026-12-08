@@ -61,6 +61,7 @@ export const UI_ICONS = {
   replaceAll: 'M5 6h10a5 5 0 0 1 0 10H6M10 12l-4 4 4 4M15 12l-4 4 4 4',
   chevronRight: 'M9 6l6 6-6 6',
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h.01M10 14h7',
   allFolders: 'M3 9h5l2 2h8v9H3zM7 9V5h5l2 2h7v9h-3',
   newFile: 'M12 21H6V3h8l5 5v4M14 3v5h5M18 15v6M15 18h6',
   newFolder: 'M12 19H3V5h6l2 2.5h10V12M18 15v6M15 18h6',

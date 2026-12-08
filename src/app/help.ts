@@ -98,7 +98,7 @@ const ARTICLES: Record<string, Article> = {
   scheduled: {
     title: 'Scheduled chats',
     body: () => [
-      '- Open the Scheduled panel ("View: Scheduled chats") and press + to add one: a name, what to ask, a folder (or none), the agent and model, the mode (Manual, Auto or Plan; never Bypass), and when: weekdays, every day or weekly at a time, or every few hours.',
+      '- Open the Scheduled panel ("View: Scheduled chats") and press + to add one: a name, what to ask, a folder (or none), the agent and model, the mode (Manual, Auto or Plan; never Bypass), and when: every so many hours, days or weeks. For weeks, pick any days of the week; days and weeks run at a time you choose.',
       '- Each run starts a new chat behind the one on screen, only while Tinkr is open. A run missed while closed or asleep happens once. In Manual mode it waits for your answers like any chat.',
       '- ··· on an entry edits, runs it now, opens its last run, pauses or deletes it. Agents can\'t create or change scheduled chats. An entry changed outside this window waits until you choose Allow.',
     ],

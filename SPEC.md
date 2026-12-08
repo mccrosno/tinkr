@@ -1292,9 +1292,9 @@ How it works:
 - **Removing** (the chat's ⋯ menu): only recorded worktrees; refused while it is the open folder, a chat or terminal is working there, it is locked, an operation is stopped half way, or there are changes or untracked files. The dialog names the ignored files that would be deleted. `git worktree remove` without `--force`; the branch is deleted (`git branch -d`) only if all its commits are elsewhere.
 - Checked with unit tests on throwaway repositories (Windows). Not tried in the running app or by a real agent using the card.
 
-## Scheduled chats (2.1.0)
+## Scheduled chats (2.1.0; chosen days and longer repeats 2.2.0)
 
-- A Scheduled panel lists entries: name, prompt, folder (or none), agent and model, mode, and a schedule: weekdays, every day or weekly at a time, or every 1 to 24 hours. No cron syntax. Header: title and New; each entry's ⋯ has Edit, Run now, Open last run, Pause/Resume and Delete.
+- A Scheduled panel lists entries: name, prompt, folder (or none), agent and model, mode, and a schedule: every 1 to 24 hours, every 1 to 90 days at a time, or chosen weekdays every 1 to 12 weeks at a time (weeks start on Sunday; a repeat that skips days or weeks counts from its first run). No cron syntax. Header: title and New; each entry's ⋯ has Edit, Run now, Open last run, Pause/Resume and Delete.
 - A run starts a new chat behind the one on screen, titled "<name> · <date>". Permission cards wait as usual. Never Bypass; Plan only for Claude; new entries default to Manual.
 - Only while Tinkr is open. It looks every 30 s by the wall clock and when the window comes back. Only the latest slot is due, so missed runs happen once. A new entry, a changed schedule or a resume counts from then. Times of day are local: a time the clock skips runs once when it lands, one that happens twice runs once.
 - A slot that comes while the entry's last run is going waits for it. At most 3 scheduled chats run at once. A missing folder skips the slot once, with a toast.

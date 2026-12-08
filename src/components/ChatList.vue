@@ -13,7 +13,7 @@ import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
 import { chatMenu, deleteQuestion } from '../chat/rowMenu'
 import { chatProjects } from '../app/chatProjects'
 import type { ChatProject } from '../chat/projects'
-import { buildTrees, inside, newest, type ChatNode } from '../chat/tree'
+import { buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
@@ -170,6 +170,15 @@ const sections = computed(() => {
 })
 
 const statusOf = (id: string) => chat.liveStatus[id] ?? 'idle'
+/** For each folded row, what it says about the chats inside. */
+const folded = computed(() =>
+  Object.fromEntries(
+    [...groups.value, ...projectGroups.value]
+      .flatMap((g) => g.rows)
+      .filter((r) => r.hidden.length)
+      .map((r) => [r.chat.sessionId, foldedStatus(chat.liveStatus[r.chat.sessionId], r.hidden.map((n) => chat.liveStatus[n.chat.sessionId]))]),
+  ),
+)
 function fold(id: string) {
   closedChats.set(closed.value.includes(id) ? closed.value.filter((c) => c !== id) : [...closed.value, id])
 }
@@ -608,7 +617,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
                 <span class="when">
                   <span v-if="worktreeOf(c.folder)" class="worktree" :title="worktreeTip(c.folder)" aria-label="In a worktree" data-tk-part="chat.list.worktree">⑂</span>
                   <template v-if="showsFolder(c)"><span class="folder">{{ folderLabel(c) }}</span><span aria-hidden="true">·</span></template>
-                  <span v-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
+                  <span v-if="folded[c.sessionId]?.says" class="status" :data-status="folded[c.sessionId]!.status">{{ folded[c.sessionId]!.says }}</span>
+                  <span v-else-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
                   <span v-else class="ago">{{ timeAgo(c.lastModified) }}</span>
                   <template v-if="c.agent"><span aria-hidden="true">·</span><span>{{ AGENT_LABELS[c.agent] }}</span></template>
                   <template v-if="row.from"><span aria-hidden="true">·</span><span class="from">from {{ row.from }}</span></template>
@@ -620,7 +630,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
                 <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
               </button>
             </span>
-            <span v-if="row.hidden.length" class="inside" :title="`${row.hidden.length} inside`">
+            <span v-if="row.hidden.length" class="inside" data-tk-part="chat.list.inside" :data-status="folded[c.sessionId]?.status" :title="`${row.hidden.length} inside: ${folded[c.sessionId]?.breakdown}`">
               <span v-for="n in row.hidden.slice(0, 5)" :key="n.chat.sessionId" class="tk-status-dot small" :data-status="statusOf(n.chat.sessionId)" />
               {{ row.hidden.length }}
             </span>
@@ -667,6 +677,9 @@ li.active { background: var(--tk-selection); }
 .open .tk-status-dot { position: relative; z-index: 2; margin-top: 4px; }
 .words { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .inside { flex: none; display: flex; align-items: center; gap: 4px; margin-right: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: 999px; color: var(--tk-text-muted); font-size: 11px; }
+.inside[data-status='waiting'] { border-color: var(--tk-status-waiting); color: var(--tk-status-waiting); font-weight: 600; }
+.inside[data-status='running'] { border-color: var(--tk-status-running); color: var(--tk-status-running); font-weight: 600; }
+.inside[data-status='unseen'] { border-color: var(--tk-status-unseen); color: var(--tk-status-unseen); }
 .caret { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
 .caret:hover { color: var(--tk-text); }
 .caret.shut { rotate: -90deg; }
@@ -710,16 +723,26 @@ section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
 .drop-hint.over { color: var(--tk-text); border-color: var(--tk-accent); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }
-/* Narrow: the folder choice turns into icons on its own line, and nesting takes less room. */
-@container (max-width: 179px) {
-  .top { flex-wrap: wrap; justify-content: space-between; margin: 0 4px; }
-  .scope { flex-basis: 100%; }
+/* Narrow: the folder choice turns into icons, titles may take two lines, and the count and
+   nesting take less room. */
+@container (max-width: 229px) {
+  .top { margin: 0 6px; }
   .scope button { display: flex; align-items: center; justify-content: center; }
   .scope-icon { display: block; }
   .scope-text { display: none; }
+  .top .tk-icon-button { min-width: 26px; }
   ul { --indent: 15px; }
-  .inside { gap: 0; padding: 1px 5px; }
+  h3 { padding-inline: 10px; }
+  li { padding-left: calc(10px + var(--depth, 0) * var(--indent)); }
+  .open { padding-right: 6px; }
+  .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .inside { gap: 0; margin-right: 2px; padding: 1px 6px; }
   .inside .tk-status-dot { display: none; }
   .caret { width: 18px; margin-right: 2px; }
+}
+/* Too narrow for one row: the folder choice takes its own. */
+@container (max-width: 129px) {
+  .top { flex-wrap: wrap; justify-content: space-between; }
+  .scope { flex-basis: 100%; }
 }
 </style>

@@ -87,6 +87,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.changes': { element: 'The list of files Claude changed, above the message box (only while there are some)' },
   'chat.list': { element: 'The Chats panel' },
   'chat.list.chat': { element: 'A chat in the Chats panel (data-depth says how far it is nested, data-status what it is doing)', repeats: true },
+  'chat.list.inside': { element: "The count on a folded chat row of the chats inside it (data-status the most urgent of them, unset when all are idle)", repeats: true },
   'chat.list.project': { element: "A chat project's row in the Chats panel (data-status what its chats are doing)", repeats: true },
   project: { element: "A chat project's overview" },
   'project.header': { element: "The overview's name and ⋯ menu" },

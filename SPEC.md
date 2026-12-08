@@ -1132,7 +1132,7 @@ Themes and backgrounds.
 
 ## Sidebar (2.0.0)
 
-- **Chats:** search is a button that opens the field (offered with more than six chats). A row has one ··· button, and a right click, for pin, rename and delete (`src/chat/rowMenu.ts`). Narrow panels show the folder choice as icons and indent nested chats less. Chat's panel icon is one speech bubble, Chats' is two.
+- **Chats:** search is a button that opens the field (offered with more than six chats). A row has one ··· button, and a right click, for pin, rename and delete (`src/chat/rowMenu.ts`). Panels under 230 px show the folder choice as icons on the same row as search and +, let titles take two lines and indent nested chats less. A folded row's count takes the color of the most urgent chat inside, and its second line says it in words (`foldedStatus` in `src/chat/tree.ts`). Chat's panel icon is one speech bubble, Chats' is two.
 - **File icons:** Tinkr's own small logos by name and extension (`src/workspace/fileIconArt.ts`, chosen in `fileIcons.ts`), single color, each with a brand color recorded but unused (`bun scripts/iconSheet.ts` writes `mockups/icons.html`). Plugins replace them with `api.fileIcons.register`, newest first; `{ image }` entries are colored SVG drawn with `<img>`, never as live markup, and never from the network.
 - **New file and folder:** typed inline in the tree, in the selected folder, the selected file's folder, or the root. One path step only; made with `createNew` / non-recursive `mkdir`, so nothing is overwritten. No new capability. The command "New file" still opens an untitled tab.
 - Not seen in the running app.

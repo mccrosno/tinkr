@@ -12,6 +12,8 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import type { SearchEngine } from '../browser/address'
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
+import { IGNORED } from '../workspace/tree'
+import { SCHEDULE_MODES, SCHEDULE_MODE_LABELS, parseTime, type ScheduleMode } from './schedule'
 
 export interface Preference<T> {
   readonly key: string
@@ -64,6 +66,10 @@ function agentList(key: string): Preference<AgentId[]> {
     isDefault: () => !base.get().length,
   }
 }
+
+/** A line of text; one that doesn't pass `valid` falls back. */
+const text = (key: string, fallback: string, valid: (v: string) => boolean = () => true) =>
+  preference<string>(key, fallback, (v) => (typeof v === 'string' && v.length <= 500 && valid(v) ? v : undefined))
 
 export interface NumberPreference extends Preference<number> {
   readonly min: number
@@ -152,7 +158,49 @@ export const SEARCH_ENGINES: Option<SearchEngine>[] = [
   { value: 'bing', label: 'Bing' },
 ]
 
+export type ScheduleDays = 'weekdays' | 'daily'
+export const SCHEDULE_DAYS: Option<ScheduleDays>[] = [
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'daily', label: 'Every day' },
+]
+
+export const NEW_SCHEDULE_MODES: Option<ScheduleMode>[] = SCHEDULE_MODES.map((m) => ({ value: m, label: SCHEDULE_MODE_LABELS[m] }))
+
 export const prefs = {
+  chatsAllFolders: flag('chat.allFolders', false),
+  chatsGroupByDay: flag('chats.groupByDay', true),
+  chatsTwoLineTitles: flag('chats.twoLineTitles', true),
+  chatsShowAgent: flag('chats.showAgent', true),
+  chatsShowTime: flag('chats.showTime', true),
+  filesShowHidden: flag('files.showHidden', false),
+  filesHidden: text('files.hidden', [...IGNORED].join(', ')),
+  filesIndent: numberBetween('files.indent', 14, 6, 32),
+  gitHistoryLimit: numberBetween('git.historyLimit', 50, 10, 500, 10),
+  gitHistoryOpen: flag('git.historyOpen', false),
+  gitCommitAll: flag('git.commitAll', true),
+  gitPullRequest: flag('git.pullRequest', true),
+  gitPrune: flag('git.fetchPrune', true),
+  searchMatchCase: flag('search.matchCase', false),
+  searchWholeWord: flag('search.wholeWord', false),
+  searchRegex: flag('search.regex', false),
+  searchIgnored: flag('search.ignored', false),
+  searchPreserveCase: flag('search.preserveCase', false),
+  searchInclude: text('search.include', ''),
+  searchExclude: text('search.exclude', ''),
+  searchAsYouType: flag('search.asYouType', true),
+  searchLimit: numberBetween('search.limit', 500, 50, 5000, 50),
+  captureEnlarge: flag('capture.enlarge', true),
+  consoleLines: numberBetween('console.maxLines', 500, 100, 5000, 100),
+  consoleErrorsOnly: flag('console.errorsOnly', false),
+  consoleTimestamps: flag('console.timestamps', true),
+  consoleErrorDot: flag('console.errorDot', true),
+  tasksDot: flag('tasks.runningDot', true),
+  tasksHistory: numberBetween('tasks.history', 30, 5, 200, 5),
+  tasksWidePercent: numberBetween('tasks.widePercent', 55, 30, 80, 5),
+  scheduledMaxRunning: numberBetween('scheduled.maxRunning', 3, 1, 8),
+  scheduledTime: text('scheduled.time', '8:00', (v) => !!parseTime(v)),
+  scheduledDays: oneOf<ScheduleDays>('scheduled.days', SCHEDULE_DAYS, 'weekdays'),
+  scheduledMode: oneOf<ScheduleMode>('scheduled.mode', NEW_SCHEDULE_MODES, 'default'),
   openLinks: oneOf<LinkTarget>('browser.openLinks', LINK_TARGETS, 'tinkr'),
   browserSearch: oneOf<SearchEngine>('browser.searchEngine', SEARCH_ENGINES, 'duckduckgo'),
   reopenFolder: flag('app.reopenLastFolder', true),

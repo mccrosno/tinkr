@@ -6,6 +6,8 @@ import { ref } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { CardView } from '../layout/dock'
 import { openAnother } from '../app/panelInstances'
+import { pageOfPanel } from '../app/panelSettings'
+import { useSettingsView } from '../stores/settingsView'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
@@ -18,6 +20,22 @@ const plugins = usePlugins()
 const rail = useRail()
 const button = ref<HTMLButtonElement>()
 const menu = ref<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null)
+
+const run = (command: string, arg?: string) => void plugins.executeCommand(command, arg).catch(() => {}) // logged to the Console
+
+/** What opens this panel's settings, if it has any: a built-in's page, or its plugin's own. */
+function settingsOf(id: string): (() => void) | undefined {
+  const page = pageOfPanel(id)
+  if (page)
+    return () => {
+      useSettingsView().showSection(page)
+      run('view.settings')
+    }
+  if (id === 'plugins') return () => run('view.pluginSettings')
+  const owner = plugins.panels.get(id)?.plugin
+  const record = owner ? plugins.record(owner) : undefined
+  if (record?.dir && Object.keys(record.manifest?.settings ?? {}).length) return () => run('view.pluginSettings', owner)
+}
 
 /** Open the menu for one of the card's panels, with its top left corner at (x, y). */
 function open(id: string, x: number, y: number) {
@@ -44,6 +62,8 @@ function open(id: string, x: number, y: number) {
   }
   items.push({ label: `${rail.isPinned(id) ? 'Unpin from' : 'Pin to'} the side bar`, separator: true, run: () => rail.togglePin(id) })
   const entry = plugins.panels.get(id)
+  const settings = settingsOf(entry?.base ?? id)
+  if (settings) items.push({ label: `${plugins.panels.get(entry?.base ?? id)?.title ?? entry?.title ?? id} settings…`, run: settings })
   if (entry?.multiple) items.push({ label: `Open another ${plugins.panels.get(entry.base ?? id)?.title ?? entry.title}`, separator: true, run: () => void openAnother(id) })
   items.push({ label: 'Close panel', separator: !!entry?.multiple, run: () => layout.close(id) })
   menu.value = { x, y, title: plugins.panels.get(id)?.title ?? id, items }

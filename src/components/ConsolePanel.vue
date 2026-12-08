@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The Console panel: what plugins log, and their errors (failed loads, exceptions in
 // commands or panels). An error from a plugin on disk can be handed to Claude.
+import { prefs } from '../app/preferences'
 import { computed, nextTick, ref, watch } from 'vue'
 import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { askClaudeToFix } from '../plugins/chatRequests'
@@ -10,7 +11,8 @@ import PopupBox from './PopupBox.vue'
 
 const plugins = usePlugins()
 const textFilter = ref('')
-const levelFilter = ref<'all' | 'errors'>('all')
+const levelFilter = ref<'all' | 'errors'>(prefs.consoleErrorsOnly.get() ? 'errors' : 'all')
+watch(() => prefs.consoleErrorsOnly.get(), (only) => (levelFilter.value = only ? 'errors' : 'all'))
 const pluginFilter = ref('')
 const list = ref<HTMLElement>()
 
@@ -96,7 +98,7 @@ watch(
     </header>
     <ol ref="list" class="lines">
       <li v-for="l in shown" :key="l.id" :class="l.level" :data-plugin="l.plugin">
-        <span class="time">{{ time(l.time) }}</span>
+        <span v-if="prefs.consoleTimestamps.get()" class="time">{{ time(l.time) }}</span>
         <span class="plugin">{{ l.plugin }}</span>
         <pre class="text">{{ l.text }}</pre>
         <button v-if="fixable(l)" type="button" class="fix" title="Ask Claude to fix" @click="askClaudeToFix(l.plugin, l.text)">Fix</button>

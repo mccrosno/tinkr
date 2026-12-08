@@ -5,6 +5,7 @@
 // A task runs only if the user allowed that declaration. Changing what it reads, writes,
 // may use or which model it picks asks again.
 
+import { prefs } from '../app/preferences'
 import { reactive } from 'vue'
 import type { BackgroundFileAccess, BackgroundOutcome, BackgroundRun } from '../agent/types'
 import type { StepUpdate } from '@shared/protocol'
@@ -200,7 +201,6 @@ export interface FinishedRun {
 
 /** The latest runs, for the Tasks panel. Kept until Tinkr closes. */
 export const runHistory = reactive<FinishedRun[]>([])
-const MAX_HISTORY = 30
 
 export function cancelRuns(plugin: string, task?: string) {
   for (const run of [...backgroundRuns]) if (run.plugin === plugin && (task === undefined || run.task === task)) run.stop()
@@ -288,7 +288,8 @@ export function backgroundApi(plugin: string, manifest: PluginManifest, gone: ()
         log('info', `background task "${task.title}" started (about ${about})`)
         const record = reactive<FinishedRun>({ key, plugin, task: id, title: task.title, about, prompt, model: '', status: 'running', startedAt: Date.now(), steps: [] })
         runHistory.unshift(record)
-        if (runHistory.length > MAX_HISTORY) runHistory.length = MAX_HISTORY
+        const most = prefs.tasksHistory.get()
+        if (runHistory.length > most) runHistory.length = most
         const end = (status: FinishedRun['status']) => Object.assign(record, { status, endedAt: Date.now() })
         try {
           const chosen = chosenModel(plugin, id)

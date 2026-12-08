@@ -3,6 +3,7 @@
 // options VS Code has (app/projectSearch.ts, app/projectReplace.ts). Results are grouped
 // by file; picking one opens the file at that line. It searches what's saved on disk, when
 // the query or an option changes or Enter is pressed.
+import { prefs } from '../app/preferences'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { replaceInFiles, replacementFor, type Occurrence, type ReplaceReport } from '../app/projectReplace'
@@ -28,8 +29,12 @@ const review = useReview()
 
 const query = ref('')
 const replacement = ref('')
+const DEFAULTS = { matchCase: prefs.searchMatchCase, wholeWord: prefs.searchWholeWord, regex: prefs.searchRegex, include: prefs.searchInclude, exclude: prefs.searchExclude, ignored: prefs.searchIgnored }
 const options = reactive({ matchCase: false, wholeWord: false, regex: false, include: '', exclude: '', ignored: false })
 const preserveCase = ref(false)
+// Each box starts from its setting, and follows it when the setting is changed.
+for (const [key, pref] of Object.entries(DEFAULTS)) watch(() => pref.get(), (v) => Object.assign(options, { [key]: v }), { immediate: true })
+watch(() => prefs.searchPreserveCase.get(), (v) => (preserveCase.value = v), { immediate: true })
 const replacing = ref(false)
 const filtering = ref(false)
 const results = shallowRef<SearchResults | null>(null)
@@ -70,7 +75,7 @@ async function search() {
   error.value = ''
   searching.value = true
   try {
-    const found = await searchProject(props.run, root, asked.query, asked.options)
+    const found = await searchProject(props.run, root, asked.query, asked.options, prefs.searchLimit.get())
     if (mine !== latest) return
     results.value = found
     searched.value = asked
@@ -91,7 +96,7 @@ watch([query, options], () => {
   clearTimeout(timer)
   // A short regular expression (\d) says enough; two letters of plain text barely do.
   if (!query.value || (query.value.length < MIN_LENGTH && !options.regex)) reset()
-  else timer = setTimeout(() => void search(), WAIT_MS)
+  else if (prefs.searchAsYouType.get()) timer = setTimeout(() => void search(), WAIT_MS)
 })
 // Another folder: what was found belongs to the old one.
 watch(

@@ -3,6 +3,7 @@
 // with "All folders" every chat Claude Code has stored: from Tinkr, the CLI and
 // Desktop's Code tab alike. Click one to show it and continue it (a chat of another
 // folder asks the app to open that folder first); rename or delete it from its row.
+import { prefs } from '../app/preferences'
 import { AGENT_LABELS } from '@shared/agents'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import type { ChatSummary } from '../agent/types'
@@ -149,7 +150,9 @@ function rowsOf(node: ChatNode, depth = 0, rails: boolean[] = [], last = true): 
 const groups = computed(() => {
   const days: { label: string; chats: ChatSummary[]; manual?: boolean }[] = order.value.length
     ? [{ label: 'Chats', chats: rootChats.value, manual: true }]
-    : groupByDay(rootChats.value)
+    : prefs.chatsGroupByDay.get()
+      ? groupByDay(rootChats.value)
+      : [{ label: 'Chats', chats: rootChats.value }]
   const byId = new Map(trees.value.roots.map((n) => [n.chat.sessionId, n]))
   const listed = days.filter((g) => g.chats.length).map((g) => ({ label: g.label, manual: g.manual, pinned: false, rows: g.chats.flatMap((c) => rowsOf(byId.get(c.sessionId)!)) }))
   // While a chat is dragged the Pinned group is there even if empty, as a place to drop it.
@@ -484,7 +487,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 </script>
 
 <template>
-  <nav class="chats" data-tk-part="chat.list" aria-label="Chats">
+  <nav class="chats" :class="{ 'two-line': prefs.chatsTwoLineTitles.get() }" data-tk-part="chat.list" aria-label="Chats">
     <div class="top">
     <div class="scope" role="group" aria-label="Which chats to list">
       <button
@@ -619,8 +622,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
                   <template v-if="showsFolder(c)"><span class="folder">{{ folderLabel(c) }}</span><span aria-hidden="true">·</span></template>
                   <span v-if="folded[c.sessionId]?.says" class="status" :data-status="folded[c.sessionId]!.status">{{ folded[c.sessionId]!.says }}</span>
                   <span v-else-if="chat.liveStatus[c.sessionId]" class="status" :data-status="chat.liveStatus[c.sessionId]">{{ STATUS_TEXT[chat.liveStatus[c.sessionId]!] }}</span>
-                  <span v-else class="ago">{{ timeAgo(c.lastModified) }}</span>
-                  <template v-if="c.agent"><span aria-hidden="true">·</span><span>{{ AGENT_LABELS[c.agent] }}</span></template>
+                  <span v-else-if="prefs.chatsShowTime.get()" class="ago">{{ timeAgo(c.lastModified) }}</span>
+                  <template v-if="c.agent && prefs.chatsShowAgent.get()"><span aria-hidden="true">·</span><span>{{ AGENT_LABELS[c.agent] }}</span></template>
                   <template v-if="row.from"><span aria-hidden="true">·</span><span class="from">from {{ row.from }}</span></template>
                 </span>
               </span>
@@ -735,7 +738,7 @@ section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
   h3 { padding-inline: 10px; }
   li { padding-left: calc(10px + var(--depth, 0) * var(--indent)); }
   .open { padding-right: 6px; }
-  .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .two-line .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .inside { gap: 0; margin-right: 2px; padding: 1px 6px; }
   .inside .tk-status-dot { display: none; }
   .caret { width: 18px; margin-right: 2px; }

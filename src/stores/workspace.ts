@@ -2,7 +2,8 @@
 // recursive watcher refreshes loaded folders and tells the editor about changed files.
 
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { prefs } from '../app/preferences'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { baseName, joinPath, parentOf, samePath, tauriFs, type DirEntry, type FileSystem } from '../workspace/fs'
@@ -48,9 +49,18 @@ export const useWorkspace = defineStore('workspace', () => {
     if (deps.host) host.value = deps.host
   }
 
+  /** The names left out of the tree, as set on the File tree page of Settings. */
+  const hiddenNames = () =>
+    new Set(prefs.filesShowHidden.get() ? [] : prefs.filesHidden.get().split(',').map((n) => n.trim()).filter(Boolean))
+  // What counts as hidden changed: read the loaded folders again.
+  watch(
+    () => [...hiddenNames()].join('/'),
+    () => void Promise.all([...children.value.keys()].map((dir) => loadDir(dir))),
+  )
+
   async function loadDir(dir: string) {
     try {
-      children.value.set(dir, sortEntries(await fs.value.readDir(dir)))
+      children.value.set(dir, sortEntries(await fs.value.readDir(dir), hiddenNames()))
     } catch (e) {
       // Deleted or unreadable: drop it from the tree.
       children.value.delete(dir)
@@ -122,7 +132,7 @@ export const useWorkspace = defineStore('workspace', () => {
    */
   async function createEntry(dir: string, name: string, isDir: boolean) {
     const entries = await fs.value.readDir(dir)
-    const problem = nameProblem(name, entries.map((e) => e.name), /^[a-zA-Z]:|\\/.test(dir))
+    const problem = nameProblem(name, entries.map((e) => e.name), /^[a-zA-Z]:|\\/.test(dir), hiddenNames())
     if (problem) throw new Error(problem)
     const path = joinPath(dir, name)
     await (isDir ? fs.value.createDir(path) : fs.value.createFile(path))

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // The branch menu under the title bar's branch name: switch, create, merge and rebase.
+import { prefs } from '../../app/preferences'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import { branchProblem, shortWhen, type Branch, type Commit } from '../../git/parse'
@@ -145,7 +146,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
       <div v-show="!plan" class="top">
         <input ref="search" v-model="query" class="tk-input" :placeholder="naming ? 'Name it, then press Enter' : 'Find or name a branch'" spellcheck="false" @keydown.enter="enter" />
         <button type="button" class="tk-icon-button" title="New branch" aria-label="New branch" aria-haspopup="menu" @click="newBranch"><AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" /></button>
-        <button type="button" class="tk-icon-button" title="Fetch" aria-label="Fetch" :disabled="git.busy" @click="git.act((r) => r.fetch(), 'Fetched.')"><AppIcon :icon="{ path: UI_ICONS.refresh }" :size="15" /></button>
+        <button type="button" class="tk-icon-button" title="Fetch" aria-label="Fetch" :disabled="git.busy" @click="git.act((r) => r.fetch(prefs.gitPrune.get()), 'Fetched.')"><AppIcon :icon="{ path: UI_ICONS.refresh }" :size="15" /></button>
         <button type="button" class="tk-icon-button pull" title="Pull" aria-label="Pull" :disabled="git.busy || !git.status?.behind" @click="git.act((r) => r.pull(), 'Pulled.')"><AppIcon :icon="{ path: UI_ICONS.pull }" :size="15" /><span v-if="git.status?.behind">{{ git.status.behind }}</span></button>
       </div>
       <p v-if="chat.busy" class="warn">A chat is still working in this folder. Switching changes the files under it.</p>

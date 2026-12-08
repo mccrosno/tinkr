@@ -3,6 +3,7 @@
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
+import { prefs } from '../app/preferences'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import BrowserPanel from '../components/BrowserPanel.vue'
@@ -134,12 +135,12 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
     })
   }),
   builtIn('console', 'Console', (api) => {
-    const badge = () => usePlugins().log.some((l) => l.level === 'error')
+    const badge = () => prefs.consoleErrorDot.get() && usePlugins().log.some((l) => l.level === 'error')
     api.panels.register({ id: 'console', title: 'Console', location: 'bottom', icon: icon.console, badge, mount: vueMount(ConsolePanel) })
   }),
   builtIn('tasks', 'Tasks', (api) => {
     // A dot while something is running: a sub-agent or a background command is worth a look.
-    const badge = () => useChat().tasks.some(isLive)
+    const badge = () => prefs.tasksDot.get() && useChat().tasks.some(isLive)
     api.panels.register({ id: 'tasks', title: 'Tasks', location: 'right', icon: icon.tasks, badge, mount: vueMount(TasksPanel) })
   }),
   builtIn('scheduled', 'Scheduled chats', (api) => {

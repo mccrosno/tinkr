@@ -9,6 +9,7 @@
 // this copy until the user allows it here. What is in the file at startup counts as the
 // user's, as for the rest of settings.json.
 
+import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -141,6 +142,7 @@ export const useSchedules = defineStore('schedules', () => {
       ready: () => chat.connection === 'connected',
       running,
       runningCount: () => chat.scheduledCount(),
+      maxRunning: () => prefs.scheduledMaxRunning.get(),
       folderExists: (path) => invoke<boolean>('folder_exists', { path }),
       start: (entry) => chat.startScheduled({ entryId: entry.id, title: runTitle(entry.name, Date.now()), prompt: entry.prompt, folder: entry.folder, agent: entry.agent, model: entry.model, mode: entry.mode }),
       report,

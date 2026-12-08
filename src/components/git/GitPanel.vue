@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The Changes panel, laid out like VS Code's Source Control view: one row at the top (the
 // message, Commit and ⋯), then conflicts, staged and unstaged files, stashes and history.
+import { prefs } from '../../app/preferences'
 import { computed, ref } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import type { Change } from '../../git/parse'
@@ -30,7 +31,7 @@ const groups = computed(() =>
   ].filter((g) => g.files.length),
 )
 const anything = computed(() => groups.value.length > 0)
-const ready = computed(() => anything.value && !!message.value.trim() && !git.busy && !status.value?.conflicts.length)
+const ready = computed(() => anything.value && (prefs.gitCommitAll.get() || !!status.value?.staged.length) && !!message.value.trim() && !git.busy && !status.value?.conflicts.length)
 /** Only a commit that hasn't been pushed may be rewritten from here. */
 const unpushed = computed(() => !!status.value?.head && (!status.value.upstream || status.value.ahead > 0))
 const syncing = computed(() => !anything.value && !!status.value && (status.value.ahead > 0 || status.value.behind > 0))
@@ -42,7 +43,7 @@ const folder = (path: string) => path.split('/').slice(0, -1).join('/')
 async function go(then: '' | 'push' | 'sync' = '') {
   if (!ready.value) return
   const text = message.value.trim()
-  const all = status.value!.staged.length ? [] : status.value!.unstaged.map((c) => c.path)
+  const all = status.value!.staged.length || !prefs.gitCommitAll.get() ? [] : status.value!.unstaged.map((c) => c.path)
   const ok = await git.act(async (r) => {
     if (all.length) await r.stage(all)
     await r.commit(text)
@@ -86,7 +87,7 @@ const commitItems = (): MenuItem[] => [
 const moreItems = (): MenuItem[] => [
   { label: 'Pull', run: () => void git.act((r) => r.pull(), 'Pulled.') },
   { label: 'Push', run: () => void git.act((r) => r.push(), 'Pushed.') },
-  { label: 'Fetch', run: () => void git.act((r) => r.fetch(), 'Fetched.') },
+  { label: 'Fetch', run: () => void git.act((r) => r.fetch(prefs.gitPrune.get()), 'Fetched.') },
   { label: 'Force push (with lease)…', disabled: !status.value?.upstream, run: () => (forcing.value = true) },
   { label: 'Stash changes', separator: true, disabled: !anything.value, run: () => void git.act((r) => r.stashPush(message.value.trim()), 'Stashed your changes.') },
   { label: `Compare with ${git.mainBranch?.replace(/^origin\//, '') ?? 'main'}`, separator: true, disabled: !status.value?.head, run: () => void review.start() },
@@ -126,7 +127,7 @@ async function force() {
       </span>
     </div>
     <!-- Kept while comparing, so it isn't asked for again on the way back. -->
-    <PullRequest v-show="!review.open" ref="pull" />
+    <PullRequest v-if="prefs.gitPullRequest.get()" v-show="!review.open" ref="pull" />
     <div v-if="!review.open && (git.busy || git.error || git.said)" class="said" role="status" :class="{ error: git.error }">{{ git.busy ? 'Working…' : (git.error ?? git.said) }}</div>
 
     <div v-if="!review.open" class="files">

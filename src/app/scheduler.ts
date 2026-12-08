@@ -54,6 +54,8 @@ export interface SchedulerHost {
   running(entryId: string): boolean
   /** Scheduled chats running in this copy. */
   runningCount(): number
+  /** How many may run at once (MAX_SCHEDULED_RUNNING unless the user chose otherwise). */
+  maxRunning?(): number
   folderExists(path: string): Promise<boolean>
   /** Start the entry's chat; its key, or why it couldn't. */
   start(entry: ScheduleEntry, slot: number | null): Promise<{ chat: string } | { error: string }>
@@ -108,7 +110,7 @@ export class Scheduler {
       if (slot === null) continue
       // Due, but its last run is still going: it runs when that ends, if this is still the latest slot.
       if (this.held.has(entry.id) || host.running(entry.id)) continue
-      if (!host.ready() || host.runningCount() >= MAX_SCHEDULED_RUNNING) continue
+      if (!host.ready() || host.runningCount() >= (host.maxRunning?.() ?? MAX_SCHEDULED_RUNNING)) continue
       if (!(await host.claims.lock(entry.id, mayBreak).catch(() => false))) continue
       this.held.add(entry.id)
       if (!(await host.claims.claim(entry.id, slot).catch(() => false))) {
@@ -130,7 +132,8 @@ export class Scheduler {
     // A lock still held for a run that has ended (the next look would let it go).
     if (this.held.has(entry.id)) await this.release(entry.id)
     if (!host.ready()) return 'The agent is not connected yet.'
-    if (host.runningCount() >= MAX_SCHEDULED_RUNNING) return `At most ${MAX_SCHEDULED_RUNNING} scheduled chats run at once. Wait for one to finish.`
+    const most = host.maxRunning?.() ?? MAX_SCHEDULED_RUNNING
+    if (host.runningCount() >= most) return `At most ${most} scheduled chats run at once. Wait for one to finish.`
     if (!(await host.claims.lock(entry.id, host.now() >= this.graceUntil).catch(() => false))) return 'It is running in another Tinkr window.'
     this.held.add(entry.id)
     const result = await this.launch(entry, null)

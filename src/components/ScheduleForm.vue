@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A scheduled chat's form: name, prompt, folder, agent and model, mode and schedule.
 // Saved only on Save. Bypass is never offered.
+import { prefs } from '../app/preferences'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { AGENT_IDS, AGENT_LABELS, agentFeatures, type AgentId } from '@shared/agents'
 import { MAX_EVERY, MAX_NAME, MAX_PROMPT, SCHEDULE_MODES, SCHEDULE_MODE_LABELS, describeWhen, draftProblem, fromChoice, nextSlot, toChoice, type Repeat, type RepeatUnit, type ScheduleDraft, type ScheduleEntry, type ScheduleMode } from '../app/schedule'
@@ -26,8 +27,8 @@ const folder = ref<string | null>(e ? e.folder : ws.root)
 const agent = ref<AgentId>(e?.agent ?? chat.defaultAgent)
 const model = ref(e?.model ?? 'default')
 // A new entry asks before changing anything: nobody is there when it runs.
-const mode = ref<ScheduleMode>(e?.mode ?? 'default')
-const saved = toChoice(e?.repeat ?? { kind: 'weekdays', at: '8:00' })
+const mode = ref<ScheduleMode>(e?.mode ?? prefs.scheduledMode.get())
+const saved = toChoice(e?.repeat ?? { kind: prefs.scheduledDays.get(), at: prefs.scheduledTime.get() })
 const when = reactive({ ...saved, days: [...saved.days] })
 const error = ref('')
 const nameField = ref<HTMLInputElement>()
@@ -42,6 +43,8 @@ const folders = computed(() => {
   for (const f of [folder.value, ws.root, ...ws.recent]) if (f && !list.some((x) => samePath(x, f))) list.push(f)
   return list
 })
+
+if (!modes.value.includes(mode.value)) mode.value = 'default'
 
 watch(agent, (id) => {
   void chat.loadModels(id)

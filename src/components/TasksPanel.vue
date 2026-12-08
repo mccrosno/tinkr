@@ -2,6 +2,7 @@
 // The Tasks panel: background commands and sub-agents, grouped by the chat that started
 // them. A row shows what it is, its model, what it's doing and how long. Opening one
 // shows its whole conversation like a chat, with ways to carry it on.
+import { prefs } from '../app/preferences'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type StepEntry, carryOnPrompt, formatDuration, formatTokens, isAgentTask, isLive, rowTip, statusLabel, taskKind, taskModel, taskTitle } from '../chat/tasks'
 import { modelLabel, modelPickerOptions } from '../chat/models'
@@ -65,7 +66,7 @@ const canBackground = computed(() => canStop.value && !task.value!.background &&
 const wide = ref(false)
 function widen() {
   wide.value = !wide.value
-  layout.resize('tasks', 'width', wide.value ? Math.round(window.innerWidth * 0.55) : 340)
+  layout.resize('tasks', 'width', wide.value ? Math.round((window.innerWidth * prefs.tasksWidePercent.get()) / 100) : 340)
 }
 
 // The ⋯ menu of the task or plugin run that is open. Plugins add to it ("tasks.menu").

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Stashes and recent commits, with reset.
-import { computed, ref } from 'vue'
+import { prefs } from '../../app/preferences'
+import { computed, ref, watch } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import { graphRows, type GraphRow } from '../../git/graph'
 import { shortWhen, type Commit, type Stash } from '../../git/parse'
@@ -11,7 +12,8 @@ import AppIcon from '../AppIcon.vue'
 import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
 
 const git = useGit()
-const shown = ref({ stashes: false, history: false })
+const shown = ref({ stashes: prefs.gitHistoryOpen.get(), history: prefs.gitHistoryOpen.get() })
+watch(() => prefs.gitHistoryOpen.get(), (open) => (shown.value = { stashes: open, history: open }))
 const open = ref<{ id: string; files: string[] } | null>(null)
 const resetting = ref<Commit | null>(null)
 const keep = ref<Keep>('mixed')

@@ -67,7 +67,7 @@ function preview(line: number, index: number, text: string, hit: RegExpExecArray
 const fullPath = (root: string, relative: string) => relative.split('/').reduce(joinPath, root)
 
 /** Read `git grep -z -n` output: each line is `path NUL number NUL text`. */
-export function readMatches(root: string, result: Pick<ProgramResult, 'stdout' | 'truncated'>, pattern: RegExp): SearchResults {
+export function readMatches(root: string, result: Pick<ProgramResult, 'stdout' | 'truncated'>, pattern: RegExp, limit = MATCH_LIMIT): SearchResults {
   const records = result.stdout.split('\n')
   // Cut-off output ends part way through a record.
   if (result.truncated) records.pop()
@@ -83,7 +83,7 @@ export function readMatches(root: string, result: Pick<ProgramResult, 'stdout' |
     if (line === 1) text = text.replace(/^﻿/, '')
     let index = 0
     for (const hit of text.matchAll(pattern)) {
-      if (count === MATCH_LIMIT) {
+      if (count === limit) {
         more = true
         break records
       }
@@ -120,9 +120,9 @@ async function grep(run: ProgramsApi['run'], root: string, query: string, option
   return result
 }
 
-export async function searchProject(run: ProgramsApi['run'], root: string, query: string, options: SearchOptions = {}): Promise<SearchResults> {
+export async function searchProject(run: ProgramsApi['run'], root: string, query: string, options: SearchOptions = {}, limit = MATCH_LIMIT): Promise<SearchResults> {
   const pattern = matcher(query, options) // first: it explains a bad expression better than git does
-  return readMatches(root, await grep(run, root, query, options, ['-n']), pattern)
+  return readMatches(root, await grep(run, root, query, options, ['-n']), pattern, limit)
 }
 
 /** Every file with a match, however many there are: what "Replace All" works through. */

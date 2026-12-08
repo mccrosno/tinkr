@@ -6,7 +6,7 @@ import { IGNORED } from './tree'
  * Why `name` can't be made beside `siblings`, or null if it can. A name is one step:
  * nothing that would land outside the folder it was typed in.
  */
-export function nameProblem(name: string, siblings: readonly string[], windows: boolean): string | null {
+export function nameProblem(name: string, siblings: readonly string[], windows: boolean, hidden: ReadonlySet<string> = IGNORED): string | null {
   if (!name.trim()) return 'Type a name.'
   if (name === '.' || name === '..') return `"${name}" isn't a name.`
   if (/[\\/]/.test(name)) return "A name can't have slashes: make the folder first."
@@ -16,7 +16,7 @@ export function nameProblem(name: string, siblings: readonly string[], windows: 
     if (/[. ]$/.test(name)) return "A name can't end with a dot or a space."
     if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return 'Windows keeps that name for itself.'
   }
-  if (IGNORED.has(name)) return `"${name}" is hidden from the tree; make it in a terminal.`
+  if (hidden.has(name)) return `"${name}" is hidden from the tree; make it in a terminal.`
   // Ignoring case: on Windows and macOS these are the same file.
   if (siblings.some((s) => s.toLowerCase() === name.toLowerCase())) return `"${name}" already exists.`
   return null

@@ -117,7 +117,7 @@ export class Repo {
 
   undoLastCommit = () => this.act(['reset', '--soft', 'HEAD~1'])
 
-  fetch = () => this.act(['fetch', '--prune'], NETWORK_MS)
+  fetch = (prune = true) => this.act(prune ? ['fetch', '--prune'] : ['fetch'], NETWORK_MS)
   /** Only moving forward: a branch that has split from its server copy is merged or rebased on purpose. */
   pull = () => this.act(['pull', '--ff-only'], NETWORK_MS)
 

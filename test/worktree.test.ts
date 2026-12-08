@@ -1,7 +1,7 @@
 // Chats in git worktrees: naming, the git commands on real throwaway repositories, the
 // checks before removing one, and that only the card can ask for one.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
@@ -219,6 +219,20 @@ describe('making and removing from the store', () => {
     expect(await wt.offerFor(join(dir, 'sub'))).toBeNull()
     await expect(wt.makeWorktree(join(dir, 'sub'), 'x')).rejects.toThrow("isn't the top folder")
     expect((await wt.offerFor(dir))?.base.label).toBe('main')
+  })
+
+  // macOS's temp folder is a symlink, and Windows can hand out short names: git answers with
+  // the resolved path, which isn't the text the folder was opened by.
+  test('works in a project reached through a link', async () => {
+    const { home } = await scratch()
+    const outside = mkdtempSync(join(tmpdir(), 'tinkr-wt-link-'))
+    made.push(outside)
+    const link = join(outside, 'home')
+    symlinkSync(home, link, 'junction') // a junction needs no admin rights on Windows; ignored elsewhere
+    const { folder } = await wt.makeWorktree(join(link, 'proj'), 'linked')
+    expect(await wt.remove(await wt.planRemoval(folder))).toContain('Removed the worktree')
+    expect(existsSync(folder)).toBe(false)
+    rmSync(link, { recursive: true, force: true }) // removes the link, not what it points to
   })
 
   test('removal is refused for worktrees Tinkr did not make, with changes, untracked files, a running chat or terminal', async () => {

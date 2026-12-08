@@ -99,8 +99,7 @@ export const useWorktrees = defineStore('worktrees', () => {
 
   /** Where a worktree of `source` would go; null if it can't have one (not a repository's top folder, or no commit yet). */
   async function offerFor(source: string): Promise<WorktreeOffer | null> {
-    const top = await topLevel(run.value, source)
-    if (!top || !samePath(top, source)) return null
+    if (!(await topLevel(run.value, source))) return null
     const base = await currentBase(run.value, source)
     if (!base) return null
     const main = (await listWorktrees(run.value, source).catch(() => []))[0]
@@ -213,9 +212,11 @@ export const useWorktrees = defineStore('worktrees', () => {
     if (terminal.tabs.some((t) => terminal.isRunning(t.key) && isInside(t.cwd, record.path))) throw new Error('A terminal is open in it. Close it first.')
     if (!(await folderExists(record.path))) return { record, gone: true, ignored: [], branchOnly: null, main: record.source }
     const top = await topLevel(run.value, record.path)
-    if (!top || !samePath(top, record.path)) throw new Error("Its folder isn't a git worktree any more, so Tinkr won't touch it.")
+    // The name must match too, so a folder swapped for a link to another worktree is refused.
+    if (!top || baseName(top).toLowerCase() !== baseName(record.path).toLowerCase()) throw new Error("Its folder isn't a git worktree any more, so Tinkr won't touch it.")
     const list = await listWorktrees(run.value, record.path)
-    const at = list.findIndex((w) => samePath(w.path, record.path))
+    // Both spellings here are git's own.
+    const at = list.findIndex((w) => samePath(w.path, top))
     // The first entry is the main worktree, which is never removed.
     if (at <= 0) throw new Error("Git doesn't list it as a worktree of its own, so Tinkr won't touch it.")
     if (list[at]!.locked) throw new Error('It is locked (git worktree lock). Unlock it first.')

@@ -114,10 +114,16 @@ async function read(run: ProgramRunner, cwd: string, args: string[]) {
   return r.stdout
 }
 
-/** The top folder of the repository (or worktree) holding `folder`; null if none. */
+/**
+ * If `folder` is the top folder of a repository (or worktree), that folder as git spells
+ * it; null otherwise. Git resolves links and short names, so its spelling may differ from
+ * `folder`: whether it's the top is asked of git (an empty prefix), never compared as text.
+ */
 export async function topLevel(run: ProgramRunner, folder: string): Promise<string | null> {
-  const r = await git(run, folder, ['rev-parse', '--show-toplevel']).catch(() => null)
-  return r && r.code === 0 ? r.stdout.trim() : null
+  const r = await git(run, folder, ['rev-parse', '--show-toplevel', '--show-prefix']).catch(() => null)
+  if (!r || r.code !== 0) return null
+  const [top, prefix] = r.stdout.split(/\r?\n/)
+  return top && !prefix ? top : null
 }
 
 /** What a new worktree starts from: the branch checked out (or the commit, when detached); null before the first commit. */

@@ -9,6 +9,8 @@ import { newStartForm } from '../chat/startForm'
 import { EFFORT_LABELS, modelLabel, modelPickerOptions, pickedModel } from '../chat/models'
 import type { EffortLevel } from '../agent/types'
 import PickerMenu from './PickerMenu.vue'
+import AppIcon from './AppIcon.vue'
+import { UI_ICONS } from '../builtins/icons'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
@@ -62,7 +64,7 @@ const followUps = computed(() => (form.value.report ? (props.request.appChange?.
 const answer = (decision: 'allow' | 'deny' | 'doHere', onlyFirst = false) => void chat.respondToPermission(props.request.requestId, decision, undefined, onlyFirst)
 const start = computed(() => {
   if (followUps.value.length) return followUps.value.length === 1 && !several.value ? 'Start both' : 'Start all'
-  return several.value ? `Start all ${asked.value.chats.length}` : 'Start chat'
+  return several.value ? `Start all ${asked.value.chats.length}` : 'Start'
 })
 const input = (e: Event) => e.target as HTMLInputElement
 </script>
@@ -118,11 +120,17 @@ const input = (e: Event) => e.target as HTMLInputElement
     </div>
     <p v-if="request.appChange!.note" class="note">{{ request.appChange!.note }}</p>
 
-    <div class="actions">
+    <div class="tk-actions">
       <button type="button" class="tk-button primary" @click="answer('allow')">{{ start }}</button>
-      <button v-if="followUps.length" type="button" class="tk-button" @click="answer('allow', true)">Only the first</button>
-      <button type="button" class="tk-button" title="Don't start a chat: do the work in this one" @click="answer('doHere')">Do it here</button>
-      <button type="button" class="tk-button" @click="answer('deny')">Deny</button>
+      <button v-if="followUps.length" type="button" class="tk-icon-button" title="Start only the first" aria-label="Start only the first" @click="answer('allow', true)">
+        <AppIcon :icon="{ path: UI_ICONS.first }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" :title="'Do it here\nDon\'t start a chat: do the work in this one'" aria-label="Do it here" @click="answer('doHere')">
+        <AppIcon :icon="{ path: UI_ICONS.doHere }" :size="16" />
+      </button>
+      <button type="button" class="tk-icon-button" title="Deny" aria-label="Deny" @click="answer('deny')">
+        <AppIcon :icon="{ path: UI_ICONS.close }" :size="16" />
+      </button>
     </div>
   </div>
 </template>
@@ -153,5 +161,4 @@ textarea:focus { outline: none; border-color: var(--tk-accent); }
 .step { display: flex; align-items: center; gap: 8px; }
 .step .tk-status-dot { margin: 0; }
 .note { margin: 0; color: var(--tk-text-muted); font-size: 12.5px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>

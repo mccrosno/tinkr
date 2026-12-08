@@ -414,6 +414,8 @@ A built-in **Browser** panel for previewing local apps and for browsing. One pag
 - A call is refused if the page moved to another origin after it was approved. Page text is capped at 50,000 characters and fenced with a random marker. It is untrusted input: labelling it lowers the risk of prompt injection but doesn't remove it.
 - The other agents may ask their own question about the call first, so the user can see two cards. Grok's hook lets these four through to Tinkr's card. The others aren't suppressed: telling for certain that a request is one of these calls needs live checks, and guessing wrong would pass something unasked. (Since 2026-12-04, Codex and Grok show one card; see "Reusable approvals".)
 
+**Toolbar (2.0.0, picked from mock-ups):** one row of back, forward, reload, the address, plugins' buttons and "…". Mark up and Console are in the "…" menu, which has a red dot while the page has errors; under 300px forward and reload are only in the menu.
+
 **Acting on a page (2.0.0, protocol 28).** Asked for by the author, after Claude Desktop's browser: `browser_click`, `browser_type`, `browser_scroll`, `browser_js`, and a "Mark up" button.
 - `browser_read` also numbers what can be clicked or typed in; the other tools take that number.
 - Mouse and keys are real input over the DevTools protocol (`browser_devtools` in `browser.rs`, four methods only), so the user's pointer isn't touched. The cursor carries the agent's name (Claude, Codex, OpenCode, Grok or Gemini), set by the sidecar, not by the call. It also says what is being done (Clicking “…”, Typing in “…”, Scrolling down), written by Tinkr from the action, never including what is typed. The agent's cursor is drawn inside the page (`src/browser/control.ts`), because the native view covers Tinkr's HTML.
@@ -481,6 +483,11 @@ Replaces "independent, no result" above for helpers.
 - **History graph:** this branch and its upstream (`git/graph.ts`); a filled dot is a commit on no remote.
 - **Themes:** `--tk-tree-line`, `--tk-tree-width`, `--tk-status-*`, `--tk-graph-1` to `6`.
 - **Not tried:** a real agent starting a helper and getting its reply; dragging with a real mouse; histories with many branches.
+
+## Compact controls and hover tips (2.0.0)
+
+- **Icons first** (the author's choice): where an icon says it, use an icon button with a `title`. A choice that starts or allows something keeps one short word ("Allow", "Start"); its other answers are icons (`.tk-actions`).
+- **Hover tips** (`src/ui/tooltip.ts`, part `tooltip`): Tinkr draws its own for every `title`, plugins' included, taking the attribute off while hovered or focused and putting it back. A trailing "(Ctrl+N)" is set apart, and a new line starts a second line.
 
 ## Tasks panel redesign (2.0.0)
 

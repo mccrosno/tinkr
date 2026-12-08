@@ -5,6 +5,8 @@
 // plan mode) is shown as Markdown, stays readable, and has its own answers.
 import { computed, ref } from 'vue'
 import { useChat, type ChatMessage } from '../stores/chat'
+import { UI_ICONS } from '../builtins/icons'
+import AppIcon from './AppIcon.vue'
 import MessageBody from './MessageBody.vue'
 import StartChatCard from './StartChatCard.vue'
 
@@ -62,6 +64,8 @@ const allowForChatHint = computed(() => {
   return 'Also allow requests like this for the rest of the chat'
 })
 
+const forChatLabel = computed(() => (props.request.outsideEdit ? 'Allow this folder for this chat' : (props.request.grant?.label ?? 'Allow for this chat')))
+
 const outcome = computed(() => {
   switch (props.request.state) {
     case 'allowed':
@@ -105,7 +109,7 @@ const subject = computed(() => {
     </button>
     <p v-if="request.outsideEdit && request.state === 'pending'" class="note">
       Tinkr can't show this change as a diff afterwards, or undo it.
-      <template v-if="request.outsideEdit.folder">"Allow this folder" covers {{ request.outsideEdit.folder }} and what's in it.</template>
+      <template v-if="request.outsideEdit.folder">Allowing it for this chat covers {{ request.outsideEdit.folder }} and what's in it.</template>
     </p>
     <p v-if="request.pluginEdit && request.state === 'pending'" class="note">
       Plugin code runs inside Tinkr, with access to your files, terminals and Claude. A plugin that's on reloads as soon as
@@ -123,25 +127,31 @@ const subject = computed(() => {
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'allow')">Approve and ask before each edit</button>
       <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Keep planning</button>
     </div>
-    <div v-else-if="request.state === 'pending'" class="actions">
+    <div v-else-if="request.state === 'pending'" class="tk-actions">
       <button class="tk-button primary" @click="chat.respondToPermission(request.requestId, 'allow')">Allow</button>
       <button
         v-if="(chat.features.allModes || request.appChange?.kept || request.grant) && !request.appChange?.once && !(request.outsideEdit && !request.outsideEdit.folder)"
-        class="tk-button"
-        :title="allowForChatHint"
+        type="button"
+        class="tk-icon-button"
+        :title="`${forChatLabel}\n${allowForChatHint}`"
+        :aria-label="forChatLabel"
         @click="chat.respondToPermission(request.requestId, 'allowForChat')"
       >
-        {{ request.outsideEdit ? 'Allow this folder for this chat' : (request.grant?.label ?? 'Allow for this chat') }}
+        <AppIcon :icon="{ path: UI_ICONS.always }" :size="16" />
       </button>
       <button
         v-if="request.anyFolder"
-        class="tk-button"
-        title="Stop asking about files in other folders for the rest of the chat. Commands are still asked about, and so are settings folders such as .git, other sensitive files and plugins."
+        type="button"
+        class="tk-icon-button"
+        :title="'Allow files in any folder for this chat\nStop asking about files in other folders for the rest of the chat. Commands are still asked about, and so are settings folders such as .git, other sensitive files and plugins.'"
+        aria-label="Allow files in any folder for this chat"
         @click="chat.respondToPermission(request.requestId, 'allowAnyFolder')"
       >
-        Allow files in any folder for this chat
+        <AppIcon :icon="{ path: UI_ICONS.folder }" :size="16" />
       </button>
-      <button class="tk-button" @click="chat.respondToPermission(request.requestId, 'deny')">Deny</button>
+      <button type="button" class="tk-icon-button" title="Deny" aria-label="Deny" @click="chat.respondToPermission(request.requestId, 'deny')">
+        <AppIcon :icon="{ path: UI_ICONS.close }" :size="16" />
+      </button>
     </div>
   </div>
   <!-- Answered: one line. What was approved can still be opened and read. -->

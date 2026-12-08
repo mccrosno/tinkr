@@ -97,6 +97,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.start': { element: "The chats' instructions on the card for starting them" },
   'chat.start.tab': { element: 'The tab for one of those chats', repeats: true },
   confirm: { element: 'The question asked before deleting a chat' },
+  tooltip: { element: "The hover tip shown for anything with a title (only while it is up)" },
   'files.row': { element: 'A file or folder in the Files tree', repeats: true, states: ['folder', 'active'] },
   search: { element: 'The Search panel: find and replace in the files of the open folder' },
   'search.input': { element: 'The box you type the search into' },

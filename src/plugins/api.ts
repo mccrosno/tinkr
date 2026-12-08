@@ -433,6 +433,7 @@ export type PartName =
   | 'tasks.transcript'
   | 'chat.start.tab'
   | 'confirm'
+  | 'tooltip'
   | 'files.row'
   | 'search'
   | 'search.input'

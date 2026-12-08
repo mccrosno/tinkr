@@ -64,7 +64,6 @@ function toggleMore(e: MouseEvent, target: ActionTarget) {
     const key = open.value!.key
     items.push({ label: 'Send to background', title: 'Claude carries on without waiting, and is told when it finishes', action: 'background', run: () => void chat.backgroundTool(id, key) })
   }
-  items.push({ label: wide.value ? 'Narrow the panel' : 'Widen the panel', action: 'widen', run: widen })
   items.push(...slotItems('tasks.menu', target))
   more.value = { x: r.right - 200, y: r.bottom + 4, items }
 }
@@ -109,7 +108,8 @@ const modelName = (t: TaskInfo) => {
         <button type="button" class="tk-icon-button" aria-label="All tasks" title="All tasks" @click="openRun = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="18" /></button>
         <span class="dot" :class="run.status" aria-hidden="true" />
         <h2 :title="run.title">{{ run.title }}</h2>
-        <button v-if="run.status === 'running'" type="button" class="tk-button stop" @click="stopRun(run.key)"><span class="square" aria-hidden="true" />Stop</button>
+        <button v-if="run.status === 'running'" type="button" class="tk-icon-button stop" title="Stop" aria-label="Stop" @click="stopRun(run.key)"><AppIcon :icon="{ path: UI_ICONS.stop }" :size="18" /></button>
+        <button type="button" class="tk-icon-button" :title="wide ? 'Narrow the panel' : 'Widen the panel'" :aria-label="wide ? 'Narrow the panel' : 'Widen the panel'" @click="widen"><AppIcon :icon="{ path: wide ? UI_ICONS.narrow : UI_ICONS.widen }" :size="16" /></button>
         <button type="button" class="tk-icon-button" aria-label="Task options" title="Task options" aria-haspopup="menu" :aria-expanded="!!more" @click="toggleMore($event, { kind: 'task', title: run.title, type: 'plugin', status: run.status })"><AppIcon :icon="{ path: UI_ICONS.more }" :size="18" /></button>
       </header>
       <div class="detail">
@@ -128,7 +128,8 @@ const modelName = (t: TaskInfo) => {
         <button type="button" class="tk-icon-button" data-testid="tasks-back" aria-label="All tasks" title="All tasks" @click="open = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="18" /></button>
         <span class="dot" :class="task.status" aria-hidden="true" />
         <h2 :title="taskTitle(task)">{{ taskTitle(task) }}</h2>
-        <button v-if="canStop" type="button" class="tk-button stop" data-testid="task-stop" @click="chat.stopTask(task.id, open!.key)"><span class="square" aria-hidden="true" />Stop</button>
+        <button v-if="canStop" type="button" class="tk-icon-button stop" data-testid="task-stop" title="Stop" aria-label="Stop" @click="chat.stopTask(task.id, open!.key)"><AppIcon :icon="{ path: UI_ICONS.stop }" :size="18" /></button>
+        <button type="button" class="tk-icon-button" :title="wide ? 'Narrow the panel' : 'Widen the panel'" :aria-label="wide ? 'Narrow the panel' : 'Widen the panel'" @click="widen"><AppIcon :icon="{ path: wide ? UI_ICONS.narrow : UI_ICONS.widen }" :size="16" /></button>
         <button type="button" class="tk-icon-button" data-testid="task-menu" aria-label="Task options" title="Task options" aria-haspopup="menu" :aria-expanded="!!more" @click="toggleMore($event, { kind: 'task', title: taskTitle(task), type: isAgentTask(task) ? 'agent' : 'command', status: task.status })"><AppIcon :icon="{ path: UI_ICONS.more }" :size="18" /></button>
       </header>
       <div class="detail">
@@ -205,8 +206,7 @@ const modelName = (t: TaskInfo) => {
 .dot.running, .dot.paused { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
 .dot.completed { background: var(--tk-ok); }
 .dot.failed { background: var(--tk-danger); }
-.stop { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 0; height: 22px; padding: 0 9px; font-size: 12px; color: var(--tk-danger); border-color: color-mix(in srgb, var(--tk-danger) 45%, transparent); }
-.square { width: 7px; height: 7px; border-radius: 2px; background: currentColor; }
+.stop:hover:not(:disabled) { color: var(--tk-danger); }
 .quiet { padding: 2px 4px; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
 .quiet:hover { color: var(--tk-text); }
 .foot { border-top: 1px solid var(--tk-border); }

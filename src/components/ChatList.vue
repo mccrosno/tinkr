@@ -319,10 +319,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 
 <template>
   <nav class="chats" data-tk-part="chat.list" aria-label="Chats">
-    <button type="button" class="new-chat primary" :title="keys.hint('New chat', 'chat.new')" data-testid="new-chat" @click="emit('new-chat')">
-      <AppIcon :icon="{ path: UI_ICONS.plus }" :size="16" />
-      New chat
-    </button>
+    <div class="top">
     <div class="scope" role="group" aria-label="Which chats to list">
       <button
         type="button"
@@ -341,6 +338,10 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         @click="chat.setAllFolders(true)"
       >
         All folders
+      </button>
+    </div>
+      <button type="button" class="tk-icon-button new-chat" :title="keys.hint('New chat', 'chat.new')" aria-label="New chat" data-testid="new-chat" @click="emit('new-chat')">
+        <AppIcon :icon="{ path: UI_ICONS.plus }" :size="18" />
       </button>
     </div>
     <input v-if="everything.length > 6" v-model="filter" class="filter" type="search" placeholder="Search chats" aria-label="Search chats" />
@@ -454,12 +455,9 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 
 <style scoped>
 .chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: 13px; min-width: 0; }
-.new-chat { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--tk-control-height); margin: 0 8px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface-2); font-weight: 600; white-space: nowrap; }
-.new-chat:hover:not(:disabled) { border-color: var(--tk-text-muted); }
-.new-chat.primary { background: var(--tk-accent); border-color: var(--tk-accent); color: var(--tk-on-accent); }
-.new-chat.primary:hover:not(:disabled) { background: var(--tk-accent-hover); }
-.new-chat:disabled { opacity: 0.5; }
-.scope { flex: none; display: flex; gap: 2px; margin: 0 8px; padding: 2px; border-radius: var(--tk-radius); background: var(--tk-surface); }
+.top { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px; min-width: 0; }
+.new-chat { color: var(--tk-accent); }
+.scope { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: var(--tk-radius); background: var(--tk-surface); }
 .scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .scope button[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .folder { color: var(--tk-text); }

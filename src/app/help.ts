@@ -137,11 +137,11 @@ const ARTICLES: Record<string, Article> = {
   browser: {
     title: 'The Browser panel: previewing apps and browsing',
     body: (key) => [
-      `- Show it: ${key('view.browser')}, or "+" on the side bar. It has one page, with back, forward, reload and an address bar (words that aren't an address are searched for).`,
+      `- Show it: ${key('view.browser')}, or "+" on the side bar. It has one page, with back, forward, reload and an address bar (a narrow panel keeps forward and reload in the "…" menu) (words that aren't an address are searched for).`,
       '- Web links in chats and the terminal open there; Ctrl or middle click on a chat link uses the system browser. Settings, Browser changes this and the search engine, and clears cookies and sign-ins.',
-      '- "Console" shows the page\'s errors and failed requests. It is on for pages on this computer; for other sites there is a switch.',
-      '- The "…" menu has Developer tools, Open in system browser and Clear browsing data.',
-      '- Agents can open a page there, read its text and console, take a picture of it, and on Windows click, type and scroll with a cursor you can watch, or run JavaScript. Tinkr asks you before each; "Allow for this chat" covers one site. JavaScript is asked every time, even in Bypass permissions. A password field, or a value from an environment variable (which the agent isn\'t told), is asked every time, even in Bypass. The pencil button opens a picture of the page in the viewer, to mark up and add to a message. OpenCode may ask its own question first.',
+      '- "Console" in the "…" menu shows the page\'s errors and failed requests; a red dot on "…" means there are errors. It is on for pages on this computer; for other sites there is a switch.',
+      '- The "…" menu also has Mark up page, Developer tools, Open in system browser and Clear browsing data.',
+      '- Agents can open a page there, read its text and console, take a picture of it, and on Windows click, type and scroll with a cursor you can watch, or run JavaScript. Tinkr asks you before each; "Allow for this chat" covers one site. JavaScript is asked every time, even in Bypass permissions. A password field, or a value from an environment variable (which the agent isn\'t told), is asked every time, even in Bypass. "Mark up page" in the "…" menu opens a picture of the page in the viewer, to mark up and add to a message. OpenCode may ask its own question first.',
       '- Downloads are not saved, and pages are refused the camera, microphone, location and notifications.',
       '- Windows and Linux are supported; macOS is untested.',
     ],

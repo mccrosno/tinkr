@@ -9,6 +9,7 @@ import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
 import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
+import { startTooltips } from './ui/tooltip'
 import { findNewVersion, newVersion } from './app/updates'
 import { acceptsWithoutReview } from './app/autoAccept'
 import { opensOnChange, prefs } from './app/preferences'
@@ -43,6 +44,7 @@ app.mount('#app')
 // A dropped file or a reload key would throw the session away. After mounting, so the
 // app's own key handler (a command bound to one of those keys) gets the event first.
 guardWindow(window, { lockPage: import.meta.env.PROD })
+startTooltips()
 
 // Dev only: expose the stores for e2e scripts that drive the window over CDP.
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.

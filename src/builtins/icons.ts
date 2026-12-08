@@ -40,4 +40,10 @@ export const UI_ICONS = {
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+  widen: 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5',
+  narrow: 'M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5',
+  always: 'M2 12.5l4.5 4.5L16 7.5M12 16l1 1 9.5-9.5',
+  folder: 'M3 6h6l2 2h10v11H3z',
+  doHere: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',
+  first: 'M10 8l3-2v12M10 18h6',
 } as const

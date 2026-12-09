@@ -156,7 +156,7 @@ function onKeydown(e: KeyboardEvent) {
         <video v-else-if="t.video" :src="t.video" muted preload="auto" tabindex="-1" />
         <!-- The page itself, drawn small, in the same sandbox as its card. -->
         <iframe v-else-if="t.page" class="mini" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="t.page" tabindex="-1" aria-hidden="true" />
-        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path :d="t.kind === 'video' ? UI_ICONS.play : t.kind === 'audio' ? UI_ICONS.volumeHigh : t.kind === 'html' ? UI_ICONS.code : UI_ICONS.image" /></svg>
+        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path :d="t.kind === 'video' ? UI_ICONS.play : t.kind === 'audio' ? UI_ICONS.volumeHigh : t.kind === 'html' ? UI_ICONS.code : t.kind === 'text' || t.kind === 'file' ? UI_ICONS.document : UI_ICONS.image" /></svg>
         <!-- A frame or a small page can look like a screenshot: say which it is. -->
         <span v-if="t.video || t.page" class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="t.video ? UI_ICONS.play : UI_ICONS.code" /></svg></span>
       </button>

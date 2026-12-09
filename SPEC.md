@@ -1349,3 +1349,12 @@ Before 2.2.3 some things only the user could do, with nothing saying agents shou
 - **Parts:** `app/exportZip.ts` builds it (everything it reads is passed in), `app/exportRun.ts` is the menu's dialog and write, `app/exportTool.ts` the agent's side. The zip is made in the window with `fflate`.
 - **`export_zip`** (`project` or `chat_id`, optional `path`): neither means the asking chat. `path` is a full path to a new `.zip`, or a folder; left out, Downloads. It never replaces a file. Asked before, with what goes in and the full destination; can be allowed for the chat; refused in Plan mode.
 - **Reaching outside the open folder:** the window can only read and write folders that were opened. Two Rust commands cover the rest: `path_info` says what is at a path and grants nothing, and `new_export` makes a new empty `.zip` (never over a file) and lets the window write that one. This also fixes 2.2.3's `add_file` and `add_folder`, which refused every path outside the open folder; `add_file` now allows the one file after the user has approved it.
+
+## Previewing project files (2.2.5)
+
+The project overview's gallery was built (2.1.0) before chat galleries (2.2.1), and kept its own click handling: one picture or page at a time, sound and video jumped to their chat, and an added file that wasn't a png, jpg, gif or webp did nothing at all.
+
+- **One viewer:** a click opens `openGallery` (`app/galleryView.ts`) on that item, with Back, Next and thumbnails over everything the overview's gallery is showing. "Go to the chat" stays in an item's ··· menu.
+- **Added files** (`chat/filePreview.ts`): png, jpg, gif, webp, svg, the common sound types, mp4, webm and html become the same cards a chat shows (pages in the same sandbox). Anything else that reads as UTF-8 text is shown as text, markdown drawn with raw HTML escaped and links going where web links go; the first 200,000 characters.
+- **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/`: nothing that runs, whatever the window asks.
+- Added files also have "Show in file manager" in their ··· menu.

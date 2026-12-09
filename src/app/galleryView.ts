@@ -2,16 +2,18 @@
 // viewer can draw Back, Next and the thumbnails.
 
 import { h, render } from 'vue'
-import type { Artifact } from '../agent/types'
+import type { Previewable, Shown } from '../chat/filePreview'
 import SoundList from '../components/SoundList.vue'
 import { imageItem, useViewer, type ViewerItem, type ViewerThumb } from '../stores/viewer'
+import { fileViewItem } from './fileViews'
 import { mountPage, pageDocument, scrollColors } from './pageView'
 
-export type Shown = Exclude<Artifact, { kind: 'memory' }>
+export type { Previewable, Shown }
 
 const dataUrl = (a: { mediaType: string; data: string }) => `data:${a.mediaType};base64,${a.data}`
 
-function itemFor(a: Shown): ViewerItem {
+function itemFor(a: Previewable): ViewerItem {
+  if (a.kind === 'text' || a.kind === 'file') return fileViewItem(a)
   const title = a.title || 'Untitled'
   const base = { title, owner: 'tinkr' }
   if ('later' in a && a.later) return { ...base, size: 'fit', mount: (el) => void (el.textContent = a.later?.failed ? "Couldn't load this" : 'Loading…') }
@@ -40,9 +42,9 @@ function itemFor(a: Shown): ViewerItem {
   }
 }
 
-function thumbFor(a: Shown): ViewerThumb {
+function thumbFor(a: Previewable): ViewerThumb {
   const thumb = { title: a.title || 'Untitled', kind: a.kind }
-  if ('later' in a && a.later) return thumb
+  if (a.kind === 'text' || a.kind === 'file' || ('later' in a && a.later)) return thumb
   if (a.kind === 'image') return { ...thumb, src: dataUrl(a) }
   // A moment in, since a recording's very first frame can be blank.
   if (a.kind === 'video') return { ...thumb, video: `${dataUrl(a)}#t=0.1` }
@@ -51,7 +53,7 @@ function thumbFor(a: Shown): ViewerThumb {
 }
 
 /** Open the viewer on `cards()[index]`. `onShow` hears each move, so the chat's card follows. */
-export function openGallery(cards: () => Shown[], index: number, onShow?: (index: number) => void) {
+export function openGallery(cards: () => Previewable[], index: number, onShow?: (index: number) => void) {
   const all = cards()
   const at = Math.max(0, Math.min(all.length - 1, index))
   onShow?.(at)

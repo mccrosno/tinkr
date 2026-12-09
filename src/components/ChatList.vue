@@ -675,11 +675,11 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 ul { list-style: none; margin: 0; padding: 0; }
 li { position: relative; display: flex; align-items: center; padding-left: calc(12px + var(--depth, 0) * var(--indent)); }
-ul { --indent: 22px; --dot-y: calc(var(--tk-row-padding) + 9px); --line: var(--tk-tree-width); }
+ul { --indent: 22px; --dot-y: 50%; --line: var(--tk-tree-width); }
 li:hover, li:focus-within { background: var(--tk-surface-2); }
 li.active { background: var(--tk-selection); }
-.open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: var(--tk-row-padding) 12px var(--tk-row-padding) 0; border: 0; border-radius: 0; background: none; text-align: left; }
-.open .tk-status-dot { position: relative; z-index: 2; margin-top: 4px; }
+.open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: var(--tk-row-padding) 12px var(--tk-row-padding) 0; border: 0; border-radius: 0; background: none; text-align: left; }
+.open .tk-status-dot { position: relative; z-index: 2; }
 .words { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .inside { flex: none; display: flex; align-items: center; gap: 4px; margin-right: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: 999px; color: var(--tk-text-muted); font-size: 11px; }
 .inside[data-status='waiting'] { border-color: var(--tk-status-waiting); color: var(--tk-status-waiting); font-weight: 600; }
@@ -689,7 +689,7 @@ li.active { background: var(--tk-selection); }
 .caret:hover { color: var(--tk-text); }
 .caret.shut { rotate: -90deg; }
 /* A project's mark sits where a chat's status dot does, so the tree lines meet it. */
-.project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--tk-accent); }
+.project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; border-radius: 3px; background: var(--tk-accent); }
 .project .name { font-weight: 600; }
 .status[data-status='idle'] { font-weight: inherit; }
 .add-project { min-width: 22px; height: 18px; }

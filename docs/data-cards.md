@@ -17,6 +17,7 @@ Make the cards drawn in replies much more capable:
 - Everything in section 5 belongs in the same release, including dashboards, pinning, database sources and cards talking back. None of it is postponed.
 - Building the data engine first is fine.
 - The release can be 2.3.0, which is what this document assumes.
+- Markdown preview is wanted too, for Markdown in chat code blocks and for Markdown files in the editor (5.10). A Markdown editor is optional.
 
 Section 8 lists choices that were proposed but not yet confirmed.
 
@@ -215,6 +216,31 @@ Added to the block context and API (needs `"minTinkr": "2.3.0"`):
 - Move card state out of `localStorage` into files per chat in the config folder, so it isn't limited to 200 and chat export (`src/app/exportZip.ts`) can include it. A new chat has no session id until its first reply, which the storage has to handle.
 - Exported chats include each file-backed card's result as CSV, since the file itself isn't in the zip.
 
+### 5.10 Markdown preview
+
+Not a data card, but part of the same release. Markdown should be readable as a document, not only as source, in two places. The model is VS Code, whose picker at the top right of a `.md` file offers Text Editor, Markdown Preview and Markdown Editor.
+
+**In the editor.** A Markdown file can be switched between its text and a preview.
+
+- Preview is required. A Markdown editor (editing the formatted text directly) is optional and can be left out.
+- One small icon button with a tooltip (in `EditorTabs.vue`'s row, only for Markdown files), plus a command so it can have a shortcut. No text button.
+- The choice is kept per tab. A setting for the default way to open `.md` files, like VS Code's "Set Default", is worth adding.
+- The preview follows the text as it is now, unsaved changes and Claude's edits included, and keeps the scroll position when it updates.
+- A file under review must still show its changes: opening it for review switches to the text view.
+
+**In the chat.** A code block tagged `md` or `markdown` gets a preview button beside its copy button, which switches that block between source and preview. It applies to the agent's replies and the user's own messages. The Copy button always copies the source.
+
+- The agent should wrap a Markdown document that contains code fences in four backticks, or the inner fence ends the outer block early. Say so in the agent instructions.
+- The button appears once the block is closed, not while it is still streaming.
+
+**Drawing it.** Reuse the renderer in `src/chat/markdown.ts` (`replyMarkdown`), which escapes raw HTML and fetches nothing just by showing text. A file preview also needs:
+
+- relative links that open the file they point to, resolved from the previewed file's folder;
+- pictures from inside the open folder shown, resolved the same way, and web pictures loaded only when pressed (the rule `block.picture` already follows);
+- table, code copy and math behaving as they do in replies.
+
+This doesn't depend on the data engine, so it can be built at any time.
+
 ## 6. Suggested order
 
 1. Data engine with tests (5.1).
@@ -226,6 +252,8 @@ Added to the block context and API (needs `"minTinkr": "2.3.0"`):
 7. Dashboards and pinning (5.5).
 8. Database sources (5.7), last because they need the most care.
 9. `calc` and `flow` improvements, documentation and the 2.3.0 release.
+
+Markdown preview (5.10) stands apart from this order. It is small and can be done first or in between.
 
 ## 7. Rules for the work
 
@@ -242,3 +270,5 @@ Added to the block context and API (needs `"minTinkr": "2.3.0"`):
 - **File-backed cards stay live.** Reopening a chat shows the file as it is now, and the card names the file and when it was read. Freezing the original numbers would need the result stored with each chat.
 - **Formats stay line-based**, like today's, rather than JSON.
 - **First database targets** are SQLite, SQL Server and PostgreSQL.
+- **Markdown preview shows card fences as plain code**, in files and in previewed code blocks, as VS Code would. Drawing them would let a file run card code, database sources included.
+- **Only blocks tagged `md` or `markdown`** get a preview button; untagged blocks aren't guessed at.

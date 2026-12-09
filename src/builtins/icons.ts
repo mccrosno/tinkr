@@ -67,6 +67,7 @@ export const UI_ICONS = {
   pause: 'M9 6v12M15 6v12',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   image: 'M5 5h14v14H5zM5 16l4-4 4 4 3-3 3 3M9 9h.01',
+  document: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h.01M10 14h7',
   allFolders: 'M3 9h5l2 2h8v9H3zM7 9V5h5l2 2h7v9h-3',

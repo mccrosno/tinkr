@@ -3,9 +3,10 @@
 // message box, so a message sent here starts a chat in it.
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { chatProjects } from '../app/chatProjects'
+import { chatProjects, projectFilesDir } from '../app/chatProjects'
+import { showInFileManager } from '../app/fileManager'
+import { openGallery } from '../app/galleryView'
 import { bytesOf, loadGallery, type GalleryItem } from '../app/projectGallery'
-import { mountPage } from '../app/pageView'
 import { timeAgo } from '../chat/dates'
 import { openFolder } from '../app/workspace'
 import { UI_ICONS } from '../builtins/icons'
@@ -14,9 +15,8 @@ import { useChat } from '../stores/chat'
 import { useMemory, type MemoryEntry } from '../stores/memory'
 import { useNotifications } from '../stores/notifications'
 import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
-import { imageItem, useViewer } from '../stores/viewer'
 import { useWorkspace } from '../stores/workspace'
-import { baseName } from '../workspace/fs'
+import { baseName, joinPath } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
@@ -148,14 +148,11 @@ watch(
 const GLYPHS = { image: '▦', html: '</>', audio: '♪', video: '▶', file: '≡' } as const
 const srcOf = (item: GalleryItem) => (item.artifact?.kind === 'image' ? `data:${item.artifact.mediaType};base64,${item.artifact.data}` : '')
 
+/** Opens the viewer on this item, from which Back and Next move through the whole gallery shown. */
 function openItem(item: GalleryItem) {
-  const a = item.artifact
-  if (a?.kind === 'image') return useViewer().open(imageItem({ src: srcOf(item), title: item.title }, 'tinkr'))
-  if (a?.kind === 'html') {
-    return useViewer().open({ title: item.title, owner: 'tinkr', size: 'fill', mount: (el) => mountPage(el, a.html, item.title, () => useViewer().close('tinkr')) })
-  }
-  // A sound or video plays in its chat.
-  if (item.chat) void openChat(item.chat)
+  const cards = items.value.flatMap((i) => i.artifact ?? i.view ?? [])
+  const card = item.artifact ?? item.view
+  if (card) openGallery(() => cards, cards.indexOf(card))
 }
 
 async function keep(item: GalleryItem) {
@@ -174,6 +171,7 @@ function itemMenu(e: MouseEvent, item: GalleryItem) {
   openMenu(e, [
     ...(item.chat ? [{ label: 'Go to the chat', action: 'chat', run: () => void openChat(item.chat!) }] : []),
     ...(item.chat && item.artifact ? [{ label: 'Keep in project', title: 'Save a copy that stays if the chat is deleted', action: 'keep', run: () => void keep(item) }] : []),
+    ...(item.file ? [{ label: 'Show in file manager', action: 'reveal', run: () => void showInFileManager(joinPath(projectFilesDir(props.id)!, item.file!)) }] : []),
     ...(item.file ? [{ label: 'Remove from project', action: 'removeFile', danger: true, run: () => void chatProjects.removeFile(props.id, item.file!) }] : []),
   ])
 }

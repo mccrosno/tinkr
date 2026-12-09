@@ -71,6 +71,54 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     allow(&plugins.join(".claude"))
 }
 
+/// What `open_document` may hand to the system: documents only, nothing that runs. The same
+/// list as `OPENABLE` in src/chat/filePreview.ts.
+const DOCUMENTS: [&str; 11] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"];
+
+/// JS: `invoke('open_document', { path })`. Opens a file added to a chat project in the
+/// system's program for it. Only a document, and only from the projects' files folder.
+#[tauri::command]
+pub fn open_document(app: AppHandle, path: String) -> Result<(), String> {
+    check_document(Path::new(&path), &tinkr_dir(&app)?.join("chat-projects"))?;
+    // `None::<&str>`: no particular program, so the system picks.
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn check_document(path: &Path, files: &Path) -> Result<(), String> {
+    // `canonicalize` follows links and `..`, so the check is about where the file really is.
+    let real = path.canonicalize().map_err(|e| format!("couldn't find {}: {e}", path.display()))?;
+    let root = files.canonicalize().map_err(|e| e.to_string())?;
+    let document = real
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DOCUMENTS.contains(&e.to_ascii_lowercase().as_str()));
+    if !real.starts_with(root) || !real.is_file() || !document {
+        return Err(format!("not a project document: {}", path.display()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::check_document;
+
+    #[test]
+    fn opens_only_documents_inside_the_projects_folder() {
+        let dir = std::env::temp_dir().join(format!("tinkr-document-{}", std::process::id()));
+        let files = dir.join("chat-projects");
+        std::fs::create_dir_all(files.join("p")).unwrap();
+        for name in ["chat-projects/p/a.PDF", "chat-projects/p/run.exe", "outside.pdf"] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        assert!(check_document(&files.join("p").join("a.PDF"), &files).is_ok());
+        assert!(check_document(&files.join("p").join("run.exe"), &files).is_err());
+        assert!(check_document(&dir.join("outside.pdf"), &files).is_err());
+        assert!(check_document(&files.join("p").join("..").join("..").join("outside.pdf"), &files).is_err());
+        assert!(check_document(&files.join("p").join("missing.pdf"), &files).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// JS: `invoke('plugins_dir')`. Where plugins are installed.
 #[tauri::command]
 pub fn plugins_dir_path(app: AppHandle) -> Result<String, String> {

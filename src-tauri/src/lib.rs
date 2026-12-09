@@ -115,6 +115,7 @@ pub fn run() {
             config::allow_file,
             config::path_info,
             config::new_export,
+            plugins::open_document,
             config::folder_exists,
             config::start_window_drag,
             config::capture_window,

@@ -3,11 +3,12 @@
 
 import { readFile, readTextFile } from '@tauri-apps/plugin-fs'
 import type { Artifact } from '@shared/protocol'
+import { base64Of, needsBytes, previewOf, type FileView, type Shown } from '../chat/filePreview'
 import { joinPath } from '../workspace/fs'
 import { configDir } from './configFolder'
 import { projectFilesDir } from './chatProjects'
 
-export type Shown = Exclude<Artifact, { kind: 'memory' }>
+export type { Shown }
 
 export interface GalleryItem {
   key: string
@@ -18,16 +19,11 @@ export interface GalleryItem {
   artifact?: Shown
   /** An added file's name. */
   file?: string
+  /** An added file that isn't a picture, sound, video or page: its text, or how to open it. */
+  view?: FileView
 }
 
-const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
-const extensionOf = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
-
-export function base64Of(bytes: Uint8Array): string {
-  let text = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(text)
-}
+export { base64Of }
 
 export const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 
@@ -51,14 +47,12 @@ async function ofChat(sessionId: string): Promise<GalleryItem[]> {
 async function added(project: string, name: string): Promise<GalleryItem> {
   const item: GalleryItem = { key: `file:${name}`, title: name, kind: 'file', file: name }
   const dir = projectFilesDir(project)
-  const mediaType = TYPES[extensionOf(name)]
-  if (!dir || !mediaType) return item
-  try {
-    const data = base64Of(await readFile(joinPath(dir, name)))
-    return { ...item, kind: 'image', artifact: { id: item.key, kind: 'image', title: name, mediaType, data } }
-  } catch {
-    return item
-  }
+  if (!dir) return item
+  const path = joinPath(dir, name)
+  const bytes = needsBytes(name) ? await readFile(path).catch(() => null) : null
+  const preview = previewOf(name, path, bytes)
+  if (preview.kind === 'text' || preview.kind === 'file') return { ...item, view: preview }
+  return { ...item, kind: preview.kind, artifact: preview }
 }
 
 /**

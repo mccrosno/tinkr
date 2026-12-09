@@ -8,7 +8,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { Dock, type CardView, type DockView } from '../layout/dock'
 import { overPinTarget } from '../layout/drag'
 import { navBox, navHeight } from '../layout/nav'
-import { dropAt, type Box, type Sash } from '../layout/geometry'
+import { fluidResize } from '../layout/fluid'
+import { dropAt, junctions, nearestJunction, type Box, type Junction, type Sash } from '../layout/geometry'
 import { paintPanels } from '../layout/panelColors'
 import type { DragSource, DropTarget } from '../layout/tree'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
@@ -159,7 +160,7 @@ function follow(handlers: { move: (e: PointerEvent) => void; up?: (e: PointerEve
     document.body.style.cursor = ''
     document.documentElement.classList.remove('tk-gesture')
     dragging.value = null
-    resizing.value = ''
+    resizing.value = []
     overPinTarget.value = false
     endGesture = null
   }
@@ -274,18 +275,49 @@ function pressHeader(e: PointerEvent, card: CardView) {
 /** How far (px) an arrow key moves a sash; with Shift, the larger. */
 const KEY_STEP = 10
 const KEY_STEP_LARGE = 50
-const resizing = ref('')
+/** The sashes being dragged: one, or two when the pointer is moving both axes. */
+const resizing = ref<string[]>([])
 const sashKey = (s: Sash) => `${s.row}:${s.index}`
 
-function pressSash(e: PointerEvent, sash: Sash) {
+/** Where the sashes meet, for dragging both at once. */
+const meetings = computed(() => junctions(view.value.sashes))
+const meetingKey = (j: Junction) => `${sashKey(j.sideways)}|${sashKey(j.vertical)}`
+const CORNER_SIZE = 14
+
+/**
+ * A press on a sash, or on the meeting of two (`corner`). It moves along the sash's own
+ * axis; where the sash meets another, moving the pointer off its line also moves that
+ * one, so the drag can turn from up and down to sideways, or go diagonally (layout/fluid.ts).
+ */
+function pressSash(e: PointerEvent, sash: Sash, corner?: Junction) {
   if (e.button !== 0) return
   e.preventDefault()
-  const at = (e: PointerEvent) => (sash.direction === 'row' ? e.clientX : e.clientY)
-  const from = at(e)
-  const resize = dock.resizer(sash.row, sash.index)
-  follow({ move: (e) => resize(at(e) - from) })
-  resizing.value = sashKey(sash)
-  document.body.style.cursor = sash.direction === 'row' ? 'col-resize' : 'row-resize'
+  const bounds = root.value!.getBoundingClientRect()
+  const join = corner ?? nearestJunction(meetings.value, sash, e.clientX - bounds.left, e.clientY - bounds.top)
+  // Pressed on the meeting: the sideways sash leads. Otherwise the pressed one does.
+  const own = corner ? corner.sideways : sash
+  const meets = join && (join.sideways === own ? join.vertical : join.sideways)
+  const axis = (s: Sash) => (s.direction === 'row' ? 'x' : 'y')
+  const grab = (s: Sash) => dock.resizer(s.row, s.index)
+  const move = fluidResize({
+    own: axis(own),
+    from: { x: e.clientX, y: e.clientY },
+    ownResize: grab(own),
+    other: meets ? () => grab(meets) : null,
+    corner: !!corner,
+    onBoth: () => {
+      resizing.value = [sashKey(own), sashKey(meets!)]
+      document.body.style.cursor = 'move'
+    },
+  })
+  follow({ move: (e) => move(e.clientX, e.clientY) })
+  resizing.value = [sashKey(own)]
+  document.body.style.cursor = own.direction === 'row' ? 'col-resize' : 'row-resize'
+  // `follow` has started; a corner press already moves both.
+  if (corner) {
+    resizing.value = [sashKey(corner.sideways), sashKey(corner.vertical)]
+    document.body.style.cursor = 'move'
+  }
 }
 
 function keySash(e: KeyboardEvent, sash: Sash) {
@@ -346,8 +378,8 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       v-for="s in view.sashes"
       :key="sashKey(s)"
       class="tk-sash"
-      :class="[s.direction, { active: resizing === sashKey(s) }]"
-      :data-tk-floating="resizing === sashKey(s) ? 'all' : undefined"
+      :class="[s.direction, { active: resizing.includes(sashKey(s)) }]"
+      :data-tk-floating="resizing.includes(sashKey(s)) ? 'all' : undefined"
       :style="place(s.box)"
       role="separator"
       tabindex="0"
@@ -355,6 +387,16 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       :aria-orientation="s.direction === 'row' ? 'vertical' : 'horizontal'"
       @pointerdown="pressSash($event, s)"
       @keydown="keySash($event, s)"
+    />
+    <!-- Where two sashes meet, a bigger spot that drags both. -->
+    <div
+      v-for="j in meetings"
+      :key="meetingKey(j)"
+      class="tk-corner"
+      :style="{ left: `${j.x - CORNER_SIZE / 2}px`, top: `${j.y - CORNER_SIZE / 2}px`, width: `${CORNER_SIZE}px`, height: `${CORNER_SIZE}px` }"
+      :data-tk-floating="resizing.includes(sashKey(j.sideways)) ? 'all' : undefined"
+      aria-hidden="true"
+      @pointerdown="pressSash($event, j.sideways, j)"
     />
     <div v-if="dragging?.preview" class="tk-drop-preview" :style="place(dragging.preview)" />
     <div v-if="dragging?.line" class="tk-drop-line" :style="place(dragging.line)" />

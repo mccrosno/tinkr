@@ -113,6 +113,8 @@ pub fn run() {
             config::open_project,
             config::close_project,
             config::allow_file,
+            config::path_info,
+            config::new_export,
             config::folder_exists,
             config::start_window_drag,
             config::capture_window,

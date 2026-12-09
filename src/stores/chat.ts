@@ -5,6 +5,7 @@
 // card, and so on, in the order they happened. File-change events are passed on to
 // listeners (the review store) instead of being shown.
 
+import { invoke } from '@tauri-apps/api/core'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { AGENT_LABELS, agentFeatures, isAgentId } from '@shared/agents'
@@ -45,8 +46,13 @@ import type {
 } from '../agent/types'
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
-import { chatProjects } from '../app/chatProjects'
-import { readFile as fsReadFile, stat as fsStat } from '@tauri-apps/plugin-fs'
+import { chatProjects, projectFilesDir } from '../app/chatProjects'
+import { downloadDir } from '@tauri-apps/api/path'
+import { readFile as fsReadFile, writeFile as fsWriteFile } from '@tauri-apps/plugin-fs'
+import { exportTo } from '../app/exportRun'
+import { checkExport, runExport, type ExportToolDeps } from '../app/exportTool'
+import { exportChat, exportProject, safeName, type ExportSource } from '../app/exportZip'
+import { useMemory } from './memory'
 import { changeProject, checkProject, listProjects, type ProjectToolDeps } from '../app/projectTool'
 import { changeChat, checkChatChange, type ChatToolDeps } from '../app/chatTool'
 import { changeSchedule, checkSchedule, listSchedules, type ScheduleToolDeps } from '../app/scheduleTool'
@@ -1474,14 +1480,69 @@ export const useChat = defineStore('chat', () => {
     return {
       projects: chatProjects,
       files: {
-        stat: (path) => fsStat(path).catch(() => null),
-        readFile: (path) => fsReadFile(path),
+        // The agent may name a path outside the open folder, which the window can't read by itself.
+        stat: (path) => invoke('path_info', { path }),
+        // Only reached once the user has approved that one file.
+        async readFile(path) {
+          await invoke('allow_file', { path })
+          return fsReadFile(path)
+        },
       },
       asking: from?.sessionId ?? null,
       findChat: findSession,
       titleOf: (id) => [...liveChats.value, ...chats.value].find((c) => c.sessionId === id)?.title || 'untitled chat',
       moveToProject,
     }
+  }
+
+  /** What an export reads: the chats as the history list has them, and the projects. */
+  function exportSource(): ExportSource {
+    const agentProvider = () => {
+      if (!provider.value) throw new Error('the agent isn’t running yet')
+      return provider.value
+    }
+    return {
+      listChats: () => agentProvider().listChats(cwdArg(), true),
+      loadChat: (id, folder) => agentProvider().loadChat(id, folder ?? undefined),
+      loadCard: (id, card) => agentProvider().loadCard(id, card),
+      project: (id) => chatProjects.get(id),
+      members: () => chatProjects.members(),
+      async projectFile(id, name) {
+        const dir = projectFilesDir(id)
+        return dir ? fsReadFile(joinPath(dir, name)).catch(() => null) : null
+      },
+      async projectMemories(id) {
+        const entries = await useMemory().listChatProjectMemories(id)
+        return Promise.all(entries.map(async (e) => ({ id: e.id, text: new TextDecoder().decode(await fsReadFile(e.path)) })))
+      },
+      now: () => new Date(),
+    }
+  }
+
+  function exportToolDeps(from: Conversation | null): ExportToolDeps {
+    return {
+      source: exportSource(),
+      projects: () => chatProjects.all(),
+      asking: from?.sessionId ?? null,
+      sessionOf: (name) => everyConversation().find((c) => c.key === name)?.sessionId ?? undefined,
+      downloads: () => downloadDir(),
+      pathInfo: (path) => invoke('path_info', { path }),
+      async writeNew(path, bytes) {
+        await invoke('new_export', { path })
+        await fsWriteFile(path, bytes)
+      },
+    }
+  }
+
+  /** "Export…" on a chat in the list. */
+  async function exportSavedChat(id: string) {
+    const title = [...liveChats.value, ...chats.value, ...projectChats.value].find((c) => c.sessionId === id)?.title ?? 'chat'
+    await exportTo(`${safeName(title)}.zip`, () => exportChat(id, exportSource()))
+  }
+
+  /** "Export…" on a project in the list. */
+  async function exportSavedProject(id: string) {
+    await exportTo(`${safeName(chatProjects.get(id)?.name ?? 'project', 'project')}.zip`, () => exportProject(id, exportSource()))
   }
 
   function scheduleToolDeps(from: Conversation | null): ScheduleToolDeps {
@@ -1630,6 +1691,8 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'changeSchedule') report = await changeSchedule(ask, scheduleToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkChatChange') report = checkChatChange(ask, chatToolDeps(conversationOf(turnId)))
       else if (ask.action === 'changeChat') report = changeChat(ask, chatToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'checkExport') report = await checkExport(ask, exportToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'exportZip') report = await runExport(ask, exportToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkDeleteChat') report = checkDeleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'deleteChat') report = await deleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')
@@ -2477,7 +2540,7 @@ export const useChat = defineStore('chat', () => {
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
-    liveStatus, liveChats, projectChats, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
+    liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
     branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

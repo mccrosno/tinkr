@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat', 'mcp__tinkr__run_command', 'mcp__tinkr__move_chat', 'mcp__tinkr__delete_chat', 'mcp__tinkr__change_project', 'mcp__tinkr__change_schedule', 'mcp__tinkr__change_chat', 'mcp__tinkr__open_file'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat', 'mcp__tinkr__run_command', 'mcp__tinkr__move_chat', 'mcp__tinkr__delete_chat', 'mcp__tinkr__change_project', 'mcp__tinkr__change_schedule', 'mcp__tinkr__change_chat', 'mcp__tinkr__open_file', 'mcp__tinkr__export_zip'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })

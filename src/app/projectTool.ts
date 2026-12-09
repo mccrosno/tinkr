@@ -53,7 +53,7 @@ const FILE_BYTES = 20 * 1024 * 1024
 const quote = (s: string) => `"${s}"`
 
 /** A project by id, or by its exact name when only one has it. */
-function find(projects: ProjectStoreLike, name: string | undefined): { id: string; name: string } | string {
+export function findProject(projects: Pick<ProjectStoreLike, 'all'>, name: string | undefined): { id: string; name: string } | string {
   const wanted = (name ?? '').trim()
   if (!wanted) return 'Name the project, by id or exact name (list_projects shows them).'
   const all = projects.all()
@@ -103,7 +103,7 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
     const target = (ask.project ?? '').trim()
     const chat = ask.chatId ? deps.findChat(ask.chatId) : (deps.asking ?? undefined)
     if (!chat) return { error: ask.chatId ? 'There is no saved chat with that id. Use chats_search to find one.' : 'This chat has no saved session yet, so it can’t be moved. Name another chat with `chat_id`.' }
-    const into = target ? find(deps.projects, target) : null
+    const into = target ? findProject(deps.projects, target) : null
     if (typeof into === 'string') return { error: into }
     const from = deps.projects.get(deps.projects.of(chat))
     if (!into && !from) return { error: 'That chat is in no project already.' }
@@ -118,7 +118,7 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
     }
   }
 
-  const found = find(deps.projects, ask.project)
+  const found = findProject(deps.projects, ask.project)
   if (typeof found === 'string') return { error: found }
   const project = deps.projects.get(found.id)!
   const p = quote(project.name)

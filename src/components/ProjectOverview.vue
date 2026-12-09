@@ -19,6 +19,7 @@ import { useWorkspace } from '../stores/workspace'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const props = defineProps<{ id: string }>()
@@ -87,10 +88,13 @@ function openMenu(e: MouseEvent, items: MenuItem[]) {
   const box = anchor?.getBoundingClientRect()
   menu.value = box ? { x: box.right - 200, y: box.bottom + 4, items, anchor: anchor! } : { x: e.clientX, y: e.clientY, items, anchor: null }
 }
-const projectMenu = (e: MouseEvent) =>
+const showProjectMenu = (e: MouseEvent) =>
   openMenu(e, [
-    { label: 'Rename', action: 'rename', run: () => void startRename() },
-    { label: 'Delete project…', action: 'delete', danger: true, run: () => (deleting.value = true) },
+    ...projectMenu({
+      rename: () => void startRename(),
+      exportZip: () => void chat.exportSavedProject(props.id),
+      remove: () => (deleting.value = true),
+    }),
     ...slotItems('project.menu', { kind: 'project', id: props.id, name: project.value!.name }),
   ])
 
@@ -263,7 +267,7 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
         @blur="finishRename(true)"
       />
       <h1 v-else>{{ project.name }}</h1>
-      <button type="button" class="tk-icon-button" title="Rename, delete" aria-label="Project actions" aria-haspopup="menu" @click="projectMenu">
+      <button type="button" class="tk-icon-button" title="Rename, export, delete" aria-label="Project actions" aria-haspopup="menu" @click="showProjectMenu">
         <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
       </button>
     </header>
@@ -356,7 +360,7 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
 
     <ConfirmDialog v-if="forgetting" :title="`Delete “${forgetting.title}”?`" text="The project's chats will no longer have it." ok-label="Delete" @ok="forget" @cancel="forgetting = null" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menu.items" @close="menu = null" />
-    <ConfirmDialog v-if="deleting" :title="`Delete the project “${project.name}”?`" text="Its memories and added files (including kept pictures) are deleted for good. Its chats are kept and go back to the ordinary list, and your folders aren't touched." ok-label="Delete" @ok="remove" @cancel="deleting = false" />
+    <ConfirmDialog v-if="deleting" v-bind="deleteProjectQuestion(project.name)" ok-label="Delete" @ok="remove" @cancel="deleting = false" />
   </div>
 </template>
 

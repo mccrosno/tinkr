@@ -18,6 +18,8 @@ Make the cards drawn in replies much more capable:
 - Building the data engine first is fine.
 - The release can be 2.3.0, which is what this document assumes.
 - Markdown preview is wanted too, for Markdown in chat code blocks and for Markdown files in the editor (5.10). A Markdown editor is optional.
+- Reply cards must be able to share galleries as other cards do (5.11).
+- Cards should have hover effects, with Flight Deck as the reference (5.12).
 
 Section 8 lists choices that were proposed but not yet confirmed.
 
@@ -241,6 +243,46 @@ Not a data card, but part of the same release. Markdown should be readable as a 
 
 This doesn't depend on the data engine, so it can be built at any time.
 
+### 5.11 Cards in galleries
+
+Reply cards should share a gallery the same way other cards do. **They can't today:** `src/chat/gallery.ts` only groups the cards tools produce (screenshots, recordings, pictures, pages), while a reply card is part of a message's text.
+
+- **Rule:** the one galleries already use. Cards with nothing but blank lines between them share a gallery; a sentence between them keeps them apart. Tell agents this in `sidecar/src/replyBlocks.ts`.
+- Only framed cards join. `next`, `media` and `math` have no frame and stay where they are.
+- Group the parts from `splitReply` (a small pure function with tests), and draw them with Back, Next and a count, like `GalleryCard.vue`. Arrow keys must not take over a slider or text field inside a card.
+- **Keep every card mounted,** stacked in one grid cell with only the current one visible. The gallery then takes the tallest card's height and doesn't jump while paging, charts measure their width correctly, and ticks and sliders aren't redrawn.
+- While a reply streams, behave like the other galleries: follow the newest card until the user pages back.
+- A reply card next to a tool's card (a chart after a screenshot) should be able to share its gallery too. This is harder, because one is inside message text and the other is its own message.
+
+A gallery shows one card at a time. Several cards visible side by side is what the dashboard card's `columns:` is for (5.5).
+
+### 5.12 Hover effects
+
+Cards should respond to the pointer. The Flight Deck plugin is the model (`deck.js` and `style.js` in `flight-deck/`, in the `tinkr-plugins` repo):
+
+- over a line or area chart, a vertical crosshair, a dot on the nearest point, and a small card beside the pointer listing the values there. The whole plot is the target, not just the dots;
+- the card flips to the other side near an edge (`showTip`);
+- rows highlight with `--tk-surface-2`;
+- the hover card uses `--tk-popup`, `--tk-border`, `--tk-shadow` and 11px text.
+
+Today a chart only brightens the bar under the pointer and shows the browser-style `title` tooltip.
+
+| Card | On hover |
+|---|---|
+| Line and area charts | Crosshair, dots, hover card with every series at that x |
+| Bar charts, histogram, heatmap | Highlight the mark, dim the rest, hover card |
+| Scatter | Highlight the nearest point, hover card with its row |
+| Donut | Highlight the slice and its legend row together |
+| Legends | Highlight that series and dim the others |
+| Flow | Highlight a box with its arrows and neighbors |
+| Stats, steps, checklist, tables | Row or tile highlight; the value under a sparkline |
+
+- Make one shared hover card for all cards, and offer it to plugin cards through the block context.
+- Anything shown on hover should also be reachable with the keyboard.
+- Honor reduced motion.
+
+Hover effects for the existing cards don't depend on the data engine.
+
 ## 6. Suggested order
 
 1. Data engine with tests (5.1).
@@ -253,7 +295,7 @@ This doesn't depend on the data engine, so it can be built at any time.
 8. Database sources (5.7), last because they need the most care.
 9. `calc` and `flow` improvements, documentation and the 2.3.0 release.
 
-Markdown preview (5.10) stands apart from this order. It is small and can be done first or in between.
+Markdown preview (5.10), card galleries (5.11) and hover effects on the existing cards (5.12) stand apart from this order. They are smaller and can be done first or in between. New chart types get their hover behavior when they are built.
 
 ## 7. Rules for the work
 

@@ -20,6 +20,7 @@ Make the cards drawn in replies much more capable:
 - Markdown preview is wanted too, for Markdown in chat code blocks and for Markdown files in the editor (5.10). A Markdown editor is optional.
 - Reply cards must be able to share galleries as other cards do (5.11).
 - Cards should have hover effects, with Flight Deck as the reference (5.12).
+- **Imperative:** colors follow themes wherever possible, everything stays highly modular and open to plugins, and it all follows the Tinkr 2.x interface style (7.1).
 
 Section 8 lists choices that were proposed but not yet confirmed.
 
@@ -299,7 +300,35 @@ Markdown preview (5.10), card galleries (5.11) and hover effects on the existing
 
 ## 7. Rules for the work
 
-- Interface: follow the 2.1 style. No text pill buttons in toolbars or card headers; use small icon buttons with tooltips, and put secondary actions in a ⋯ menu. (The current "Source" text button is a candidate to move.) Look at a screenshot before showing a change.
+### 7.1 Themes, plugins and style are requirements
+
+The author calls this imperative. It applies to everything above: cards, galleries, hover cards, dashboards, the pinned panel, Markdown preview, chips and dialogs. A part that misses it isn't finished.
+
+**Follow the theme.**
+
+- Colors come only from theme tokens (`src/styles/tokens.css`): `--tk-text`, `--tk-surface`, `--tk-accent`, `--tk-chart-1` to `8`, `--tk-ok`, `--tk-warn`, `--tk-danger` and so on. No hard-coded colors, in CSS or in SVG and canvas drawing.
+- Shape and spacing follow the theme too: `--tk-radius`, `--tk-radius-sm`, `--tk-radius-control`, `--tk-radius-popup`, `--tk-control-height`, `--tk-row-padding`, `--tk-shadow`, `--tk-font`, `--tk-font-mono`.
+- A theme change redraws what can't pick it up through CSS, such as canvases and exported pictures.
+- If something needs a color no token covers (a heatmap scale, say), derive it from existing tokens, or add a token with a default so themes can set it.
+
+**Stay modular for plugins.**
+
+- New cards register through `registerBlock`, like the current built-ins, so a plugin can replace any of them.
+- Anything built for the built-in cards should be usable by plugin cards: the data engine, chart drawing, hover card, gallery, talk-back, pinning and export. Don't keep private shortcuts.
+- Chart types, data sources and table functions should be things a plugin can add, not fixed lists.
+- Give every new piece a stable `data-tk-part` (and `data-tk-kind` or `data-tk-state` where it helps), so themes and plugins can restyle it, and add them to the parts list plugin authors get.
+- What a plugin adds goes away cleanly when it is unloaded.
+
+**Look like Tinkr 2.x.**
+
+- Compact. Small `tk-icon-button`s with a `title`, not text pill buttons; secondary actions in a ⋯ menu; one header row. The current "Source" text button on cards is a candidate to become one of these.
+- Use the ready-made classes (`tk-button`, `tk-icon-button`, `tk-input`, `tk-switch`, `tk-chip`, `tk-group`, `tk-empty`) rather than new look-alikes.
+- Tips are Tinkr's own (`src/ui/tooltip.ts`), which `title` attributes get automatically. The chart hover card should look like them. SVG `<title>` elements, which charts use today, don't get them.
+- Confirmations are "Cancel" and the action.
+- Study the existing 2.x interface before designing, agree mockups for new pieces, and look at a screenshot before showing a change, in a dark theme, a light one and a narrow chat.
+
+### 7.2 Other rules
+
 - Card text is written by a model: put it in the page as text, never as HTML, and never fetch an address found in it.
 - Keep `sidecar/src/replyBlocks.ts` in step with the parsers. Its prompt is part of every chat, so keep it short and put detail behind `card_help`.
 - Check that the ACP agents get the new formats and tools too.

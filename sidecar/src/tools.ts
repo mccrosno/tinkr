@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
@@ -434,6 +434,7 @@ function changeLine(toolName: string, input: unknown) {
     const where = text(i.under) ? ` under chat ${text(i.under)}` : i.under === '' ? ' to the top level' : ''
     return `${what}${where}${text(i.before) ? ` before chat ${text(i.before)}` : ''}`
   }
+  if (toolName === DELETE_CHAT_TOOL) return `chat ${text(i.chat_id)}${i.delete_nested === true ? ' and the chats inside it' : ''}`
   if (toolName === POINTER_TOOL) return text(i.panel) ? `to the ${text(i.panel)} panel` : `to (${Number(i.x)}, ${Number(i.y)})`
   const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
   return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
@@ -536,6 +537,10 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   }
   if (toolName === MOVE_CHAT_TOOL) {
     return { line, appChange: { verb: 'rearrange your chats', once: false, allowHint: 'Allow more rearranging for the rest of the chat' } }
+  }
+  if (toolName === DELETE_CHAT_TOOL) {
+    // Asked about each time, whatever the mode: it can't be undone.
+    return { line, appChange: { verb: 'delete a chat', once: true, askInAuto: true, note: "This can't be undone. If the chat is running, it is stopped first." } }
   }
   if (toolName === RENAME_CHAT_TOOL) {
     return { line, appChange: { verb: 'rename a chat', once: false, allowHint: 'Allow more renaming for the rest of the chat' } }

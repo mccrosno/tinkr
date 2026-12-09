@@ -12,11 +12,11 @@ import { FakeFs, FakeHost } from './fakeFs'
 describe('chat row menu', () => {
   const none = { pin() {}, rename() {}, remove() {} }
 
-  test('pin or unpin, and no deleting a running chat', () => {
+  test('pin or unpin, and a running chat can be deleted (it is stopped first)', () => {
     expect(chatMenu({ pinned: false, running: false }, none).map((i) => i.label)).toEqual(['Pin to the top', 'Rename', 'Delete…'])
     const running = chatMenu({ pinned: true, running: true }, none)
     expect(running[0].label).toBe('Unpin')
-    expect(running[2].disabled).toBe(true)
+    expect(running[2].disabled).toBeUndefined()
   })
 
   test('the delete question counts nested chats at every depth', () => {

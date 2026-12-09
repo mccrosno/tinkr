@@ -122,8 +122,11 @@ class FakeProvider implements AgentProvider {
     this.branches.push([sessionId, messageId, how])
     return this.branch
   }
+  /** Like the real thing, a stopped turn reports that it ended. */
+  endOnAbort = false
   async abort(turnId: string) {
     this.aborted.push(turnId)
+    if (this.endOnAbort) this.emit({ type: 'turnFinished', turnId, sessionId: null, outcome: 'aborted', durationMs: 1 })
   }
   /** Messages handed to a running turn, and ids asked back. */
   steered: { turnId: string; messageId: string; text: string }[] = []
@@ -966,14 +969,62 @@ describe('history', () => {
     expect(chat.messages.map((m) => m.text)).toEqual(['from history'])
   })
 
-  test('stopping a chat that is out of sight, and not deleting one that is running', async () => {
+  test('stopping a chat that is out of sight', async () => {
     await chat.send('first')
     started('turn1', 's1')
     chat.newChat()
     await chat.stopChat('s1')
     expect(fake.aborted).toEqual(['turn1'])
-    await chat.deleteChat('s1')
-    expect(fake.historyCalls.some((c) => c.startsWith('delete'))).toBe(false)
+  })
+
+  test('a running chat is stopped, and deleted once it has ended', async () => {
+    fake.endOnAbort = true
+    await chat.send('first')
+    started('turn1', 's1')
+    await chat.send('queued while it works')
+    expect(await chat.deleteChat('s1')).toBe(true)
+    expect(fake.aborted).toEqual(['turn1'])
+    expect(fake.historyCalls.some((c) => c.startsWith('delete s1'))).toBe(true)
+    expect(fake.sent).toHaveLength(1) // the queued message did not start a new turn
+    expect(chat.sessionId).toBeNull() // the chat on screen was it, so a blank one is shown
+  })
+
+  test('a running chat out of sight is deleted too', async () => {
+    fake.endOnAbort = true
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    expect(await chat.deleteChat('s1')).toBe(true)
+    expect(fake.aborted).toEqual(['turn1'])
+    expect(chat.liveStatus).toEqual({})
+  })
+
+  test("the agent's delete_chat names the chat, stops a running one and refuses its own", async () => {
+    fake.endOnAbort = true
+    fake.chats.set(undefined, [{ sessionId: 's1', title: 'Old work' } as ChatSummary])
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    await chat.send('second')
+    started('turn2', 's2')
+    const ask = async (action: 'checkDeleteChat' | 'deleteChat', chatId: string, nested?: boolean) => {
+      fake.pluginAnswers.length = 0
+      fake.emit({ type: 'pluginRequest', turnId: 'turn2', requestId: 'd', action, chatId, nested })
+      await new Promise((r) => setTimeout(r, 0))
+      return fake.pluginAnswers.at(-1)![1]
+    }
+    expect((await ask('checkDeleteChat', 's2')).isError).toBe(true) // the chat that is asking
+    expect((await ask('checkDeleteChat', 'nope')).isError).toBe(true)
+    const checked = await ask('checkDeleteChat', 's1')
+    expect(checked).toMatchObject({ isError: false })
+    expect(checked.text).toContain('Old work')
+    expect(checked.text).toContain('running')
+    expect(fake.aborted).toEqual([]) // asking changes nothing
+    const done = await ask('deleteChat', 's1')
+    expect(done).toMatchObject({ isError: false })
+    expect(fake.aborted).toEqual(['turn1'])
+    expect(fake.historyCalls.some((c) => c.startsWith('delete s1'))).toBe(true)
+    expect(chat.sessionId).toBe('s2') // the one asking is untouched
   })
 
   test('background tasks and the working label belong to the chat on screen', async () => {

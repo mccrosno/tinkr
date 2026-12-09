@@ -10,7 +10,7 @@ import { gateDataTool, visible, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, DELETE_CHAT_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
 import { chatsToStart } from '../../shared/startChat'
 import { CHANGE_TOOLS } from './pluginTools'
 import { decide, describeChange, describePluginCall } from './tools'
@@ -169,10 +169,10 @@ export interface ToolGate {
  * Asked about even in bypass: Tinkr's own guarded settings, which decide what later chats
  * and plugins may do, so a change would outlast the chat the user turned bypass on for.
  * And a script for a web page, which can do anything there as the signed-in user. And a
- * slash command, which acts as the user's own typing.
+ * slash command, which acts as the user's own typing. And deleting a chat, which can't be undone.
  */
 const keepsAsking = (toolName: string, input: Record<string, unknown>) =>
-  toolName === 'mcp__tinkr__browser_js' || toolName === RUN_COMMAND_TOOL || (toolName === SET_SETTING && typeof input.plugin !== 'string' && GUARDED_SETTINGS.includes(String(input.key)))
+  toolName === 'mcp__tinkr__browser_js' || toolName === RUN_COMMAND_TOOL || toolName === DELETE_CHAT_TOOL || (toolName === SET_SETTING && typeof input.plugin !== 'string' && GUARDED_SETTINGS.includes(String(input.key)))
 
 /** `input` is what the tool is to be run with, which may not be what the agent sent. */
 export type Gated = { input: Record<string, unknown> } | { refused: string } | { stopped: true }
@@ -187,13 +187,14 @@ const DO_HERE = 'The user wants this done here instead. Do not start another cha
  * Pictures, recordings, layout changes, pointer moves and setting changes are each allowed
  * "for this chat" on their own; a guarded change is asked about every time.
  */
-async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate, afterReply = false): Promise<Gated> {
+async function gateChange(toolName: string, input: Record<string, unknown>, gate: ToolGate, afterReply = false, shown?: string): Promise<Gated> {
   const described = await describeChange(toolName, input, gate.pluginsDir)
-  const { line } = described
+  // `shown`: what the app says it is about (a chat's title, not the id the agent gave).
+  const line = shown ?? described.line
   // A chat asked for after a helper's reply wasn't asked for by the user just now, so
   // "for this chat" doesn't cover it, and it can't line up more.
   const appChange: AppChange = afterReply ? { ...described.appChange, followUps: undefined, note: AFTER_REPLY } : described.appChange
-  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : toolName === MOVE_CHAT_TOOL ? 'moveChat' : 'settings'
+  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : toolName === MOVE_CHAT_TOOL ? 'moveChat' : toolName === DELETE_CHAT_TOOL ? 'deleteChat' : 'settings'
   if (gate.auto && CHANGE_TOOLS.has(toolName) && !appChange.once && !appChange.askInAuto) return { input }
   const key = `app:${kind}`
   const session = gate.session() ?? ''
@@ -203,7 +204,7 @@ async function gateChange(toolName: string, input: Record<string, unknown>, gate
   if (answer === 'deny') return { refused: DECLINED }
   if (answer === 'doHere') return { refused: DO_HERE }
   if (!appChange.once && answer === 'allowForChat') {
-    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats' /* never offered: always asked */, renameChat: 'Rename chats', moveChat: 'Rearrange chats', settings: 'Change ordinary settings' }
+    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats' /* never offered: always asked */, renameChat: 'Rename chats', moveChat: 'Rearrange chats', deleteChat: 'Delete chats' /* never offered: always asked */, settings: 'Change ordinary settings' }
     gate.grants.add(session, { kind: 'tinkr', key, label: labels[kind] })
   }
   return { input }
@@ -217,6 +218,13 @@ async function gateStartChat(input: Record<string, unknown>, gate: ToolGate): Pr
   if (report.isError) return { refused: report.text }
   if (report.start === 'planned') return { input }
   return gateChange(START_CHAT_TOOL, input, gate, report.start === 'afterReply')
+}
+
+/** A chat to delete. The app checks it first, so the user is never asked about one that can't go, and names it. */
+async function gateDeleteChat(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const report = await gate.askApp({ action: 'checkDeleteChat', chatId: String(input.chat_id ?? ''), nested: input.delete_nested === true }, CHECK_TIMEOUT_MS)
+  if (report.isError) return { refused: report.text }
+  return gateChange(DELETE_CHAT_TOOL, input, gate, false, report.text)
 }
 
 /**
@@ -318,6 +326,7 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
   if ('pluginCall' in policy) return gatePluginCall(input, gate)
   if (toolName === RUN_COMMAND_TOOL) return gateCommand(input, gate)
   if (toolName === START_CHAT_TOOL) return gateStartChat(input, gate)
+  if (toolName === DELETE_CHAT_TOOL) return gateDeleteChat(input, gate)
   if (policy.appChange) return gateChange(toolName, input, gate)
   return { refused: "That isn't one of Tinkr's tools." }
 }

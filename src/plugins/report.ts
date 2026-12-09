@@ -10,6 +10,10 @@ import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
 import { movePointer } from '../app/pointerTool'
+import { openFileTool } from '../app/openFileTool'
+import { useEditor } from '../stores/editor'
+import { useLayout } from '../stores/layout'
+import { useWorkspace } from '../stores/workspace'
 import { usePlugins, type LogEntry } from '../stores/plugins'
 import { useTerminal } from '../stores/terminal'
 import type { PluginAsk, PluginToolCheck } from '../agent/types'
@@ -188,6 +192,12 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return changeLayout(ask)
     case 'movePointer':
       return movePointer(ask)
+    case 'openFile':
+      return openFileTool(ask, useWorkspace().root, async (path, line) => {
+        const opened = !!(await useEditor().open(path, line))
+        if (opened) useLayout().show('editor')
+        return opened
+      })
     case 'listTasks':
     case 'checkTask':
     case 'readTask':
@@ -198,6 +208,14 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'moveChat':
     case 'checkDeleteChat':
     case 'deleteChat':
+    case 'listProjects':
+    case 'checkProject':
+    case 'changeProject':
+    case 'listSchedules':
+    case 'checkSchedule':
+    case 'changeSchedule':
+    case 'checkChatChange':
+    case 'changeChat':
     case 'runCommand':
       // Answered by the chat store, which knows which chat is asking.
       return { text: "This needs the chat that is asking, and wasn't given it.", isError: true }

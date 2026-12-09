@@ -7,7 +7,8 @@
 import type { AgentId, AgentInfo } from './agents'
 import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
-import type { ChatProjectContext } from './chatProject'
+import type { ChatProjectContext, ProjectChange } from './chatProject'
+import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
 export const PROTOCOL_VERSION = 32
@@ -630,6 +631,22 @@ export type PluginAsk =
   | { action: 'checkDeleteChat'; chatId: string; nested?: boolean }
   /** Delete a chat for good, stopping it first if it is running. `nested`: the chats inside go too, else they move up. The user has said yes. */
   | { action: 'deleteChat'; chatId: string; nested?: boolean }
+  /** The user's chat projects (the asking chat's own with its About). */
+  | { action: 'listProjects' }
+  /** Before the user is asked about a project change: does it make sense? Answered with what the question says in `text`. */
+  | ({ action: 'checkProject' } & ProjectChange)
+  /** Change a chat project. The user has said yes. */
+  | ({ action: 'changeProject' } & ProjectChange)
+  /** Show a file of the open folder in the editor. */
+  | { action: 'openFile'; path: string; line?: number }
+  /** The scheduled chats. */
+  | { action: 'listSchedules' }
+  /** Before the user is asked about a schedule change: does it make sense? Answered with what the question says in `text`. */
+  | ({ action: 'checkSchedule' } & ScheduleChange)
+  | ({ action: 'changeSchedule' } & ScheduleChange)
+  /** Before and after the user is asked about a change to one chat (pin, unpin). */
+  | ({ action: 'checkChatChange' } & ChatChange)
+  | ({ action: 'changeChat' } & ChatChange)
   | { action: 'checkCommand'; command: string }
   | { action: 'runCommand'; command: string }
   | { action: 'listPluginTools'; plugin?: string }

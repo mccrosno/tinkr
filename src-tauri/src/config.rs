@@ -135,6 +135,67 @@ pub fn allow_file(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| format!("couldn't allow access to {path}: {e}"))
 }
 
+/// What `path_info` answers. `Serialize` turns it into a JS object, and `rename_all` gives the
+/// fields their JS spelling (`isDirectory`).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    is_directory: bool,
+    is_file: bool,
+    size: u64,
+}
+
+/// JS: `invoke('path_info', { path })`. What is at `path`, or null if nothing is. The agent's
+/// project tools look before the user is asked, at paths the webview may not read yet. Like
+/// `folder_exists`, it grants no access.
+#[tauri::command]
+pub fn path_info(path: String) -> Option<PathInfo> {
+    // `.ok()?` gives up with `None` when there is nothing there to look at.
+    let meta = std::fs::metadata(path).ok()?;
+    Some(PathInfo { is_directory: meta.is_dir(), is_file: meta.is_file(), size: meta.len() })
+}
+
+/// JS: `invoke('new_export', { path })`. Makes an empty zip at `path` and lets the webview
+/// write it, for an export an agent asked for and the user approved. It never replaces a file.
+#[tauri::command]
+pub fn new_export(app: AppHandle, path: String) -> Result<(), String> {
+    create_new_zip(Path::new(&path))?;
+    app.fs_scope()
+        .allow_file(&path)
+        .map_err(|e| format!("couldn't allow access to {path}: {e}"))
+}
+
+fn create_new_zip(path: &Path) -> Result<(), String> {
+    let zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if !path.is_absolute() || !zip {
+        return Err(format!("not a full path to a .zip file: {}", path.display()));
+    }
+    // `create_new` fails if anything is already there, in one step.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(|_| ())
+        .map_err(|e| format!("couldn't make {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::create_new_zip;
+
+    #[test]
+    fn makes_only_a_new_zip_at_a_full_path() {
+        let dir = std::env::temp_dir().join(format!("tinkr-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip = dir.join("a.ZIP");
+        assert!(create_new_zip(&zip).is_ok());
+        assert!(create_new_zip(&zip).is_err(), "an existing file is left alone");
+        assert!(create_new_zip(&dir.join("a.txt")).is_err());
+        assert!(create_new_zip(std::path::Path::new("relative.zip")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// JS: `invoke('folder_exists', { path })`. Is there a folder at `path`? Settings > Memory asks,
 /// to say when a project's memories belong to a folder that has moved. Only a yes or no: it
 /// grants no access to the folder. `path: String` is owned by the function (Tauri hands each

@@ -1,4 +1,4 @@
-// What a chat's ⋯ and right-click menu offers, and the question before deleting one.
+// What a chat's or project's ⋯ and right-click menu offers, and the question before deleting one.
 // Nested chats (started by other chats) are counted at every depth. Pure.
 
 import { ancestors, type Links } from './tree'
@@ -6,7 +6,7 @@ import { ancestors, type Links } from './tree'
 /** `worktree`: the chat works in a worktree Tinkr made, which the menu offers to remove. */
 export function chatMenu(
   chat: { pinned: boolean; running: boolean; worktree?: boolean; project?: string | null },
-  run: { pin(): void; rename(): void; remove(): void; removeWorktree?(): void; moveToProject?(project: string | null): void },
+  run: { pin(): void; rename(): void; remove(): void; exportZip?(): void; removeWorktree?(): void; moveToProject?(project: string | null): void },
   projects: readonly { id: string; name: string }[] = [],
 ) {
   type Item = { label: string; action: string; run(): void; separator?: boolean; danger?: boolean; disabled?: boolean }
@@ -20,12 +20,29 @@ export function chatMenu(
   const items: Item[] = [
     { label: chat.pinned ? 'Unpin' : 'Pin to the top', action: 'pin', run: run.pin },
     { label: 'Rename', action: 'rename', run: run.rename },
+    ...(run.exportZip ? [{ label: 'Export…', action: 'export', run: run.exportZip }] : []),
     ...moves.map((m, i) => ({ ...m, separator: i === 0 })),
     ...(chat.worktree && run.removeWorktree ? [{ label: 'Remove worktree…', action: 'removeWorktree', separator: true, run: () => run.removeWorktree!() }] : []),
     // A running chat can be deleted: it is stopped first (the question says so).
     { label: 'Delete…', action: 'delete', separator: true, danger: true, run: run.remove },
   ]
   return items
+}
+
+/** A project's menu, in the chat list and on its overview. */
+export function projectMenu(run: { rename(): void; exportZip(): void; remove(): void }) {
+  return [
+    { label: 'Rename', action: 'rename', run: run.rename },
+    { label: 'Export…', action: 'export', run: run.exportZip },
+    { label: 'Delete project…', action: 'delete', separator: true, danger: true, run: run.remove },
+  ]
+}
+
+export function deleteProjectQuestion(name: string) {
+  return {
+    title: `Delete the project “${name}”?`,
+    text: "Its memories and added files (including kept pictures) are deleted for good. Its chats are kept and go back to the ordinary list, and your folders aren't touched.",
+  }
 }
 
 /** `agent` is the other agent's name, if the chat isn't Claude's. `running`: it, or a chat inside it, is replying. */

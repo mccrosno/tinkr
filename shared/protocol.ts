@@ -8,6 +8,7 @@ import type { AgentId, AgentInfo } from './agents'
 import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
 import type { ChatProjectContext, ProjectChange } from './chatProject'
+import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
@@ -647,6 +648,9 @@ export type PluginAsk =
   /** Before and after the user is asked about a change to one chat (pin, unpin). */
   | ({ action: 'checkChatChange' } & ChatChange)
   | ({ action: 'changeChat' } & ChatChange)
+  /** Before and after the user is asked about saving a chat or project as a zip. */
+  | ({ action: 'checkExport' } & ExportChange)
+  | ({ action: 'exportZip' } & ExportChange)
   | { action: 'checkCommand'; command: string }
   | { action: 'runCommand'; command: string }
   | { action: 'listPluginTools'; plugin?: string }

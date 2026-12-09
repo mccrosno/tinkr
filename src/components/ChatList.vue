@@ -11,7 +11,8 @@ import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
 import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
-import { chatMenu, deleteQuestion } from '../chat/rowMenu'
+import { chatMenu, deleteProjectQuestion, deleteQuestion, projectMenu } from '../chat/rowMenu'
+import { slotItems } from '../plugins/menuActions'
 import { chatProjects } from '../app/chatProjects'
 import type { ChatProject } from '../chat/projects'
 import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
@@ -413,6 +414,7 @@ const menuItems = computed(() => {
       pin: () => togglePin(m.id),
       rename: () => void startRename(m.id, m.title),
       remove: () => remove(m.id, m.title),
+      exportZip: () => void chat.exportSavedChat(m.id),
       removeWorktree: () => void askRemoveWorktree(folder!),
       moveToProject: (project) => chat.moveToProject(m.id, project),
     },
@@ -442,6 +444,60 @@ function openProject(id: string) {
   chat.openProject(id)
 }
 const foldProject = (p: ChatProject) => chatProjects.change(p.id, { closed: !p.closed })
+
+// A project's ⋯ and right-click menu: the same as on its overview.
+const projectMenuAt = ref<{ x: number; y: number; id: string; anchor: HTMLElement | null } | null>(null)
+function openProjectMenu(e: MouseEvent, id: string) {
+  if (renamingProject.value === id || dragging.value) return
+  const anchor = (e.currentTarget as HTMLElement).closest('button')
+  if (anchor) {
+    if (projectMenuAt.value?.id === id) return void (projectMenuAt.value = null)
+    const box = anchor.getBoundingClientRect()
+    projectMenuAt.value = { x: box.left, y: box.bottom + 2, id, anchor }
+  } else projectMenuAt.value = { x: e.clientX, y: e.clientY, id, anchor: null }
+}
+const projectItems = computed(() => {
+  const m = projectMenuAt.value
+  const project = m && projects.value.find((p) => p.id === m.id)
+  if (!project) return []
+  return [
+    ...projectMenu({
+      rename: () => void startProjectRename(project),
+      exportZip: () => void chat.exportSavedProject(project.id),
+      remove: () => (deletingProject.value = { id: project.id, ...deleteProjectQuestion(project.name) }),
+    }),
+    ...slotItems('project.menu', { kind: 'project', id: project.id, name: project.name }),
+  ]
+})
+
+const renamingProject = ref<string | null>(null)
+const projectName = ref('')
+const projectInput = ref<HTMLInputElement[]>()
+async function startProjectRename(project: ChatProject) {
+  renamingProject.value = project.id
+  projectName.value = project.name
+  await nextTick()
+  projectInput.value?.[0]?.select()
+}
+function finishProjectRename(save: boolean) {
+  const id = renamingProject.value
+  renamingProject.value = null
+  if (save && id && projectName.value.trim()) chatProjects.change(id, { name: projectName.value.trim() })
+}
+
+const deletingProject = ref<{ id: string; title: string; text: string } | null>(null)
+async function confirmDeleteProject() {
+  const { id } = deletingProject.value!
+  deletingProject.value = null
+  const showing = chat.currentProject === id && !chat.sessionId
+  try {
+    await chatProjects.delete(id)
+  } catch (e) {
+    useNotifications().show({ level: 'error', text: `Couldn't delete the project: ${e instanceof Error ? e.message : String(e)}` })
+    return
+  }
+  if (showing) chat.newChat()
+}
 
 // Worktrees Tinkr made for chats: marked with ⑂, and removable from the menu after every
 // check in stores/worktrees.ts, with the ignored files that would go named in the question.
@@ -562,20 +618,37 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
           <li
             v-if="part.project"
             class="project"
-            :class="{ active: chat.currentProject === part.project.project.id && !chat.sessionId, 'drop-into': dragging && over?.project === part.project.project.id }"
+            :class="{ 'menu-open': projectMenuAt?.id === part.project.project.id, active: chat.currentProject === part.project.project.id && !chat.sessionId, 'drop-into': dragging && over?.project === part.project.project.id }"
             :style="{ '--depth': 0 }"
             :data-project-row="part.project.project.id"
             data-tk-part="chat.list.project"
             :data-status="part.project.status"
+            @contextmenu.prevent="openProjectMenu($event, part.project.project.id)"
           >
             <TreeLines :depth="0" :last="true" :rails="[]" :nested="part.project.count > 0" :open="part.project.open" />
-            <button type="button" class="open" :title="part.project.project.name" @click="openProject(part.project.project.id)">
+            <input
+              v-if="renamingProject === part.project.project.id"
+              ref="projectInput"
+              v-model="projectName"
+              class="rename"
+              aria-label="Project name"
+              maxlength="60"
+              @keydown.enter.prevent="finishProjectRename(true)"
+              @keydown.escape.prevent="finishProjectRename(false)"
+              @blur="finishProjectRename(true)"
+            />
+            <button v-else type="button" class="open" :title="part.project.project.name" @click="openProject(part.project.project.id)">
               <span class="project-mark" aria-hidden="true" />
               <span class="words">
                 <span class="name">{{ part.project.project.name }}</span>
                 <span class="when"><span :class="{ status: part.project.status !== 'idle' }" :data-status="part.project.status">{{ part.project.says }}</span></span>
               </span>
             </button>
+            <span v-if="renamingProject !== part.project.project.id" class="actions">
+              <button type="button" class="tk-icon-button" title="Rename, export, delete" :aria-label="`Actions for the project ${part.project.project.name}`" aria-haspopup="menu" :aria-expanded="projectMenuAt?.id === part.project.project.id" @click.stop="openProjectMenu($event, part.project.project.id)">
+                <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
+              </button>
+            </span>
             <button v-if="part.project.count" type="button" class="caret" :class="{ shut: !part.project.open }" :aria-expanded="part.project.open" :aria-label="`${part.project.open ? 'Hide' : 'Show'} the chats of ${part.project.project.name}`" @click="foldProject(part.project.project)">
               <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
             </button>
@@ -631,7 +704,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               </span>
             </button>
             <span v-if="renaming !== c.sessionId" class="actions">
-              <button type="button" class="tk-icon-button" title="Pin, rename, delete" :aria-label="`Actions for ${c.title}`" aria-haspopup="menu" :aria-expanded="menu?.id === c.sessionId" @click.stop="openMenu($event, c)">
+              <button type="button" class="tk-icon-button" title="Pin, rename, export, delete" :aria-label="`Actions for ${c.title}`" aria-haspopup="menu" :aria-expanded="menu?.id === c.sessionId" @click.stop="openMenu($event, c)">
                 <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
               </button>
             </span>
@@ -652,6 +725,8 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
     <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
     <ConfirmDialog v-if="deleting" :title="deleting.title" :text="deleting.text" :choices="deleting.choices" ok-label="Delete" @ok="confirmDelete" @cancel="deleting = null" />
+    <ContextMenu v-if="projectMenuAt" :x="projectMenuAt.x" :y="projectMenuAt.y" :anchor="projectMenuAt.anchor" :items="projectItems" @close="projectMenuAt = null" />
+    <ConfirmDialog v-if="deletingProject" :title="deletingProject.title" :text="deletingProject.text" ok-label="Delete" @ok="confirmDeleteProject" @cancel="deletingProject = null" />
     <ConfirmDialog v-if="removing" :title="removing.title" :text="removing.text" :items="removing.items" ok-label="Remove" @ok="confirmRemoveWorktree" @cancel="removing = null" />
   </nav>
 </template>

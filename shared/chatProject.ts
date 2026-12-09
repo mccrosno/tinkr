@@ -20,3 +20,32 @@ export interface ChatProjectContext {
 export const CHAT_PROJECT_LIMITS = { name: 60, about: 4000, chats: 500, files: 200, projects: 50 }
 
 export const isChatProjectId = (id: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)
+
+/** What `change_project` can do. */
+export const PROJECT_OPS = ['create', 'rename', 'set_about', 'append_about', 'delete', 'add_folder', 'remove_folder', 'add_file', 'remove_file', 'move_chat'] as const
+export type ProjectOp = (typeof PROJECT_OPS)[number]
+
+/**
+ * Asked about every time, in every mode: they widen what chats may read (a folder, a file,
+ * or a chat's membership) or can't be undone (delete). The rest can be allowed "for this chat".
+ */
+export const RISKY_PROJECT_OPS: readonly ProjectOp[] = ['delete', 'add_folder', 'add_file', 'move_chat']
+
+/** One change to a chat project, as the agent asks for it. */
+export interface ProjectChange {
+  op: ProjectOp
+  /** A project's id or its exact name. Not needed for `create`, or for `move_chat` out of every project. */
+  project?: string
+  /** create, rename: the name. */
+  name?: string
+  /** create, set_about, append_about: the text. */
+  text?: string
+  /** add_folder, remove_folder: a folder path. */
+  folder?: string
+  /** add_file: where the file is now. */
+  path?: string
+  /** remove_file: the file's name in the project. */
+  file?: string
+  /** move_chat: the chat to move (session id or start_chat id); left out, the asking chat. */
+  chatId?: string
+}

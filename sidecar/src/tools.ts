@@ -8,10 +8,12 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
+import { RISKY_PROJECT_OPS, type ProjectOp } from '../../shared/chatProject'
+import { RISKY_SCHEDULE_OPS, type ScheduleOp } from '../../shared/scheduleTool'
 import { chatsToStart, followUpTitles } from '../../shared/startChat'
 import { FREE_DATA_TOOLS, GATED_DATA_TOOLS, dataToolName } from './dataNames'
 
@@ -435,6 +437,10 @@ function changeLine(toolName: string, input: unknown) {
     return `${what}${where}${text(i.before) ? ` before chat ${text(i.before)}` : ''}`
   }
   if (toolName === DELETE_CHAT_TOOL) return `chat ${text(i.chat_id)}${i.delete_nested === true ? ' and the chats inside it' : ''}`
+  if (toolName === CHANGE_PROJECT_TOOL) return `${text(i.op)} ${text(i.project) || text(i.name) || (text(i.chat_id) ? 'chat ' + text(i.chat_id) : '')}`.trim()
+  if (toolName === CHANGE_SCHEDULE_TOOL) return `${text(i.op)} ${text(i.schedule) || text(i.name)}`.trim()
+  if (toolName === OPEN_FILE_TOOL) return `${text(i.path)}${typeof i.line === 'number' ? `:${i.line}` : ''}`
+  if (toolName === CHANGE_CHAT_TOOL) return `${text(i.op)} ${text(i.chat_id) ? 'chat ' + text(i.chat_id) : 'this chat'}${text(i.value) ? ' → ' + text(i.value) : ''}`
   if (toolName === POINTER_TOOL) return text(i.panel) ? `to the ${text(i.panel)} panel` : `to (${Number(i.x)}, ${Number(i.y)})`
   const value = i.value === undefined || i.value === null ? 'its default' : JSON.stringify(i.value)
   return `${i.plugin ? `${text(i.plugin)}: ` : ''}${text(i.key)} → ${value}`
@@ -541,6 +547,44 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   if (toolName === DELETE_CHAT_TOOL) {
     // Asked about each time, whatever the mode: it can't be undone.
     return { line, appChange: { verb: 'delete a chat', once: true, askInAuto: true, note: "This can't be undone. If the chat is running, it is stopped first." } }
+  }
+  if (toolName === CHANGE_PROJECT_TOOL) {
+    // The widening or irreversible ones are asked about each time, whatever the mode.
+    const op = i.op as ProjectOp
+    const risky = RISKY_PROJECT_OPS.includes(op)
+    const notes: Partial<Record<ProjectOp, string>> = {
+      delete: "This can't be undone: the project's memories and added files are deleted. Its chats and folders stay.",
+      add_folder: 'Chats in the project may read what is in this folder, and new chats opened in it join the project.',
+      add_file: 'Every chat in the project may read this file.',
+      move_chat: "A chat in a project may search and read the project's other chats, and is told its About text.",
+    }
+    return {
+      line,
+      appChange: {
+        verb: 'change a chat project',
+        once: risky,
+        ...(risky ? { askInAuto: true, note: notes[op] } : { allowHint: 'Allow more changes to chat projects for the rest of the chat' }),
+      },
+    }
+  }
+  if (toolName === CHANGE_SCHEDULE_TOOL) {
+    const risky = RISKY_SCHEDULE_OPS.includes(i.op as ScheduleOp)
+    return {
+      line,
+      appChange: {
+        verb: 'change your scheduled chats',
+        once: risky,
+        ...(risky
+          ? { askInAuto: true, note: 'A scheduled chat starts on its own later, with nobody watching. Check what it asks, which agent runs it and when.' }
+          : { allowHint: 'Allow more changes to scheduled chats for the rest of the chat' }),
+      },
+    }
+  }
+  if (toolName === OPEN_FILE_TOOL) {
+    return { line, appChange: { verb: 'open a file in the editor', once: false, allowHint: 'Allow more files to be opened in the editor for the rest of the chat' } }
+  }
+  if (toolName === CHANGE_CHAT_TOOL) {
+    return { line, appChange: { verb: 'change a chat', once: false, allowHint: 'Allow more changes to chats (pinning, model, effort) for the rest of the chat' } }
   }
   if (toolName === RENAME_CHAT_TOOL) {
     return { line, appChange: { verb: 'rename a chat', once: false, allowHint: 'Allow more renaming for the rest of the chat' } }

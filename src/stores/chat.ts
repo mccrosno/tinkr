@@ -46,8 +46,13 @@ import type {
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { chatProjects } from '../app/chatProjects'
+import { readFile as fsReadFile, stat as fsStat } from '@tauri-apps/plugin-fs'
+import { changeProject, checkProject, listProjects, type ProjectToolDeps } from '../app/projectTool'
+import { changeChat, checkChatChange, type ChatToolDeps } from '../app/chatTool'
+import { changeSchedule, checkSchedule, listSchedules, type ScheduleToolDeps } from '../app/scheduleTool'
+import { useSchedules } from './schedules'
 import { setMembers, withNested } from '../chat/projects'
-import { chatOrder } from '../app/pinnedChats'
+import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
 import { blockNotes } from '../chat/blocks/registry'
@@ -1456,11 +1461,54 @@ export const useChat = defineStore('chat', () => {
     const parent = under ? find(under) : null
     if (parent === undefined || before === undefined) return { text: 'There is no saved chat with that id. Use chats_search to find one.', isError: true }
     // Which project a chat is in decides what it may read, so only the user changes it.
-    if (parent && chatProjects.of(parent) !== chatProjects.of(id)) return { text: 'Not moved: that chat is in a different project. Only the user can move chats between projects.', isError: true }
+    if (parent && chatProjects.of(parent) !== chatProjects.of(id)) return { text: 'Not moved: that chat is in a different project. To move a chat between projects, use change_project with op move_chat.', isError: true }
     const refused = moveChat(id, parent, before)
     if (refused) return { text: refused, isError: true }
     if (!parent && before) chatOrder.set(placePin(applyOrder(chats.value.filter((c) => !chatLinks.get()[c.sessionId]), chatOrder.get()).map((c) => c.sessionId), id, before, MAX_ORDER))
     return { text: parent ? 'Moved under that chat.' : 'Moved to the top level.', isError: false }
+  }
+
+  /** What the project tools need to know about the chat asking and the chats it names. */
+  function projectToolDeps(from: Conversation | null): ProjectToolDeps {
+    const findSession = (name: string) => everyConversation().find((c) => c.key === name || c.sessionId === name)?.sessionId ?? chats.value.find((c) => c.sessionId === name)?.sessionId
+    return {
+      projects: chatProjects,
+      files: {
+        stat: (path) => fsStat(path).catch(() => null),
+        readFile: (path) => fsReadFile(path),
+      },
+      asking: from?.sessionId ?? null,
+      findChat: findSession,
+      titleOf: (id) => [...liveChats.value, ...chats.value].find((c) => c.sessionId === id)?.title || 'untitled chat',
+      moveToProject,
+    }
+  }
+
+  function scheduleToolDeps(from: Conversation | null): ScheduleToolDeps {
+    const schedules = useSchedules()
+    return {
+      store: {
+        get all() { return schedules.entries },
+        add: schedules.add, update: schedules.update, setPaused: schedules.setPaused, remove: schedules.remove, runNow: schedules.runNow,
+      },
+      folder: from?.folder ?? null,
+      agent: from ? agentOf(from) : 'claude',
+    }
+  }
+
+  function chatToolDeps(from: Conversation | null): ChatToolDeps {
+    const deps = projectToolDeps(from)
+    const convOf = (id: string) => everyConversation().find((c) => c.sessionId === id)
+    return {
+      pins: pinnedChats,
+      asking: deps.asking,
+      findChat: deps.findChat,
+      titleOf: deps.titleOf,
+      isNested: (id) => !!chatLinks.get()[id],
+      modelValues: (id) => { const c = convOf(id); return c ? modelsOf(agentOf(c)).map((m) => m.value) : null },
+      setModel: (id, value) => saveChoice(KEY_MODELS, id, value),
+      setEffort: (id, value) => saveChoice(KEY_EFFORTS, id, value),
+    }
   }
 
   /** Claude's rename_chat. `chatId` is a session id or a chat id from start_chat; without it, `from` is renamed. */
@@ -1574,6 +1622,14 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'checkStartChat') report = checkStart(conversationOf(turnId), ask.titles)
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'listProjects') report = listProjects(projectToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'checkProject') report = await checkProject(ask, projectToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'changeProject') report = await changeProject(ask, projectToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'listSchedules') report = listSchedules(scheduleToolDeps(conversationOf(turnId)).store)
+      else if (ask.action === 'checkSchedule') report = await checkSchedule(ask, scheduleToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'changeSchedule') report = await changeSchedule(ask, scheduleToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'checkChatChange') report = checkChatChange(ask, chatToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'changeChat') report = changeChat(ask, chatToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkDeleteChat') report = checkDeleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'deleteChat') report = await deleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')

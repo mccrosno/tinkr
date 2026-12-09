@@ -114,6 +114,41 @@ export function arrange(root: Node | null, width: number, height: number, gap: n
   return geometry
 }
 
+/** A place where a sash that moves things sideways (`x`) meets one that moves them up and down (`y`). */
+export interface Junction {
+  /** The middle of the meeting, relative to the dock. */
+  x: number
+  y: number
+  sideways: Sash
+  vertical: Sash
+}
+
+/** Every pair of sashes that touch, a bar crossing or ending at another. */
+export function junctions(sashes: Sash[]): Junction[] {
+  const found: Junction[] = []
+  // A pixel of slack: boxes are rounded separately.
+  const meets = (a: Box, b: Box) => a.x - 1 <= b.x + b.width && b.x - 1 <= a.x + a.width && a.y - 1 <= b.y + b.height && b.y - 1 <= a.y + a.height
+  for (const sideways of sashes.filter((s) => s.direction === 'row')) {
+    for (const vertical of sashes.filter((s) => s.direction === 'column')) {
+      if (!meets(sideways.box, vertical.box)) continue
+      found.push({ x: sideways.box.x + sideways.box.width / 2, y: vertical.box.y + vertical.box.height / 2, sideways, vertical })
+    }
+  }
+  return found
+}
+
+/** Of the junctions on `sash`, the one nearest to (x, y), or null if it meets nothing. */
+export function nearestJunction(all: Junction[], sash: Sash, x: number, y: number): Junction | null {
+  let best: Junction | null = null
+  let bestDistance = Infinity
+  for (const j of all) {
+    if (j.sideways !== sash && j.vertical !== sash) continue
+    const distance = Math.hypot(j.x - x, j.y - y)
+    if (distance < bestDistance) [best, bestDistance] = [j, distance]
+  }
+  return best
+}
+
 /**
  * The lengths after dragging the sash after `index` by `delta` pixels: one side grows by
  * what the other gives up, nearest card first, none going below its minimum.

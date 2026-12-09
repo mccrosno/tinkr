@@ -55,6 +55,9 @@ html.tk-desktop .rail { background: var(--tk-surface); }
 .tk-sash.column { cursor: row-resize; }
 .tk-sash.column::before { inset: -2px 0; }
 .tk-sash:hover { background: var(--tk-accent); transition-delay: 0.3s; }
+/* Where two sashes meet: a spot that drags both at once, lit like a sash. */
+.tk-corner { position: absolute; z-index: 3; border-radius: 50%; cursor: move; touch-action: none; transition: background-color 0.1s; }
+.tk-corner:hover { background: var(--tk-accent); transition-delay: 0.3s; }
 .tk-sash:focus-visible,
 .tk-sash.active { outline: none; background: var(--tk-accent); transition-delay: 0s; }
 

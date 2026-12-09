@@ -155,7 +155,7 @@ const ARTICLES: Record<string, Article> = {
   panels: {
     title: 'Panels, the side bar and layouts',
     body: (key) => [
-      '- Panels are cards. Drag a tab to move, split or stack it; drag the gaps to resize. Right-click a tab or header for its menu, including full screen.',
+      '- Panels are cards. Drag a tab to move, split or stack it; drag a gap to resize. Where two gaps meet, drag the spot between them to resize both at once; or drag one gap and move the pointer off its line, and the gap it meets follows too, so a drag can turn from up and down to sideways without letting go. Right-click a tab or header for its menu, including full screen.',
       '- The side bar (the strip on the left) holds pinned panels. Click an icon to show or hide that panel. "+" lists every panel, to open or pin it.',
       `- Show or hide the side bar: ${key('view.toggleRail')}. Chats and Files: ${key('layout.toggleSidebar')}. Editor: ${key('editor.toggle')}. Terminal: ${key('terminal.toggle')}. Close the panel in use: ${key('panel.close')}.`,
       '- Closing the chat panel does not end the conversation.',

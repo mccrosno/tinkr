@@ -22,20 +22,21 @@ export function chatMenu(
     { label: 'Rename', action: 'rename', run: run.rename },
     ...moves.map((m, i) => ({ ...m, separator: i === 0 })),
     ...(chat.worktree && run.removeWorktree ? [{ label: 'Remove worktree…', action: 'removeWorktree', separator: true, run: () => run.removeWorktree!() }] : []),
-    { label: chat.running ? 'Delete (stop it first)' : 'Delete…', action: 'delete', separator: true, danger: true, disabled: chat.running, run: run.remove },
+    // A running chat can be deleted: it is stopped first (the question says so).
+    { label: 'Delete…', action: 'delete', separator: true, danger: true, run: run.remove },
   ]
   return items
 }
 
-/** `agent` is the other agent's name, if the chat isn't Claude's. */
-export function deleteQuestion(links: Links, id: string, title: string, agent?: string) {
+/** `agent` is the other agent's name, if the chat isn't Claude's. `running`: it, or a chat inside it, is replying. */
+export function deleteQuestion(links: Links, id: string, title: string, agent?: string, running = false) {
   const from = agent ? `This removes it from Tinkr; ${agent} may keep its own copy.` : 'This removes the conversation from Claude Code too.'
   const count = Object.keys(links).filter((c) => ancestors(links, c).includes(id)).length
   const inside = count === 1 ? 'chat' : `${count} chats`
   return {
     id,
     title: `Delete “${title}”?`,
-    text: `${from} It can't be undone.`,
+    text: `${running ? 'It is still working, so it is stopped first. ' : ''}${from} It can't be undone.`,
     choices: count
       ? [
           { value: 'keep', label: `Keep the ${inside} inside, moved up a level` },

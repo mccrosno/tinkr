@@ -196,6 +196,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'checkCommand':
     case 'checkStartChat':
     case 'moveChat':
+    case 'checkDeleteChat':
+    case 'deleteChat':
     case 'runCommand':
       // Answered by the chat store, which knows which chat is asking.
       return { text: "This needs the chat that is asking, and wasn't given it.", isError: true }

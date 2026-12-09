@@ -14,7 +14,7 @@ import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
 import { chatMenu, deleteQuestion } from '../chat/rowMenu'
 import { chatProjects } from '../app/chatProjects'
 import type { ChatProject } from '../chat/projects'
-import { buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
+import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { useChat } from '../stores/chat'
 import { useKeybindings } from '../stores/keybindings'
@@ -381,7 +381,9 @@ const deleting = ref<{ id: string; title: string; text: string; choices?: { valu
 
 function remove(id: string, title: string) {
   const agent = everything.value.find((c) => c.sessionId === id)?.agent
-  deleting.value = deleteQuestion(links.value, id, title, agent ? AGENT_LABELS[agent] : undefined)
+  const busy = (c: string) => chat.liveStatus[c] === 'running'
+  const running = busy(id) || Object.keys(links.value).some((c) => ancestors(links.value, c).includes(id) && busy(c))
+  deleting.value = deleteQuestion(links.value, id, title, agent ? AGENT_LABELS[agent] : undefined, running)
 }
 
 async function confirmDelete(choice: string) {

@@ -626,6 +626,10 @@ export type PluginAsk =
   | { action: 'renameChat'; title: string; chatId?: string }
   /** Nest a chat under another ("" = top level), or reorder it before a neighbour. */
   | { action: 'moveChat'; chatId?: string; under?: string; before?: string }
+  /** Before the user is asked about deleting a chat: does it exist, may it go? Answered with its title in `text`. */
+  | { action: 'checkDeleteChat'; chatId: string; nested?: boolean }
+  /** Delete a chat for good, stopping it first if it is running. `nested`: the chats inside go too, else they move up. The user has said yes. */
+  | { action: 'deleteChat'; chatId: string; nested?: boolean }
   | { action: 'checkCommand'; command: string }
   | { action: 'runCommand'; command: string }
   | { action: 'listPluginTools'; plugin?: string }

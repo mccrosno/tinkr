@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type ChatMode, type SidecarEvent } from '../../shared/protocol'
 import { Agent } from '../src/agent'
-import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, LAYOUT_TOOL as LAYOUT, PLUGIN_TOOLS, RENAME_CHAT_TOOL, SET_PLUGIN_TOOL as TOGGLE, START_CHAT_TOOL, pluginTools } from '../src/pluginTools'
+import { CHANGE_SETTING_TOOL as CHANGE, CHANGE_TOOLS, LAYOUT_TOOL as LAYOUT, PLUGIN_TOOLS, DELETE_CHAT_TOOL, RENAME_CHAT_TOOL, SET_PLUGIN_TOOL as TOGGLE, START_CHAT_TOOL, pluginTools } from '../src/pluginTools'
 import { decide, describeChange, describeTool } from '../src/tools'
 
 let plugins: string
@@ -28,7 +28,7 @@ afterAll(() => rmSync(plugins, { recursive: true, force: true }))
 
 describe('the tools', () => {
   test('looking is free; changing is asked about, and refused while planning', () => {
-    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat', 'mcp__tinkr__run_command', 'mcp__tinkr__move_chat'])
+    expect([...CHANGE_TOOLS]).toEqual(['mcp__tinkr__change_setting', 'mcp__tinkr__set_plugin_enabled', 'mcp__tinkr__screenshot', 'mcp__tinkr__record', 'mcp__tinkr__change_layout', 'mcp__tinkr__move_pointer', 'mcp__tinkr__start_chat', 'mcp__tinkr__rename_chat', 'mcp__tinkr__run_command', 'mcp__tinkr__move_chat', 'mcp__tinkr__delete_chat'])
     for (const name of CHANGE_TOOLS) {
       expect(PLUGIN_TOOLS.has(name)).toBe(false)
       expect(decide(name, {}, undefined, plugins)).toEqual({ kind: 'ask', appChange: true })
@@ -229,6 +229,9 @@ describe('spinning off and renaming chats', () => {
     const rename = await describeChange(RENAME_CHAT_TOOL, { title: 'x' }, plugins)
     expect(rename.appChange.askInAuto).toBeUndefined()
     expect(CHANGE_TOOLS.has(START_CHAT_TOOL) && CHANGE_TOOLS.has(RENAME_CHAT_TOOL)).toBe(true)
+    // Deleting can't be undone: asked every time, in Auto too, and never "for this chat".
+    expect(describeTool(DELETE_CHAT_TOOL, { chat_id: 'abc', delete_nested: true })).toBe('chat abc and the chats inside it')
+    expect(await describeChange(DELETE_CHAT_TOOL, { chat_id: 'abc' }, plugins)).toMatchObject({ appChange: { verb: 'delete a chat', once: true, askInAuto: true } })
   })
 
   test('the tools pass their arguments on to the app', async () => {
@@ -237,9 +240,13 @@ describe('spinning off and renaming chats', () => {
     const run = (name: string, args: Record<string, unknown>) => (tools.find((t) => t.name === name) as any).handler(args, {})
     await run('start_chat', { chats: [{ prompt: 'Do it', title: 'T' }], agent: 'claude' })
     await run('rename_chat', { title: 'New', chat_id: 'abc' })
+    await run('delete_chat', { chat_id: 'abc', delete_nested: true })
+    await run('delete_chat', { chat_id: 'def' })
     expect(seen).toEqual([
       { action: 'startChat', chats: [{ prompt: 'Do it', title: 'T' }], agent: 'claude' },
       { action: 'renameChat', title: 'New', chatId: 'abc' },
+      { action: 'deleteChat', chatId: 'abc', nested: true },
+      { action: 'deleteChat', chatId: 'def', nested: false },
     ])
   })
 })

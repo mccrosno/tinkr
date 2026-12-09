@@ -247,6 +247,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__move_pointer: 'Moving your pointer',
   mcp__tinkr__start_chat: 'Starting another chat',
   mcp__tinkr__rename_chat: 'Renaming a chat',
+  mcp__tinkr__delete_chat: 'Deleting a chat',
   mcp__tinkr__list_plugin_tools: "Looking at the plugins' tools",
   mcp__tinkr__call_plugin_tool: "Using a plugin's tool",
   // What the other agents call their tools (ACP's kinds).
@@ -1481,6 +1482,42 @@ export const useChat = defineStore('chat', () => {
     return { text: `Renamed to "${name}".`, isError: false }
   }
 
+  /**
+   * The agent's delete_chat, before the user is asked: which chat, and may it go? `text` is
+   * what the question names (the title, and that it is running), or why not.
+   */
+  function checkDeleteChatFor(from: Conversation | null, { chatId, nested }: { chatId: string; nested?: boolean }) {
+    const conv = everyConversation().find((c) => c.key === chatId || c.sessionId === chatId)
+    const id = conv ? conv.sessionId : chatId
+    const saved = id ? chats.value.find((c) => c.sessionId === id) : undefined
+    if (!id || (!conv && !saved)) return { text: 'There is no chat with that id. Use chats_search to find one.', isError: true }
+    const links = chatLinks.get()
+    const inside = Object.keys(links).filter((c) => ancestors(links, c).includes(id))
+    // The chat asking is working in the chat it would delete.
+    if ((from && (from === conv || from.sessionId === id)) || (nested && from?.sessionId && inside.includes(from.sessionId))) {
+      return { text: "You can't delete the chat you are running in, or one it is nested in when deleting what is inside. Tell the user, who can delete it from the Chats panel.", isError: true }
+    }
+    const listed = [...liveChats.value, ...chats.value].find((c) => c.sessionId === id)?.title
+    const title = (listed || (conv ? titleOf(conv) : '') || id).trim().slice(0, 80)
+    const running = (chat: string) => everyConversation().some((c) => c.sessionId === chat && (c.activeTurnId || c.queue.length))
+    const stops = running(id) || (nested === true && inside.some(running))
+    const rest = !inside.length ? '' : nested ? ` with the ${inside.length === 1 ? 'chat' : `${inside.length} chats`} inside it` : ''
+    return { text: `“${title}”${rest}${stops ? ' (running, will be stopped first)' : ''}`, isError: false }
+  }
+
+  /** The agent's delete_chat, once the user has said yes. */
+  async function deleteChatFor(from: Conversation | null, ask: { chatId: string; nested?: boolean }) {
+    const checked = checkDeleteChatFor(from, ask)
+    if (checked.isError) return checked
+    const conv = everyConversation().find((c) => c.key === ask.chatId || c.sessionId === ask.chatId)
+    const id = conv ? conv.sessionId : ask.chatId
+    if (!id) return { text: 'That chat has no saved session to delete.', isError: true }
+    chatsError.value = ''
+    const gone = await deleteChat(id, ask.nested ? 'delete' : 'keep')
+    if (!gone) return { text: chatsError.value || "Couldn't delete that chat.", isError: true }
+    return { text: `Deleted ${checked.text.replace(/ \(running.*$/, '')}.`, isError: false }
+  }
+
   /** The agent's run_command: checked before the user is asked, and held until the reply ends. */
   function commandFor(from: Conversation | null, command: string, run: boolean) {
     if (!from) return { text: 'There is no chat to run it in.', isError: true }
@@ -1537,6 +1574,8 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'checkStartChat') report = checkStart(conversationOf(turnId), ask.titles)
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'checkDeleteChat') report = checkDeleteChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'deleteChat') report = await deleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')
       else if (ask.action === 'listTasks') report = listTasksReport(taskSources(), conversationOf(turnId)?.key ?? null)
       else if (ask.action === 'checkTask') report = checkTaskReport(taskSources(), ask.id, conversationOf(turnId)?.key ?? null)
@@ -2219,26 +2258,49 @@ export const useChat = defineStore('chat', () => {
     await refreshChats()
   }
 
-  /** Delete a past chat for good (Claude Code's transcript too). Not while it's replying. */
-  /** Delete a chat. Chats nested under it go with it, or move up to where it was. */
-  async function deleteChat(id: string, nested: 'keep' | 'delete' = 'keep') {
-    const running = (chat: string) => everyConversation().some((c) => c.sessionId === chat && c.activeTurnId)
-    if (!provider.value || running(id)) return
+  /**
+   * Stop a chat's reply and everything waiting behind it, and wait until it has really ended
+   * (the end is what saves the chat, so deleting before it would leave a copy behind).
+   * False if it would not stop.
+   */
+  async function stopAndWait(conv: Conversation, waitMs = 10_000) {
+    conv.sendNext = null
+    conv.queue = []
+    conv.pendingCommand = null
+    for (const c of everyConversation()) if (c.reportTo === conv) c.reportTo = null
+    const until = Date.now() + waitMs
+    const pause = () => new Promise((r) => setTimeout(r, 25))
+    // A turn that was just sent has no id yet to stop by.
+    while (conv.activeTurnId === 'pending' && Date.now() < until) await pause()
+    const turn = conv.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.abort(turn).catch(() => undefined)
+    while (conv.activeTurnId && Date.now() < until) await pause()
+    return !conv.activeTurnId
+  }
+
+  /**
+   * Delete a chat for good (the agent's saved copy too), stopping it first if it is running.
+   * Chats nested under it go with it, or move up to where it was. True if it is gone.
+   */
+  async function deleteChat(id: string, nested: 'keep' | 'delete' = 'keep'): Promise<boolean> {
+    if (!provider.value) return false
+    const convOf = (chat: string) => everyConversation().find((c) => c.sessionId === chat)
     if (nested === 'delete') {
       const links = chatLinks.get()
       const below = Object.keys(links).filter((c) => ancestors(links, c).includes(id))
-      if (below.some(running)) {
-        chatsError.value = "A chat inside it is still running. Stop it first."
-        return
-      }
       // Deepest first, so a failure part way leaves what is left still nested.
-      for (const child of below.sort((a, b) => depthOf(links, b) - depthOf(links, a))) await deleteChat(child)
+      for (const child of below.sort((a, b) => depthOf(links, b) - depthOf(links, a))) if (!(await deleteChat(child))) return false
+    }
+    const conv = convOf(id)
+    if (conv && (conv.activeTurnId || conv.queue.length) && !(await stopAndWait(conv))) {
+      chatsError.value = "Couldn't stop that chat, so it wasn't deleted."
+      return false
     }
     try {
       await provider.value.deleteChat(id, folderArg(id))
     } catch (e) {
       chatsError.value = `Couldn't delete that chat: ${errorText(e)}`
-      return
+      return false
     }
     chatLinks.set(lift(chatLinks.get(), id))
     chatProjects.put([id], null)
@@ -2248,6 +2310,7 @@ export const useChat = defineStore('chat', () => {
     saveChoice(KEY_MODELS, id, undefined)
     saveChoice(KEY_EFFORTS, id, undefined)
     await refreshChats()
+    return true
   }
 
   /** Replace the message box's text and focus it (without sending). */

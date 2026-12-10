@@ -37,6 +37,8 @@ function show(by: object, at: { x: number; y: number }, content: HoverContent) {
   if (!card) {
     card = el('div', { class: 'tk-hover-card', role: 'status' })
     card.dataset.tkPart = 'hovercard'
+    // The browser view is cut out around floating things, so the card shows over a page.
+    card.dataset.tkFloating = ''
   }
   const rows = content.rows.slice(0, MAX_ROWS).map((row) => {
     const line = el('div', {}, ...(row.color ? [el('i')] : []), el('span', {}, row.label), ...(row.value === undefined ? [] : [el('b', {}, row.value)]))

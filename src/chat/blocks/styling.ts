@@ -1,6 +1,6 @@
 // How a card looks, from its own lines (section 5 of docs/card-templates.md):
 //
-//   skin: grimoire
+//   skin: blood          (one a plugin added)
 //   style box "Roll": fill accent, glow soft
 //   css:
 //     [data-node="Roll"] text { letter-spacing: 1px; }
@@ -67,15 +67,16 @@ export function takeStyling(source: string, dashboard = false): Styling {
         for (const [key, value] of settingsOf(rule)) if (key === 'format') formats.push(...names.map((n) => `format: ${n} = ${value}`))
       }
     } else if (named) {
-      skin = named[1]!.toLowerCase()
-      if (!skinNames().includes(skin)) throw new Error(`There is no "${skin}" skin: use ${skinNames().join(', ')}.`)
+      // One nothing offers (its plugin is off) leaves the card in the theme, not in error.
+      const name = named[1]!.toLowerCase()
+      skin = skinNames().includes(name) ? name : ''
     } else if (CSS_HEAD.test(line)) {
       // The indented lines under it, and no more.
       while (i + 1 < lines.length && /^(\s+\S|\s*$)/.test(lines[i + 1]!)) css.push(lines[++i]!.replace(/\r$/, ''))
     } else kept.push(lines[i]!)
   }
   kept.push(...lines.slice(i))
-  const body = skin || rules.length || css.length ? kept.join('\n') : source
+  const body = kept.length < lines.length ? kept.join('\n') : source
   const data = /^\s*(from|rows)\s*:/im.test(body)
   return { source: data && formats.length ? [...formats, body].join('\n') : body, skin, rules, css: css.join('\n').trim() }
 }

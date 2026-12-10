@@ -1,15 +1,13 @@
-// What `skin:` can name: the built-in skins (their colors are in blocks.css) and ones plugins
-// add with `api.chat.registerSkin`. A skin is the theme's colors changed for one card, with
-// CSS of its own if wanted, which is held to the card like any `css:` section.
+// What `skin:` can name: only skins plugins add with `api.chat.registerSkin`; Tinkr has none
+// of its own, so a card follows the theme. A skin is the theme's colors changed for one card,
+// with CSS of its own if wanted, which is held to the card like any `css:` section.
 
 import type { SkinDefinition } from '../../plugins/api'
 import { blockNames, redrawBlock } from './registry'
 
-export const BUILT_IN_SKINS = ['grimoire', 'neon', 'paper', 'terminal']
-
 const added = new Map<string, { plugin: string; def: SkinDefinition }>()
 
-export const skinNames = () => [...BUILT_IN_SKINS, ...added.keys()]
+export const skinNames = () => [...added.keys()]
 
 export const skinCss = (name: string) => added.get(name)?.def.css ?? ''
 
@@ -52,7 +50,7 @@ export function skinRule({ name, colors = {}, font, scheme }: SkinDefinition): s
 
 export function registerSkin(plugin: string, def: SkinDefinition) {
   if (!/^[a-z][a-z0-9-]{1,29}$/.test(def.name)) throw new Error(`"${def.name}" can't name a skin: use lowercase letters, digits and "-"`)
-  if (BUILT_IN_SKINS.includes(def.name) || added.has(def.name)) throw new Error(`there is already a "${def.name}" skin`)
+  if (added.has(def.name)) throw new Error(`there is already a "${def.name}" skin`)
   if (def.css !== undefined && typeof def.css !== 'string') throw new Error("a skin's css is text")
   const rule = skinRule(def)
   const style = typeof document === 'undefined' ? null : document.createElement('style')

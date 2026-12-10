@@ -8,7 +8,7 @@ import { BUILT_IN_CHART_NAMES } from './chartModel'
 import { chartTypeNames } from './chartTypes'
 import { cardTemplates, isAllowed, templateHelp, templateOf, templatesDir } from '../templates/templates'
 import { blockFor, blockNames } from './registry'
-import { BUILT_IN_SKINS, skinNames } from './skins'
+import { skinNames } from './skins'
 
 const DATA = `Where the data comes from (one of):
 - "from: data/file.csv": CSV, TSV, JSON or JSON Lines in the chat's folder
@@ -34,7 +34,6 @@ Check what comes out with query_data before writing the card.`
 export const CARD_HELP: Record<string, string> = {
   data: DATA,
   styling: `How a card looks. These lines work on every built-in card; write them at the left margin, above any "rows:" or "query:" (in a dashboard, above the first "===" for the whole card, or inside a section for that one). Only use them when the user wants a card to look different.
-skin: grimoire   (grimoire, neon, paper or terminal)
 style card: background #1a1008, border accent, glow soft
 style box "Roll": fill accent soft, border accent, shape pill, pulse slow
 style line "Quota met?" -> "Shop": dashed, color ok, animate
@@ -48,7 +47,7 @@ Boxes: shape pill|round|square|diamond|hexagon|ellipse|slant; position left|cent
 Lines: curved or square; arrows open|filled|none; label hide.
 Columns: bar (a color if wanted), format (as the "format:" line), icon. Card: "count up" runs stats numbers up from zero. Legend: position top|bottom.
 Icons: dice, star, skull, flame, check, cross, warning, info, user, heart, bolt, lock, coin, flag.
-The user can also pick a skin and adjust amounts in the card's header.
+The user can also adjust amounts in the card's header.
 Colors: accent, ok, warn, danger, text, muted, surface, border, chart-1 to chart-8, or any CSS color; add "soft" for a tint.
 For anything else, a "css:" line with the CSS indented under it. It reaches only this card (":scope" is the card; its pieces are [data-node="name"], .tkb-edge[data-from][data-to], [data-series="name"], [data-column="name"]) and can't load anything: no url() except data:.`,
   chart: `Typed:
@@ -218,9 +217,9 @@ There is no way to send a message or to reach the web.`
 
 export function cardHelp(name?: string): { text: string; isError: boolean } {
   const wanted = name?.trim().toLowerCase()
-  const skins = skinNames().filter((n) => !BUILT_IN_SKINS.includes(n))
+  const skins = skinNames()
   if (wanted === 'styling' && skins.length) return { text: `${CARD_HELP.styling}
-Skins added by plugins: ${skins.join(', ')}.`, isError: false }
+Skins added by plugins, used with a "skin: <name>" line: ${skins.join(', ')}.`, isError: false }
   if (!wanted) {
     const plugins = blockNames().filter((n) => !blockFor(n)!.builtIn && !templateOf(blockFor(n)!.def))
     const templates = cardTemplates().map((t) => `${t.manifest.name}${isAllowed(t) ? '' : ' (not allowed by the user yet)'}`)

@@ -3,6 +3,8 @@
 // plugins folder, with links followed first, so a path can't lead out of them.
 // Pure apart from the file reads and writes; tested in test/artifacts.test.ts.
 
+import { existsSync } from 'node:fs'
+import { placeInFolder } from './chatProject'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Artifact } from '../../shared/protocol'
@@ -29,13 +31,17 @@ const AUDIO_TYPES: Record<string, string> = {
   '.aac': 'audio/aac',
 }
 
-/** The folders files may be read from and saved in. Either can be missing. */
+/** The folders files may be read from and saved in. Any can be missing. */
 export interface Roots {
   project?: string
   pluginsDir?: string
+  /** The chat project's own folder. */
+  chatFolder?: string
+  /** Whether the turn may write there now (not while planning). */
+  chatFolderWritable?: () => boolean
 }
 
-const rootsOf = (r: Roots) => [r.project, r.pluginsDir].filter((x): x is string => !!x)
+const rootsOf = (r: Roots) => [r.project, r.pluginsDir, r.chatFolder].filter((x): x is string => !!x)
 
 /** Is `path` the folder `root` or inside it? (Both already real, so compared as they are on this system.) */
 function within(path: string, root: string) {
@@ -76,7 +82,8 @@ export async function resolveInside(path: string, roots: Roots): Promise<string>
     const realRoot = await realpath(root).catch(() => resolve(root))
     if (within(real, realRoot)) return real
   }
-  throw new Error(`${path} is outside the project folder${roots.pluginsDir ? ' and the plugins folder' : ''}. Tinkr only reads and saves files there.`)
+  const others = [...(roots.pluginsDir ? ['the plugins folder'] : []), ...(roots.chatFolder ? ["the chat project's folder"] : [])]
+  throw new Error(`${path} is outside the project folder${others.map((o) => ` and ${o}`).join('')}. Tinkr only reads and saves files there.`)
 }
 
 /** A picture file as an artifact. */
@@ -121,12 +128,19 @@ export async function htmlArtifact(id: string, source: { html?: string; path?: s
 /**
  * Where a picture may be saved: only with the right ending (`.png`, or a
  * recording's format), only inside the project or plugins folder, and
- * never in a ".git" folder. Returns the real path. Nothing is written.
+ * never in a ".git" folder. In the chat project's folder, further: not while planning,
+ * not a guarded name, and never over a file. Returns the real path. Nothing is written.
  */
 export async function checkSavePath(path: string, roots: Roots, ending = '.png'): Promise<string> {
   if (extname(path).toLowerCase() !== ending) throw new Error(`save_to must end in ${ending} (got "${path}").`)
   const real = await resolveInside(path, roots)
   if (real.split(sep).some((part) => part.toLowerCase() === '.git')) throw new Error("Pictures can't be saved inside a .git folder.")
+  const place = onlyInChatFolder(real, roots)
+  if (place) {
+    if (roots.chatFolderWritable && !roots.chatFolderWritable()) throw new Error("This chat is in plan mode: don't save files until the user approves your plan.")
+    if (place === 'guarded') throw new Error("Pictures can't be saved there in the chat project's folder.")
+    if (existsSync(real)) throw new Error(`${basename(real)} is already in the chat project's folder. Save it under another name.`)
+  }
   return real
 }
 
@@ -134,8 +148,15 @@ export async function checkSavePath(path: string, roots: Roots, ending = '.png')
 export async function savePicture(path: string, base64: string, roots: Roots, ending = '.png'): Promise<string> {
   const real = await checkSavePath(path, roots, ending)
   await mkdir(dirname(real), { recursive: true })
-  await writeFile(real, Buffer.from(base64, 'base64'))
+  // `wx` fails rather than replace, should a file appear in the project folder meanwhile.
+  await writeFile(real, Buffer.from(base64, 'base64'), { flag: onlyInChatFolder(real, roots) ? 'wx' : 'w' })
   return displayPath(real, roots)
+}
+
+/** Where `real` is in the chat project's folder, when the folder is the only reason it may be written. */
+function onlyInChatFolder(real: string, roots: Roots) {
+  const ownRoot = [roots.project, roots.pluginsDir].some((root) => !!root && within(real, resolve(root)))
+  return !ownRoot && roots.chatFolder ? placeInFolder(real, roots.chatFolder) : null
 }
 
 /** A path relative to the project, with forward slashes, when it's inside it. */

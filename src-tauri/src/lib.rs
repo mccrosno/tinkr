@@ -113,6 +113,7 @@ pub fn run() {
             config::open_project,
             config::close_project,
             config::allow_file,
+            config::allow_folder,
             config::path_info,
             config::read_data_file,
             config::new_export,

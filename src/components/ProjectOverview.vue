@@ -3,10 +3,15 @@
 // message box, so a message sent here starts a chat in it.
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { chatProjects, projectFilesDir } from '../app/chatProjects'
+import { invoke } from '@tauri-apps/api/core'
+import { defaultFolder } from '@shared/projectFolder'
+import { chatProjects } from '../app/chatProjects'
 import { showInFileManager } from '../app/fileManager'
 import { openGallery } from '../app/galleryView'
-import { bytesOf, loadGallery, type GalleryItem } from '../app/projectGallery'
+import { openInEditor } from '../app/openFile'
+import { documentView, loadProjectFiles, type GalleryItem, type ProjectFile } from '../app/projectGallery'
+import { userHome } from '../app/projectFolder'
+import { extensionOf, OPENABLE, OPENABLE_IN_FOLDER } from '../chat/filePreview'
 import { timeAgo } from '../chat/dates'
 import { openFolder } from '../app/workspace'
 import { UI_ICONS } from '../builtins/icons'
@@ -16,7 +21,7 @@ import { useMemory, type MemoryEntry } from '../stores/memory'
 import { useNotifications } from '../stores/notifications'
 import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
 import { useWorkspace } from '../stores/workspace'
-import { baseName, joinPath } from '../workspace/fs'
+import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
@@ -113,33 +118,43 @@ function saveAbout() {
   editing.value = false
 }
 
-// Gallery.
+// Documents and gallery: the project's own files. Nothing a chat showed is here unless kept.
 const FIRST = 8
 const ALL = 80
+const FIRST_DOCUMENTS = 5
 const most = ref(FIRST)
+const allDocuments = ref(false)
+const documents = ref<ProjectFile[]>([])
 const items = ref<GalleryItem[]>([])
 const more = ref(false)
+/** Bumped to read the files again. */
+const changed = ref(0)
 let loads = 0
 watch(
-  // Reloaded when the chats, their last activity or the added files change.
-  () => [props.id, most.value, project.value?.files.join('\n'), newestFirst.value.map((c) => `${c}:${chatOf(c)?.lastModified}`).join()],
+  // Read again when the project's files or folder change, its chats are active, or Tinkr is returned to.
+  () => [props.id, most.value, changed.value, project.value?.home, project.value?.files.join('\n'), newestFirst.value.map((c) => `${c}:${chatOf(c)?.lastModified}:${chat.liveStatus[c]}`).join()],
   async () => {
     if (!project.value) return
     const mine = ++loads
-    const found = await loadGallery(project.value, newestFirst.value, most.value)
+    const found = await loadProjectFiles(project.value, most.value)
     if (mine !== loads) return
-    items.value = found.items
+    documents.value = found.documents
+    items.value = found.gallery
     more.value = found.more
   },
   { immediate: true },
 )
+const reread = () => changed.value++
+window.addEventListener('focus', reread)
+onBeforeUnmount(() => window.removeEventListener('focus', reread))
 watch(
   () => props.id,
   () => {
     most.value = FIRST
     items.value = []
-    editing.value = renaming.value = deleting.value = allNotes.value = allChats.value = false
-    openNote.value = forgetting.value = null
+    documents.value = []
+    editing.value = renaming.value = deleting.value = allNotes.value = allChats.value = allDocuments.value = false
+    openNote.value = forgetting.value = removing.value = null
     notes.value = []
     menu.value = null
   },
@@ -155,40 +170,82 @@ function openItem(item: GalleryItem) {
   if (card) openGallery(() => cards, cards.indexOf(card))
 }
 
-async function keep(item: GalleryItem) {
-  const a = item.artifact
-  if (!a) return
-  try {
-    const ext = a.kind === 'html' ? 'html' : (a.mediaType.split('/')[1] ?? 'bin').replace(/[^a-z0-9]/gi, '')
-    const bytes = a.kind === 'html' ? new TextEncoder().encode(a.html) : bytesOf(a.data)
-    await chatProjects.addFile(props.id, `${item.title.slice(0, 60)}.${ext}`, bytes)
-  } catch (e) {
-    fail("Couldn't keep it in the project", e)
+/** A document in the folder opens in the editor; an office file in its own program. */
+async function openDocument(file: ProjectFile) {
+  if (file.inFolder && !OPENABLE.includes(extensionOf(file.name))) return openInEditor(file.path, null)
+  if (file.inFolder && !OPENABLE_IN_FOLDER.includes(extensionOf(file.name))) return void showInFileManager(file.path)
+  if (file.inFolder) {
+    return invoke('open_document', { path: file.path, folder: project.value!.home }).catch((e) => fail(`Couldn't open ${file.name}`, e))
   }
+  const view = await documentView(file)
+  if (view) openGallery(() => [view], 0)
 }
 
-function itemMenu(e: MouseEvent, item: GalleryItem) {
+const removing = ref<ProjectFile | null>(null)
+async function removeFile() {
+  const file = removing.value!
+  removing.value = null
+  try {
+    await chatProjects.removeFile(props.id, file.name, file.inFolder)
+  } catch (e) {
+    fail("Couldn't delete it", e)
+  }
+  reread()
+}
+
+function fileMenu(e: MouseEvent, file: ProjectFile) {
   openMenu(e, [
-    ...(item.chat ? [{ label: 'Go to the chat', action: 'chat', run: () => void openChat(item.chat!) }] : []),
-    ...(item.chat && item.artifact ? [{ label: 'Keep in project', title: 'Save a copy that stays if the chat is deleted', action: 'keep', run: () => void keep(item) }] : []),
-    ...(item.file ? [{ label: 'Show in file manager', action: 'reveal', run: () => void showInFileManager(joinPath(projectFilesDir(props.id)!, item.file!)) }] : []),
-    ...(item.file ? [{ label: 'Remove from project', action: 'removeFile', danger: true, run: () => void chatProjects.removeFile(props.id, item.file!) }] : []),
+    { label: 'Show in file manager', action: 'reveal', run: () => void showInFileManager(file.path) },
+    { label: 'Delete file…', action: 'removeFile', danger: true, run: () => (removing.value = file) },
   ])
 }
 
 const picker = ref<HTMLInputElement>()
 async function addFiles(e: Event) {
   const input = e.target as HTMLInputElement
+  const id = props.id
   for (const file of Array.from(input.files ?? [])) {
     try {
       if (file.size > 20 * 1024 * 1024) throw new Error('it is larger than 20 MB')
-      await chatProjects.addFile(props.id, file.name, new Uint8Array(await file.arrayBuffer()))
+      await chatProjects.addFile(id, file.name, new Uint8Array(await file.arrayBuffer()))
     } catch (error) {
       fail(`Couldn't add ${file.name}`, error)
     }
   }
   input.value = ''
+  reread()
 }
+
+// The project folder.
+const suggested = ref('')
+watch(
+  () => project.value?.name,
+  async (name) => {
+    const home = await userHome()
+    suggested.value = home && name ? defaultFolder(home, name) : ''
+  },
+  { immediate: true },
+)
+async function setHome(folder: string) {
+  const id = props.id
+  try {
+    const left = await chatProjects.setHome(id, folder)
+    if (left.length) fail("Some files couldn't be moved and stay where they were", left.join(', '))
+  } catch (e) {
+    fail("Couldn't use that folder", e)
+  }
+  reread()
+}
+async function chooseHome() {
+  const picked = await openDialog({ directory: true, multiple: false, title: 'The project folder', defaultPath: project.value?.home || ws.root || undefined })
+  if (typeof picked === 'string') await setHome(picked)
+}
+const folderMenu = (e: MouseEvent) =>
+  openMenu(e, [
+    { label: 'Show in file manager', action: 'reveal', run: () => void showInFileManager(project.value!.home) },
+    { label: 'Change folder…', title: 'Files already in the old folder stay there', action: 'change', run: () => void chooseHome() },
+    ...(project.value!.files.length ? [{ label: 'Move the remaining files here', action: 'move', run: () => void setHome(project.value!.home) }] : []),
+  ])
 
 // Memory the project's chats saved. Read again when one of them is active.
 const memory = useMemory()
@@ -293,31 +350,50 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
       <p v-if="!chats.length" class="hint">No chats yet. Start one below, or drag one onto the project in the list.</p>
     </section>
 
+    <section data-tk-part="project.section" data-section="documents">
+      <h2>
+        Documents
+        <span class="links">
+          <button type="button" class="link" @click="picker?.click()">Add file</button>
+          <button v-if="documents.length > FIRST_DOCUMENTS" type="button" class="link" @click="allDocuments = !allDocuments">{{ allDocuments ? 'See less' : `See all ${documents.length}` }}</button>
+        </span>
+      </h2>
+      <input ref="picker" type="file" multiple hidden @change="addFiles" />
+      <div v-for="file in allDocuments ? documents : documents.slice(0, FIRST_DOCUMENTS)" :key="file.path" class="line" @contextmenu.prevent="fileMenu($event, file)">
+        <button type="button" class="row" :title="file.path" @click="openDocument(file)">
+          <span class="text">{{ file.name }}</span>
+          <small>{{ file.modified ? timeAgo(file.modified) : '' }}</small>
+        </button>
+        <button type="button" class="tk-icon-button" title="Show, delete" :aria-label="`Actions for ${file.name}`" aria-haspopup="menu" @click="fileMenu($event, file)">
+          <AppIcon :icon="{ path: UI_ICONS.more }" :size="13" />
+        </button>
+      </div>
+      <p v-if="!documents.length" class="hint">{{ project.home ? 'Notes and documents in the project folder appear here. Its chats can read and update them.' : 'Add a file for the project’s chats to read.' }}</p>
+    </section>
+
     <section data-tk-part="project.section" data-section="gallery">
       <h2>
         Gallery
         <span class="links">
-          <button type="button" class="link" @click="picker?.click()">Add file</button>
           <button v-if="more && most === FIRST" type="button" class="link" @click="most = ALL">See more</button>
           <button v-else-if="most !== FIRST" type="button" class="link" @click="most = FIRST">See less</button>
         </span>
       </h2>
-      <input ref="picker" type="file" multiple hidden @change="addFiles" />
       <div v-if="items.length" class="gallery">
-        <figure v-for="item in items" :key="item.key" data-tk-part="project.gallery.item" :data-tk-kind="item.kind" @contextmenu.prevent="itemMenu($event, item)">
+        <figure v-for="item in items" :key="item.path" data-tk-part="project.gallery.item" :data-tk-kind="item.kind" @contextmenu.prevent="fileMenu($event, item)">
           <button type="button" class="thumb" :title="item.title" @click="openItem(item)">
             <img v-if="srcOf(item)" :src="srcOf(item)" :alt="item.title" loading="lazy" />
             <span v-else aria-hidden="true">{{ GLYPHS[item.kind] }}</span>
           </button>
           <figcaption>
             <span class="text">{{ item.title }}</span>
-            <button type="button" class="tk-icon-button" :aria-label="`Actions for ${item.title}`" aria-haspopup="menu" @click="itemMenu($event, item)">
+            <button type="button" class="tk-icon-button" :aria-label="`Actions for ${item.title}`" aria-haspopup="menu" @click="fileMenu($event, item)">
               <AppIcon :icon="{ path: UI_ICONS.more }" :size="13" />
             </button>
           </figcaption>
         </figure>
       </div>
-      <p v-else class="hint">Pictures and pages shown in this project's chats appear here.</p>
+      <p v-else class="hint">Choose “Keep in project” on a picture or page in a chat, or ask a chat to save one here.</p>
     </section>
 
     <section data-tk-part="project.section" data-section="memory">
@@ -335,6 +411,27 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
         <p v-if="openNote === note.id" class="about note">{{ note.body }}</p>
       </template>
       <p v-if="!notes.length" class="hint">Notes the chats save for each other appear here.</p>
+    </section>
+
+    <section data-tk-part="project.section" data-section="home">
+      <h2>Project folder</h2>
+      <div v-if="project.home" class="line">
+        <button type="button" class="row" :title="`${project.home}\nStart a chat here`" @click="openIn(project.home)">
+          <span class="text">{{ baseName(project.home) }}</span>
+          <small class="text">{{ project.home }}</small>
+        </button>
+        <button type="button" class="tk-icon-button" title="Show, change" aria-label="Project folder actions" aria-haspopup="menu" @click="folderMenu">
+          <AppIcon :icon="{ path: UI_ICONS.more }" :size="13" />
+        </button>
+      </div>
+      <template v-else>
+        <p class="hint">{{ project.files.length ? 'Move this project’s files to a folder of its own, where its chats can keep them up to date.' : 'A folder for the project’s documents and gallery, which its chats can keep up to date.' }}</p>
+        <p v-if="suggested" class="hint path" :title="suggested">{{ suggested }}</p>
+        <div class="foot">
+          <button type="button" class="tk-button" @click="chooseHome">Choose folder…</button>
+          <button v-if="suggested" type="button" class="tk-button" data-testid="create-folder" @click="setHome(suggested)">{{ project.files.length ? 'Move files' : 'Create folder' }}</button>
+        </div>
+      </template>
     </section>
 
     <section data-tk-part="project.section" data-section="folders">
@@ -357,6 +454,7 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
     </section>
 
     <ConfirmDialog v-if="forgetting" :title="`Delete “${forgetting.title}”?`" text="The project's chats will no longer have it." ok-label="Delete" @ok="forget" @cancel="forgetting = null" />
+    <ConfirmDialog v-if="removing" :title="`Delete “${removing.name}”?`" text="The file is deleted from the project for good." ok-label="Delete" @ok="removeFile" @cancel="removing = null" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menu.items" @close="menu = null" />
     <ConfirmDialog v-if="deleting" v-bind="deleteProjectQuestion(project.name)" ok-label="Delete" @ok="remove" @cancel="deleting = false" />
   </div>
@@ -376,6 +474,7 @@ h2 { display: flex; align-items: center; justify-content: space-between; gap: 8p
 .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .about { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .hint { margin: 0; color: var(--tk-text-muted); }
+.path { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: 11.5px; }
 .line, button.row { margin-inline: -6px; }
 .line { display: flex; align-items: center; gap: 4px; }
 .line > .row { margin-inline: 0; }

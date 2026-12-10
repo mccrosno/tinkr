@@ -6,7 +6,7 @@
 //! UI can reach the folder the user chose and nothing else.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -132,6 +132,33 @@ pub fn allow_file(app: AppHandle, path: String) -> Result<(), String> {
     // `map_err` turns Tauri's error into text. With no `;` at the end, this is what's returned.
     app.fs_scope()
         .allow_file(&path)
+        .map_err(|e| format!("couldn't allow access to {path}: {e}"))
+}
+
+/// JS: `invoke('allow_folder', { path, create })`. Lets the webview access a chat project's
+/// own folder, which the user chose, without making it the open folder as `open_project`
+/// does. With `create` the folder is made first, along with any missing above it.
+/// Nothing is saved: the UI asks again each time it runs.
+#[tauri::command]
+pub fn allow_folder(app: AppHandle, path: String, create: bool) -> Result<(), String> {
+    // Just reaching for a network path can send the Windows sign-in to that server.
+    // On Windows a path starts with a "prefix". Only a drive letter is accepted, which
+    // refuses network paths however they're spelled (`\\server`, `/\server`, ...).
+    let network = matches!(
+        Path::new(&path).components().next(),
+        Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    );
+    if network || path.starts_with("//") || !Path::new(&path).is_absolute() {
+        return Err(format!("not a folder on this computer: {path}"));
+    }
+    if create {
+        fs::create_dir_all(&path).map_err(|e| format!("couldn't make {path}: {e}"))?;
+    }
+    if !Path::new(&path).is_dir() {
+        return Err(format!("not a folder: {path}"));
+    }
+    app.fs_scope()
+        .allow_directory(&path, true)
         .map_err(|e| format!("couldn't allow access to {path}: {e}"))
 }
 

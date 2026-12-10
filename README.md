@@ -31,7 +31,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Dashboards with shared filters, cards you can pin to a panel or save as a picture or CSV, and queries on SQLite, SQL Server or PostgreSQL that run only when you say so.
 - Preview Markdown as a document, in the editor or in a reply's code block.
 - Rewind a Claude chat to any message, and optionally put back the files Claude edited since (shell commands' changes aren't undone). `/mcp` shows whether Claude Code's MCP servers are connected.
-- Group chats into projects, each with an overview: your notes for every chat in it, a gallery, and memory the chats share.
+- Group chats into projects, each with an overview: your notes for every chat in it, memory the chats share, and a folder of living documents that its chats can keep up to date. The gallery holds only what you keep.
 - Start a chat in its own git worktree, and remove the worktree safely when you're done.
 - Scheduled chats: have Tinkr start a chat every weekday morning, weekly or every few hours, while it's open.
 

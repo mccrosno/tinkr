@@ -212,7 +212,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'and added files are deleted), add_folder and remove_folder (`project`, `folder`), add_file (`project`, `path` of a ' +
     'file to copy in) and remove_file (`project`, `file` name), and move_chat (`chat_id`, and `project`, or "" to take it ' +
     "out of every project; the chat and what is nested under it move). The user is asked first. delete, add_folder, " +
-    'add_file and move_chat are asked about every time in every mode, because they widen what chats can read or cannot be undone. ' +
+    'add_file, remove_file and move_chat are asked about every time in every mode, because they widen what chats can read or cannot be undone. ' +
     "What a project's About says is the user's, so write it as they would: plain, readable and complete.",
   list_schedules:
     "List the user's scheduled chats (prompts Tinkr starts on its own at set times): id, name, when, whether it is paused, " +
@@ -253,7 +253,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
     '"files" or "notes.panel"), only that panel, which must be on screen. The user is asked first, and the picture is also ' +
-    'shown to them in the chat. With `save_to` (a .png path inside the project, e.g. "docs/notes.png"), the picture is saved ' +
+    'shown to them in the chat. With `save_to` (a .png path inside the project or the chat project’s folder, e.g. "docs/notes.png"), the picture is saved ' +
     'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
     'a plugin to load with reload_plugin before taking the picture.',
   record:
@@ -416,7 +416,7 @@ export function pluginTools(
       DESCRIPTIONS.screenshot,
       {
         panel: z.string().optional().describe('A panel id, to capture just that panel'),
-        save_to: z.string().optional().describe('A .png path inside the project to save the picture to, e.g. "docs/screenshot.png"'),
+        save_to: z.string().optional().describe('A .png path inside the project (or the chat project’s folder) to save the picture to, e.g. "docs/screenshot.png"'),
         title: z.string().optional().describe('What the picture shows, as a caption in the chat'),
         group: groupArg,
       },
@@ -455,7 +455,7 @@ export function pluginTools(
         fps: z.number().int().min(RECORD_LIMITS.fps.min).max(RECORD_LIMITS.fps.max).optional().describe('Frames a second to aim for'),
         stills: z.number().int().min(RECORD_LIMITS.stills.min).max(RECORD_LIMITS.stills.max).optional().describe('How many frames you are shown'),
         format: z.enum(FORMATS).optional().describe('The kind of file; taken from save_to if left out'),
-        save_to: z.string().optional().describe('A path inside the project to save the recording to, e.g. "docs/demo.mp4"'),
+        save_to: z.string().optional().describe('A path inside the project (or the chat project’s folder) to save the recording to, e.g. "docs/demo.mp4"'),
         title: z.string().optional().describe('What the recording shows, as a caption in the chat'),
         group: groupArg,
       },
@@ -631,8 +631,8 @@ export function pluginTools(
         name: z.string().max(CHAT_PROJECT_LIMITS.name).optional().describe('create, rename: the name'),
         text: z.string().max(CHAT_PROJECT_LIMITS.about).optional().describe('create, set_about, append_about: the About text'),
         folder: z.string().max(1000).optional().describe('add_folder, remove_folder: a folder path'),
-        path: z.string().max(1000).optional().describe('add_file: the path of the file to copy into the project'),
-        file: z.string().max(300).optional().describe('remove_file: the name of the file in the project'),
+        path: z.string().max(1000).optional().describe('add_file: the path of the file to copy into the project (into its folder, if it has one)'),
+        file: z.string().max(300).optional().describe('remove_file: the name of the file in the project, or in its folder ("notes.md", "gallery/map.png")'),
         chat_id: z.string().optional().describe('move_chat: the chat to move (a session id from chats_search, or the id start_chat returned); leave out for this chat'),
       },
       ({ chat_id, ...change }) => answer({ action: 'changeProject', ...change, chatId: chat_id }),

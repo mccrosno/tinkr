@@ -548,12 +548,25 @@ A named group of chats with a shared overview. In the interface "project" means 
 
 - **Membership** (`src/chat/projects.ts`, `app/chatProjects.ts`): saved in settings.json as `chat.projects` and `chat.projectMembers`, kept out of `settingsCatalog.ts`. A chat is in one at most. A new chat joins by its folder (or the folder its worktree came from), a helper joins its parent's, and moving a chat takes what is nested under it. Agents move a chat between projects only with `change_project` (op `move_chat`), asked about every time; `move_chat` itself still refuses.
 - **Chat list:** a Projects section above the days, in "This folder" too, listing every project and its chats from any folder.
-- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Gallery, Project memory, Folders, plugins' sections. A chat started there runs in the open folder.
+- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Documents, Gallery, Project memory, Project folder, Folders, plugins' sections. A chat started there runs in the open folder.
 - **Shared** (sent with each message as `chatProject`, `shared/chatProject.ts`): the user's About text and added files' paths; the `chat-project` memory scope, under the same gate as the folder's; and `chats_search` / `chats_read` free between the project's chats, across folders.
-- **Gallery** (`app/projectGallery.ts`): the chats' artifact files and the user's added files in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
+- **Added files:** a project without a folder of its own keeps them in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
 - **Plugins:** `api.projects` (permission `projects`), `ChatContext.projectId`, the `project.menu` slot and the `project*` parts.
-- **Deleting a project** keeps its chats and attached folders and removes `chat-projects/<id>/` and `memory/chat-projects/<id>/`; if that fails the project stays.
+- **Documents and Gallery** (`app/projectGallery.ts`): the files of the project folder (and added files not yet moved there). Nothing a chat showed is listed unless someone put it there.
+- **Deleting a project** keeps its chats, its project folder and attached folders and removes `chat-projects/<id>/` and `memory/chat-projects/<id>/`; if that fails the project stays.
 - **Limits:** Chat-project memories aren't listed in Settings, Memory. Other agents keep an old About in their context after it changes.
+
+## Project folders (decided 2026-12-10)
+
+Why and what: `docs/project-folders.md`. A project may have a folder of its own (`ChatProject.home`), apart from `folders`.
+
+- **Only the user sets it**, in the overview. Refused (`shared/projectFolder.ts`, checked again against the real files by `usableFolder`): a drive's root, the home folder or above, and a dot-folder or anything in one. `change_project` has no operation for it. The window is given access with the Rust command `allow_folder`.
+- **Gallery is opt-in:** "Keep in project" on a card in a chat (`KeepMenu.vue`), or an agent asked to save there. Files are written with `createNew`, so nothing is replaced.
+- **Chats are told** its path and up to 50 document names, as information, not instructions (`chatProjectPrompt`).
+- **Claude** (`placeInFolder`, `agent.ts`): reading is free; an edit is asked in Manual, free in Auto, refused in Plan, free in Bypass, and reviewed as a diff. A guarded file (dot-files and dot-folders, CLAUDE.md, AGENTS.md, GEMINI.md, Windows short names and streams) is asked about even in Auto. A path counts only if as written and with links followed it is inside. Shell commands are judged as before.
+- **Other agents** are told the folder, and their edits there are outside edits, asked about as before.
+- **`screenshot`, `record` and `show`** accept paths in it.
+- `change_project` `add_file` copies into it and `remove_file` deletes from it; `remove_file` is now asked about every time.
 
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
@@ -1381,9 +1394,9 @@ Before 2.2.3 some things only the user could do, with nothing saying agents shou
 
 The project overview's gallery was built (2.1.0) before chat galleries (2.2.1), and kept its own click handling: one picture or page at a time, sound and video jumped to their chat, and an added file that wasn't a png, jpg, gif or webp did nothing at all.
 
-- **One viewer:** a click opens `openGallery` (`app/galleryView.ts`) on that item, with Back, Next and thumbnails over everything the overview's gallery is showing. "Go to the chat" stays in an item's ··· menu.
+- **One viewer:** a click opens `openGallery` (`app/galleryView.ts`) on that item, with Back, Next and thumbnails over everything the overview's gallery is showing.
 - **Added files** (`chat/filePreview.ts`): png, jpg, gif, webp, svg, the common sound types, mp4, webm and html become the same cards a chat shows (pages in the same sandbox). Anything else that reads as UTF-8 text is shown as text, markdown drawn with raw HTML escaped and links going where web links go; the first 200,000 characters.
-- **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/`: nothing that runs, whatever the window asks.
+- **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/` or a project folder the window was given: nothing that runs, whatever the window asks.
 - Added files also have "Show in file manager" in their ··· menu.
 
 ## Claude's task list (checklist fixes)

@@ -3,8 +3,8 @@
 // user is never asked about it), then `changeProject` once they have said yes.
 
 import { CHAT_PROJECT_LIMITS, type ProjectChange } from '@shared/chatProject'
-import type { ChatProject, Members } from '../chat/projects'
-import { baseName, samePath } from '../workspace/fs'
+import { isFileName, type ChatProject, type Members } from '../chat/projects'
+import { baseName, joinPath, samePath } from '../workspace/fs'
 
 /** The part of `chatProjects` (app/deps.projects.ts) this uses; tests give a stand-in. */
 export interface ProjectStoreLike {
@@ -17,8 +17,8 @@ export interface ProjectStoreLike {
   delete(id: string): Promise<void>
   addFolder(id: string, folder: string): void
   removeFolder(id: string, folder: string): void
-  addFile(id: string, name: string, bytes: Uint8Array): Promise<void>
-  removeFile(id: string, name: string): Promise<void>
+  addFile(id: string, name: string, bytes: Uint8Array): Promise<unknown>
+  removeFile(id: string, name: string, inFolder?: boolean): Promise<void>
 }
 
 /** What it needs of the file system. A path that isn't there is `null`. */
@@ -73,6 +73,7 @@ export function listProjects(deps: ProjectToolDeps): ProjectReport {
     name: p.name,
     ...(p.id === own ? { thisChat: true, about: p.about } : { aboutCharacters: p.about.length }),
     folders: p.folders,
+    ...(p.home ? { projectFolder: p.home } : {}),
     files: p.files,
     chats: Object.keys(members).filter((c) => members[c] === p.id).length,
   }))
@@ -142,7 +143,7 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
     case 'delete': {
       const chats = Object.values(deps.projects.members()).filter((id) => id === project.id).length
       return {
-        summary: `Delete the project ${p}. Its ${chats} chat${chats === 1 ? '' : 's'} and ${project.folders.length} folder${project.folders.length === 1 ? '' : 's'} stay; its memories and its ${project.files.length} added file${project.files.length === 1 ? '' : 's'} are deleted`,
+        summary: `Delete the project ${p}. Its ${chats} chat${chats === 1 ? '' : 's'} and ${project.folders.length} folder${project.folders.length === 1 ? '' : 's'} stay; its memories and its ${project.files.length} added file${project.files.length === 1 ? '' : 's'} are deleted${project.home ? `. Its project folder (${project.home}) and what is in it stay` : ''}`,
         async run() { await deps.projects.delete(project.id); return `Deleted ${p}.` },
       }
     }
@@ -170,11 +171,25 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
       const info = await deps.files.stat(path)
       if (!info?.isFile) return { error: `${path} isn’t a file that exists. Give a full path.` }
       if (info.size > FILE_BYTES) return { error: `That file is ${Math.ceil(info.size / 1024 / 1024)} MB; the most is ${FILE_BYTES / 1024 / 1024} MB.` }
-      return { summary: `Copy the file ${path} into ${p}`, async run() { await deps.projects.addFile(project.id, baseName(path), await deps.files.readFile(path)); return `Added ${baseName(path)}.` } }
+      const where = project.home ? `the project folder of ${p} (${project.home})` : p
+      return {
+        summary: `Copy the file ${path} into ${where}`,
+        async run() {
+          const added = await deps.projects.addFile(project.id, baseName(path), await deps.files.readFile(path))
+          return `Added ${typeof added === 'string' ? added : baseName(path)}.`
+        },
+      }
     }
 
     case 'remove_file': {
       const file = (ask.file ?? '').trim()
+      const parts = file.split('/')
+      // A file of the project folder: its name, or "gallery/name".
+      if (!project.files.includes(file) && project.home && parts.length <= 2 && parts.every(isFileName)) {
+        const path = parts.reduce(joinPath, project.home)
+        if (!(await deps.files.stat(path))?.isFile) return { error: `The project folder of ${p} has no file "${file}".` }
+        return { summary: `Delete the file ${path} from the project folder of ${p}`, async run() { await deps.projects.removeFile(project.id, file, true); return 'File deleted.' } }
+      }
       if (!project.files.includes(file)) return { error: `${p} doesn’t have a file named "${file}". It has: ${project.files.join(', ') || 'none'}.` }
       return { summary: `Delete the file ${quote(file)} from ${p}`, async run() { await deps.projects.removeFile(project.id, file); return 'File removed.' } }
     }

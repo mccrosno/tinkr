@@ -3,6 +3,7 @@
 // means the open folder.
 
 import { CHAT_PROJECT_LIMITS, isChatProjectId } from '@shared/chatProject'
+import { folderProblem } from '@shared/projectFolder'
 import { samePath } from '../workspace/fs'
 import { ancestors, type Links } from './tree'
 
@@ -13,8 +14,13 @@ export interface ChatProject {
   about: string
   /** New chats in these folders (or worktrees of them) join. A folder is in one project at most. */
   folders: string[]
-  /** Names of the files the user added, in the project's own folder in the config folder. */
+  /**
+   * Names of the files the user added, kept in the config folder. A project with a folder
+   * of its own (`home`) has none, unless one couldn't be moved there.
+   */
   files: string[]
+  /** The project's own folder, for its documents and gallery; '' without one. Only the user sets it. */
+  home: string
   /** Its chats are folded away in the chat list. */
   closed: boolean
   created: number
@@ -41,6 +47,7 @@ export function cleanProjects(value: unknown): ChatProject[] {
       about: typeof v.about === 'string' ? v.about.slice(0, CHAT_PROJECT_LIMITS.about) : '',
       folders: strings(v.folders, 20),
       files: strings(v.files, CHAT_PROJECT_LIMITS.files).filter(isFileName),
+      home: typeof v.home === 'string' && !folderProblem(v.home, null) ? v.home : '',
       closed: v.closed === true,
       created: typeof v.created === 'number' ? v.created : 0,
     }]
@@ -54,7 +61,9 @@ export function cleanMembers(value: unknown): Record<string, string> {
 
 /** The project a new chat in `folder` joins; `source` is what a worktree folder was made from. */
 export function projectForFolder(projects: readonly ChatProject[], folder: string | null, source?: string): ChatProject | undefined {
-  const holds = (path: string) => projects.find((p) => p.folders.some((f) => samePath(f, path)))
+  // A project's own folder counts before the folders attached to it.
+  const holds = (path: string) =>
+    projects.find((p) => p.home && samePath(p.home, path)) ?? projects.find((p) => p.folders.some((f) => samePath(f, path)))
   return (folder ? holds(folder) : undefined) ?? (source ? holds(source) : undefined)
 }
 

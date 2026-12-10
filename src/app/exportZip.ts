@@ -18,6 +18,8 @@ export interface ExportSource {
   members(): Members
   /** The bytes of a file added to a project; null if it can't be read. */
   projectFile(projectId: string, name: string): Promise<Uint8Array | null>
+  /** The documents and media in a project's folder; null bytes for one too big or unreadable. */
+  folderFiles?(projectId: string): Promise<{ name: string; bytes: Uint8Array | null }[]>
   /** A project's memories, each as its Markdown file. */
   projectMemories(projectId: string): Promise<{ id: string; text: string }[]>
   now(): Date
@@ -195,7 +197,10 @@ export async function exportChat(sessionId: string, source: ExportSource): Promi
   return { name: `${safeName(chat.title)}.zip`, bytes: zipSync(files), report: `Exported the chat "${chat.title}".${gone(missing)}` }
 }
 
-/** A project: its About, folder names, added files, memories and chats. The folders' contents stay out. */
+/**
+ * A project: its About, folder names, files, memories and chats. Of its own folder the
+ * documents and media go in; the attached folders' contents stay out.
+ */
 export async function exportProject(projectId: string, source: ExportSource): Promise<Export> {
   const project = source.project(projectId)
   if (!project) throw new Error('there is no such project')
@@ -211,6 +216,17 @@ export async function exportProject(projectId: string, source: ExportSource): Pr
     }
     files[`files/${safeName(name, 'file')}`] = bytes
     keptFiles.push(name)
+  }
+
+  const inFolder: string[] = []
+  const zipPath = (name: string) => `project-folder/${name.split('/').map((part) => safeName(part, 'file')).join('/')}`
+  for (const { name, bytes } of (await source.folderFiles?.(project.id)) ?? []) {
+    if (!bytes) {
+      lostFiles.push(name)
+      continue
+    }
+    files[zipPath(name)] = bytes
+    inFolder.push(name)
   }
 
   const memories = await source.projectMemories(project.id)
@@ -245,9 +261,10 @@ export async function exportProject(projectId: string, source: ExportSource): Pr
     ...section('About', project.about.trim() ? [project.about.trim()] : []),
     ...section('Folders (their contents aren’t in this export)', project.folders.map((f) => `- ${f}`)),
     ...section('Files', keptFiles.map((f) => `- [${f}](${link(`files/${safeName(f, 'file')}`)})`)),
+    ...section('Project folder', inFolder.map((f) => `- [${f}](${link(zipPath(f))})`)),
     ...section('Chats', listed),
   ].join('\n')}\n`)
-  files['project.json'] = strToU8(`${JSON.stringify({ name: project.name, about: project.about, folders: project.folders, files: keptFiles }, null, 2)}\n`)
+  files['project.json'] = strToU8(`${JSON.stringify({ name: project.name, about: project.about, folders: project.folders, files: keptFiles, projectFolder: inFolder }, null, 2)}\n`)
 
   const problems = [
     lostFiles.length ? ` Couldn’t read the file${lostFiles.length === 1 ? '' : 's'} ${lostFiles.join(', ')}.` : '',
@@ -257,6 +274,6 @@ export async function exportProject(projectId: string, source: ExportSource): Pr
   return {
     name: `${safeName(project.name, 'project')}.zip`,
     bytes: zipSync(files),
-    report: `Exported the project "${project.name}": ${count(listed.length, 'chat')}, ${count(keptFiles.length, 'file')} and ${memories.length === 1 ? '1 memory' : `${memories.length} memories`}.${problems}`,
+    report: `Exported the project "${project.name}": ${count(listed.length, 'chat')}, ${count(keptFiles.length + inFolder.length, 'file')} and ${memories.length === 1 ? '1 memory' : `${memories.length} memories`}.${problems}`,
   }
 }

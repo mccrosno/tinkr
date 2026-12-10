@@ -11,6 +11,7 @@ import { useNotifications } from '../stores/notifications'
 import { imageItem, useViewer } from '../stores/viewer'
 import { PAGE_HEIGHTS, mountPage, pageDocument, pageHeight, scrollColors } from '../app/pageView'
 import AppIcon from './AppIcon.vue'
+import KeepMenu from './KeepMenu.vue'
 import SoundList from './SoundList.vue'
 import SoundRow from './SoundRow.vue'
 import SoundVolume from './SoundVolume.vue'
@@ -156,6 +157,7 @@ async function copyImage() {
       <button v-if="canCopy" :disabled="!!later" class="tk-icon-button copy" :title="copied ? 'Copied' : 'Copy the picture'" :aria-label="copied ? 'Copied' : 'Copy the picture'" @click="copyImage">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
       </button>
+      <KeepMenu :artifact="artifact" />
     </figcaption>
   </figure>
 </template>

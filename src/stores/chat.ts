@@ -48,6 +48,8 @@ import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
+import { grantFolder, listFolder } from '../app/projectFolder'
+import { CHAT_PROJECT_LIMITS } from '@shared/chatProject'
 import { downloadDir } from '@tauri-apps/api/path'
 import { readFile as fsReadFile, writeFile as fsWriteFile } from '@tauri-apps/plugin-fs'
 import { exportTo } from '../app/exportRun'
@@ -926,6 +928,8 @@ export const useChat = defineStore('chat', () => {
   /** Can an edit by this chat be shown now? Yes in the open folder, and in the plugins folder, which belongs to no project. */
   function editsShownNow(conv: Conversation, path: string) {
     const plugins = usePlugins().dir
+    // So are a chat project's folder: it belongs to no open folder.
+    if (chatProjects.all().some((p) => p.home && relativeTo(p.home, path) !== path)) return true
     return isHere(conv.folder) || (!!plugins && relativeTo(plugins, path) !== path)
   }
 
@@ -1517,6 +1521,18 @@ export const useChat = defineStore('chat', () => {
         return dir ? fsReadFile(joinPath(dir, name)).catch(() => null) : null
       },
       cards: (text, folder) => cardsIn(replyMarkdown, text, (name) => !!blockFor(name), folder),
+      async folderFiles(id) {
+        const home = chatProjects.get(id)?.home
+        if (!home) return []
+        await grantFolder(home)
+        const { documents, media } = await listFolder(home)
+        return Promise.all(
+          [...documents, ...media].slice(0, CHAT_PROJECT_LIMITS.files).map(async (f) => ({
+            name: f.name,
+            bytes: f.size <= 20 * 1024 * 1024 ? await fsReadFile(f.path).catch(() => null) : null,
+          })),
+        )
+      },
       async projectMemories(id) {
         const entries = await useMemory().listChatProjectMemories(id)
         return Promise.all(entries.map(async (e) => ({ id: e.id, text: new TextDecoder().decode(await fsReadFile(e.path)) })))

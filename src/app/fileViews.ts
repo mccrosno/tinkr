@@ -54,7 +54,7 @@ function drawFile(el: HTMLElement, view: Extract<FileView, { kind: 'file' }>) {
   }
   if (view.openable) {
     button('Open', () => {
-      void invoke('open_document', { path: view.path }).catch((e) => useNotifications().show({ level: 'warn', text: `Couldn’t open ${view.title}: ${String(e)}` }))
+      void invoke('open_document', { path: view.path, ...(view.folder ? { folder: view.folder } : {}) }).catch((e) => useNotifications().show({ level: 'warn', text: `Couldn’t open ${view.title}: ${String(e)}` }))
     })
   }
   button('Show in file manager', () => void showInFileManager(view.path))

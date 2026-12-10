@@ -2,17 +2,19 @@
 // `chat.projectMembers`. Like `git.worktrees`, these stay out of `settingsCatalog.ts`:
 // membership widens what a chat may read, so agents can't change it. Rules: chat/projects.ts.
 
-import { exists, mkdir, remove, writeFile } from '@tauri-apps/plugin-fs'
+import { exists, mkdir, readDir, readFile, remove, writeFile } from '@tauri-apps/plugin-fs'
 import type { ChatProjectContext } from '@shared/chatProject'
 import { CHAT_PROJECT_LIMITS, isChatProjectId } from '@shared/chatProject'
+import { folderProblem } from '@shared/projectFolder'
 import {
-  attachFolder, cleanMembers, cleanProjects, freeName, newProjectId, projectForFolder, setMembers,
+  attachFolder, cleanMembers, cleanProjects, freeName, isFileName, newProjectId, projectForFolder, setMembers,
   type ChatProject, type Members,
 } from '../chat/projects'
 import { useSettings } from '../stores/settings'
 import { joinPath, samePath } from '../workspace/fs'
 import { configDir } from './configFolder'
 import { scopedThemes } from './scopedThemes'
+import { grantFolder, userHome, writeIntoFolder } from './projectFolder'
 import { recordFor } from './worktreeRecords'
 
 const PROJECTS = 'chat.projects'
@@ -55,7 +57,7 @@ export const chatProjects = {
     const list = this.all()
     const clean = name.trim().slice(0, CHAT_PROJECT_LIMITS.name)
     if (!clean || list.length >= CHAT_PROJECT_LIMITS.projects) return null
-    const project: ChatProject = { id: newProjectId(clean), name: clean, about: '', folders: [], files: [], closed: false, created: Date.now() }
+    const project: ChatProject = { id: newProjectId(clean), name: clean, about: '', folders: [], files: [], home: '', closed: false, created: Date.now() }
     this.save([...list, project])
     return project
   },
@@ -63,8 +65,9 @@ export const chatProjects = {
     this.save(this.all().map((p) => (p.id === id ? { ...p, ...changes } : p)))
   },
   /**
-   * Its chats go back to the ordinary list; its added files and memories are deleted. Throws,
-   * keeping the project, if one of those folders can't be removed. Attached folders aren't touched.
+   * Its chats go back to the ordinary list; its memories, and any added files still in the
+   * config folder, are deleted. Throws, keeping the project, if one of those folders can't be
+   * removed. The project folder and the attached folders are the user's and aren't touched.
    */
   async delete(id: string) {
     const config = configDir()
@@ -85,21 +88,82 @@ export const chatProjects = {
     this.change(id, { folders: (this.get(id)?.folders ?? []).filter((f) => !samePath(f, folder)) })
   },
 
-  /** Copy a file into the project. Throws if it can't be written. */
-  async addFile(id: string, name: string, bytes: Uint8Array) {
+  /**
+   * Give the project its folder, making it if need be, and move any added files into it.
+   * Throws if the folder can't be used. Returns the names of files that couldn't be moved.
+   */
+  async setHome(id: string, folder: string): Promise<string[]> {
+    const path = folder.replace(/(?<=[^:\\/])[\\/]+$/, '')
+    const problem = folderProblem(path, await userHome())
+    if (problem) throw new Error(problem)
+    const other = this.all().find((p) => p.id !== id && p.home && samePath(p.home, path))
+    if (other) throw new Error(`it is already the folder of “${other.name}”`)
+    await grantFolder(path, true)
+    this.change(id, { home: path })
+    return this.moveFiles(id)
+  },
+  /**
+   * Move the added files from the config folder into the project folder. Each old copy is
+   * removed only once the new one reads back the same.
+   */
+  async moveFiles(id: string): Promise<string[]> {
     const dir = projectFilesDir(id)
+    const home = this.get(id)?.home
+    if (!dir || !home) return []
+    await grantFolder(home)
+    const failed: string[] = []
+    for (const name of [...(this.get(id)?.files ?? [])]) {
+      try {
+        const bytes = await readFile(joinPath(dir, name))
+        const moved = joinPath(home, await writeIntoFolder(home, name, bytes))
+        const copy = await readFile(moved)
+        if (copy.length !== bytes.length || copy.some((b, i) => b !== bytes[i])) throw new Error('the copy differs')
+        this.change(id, { files: (this.get(id)?.files ?? []).filter((f) => f !== name) })
+        await remove(joinPath(dir, name)).catch(() => {})
+      } catch {
+        failed.push(name)
+      }
+    }
+    return failed
+  },
+
+  /** Copy a file into the project, never over another. Throws if it can't be written. */
+  async addFile(id: string, name: string, bytes: Uint8Array): Promise<string> {
     const project = this.get(id)
-    if (!dir || !project) throw new Error('the project isn’t available')
+    if (!project) throw new Error('the project isn’t available')
+    if (project.home) {
+      await grantFolder(project.home, true)
+      return writeIntoFolder(project.home, name, bytes)
+    }
+    const dir = projectFilesDir(id)
+    if (!dir) throw new Error('the project isn’t available')
     if (project.files.length >= CHAT_PROJECT_LIMITS.files) throw new Error(`a project holds at most ${CHAT_PROJECT_LIMITS.files} files`)
     const free = freeName(project.files, name)
     await mkdir(dir, { recursive: true })
     await writeFile(joinPath(dir, free), bytes)
     this.change(id, { files: [...(this.get(id)?.files ?? []), free] })
+    return free
   },
-  async removeFile(id: string, name: string) {
-    const dir = projectFilesDir(id)
-    this.change(id, { files: (this.get(id)?.files ?? []).filter((f) => f !== name) })
-    if (dir) await remove(joinPath(dir, name)).catch(() => {})
+  /**
+   * Delete a project's file: an added one, or with `inFolder` one in its folder
+   * ("gallery/map.png"). The two can share a name, so the caller says which.
+   */
+  async removeFile(id: string, name: string, inFolder = false) {
+    const project = this.get(id)
+    if (!inFolder && project?.files.includes(name)) {
+      const dir = projectFilesDir(id)
+      this.change(id, { files: project.files.filter((f) => f !== name) })
+      if (dir) await remove(joinPath(dir, name)).catch(() => {})
+      return
+    }
+    const parts = name.split('/')
+    if (!project?.home || parts.length > 2 || !parts.every(isFileName)) return
+    await grantFolder(project.home)
+    // Through a linked subfolder, the file would be somewhere else altogether.
+    if (parts.length === 2 && (await readDir(project.home)).find((e) => e.name === parts[0])?.isSymlink) {
+      throw new Error(`“${parts[0]}” is a link to another folder, so Tinkr won’t delete through it`)
+    }
+    await remove(parts.reduce(joinPath, project.home))
   },
 
   /** What a turn of a chat in the project is told. */
@@ -108,18 +172,21 @@ export const chatProjects = {
     if (!project) return undefined
     const dir = projectFilesDir(project.id)
     const members = this.members()
+    // So the review and editor can show what the turn changes there.
+    if (project.home) void grantFolder(project.home).catch(() => {})
     return {
       id: project.id,
       name: project.name,
       about: project.about,
       chats: Object.keys(members).filter((c) => members[c] === project.id).slice(-CHAT_PROJECT_LIMITS.chats),
       files: dir ? project.files.map((f) => joinPath(dir, f)) : [],
+      ...(project.home ? { home: project.home } : {}),
     }
   },
 }
 
-/** What plugins may know of the projects (`api.projects`): no About, memories or files. */
+/** What plugins may know of the projects (`api.projects`): no About, memories or file names. */
 export function projectSummaries() {
   const members = chatProjects.members()
-  return chatProjects.all().map((p) => ({ id: p.id, name: p.name, folders: [...p.folders], chats: Object.keys(members).filter((c) => members[c] === p.id) }))
+  return chatProjects.all().map((p) => ({ id: p.id, name: p.name, folders: [...p.folders], home: p.home || null, chats: Object.keys(members).filter((c) => members[c] === p.id) }))
 }

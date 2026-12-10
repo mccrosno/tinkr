@@ -42,7 +42,7 @@ style series Errors: color #e0b04a, width 3, points off
 style column quota: align right, bar, format 0,0
 style rows where quota > 1000: fill danger soft
 style legend: position bottom
-Targets: card, box (flow), line (flow, "A" -> "B", or every line without a name), series (chart; a donut's slices by label), column and rows (table; rows take a where: condition), legend. Without a name a target means every one.
+Targets: card, box (flow, graph, timeline), line (flow and graph, "A" -> "B", or every line without a name), series (chart; a donut's slices by label), column and rows (table; rows take a where: condition), legend. Without a name a target means every one.
 Settings: fill, background, color, text, border (colors); gradient (two or more colors, card); glow or shadow (soft, strong or 0-100, then a color if wanted); opacity 0-100; solid, dashed, dotted; width 0-10; corner 0-30; font, size 11-32, weight, italic; padding, gap; align left|center|right (column); pulse, animate and enter (slow or fast); points off (series); hide.
 Boxes: shape pill|round|square|diamond|hexagon|ellipse|slant; position left|center|right or 0-100 along its row; icon.
 Lines: curved or square; arrows open|filled|none; label hide.
@@ -105,6 +105,88 @@ At most 12 inputs, 20 outs and 2 charts.`,
   steps: 'One per line: name | when (optional) | what happens',
   checklist: 'One per line: "[ ] item" or "[x] item". The user can tick them.',
   diff: 'A unified diff, or lines starting + and -. A "diff --git" or "+++" line names the file, which the user can open.',
+  compare: `Options side by side, each with a button to pick it. Each starts "=== Name", then in any order:
+- "Label: value" (the same label lines up across options; one an option lacks shows "–")
+- "+ a point for it", "- a point against it"
+For example:
+=== Postgres
+Cost: $20 a month
++ Many writers at once
+- Something to look after
+=== SQLite
+Cost: free
++ One file to back up
+
+Or from data (see "data"): one option per row, the other columns as its labels. "name: column" says which column names the options (else the first text column).
+At most 8 options and 12 labels. A pick goes with the user's next message; nothing is sent by itself. In a dashboard only the data form works, since "===" starts a section there.`,
+  form: `Several questions the user answers together; Send sends the answers as their message, shown on the card first. Use it for two or more questions at once (for one decision, use next). One item per line:
+> a line or two saying what the answers are for (optional)
+text id "label" "hint" (hint optional)
+select id "label" First | *Starts here
+multi id "label" *Ticked | Not ticked
+slider id "label" min max start [step n]
+toggle id "label" [on|off]
+Each label becomes its line of the message ("label: answer"), so make it read on its own. A select starts on its first option or the * one. An empty text answer is left out. At most 12 questions and 20 options. It can't be inside another card.
+
+> Answer these and I'll scaffold it.
+text name "Project name" "e.g. Inventory"
+select db "Database" *SQL Server | SQLite
+multi extras "Include" *Tests | Docker | CI
+slider users "Expected users" 10 1000 100 step 10
+toggle auth "Sign-in?" on`,
+  timeline: `One item per line: name | start | end (optional) | note (optional)
+Design | 2026-01-05 | 2026-02-13 | Mockups and review
+Build | 2026-02-09 | 2026-05-29
+Launch | 2026-06-02 | | Public announcement
+
+No end makes a moment; for a note without an end, leave the end empty ("| |"). Dates: 2026, Q2 2026, 2026-03, Mar 2026, 2026-03-05, 5 Mar 2026, 2026-03-05 14:30, or times of day alone (14:30; not mixed with dates). An end day, month or year is included. At most 100 items.
+
+From data: the data lines (see "data"). Columns called name, start, end and note are used, or pick them with "name:", "start:", "end:", "note:".`,
+  tree: `One row a line, indented under its parent: name | status or note (optional).
+A note starting with one of these colors the row's dot: done/ok/passed, active/running/in progress/new, warning/waiting/blocked/review/changed, failed/error/broken/removed, planned/todo/skipped. More may follow after ":" ("failed: timed out").
+"open: 1" (or all, none) as the first line sets how many levels start open; by default all, or one for more than 40 rows.
+At most 500 rows and 12 levels. The user can fold rows.
+
+open: all
+src
+  chat | in progress
+    tree.ts | new
+  app | failed: no window
+test | todo
+
+From data: the data lines (see "data"), nested by one of:
+- "path: column": values like src/chat/tree.ts; the folders are made for you
+- "parent: column": what each row is under, with "name: column" (default "name") and "id: column" if parents are given by id
+Also "status: column", "note: column", "open:". Columns already called path, parent, name, id, status or note are used without being named.`,
+  board: `Columns of items the user can drag, or move with Alt+arrows. Each column is "## Name", then one item a line, optionally "item | short note". A column may be empty. Up to 12 columns and 200 items.
+## To do
+Write release notes | needed by Friday
+Update the screenshots
+## Doing
+Fix the login bug
+## Done
+
+From data: the data lines (see "data") plus:
+- "lanes: status": the column that picks each row's lane (required)
+- "item: title": the column shown on each item (otherwise the first other column)
+- "note: owner": a column shown under it
+- "order: To do, Doing, Done": which lanes come first, shown even when empty
+What the user moves reaches you with their next message, as how the board differs from the one you wrote. Nothing is saved to any file.`,
+  graph: `A network with no top or bottom (for steps in an order, use flow). One link per line:
+"A -> B" points one way, "A <-> B" both ways, "A -- B" neither. Add a label with ": words" after the second name. Chains are allowed ("A -> B -- C"). A name on a line of its own is a node with no links. Put spaces around "--". At most 30 nodes and 50 links; keep names and labels short.
+For example:
+Web app -> API: HTTPS
+API -> Database: reads
+API -> Queue: jobs
+Queue -> Worker -> Database
+Admin -- Database
+Metrics`,
+  map: `A map of places, with routes through them, on OpenStreetMap. One place a line: name | latitude, longitude | note (optional). Coordinates are decimal (48.8566, 2.3522) or with letters (33.87° S, 151.21° E). "route: A -> B -> C" draws a line through named places; "route Name: A -> B | note" names it. "zoom: 0-19" sets the zoom; without it the map fits every place. Nothing loads from the web until the user allows it. Up to 500 places and 20 routes.
+For example:
+Paris | 48.8566, 2.3522 | Start here
+Lyon | 45.7640, 4.8357 | Lunch
+Marseille | 43.2965, 5.3698 | Old port
+route By train: Paris -> Lyon -> Marseille | about 3 hours`,
   media: 'Rows separated by a "---" line. A row is an optional first line ![alt](image file in the project, or web URL) then Markdown.',
 }
 

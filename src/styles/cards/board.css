@@ -1,0 +1,21 @@
+/* The `board` card (src/chat/blocks/boardCard.ts). Columns sit side by side while there is
+   room by the card's own width, and stack when there isn't. */
+.tkb-board { min-width: 0; }
+.tkb-board-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.tkb-board-lane { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; background: var(--tk-surface-2); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+.tkb .tkb-board-lane h4 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.tkb-board-lane h4 small { font-size: 11px; font-weight: 400; color: var(--tk-text-muted); }
+/* An empty column keeps room to drop into. */
+.tkb ul.tkb-board-items { display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 30px; margin: 0; padding: 0; list-style: none; }
+.tkb ul.tkb-board-items > li.tkb-board-item { margin: 0; padding: 6px 8px; background: var(--tk-surface); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-size: 12px; overflow-wrap: anywhere; cursor: grab; touch-action: none; user-select: none; }
+.tkb ul.tkb-board-items > li.tkb-board-item:hover { border-color: var(--tk-text-muted); }
+.tkb ul.tkb-board-items > li.tkb-board-item:focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 1px; border-color: var(--tk-accent); }
+.tkb ul.tkb-board-items > li.tkb-board-item.tkb-board-dragging { border-style: dashed; border-color: var(--tk-accent); opacity: 0.7; }
+.tkb-board-item small { display: block; font-size: 11px; color: var(--tk-text-muted); }
+.tkb-board-moving, .tkb-board-moving .tkb-board-item { cursor: grabbing; }
+.tkb-board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.tkb-board-hint { font-size: 11px; color: var(--tk-text-muted); }
+.tkb-board-reset { min-height: 24px; margin-left: auto; padding: 0 10px; font-size: 12px; }
+.tkb-board-reset[hidden] { display: none; }
+/* Said to screen readers only. */
+.tkb-board-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

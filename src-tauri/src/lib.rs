@@ -1,6 +1,7 @@
 mod browser;
 mod capture;
 mod config;
+mod map_tiles;
 mod plugins;
 mod pointer;
 mod programs;
@@ -131,6 +132,7 @@ pub fn run() {
             config::start_window_drag,
             config::capture_window,
             config::capture_frame,
+            map_tiles::map_tile,
             capture::capture_native,
             capture::capture_start,
             capture::capture_ack,

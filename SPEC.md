@@ -446,6 +446,16 @@ Sections 3, 4 and 6 of `docs/card-templates.md`. A template is `cards/<name>/car
 - **Left out:** saving a template card as a picture (Tinkr can't read inside the frame), reaching the web (step 7), and a template's own settings menu inside a dashboard section.
 - **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app: loading from the folder, the permission cards, `reload_card`, the Settings page and sound.
 
+### New cards (2.4.0)
+Section 8 of `docs/card-templates.md`: `compare`, `graph`, `form`, `timeline`, `tree`, `board` and `map`, one module each in `src/chat/blocks/` with its styles in `src/styles/cards/`.
+
+- **Talking back:** a pick in `compare` and a move on a `board` make a chip for the next message. `form` shows the message it will send, and can't be inside another card.
+- **Narrow:** options and lanes stack, `timeline` becomes a list, `graph` is laid out again for the width, and `map` shows its places with a button for the map.
+- **`graph`:** its own layout (`graphLayout.ts`), at most 30 nodes and 50 links. Where a line can't avoid a node it lists the links instead.
+- **`map`:** nothing loads until the user presses Load map or Always. Tiles are fetched by `src-tauri/src/map_tiles.rs`: https on port 443 only, no local or private addresses (checked after lookup and on redirects, which stay on the site), pictures only, 1 MB a tile, limits on rate and time, a User-Agent naming Tinkr, and a disk cache for what the server says or 7 days. The tile address is a setting an agent can't change.
+- **Left out:** removing a chip doesn't unmark a `compare` pick; `style box` colors don't reach `compare` options or `tree` rows; `map` doesn't wrap past 180 degrees and has no way to clear its cache.
+- **Checked** with unit tests, the typecheck and each card in a browser, wide and at 260px. **Not tried** in a built app: dragging, hovering and keys with real input, and loading map tiles at all.
+
 ## Browser panel (decided 2026-12-04, 1.1.0)
 A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
 

@@ -16,6 +16,13 @@ import { countUp } from './dom'
 import { renderMath } from '../math'
 import { drawNext } from './nextCard'
 import { drawCalc } from './calcCard'
+import { drawCompare } from './compareCard'
+import { drawForm } from './formCard'
+import { drawGraph } from './graphCard'
+import { drawMap } from './mapCard'
+import { drawTimeline } from './timelineCard'
+import { drawTree } from './treeCard'
+import { drawBoard } from './boardCard'
 import { parseFlow } from './flowModel'
 import { parseChecklist, parseMedia, parseStats, parseSteps } from './parse'
 
@@ -96,6 +103,34 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   {
     name: 'calc',
     render: drawCalc,
+  },
+  {
+    name: 'compare',
+    render: drawCompare,
+  },
+  {
+    name: 'form',
+    render: drawForm,
+  },
+  {
+    name: 'timeline',
+    render: drawTimeline,
+  },
+  {
+    name: 'tree',
+    render: drawTree,
+  },
+  {
+    name: 'board',
+    render: drawBoard,
+  },
+  {
+    name: 'graph',
+    render: drawGraph,
+  },
+  {
+    name: 'map',
+    render: drawMap,
   },
   {
     name: 'diff',

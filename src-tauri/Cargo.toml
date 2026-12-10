@@ -26,6 +26,10 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
+# Map tiles for the `map` card (`map_tiles.rs`). Both are already in Cargo.lock through
+# Tauri; this adds TLS through the system's own (Schannel, Secure Transport, OpenSSL).
+reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn"] }
+tokio = { version = "1", features = ["sync"] }
 
 # The Browser panel's native view (`browser.rs`). `wry` is the webview library under
 # Tauri, used directly so that web pages never get Tauri's bridge. `=` pins the exact

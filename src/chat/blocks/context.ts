@@ -87,7 +87,8 @@ export function blockContext(name: string, title: string, source: string, host: 
         if (!host.folder) noteCardError(name, title, source, `${innerTitle || inner}: ${message}`)
       }
       const entry = blockFor(inner)
-      if (host.inside || inner === 'next' || !entry) {
+      // A next or a form sends a message, so it stays a card of its own.
+      if (host.inside || inner === 'next' || inner === 'form' || !entry) {
         failed(entry ? `A ${inner} can't be inside another card.` : `There is no "${inner}" card.`)
         return stop
       }

@@ -10,10 +10,17 @@ export const REPLY_BLOCKS_PROMPT = `Tinkr draws some fenced code blocks in your 
 - table: the same data lines, plus "totals: column" or "rowgroups: column" if wanted: a table the user can filter and sort. For a few typed rows a plain Markdown table is better
 - dashboard: shared data lines and "filter: column", then a section for each card starting "=== chart Title" (or stats, table...)
 - flow: "A -> B" (chains allowed), labelled "A ->|yes| B"
+- graph: a network with no top or bottom: "A -> B: label", "A -- B", or a name alone
+- map: places and routes, "name | latitude, longitude | note", "route: A -> B"; the user allows the map to load
 - steps: name | when (optional) | what happens
 - checklist: "[ ] item" or "[x] item"
 - diff: a unified diff, or lines starting + and -, to show a change to code
 - calc: slider id "label" min max start ; out "label" = formula using ids "unit". It also has dropdowns, toggles and charts
+- compare: "=== Name" per option, then "Label: value", "+ pro", "- con"; or data, a row each. The user picks one
+- form: several questions answered at once: text id "label", select id "label" A | B, multi, slider, toggle
+- timeline: name | start | end (optional) | note, with dates, years or times. Or from data
+- tree: indented lines, "name | status or note" (optional): a hierarchy that folds open and shut
+- board: "## Column" then one item a line, "item | note" optional. The user can drag items between columns
 - next: a fenced code block whose first line is \`\`\`next (never an XML-style tag such as <next>), drawn as a card for a decision the user has to make after you finish a piece of work. Start with one or two lines beginning > that say what is being decided and where things stand (a sentence a person could read alone). Then two to four choices, each on its own line. A choice is exactly the message the user will send, so write it in their voice as one action, with nothing riding along: no extra tasks, conditions or "don't do X yet". It may end "| a short note", shown to help them choose and never sent. Put the choice you recommend first: it starts selected. When the choices can be combined (which problems to fix), start every one with [ ] instead. An addition they might or might not want with any choice goes on its own line starting + (at most three): it is an unticked box, sent only if they tick it. Each choice is a concrete next step that follows from what you just did or found, never filler like Continue or Looks good. If there is one obvious next step, or nothing worth choosing, leave the block out. Put it last in the reply, only when the next step is the user's to choose; not for questions you need answered to go on, and never more than one. For example:
 \`\`\`next
 > Scout's head is done; the body is next.

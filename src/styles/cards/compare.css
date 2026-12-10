@@ -1,0 +1,19 @@
+/* The "compare" card (src/chat/blocks/compareCard.ts). Colors are theme tokens only. */
+
+/* As many options side by side as the card has room for, then they stack. Each option
+   shares its rows with the others beside it, so the same label is on the same line. */
+.tkb-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 10px; overflow-wrap: anywhere; }
+.tkb-compare-option { display: grid; grid-template-rows: subgrid; row-gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
+.tkb-compare-option[data-tk-state='picked'] { border-color: var(--tk-accent); box-shadow: inset 0 0 0 1px var(--tk-accent); }
+.tkb-compare-name { min-width: 0; }
+.tkb-compare-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; min-width: 0; padding-top: 4px; border-top: 1px solid var(--tk-border); }
+.tkb-compare-row small { font-size: 11px; color: var(--tk-text-muted); }
+.tkb-compare-row small svg { display: inline-block; margin-right: 4px; vertical-align: middle; }
+.tkb-compare-row span { min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tkb ul.tkb-compare-points { min-width: 0; margin: 0; padding: 4px 0 0; border-top: 1px solid var(--tk-border); list-style: none; font-size: 12.5px; }
+.tkb ul.tkb-compare-points li { display: flex; gap: 6px; margin: 0; padding: 1px 0; }
+.tkb-compare-points b { flex: none; width: 1ch; text-align: center; }
+.tkb-compare-points span { min-width: 0; }
+.tkb-compare-pro b { color: var(--tk-ok); }
+.tkb-compare-con b { color: var(--tk-danger); }
+.tkb-compare-pick { align-self: end; justify-self: stretch; margin-top: 4px; }

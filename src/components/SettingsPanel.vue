@@ -37,6 +37,7 @@ import ShortcutSettings from './settings/ShortcutSettings.vue'
 import NotificationSettings from './settings/NotificationSettings.vue'
 import PanelRows from './settings/PanelRows.vue'
 import PictureSitesSettings from './settings/PictureSitesSettings.vue'
+import MapTilesSettings from './settings/MapTilesSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 
 const browser = useBrowser()
@@ -432,6 +433,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
         <PictureSitesSettings />
+        <MapTilesSettings />
 
         </section>
 

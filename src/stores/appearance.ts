@@ -1,15 +1,18 @@
 // Appearance: which theme is on, how see-through things are, and whether to reduce
 // effects. Themes come from plugins (the built-in ones from the "themes" built-in plugin); the choice is kept in
 // settings.json. If the chosen theme's plugin is gone or off, "System" is shown, and
-// the choice comes back when the plugin does.
+// the choice comes back when the plugin does. A folder, chat project or chat can have a
+// theme of its own, which is on while a chat there is on screen (theme/scoped.ts).
 
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { scopedThemes } from '../app/scopedThemes'
 import { DEFAULT_GAP } from '../layout/gap'
 import type { NavStyle } from '../layout/nav'
 import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, type ResolvedTheme } from '../theme/apply'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
+import { ruleAt, scopedTheme, type ThemePlace, type ThemeScope } from '../theme/scoped'
 import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
 import { updateWindowIcon } from '../theme/windowIcon'
 import { SLOW_FRAME_MS, measureFrames } from '../theme/probe'
@@ -43,7 +46,13 @@ export const useAppearance = defineStore('appearance', () => {
   const selectedId = computed(() => settings.appValue<string>(KEY_THEME, 'system'))
   /** null = never decided (the blur check decides the first time a theme uses blur). */
   const reduceEffects = computed(() => settings.appValue<boolean | null>(KEY_REDUCE, null))
-  const theme = computed(() => themes.value.find((t) => t.id === selectedId.value) ?? SYSTEM_THEME)
+  /** Where the chat on screen is (main.ts keeps it up to date). */
+  const place = shallowRef<ThemePlace | null>(null)
+  const usable = (id: string) => themes.value.some((t) => t.id === id)
+  const draftOf = () => (place.value ? scopedThemes.draft(place.value.chatKey) : undefined)
+  /** The folder's, project's or chat's theme that's on here, or null. */
+  const scoped = computed(() => (place.value ? scopedTheme(scopedThemes.rules(), place.value, draftOf(), usable) : null))
+  const theme = computed(() => themes.value.find((t) => t.id === (scoped.value?.id ?? selectedId.value)) ?? SYSTEM_THEME)
   /** Bumped after each apply, for things that copy colors out of CSS (the terminal). */
   const revision = ref(0)
   const probing = ref(false)
@@ -87,6 +96,31 @@ export const useAppearance = defineStore('appearance', () => {
   function select(id: string) {
     settings.setAppValue(KEY_THEME, id === 'system' ? undefined : id)
   }
+
+  /** The rule a scope has for where the chat on screen is. */
+  const ruleFor = (scope: ThemeScope) => (place.value ? ruleAt(scope, scopedThemes.rules(), place.value, draftOf(), usable) : null)
+
+  /**
+   * Set the theme for a scope where the chat on screen is (null: everywhere). With no `id`,
+   * remove that scope's own theme.
+   */
+  function setFor(scope: ThemeScope | null, id: string | undefined) {
+    if (!scope) return select(id ?? 'system')
+    const at = place.value
+    if (!at) return
+    if (scope === 'chat') {
+      if (at.sessionId) scopedThemes.set('chat', at.sessionId, id)
+      else scopedThemes.setDraft(at.chatKey, id)
+      return
+    }
+    // A worktree's choice is its source folder's, which outlives it. Removing takes away
+    // the rule in effect, which may be a folder above.
+    const key = scope === 'project' ? at.projectId : id ? (at.sourceFolder ?? at.folder) : ruleFor('folder')?.key
+    if (key) scopedThemes.set(scope, key, id)
+  }
+
+  /** Change the theme on screen: wherever it was set is where the new one goes. */
+  const selectShown = (id: string) => setFor(scoped.value?.scope ?? null, id)
 
   function setReduceEffects(on: boolean) {
     settings.setAppValue(KEY_REDUCE, on)
@@ -171,7 +205,7 @@ export const useAppearance = defineStore('appearance', () => {
   }
 
   return {
-    themes, theme, selectedId, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, start, probeIfNeeded,
+    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, start, probeIfNeeded,
     supported, choices, transparency, panelColors, gap, nav, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

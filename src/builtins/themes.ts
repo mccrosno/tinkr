@@ -34,7 +34,7 @@ async function activate(api: TinkrApi) {
     run() {
       const a = useAppearance()
       const i = a.themes.findIndex((t) => t.id === a.theme.id)
-      a.select(a.themes[(i + 1) % a.themes.length].id)
+      a.selectShown(a.themes[(i + 1) % a.themes.length].id)
     },
   })
 

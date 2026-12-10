@@ -126,6 +126,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 | Ctrl+O | Open a folder |
 | Ctrl+Alt+N | New file |
 | Ctrl+B | Show or hide Chats and Files |
+| Ctrl+Alt+H | Show only the background; any key or click brings the panels back |
 | Ctrl+Shift+E | Show or hide the editor |
 | Ctrl+` | Show or hide the terminal |
 | Ctrl+Alt+B | Show or hide the browser |

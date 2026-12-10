@@ -14,6 +14,7 @@ import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Alerts from './components/Alerts.vue'
 import ViewerOverlay from './components/ViewerOverlay.vue'
+import { ui } from './app/ui'
 import { navBox } from './layout/nav'
 import { useKeybindings } from './stores/keybindings'
 import { useLayout } from './stores/layout'
@@ -37,6 +38,23 @@ function onKeydown(e: KeyboardEvent) {
   plugins.executeCommand(command.id).catch(() => {}) // failures are logged to the Console
 }
 
+// "Show only the background": the panels are made see-through, so the layout itself never
+// changes. While they are, a key brings them back and does nothing else, so no shortcut
+// acts on a panel that can't be seen.
+const MODIFIERS = ['Control', 'Shift', 'Alt', 'AltGraph', 'Meta']
+function onKeyWhileHidden(e: KeyboardEvent) {
+  // The system's own keys (screenshots, closing the window) are left alone.
+  if (!ui.backgroundOnly || MODIFIERS.includes(e.key) || e.metaKey || e.key === 'PrintScreen' || (e.altKey && e.key === 'F4')) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  if (!e.repeat) ui.backgroundOnly = false
+}
+// A title bar button opens something in the panels, so they come back for it. Dragging or
+// resizing the window doesn't.
+function onClickWhileHidden(e: MouseEvent) {
+  if (ui.backgroundOnly && (e.target as Element).closest('button')) ui.backgroundOnly = false
+}
+
 // Layout and settings changes still waiting to be saved (saving waits for a pause) are
 // written when the window closes.
 function saveNow() {
@@ -45,10 +63,14 @@ function saveNow() {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', onKeyWhileHidden, true)
+  window.addEventListener('click', onClickWhileHidden, true)
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', saveNow)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyWhileHidden, true)
+  window.removeEventListener('click', onClickWhileHidden, true)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', saveNow)
 })
@@ -60,11 +82,12 @@ onBeforeUnmount(() => {
     <TitleBar />
     <SafeModeBar />
 
-    <main class="main" :class="{ collapsed: rail.collapsed || navBox }">
+    <main class="main" :class="{ collapsed: rail.collapsed || navBox, 'background-only': ui.backgroundOnly }">
       <PanelRail v-if="!rail.collapsed" />
       <DockLayout class="dock-area" />
       <!-- Over the panels only, so the title bar and its window buttons stay usable. -->
       <ViewerOverlay />
+      <div v-if="ui.backgroundOnly" class="show-panels" title="Click or press a key to bring the panels back" @click="ui.backgroundOnly = false" />
     </main>
 
     <!-- Panel content waits here (hidden) while its panel isn't in the layout. -->
@@ -79,5 +102,9 @@ onBeforeUnmount(() => {
 .main { position: relative; flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
 .main.collapsed { padding-left: var(--tk-gap); }
 .dock-area { flex: 1; min-width: 0; }
+/* Opacity, not `visibility`: nothing inside a panel can undo it, and the Browser panel's
+   native view still hides (ui/visible.ts). */
+.background-only > :not(.show-panels) { opacity: 0; }
+.show-panels { position: absolute; inset: 0; z-index: 1000; }
 .parking { display: none; }
 </style>

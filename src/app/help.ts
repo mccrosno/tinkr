@@ -163,6 +163,7 @@ const ARTICLES: Record<string, Article> = {
       '- Panels are cards. Drag a tab to move, split or stack it; drag a gap to resize. Where two gaps meet, drag the spot between them to resize both at once; or drag one gap and move the pointer off its line, and the gap it meets follows too, so a drag can turn from up and down to sideways without letting go. Right-click a tab or header for its menu, including full screen.',
       '- The side bar (the strip on the left) holds pinned panels. Click an icon to show or hide that panel. "+" lists every panel, to open or pin it.',
       `- Show or hide the side bar: ${key('view.toggleRail')}. Chats and Files: ${key('layout.toggleSidebar')}. Editor: ${key('editor.toggle')}. Terminal: ${key('terminal.toggle')}. Close the panel in use: ${key('panel.close')}.`,
+      `- See the theme's background: ${key('view.background')} hides every panel until a key or a click. The layout doesn't change.`,
       '- Closing the chat panel does not end the conversation.',
       '- Some panels can be opened more than once, such as Window view: use "Open another" in the panel\'s menu, "Add view" in Window view\'s "…" menu, or "Window view: open another" in the command palette (at most 8). A copy opens beside the one it came from, is remembered with the layout, and is gone when closed.',
       '- Layout presets are in the menu in the title bar.',

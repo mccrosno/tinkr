@@ -25,6 +25,7 @@ import { loadPicture } from './picture'
 import { isAllowedSite } from './sites'
 import { shownPicture } from './shown'
 import { blockKey, blockState } from './state'
+import { applyStyling, takeStyling, type StyleRule } from './styling'
 
 /** What the card around a block gives its context. */
 export interface BlockHost {
@@ -35,13 +36,18 @@ export interface BlockHost {
   folder?: () => string | null
   /** Drawn inside another card, so it can't hold cards of its own. */
   inside?: boolean
+  /** The text the renderer reads, when its styling lines were taken out of `source`. */
+  body?: string
+  looks?: StyleRule[]
 }
 
 export function blockContext(name: string, title: string, source: string, host: BlockHost): BuiltInContext & DiffContext {
   const { onCleanup, fail, offerData } = host
   const folder = () => (host.folder ? host.folder() : useWorkspace().root)
+  const body = host.body ?? source
   return {
-    source,
+    looks: host.looks,
+    source: body,
     title,
     fail,
     offerData,
@@ -81,7 +87,18 @@ export function blockContext(name: string, title: string, source: string, host: 
         return stop
       }
       const draw = () => {
+        let styling
+        try {
+          styling = takeStyling(innerSource, inner === 'dashboard')
+          const warning = Object.assign(document.createElement('div'), { className: 'tkb-section-error' })
+          cleanups.push(applyStyling(styling, el.parentElement ?? el, el, (text) => ((warning.textContent = text), el.after(warning))), () => warning.remove())
+        } catch (e) {
+          return failed(e)
+        }
         const nested = blockContext(inner, innerTitle || title, innerSource, {
+          body: styling.source,
+          // A dashboard's own style lines reach into its sections.
+          looks: [...(host.looks ?? []), ...styling.rules],
           onCleanup: (cleanup) => cleanups.push(cleanup),
           fail: failed,
           offerData: () => {},
@@ -99,7 +116,7 @@ export function blockContext(name: string, title: string, source: string, host: 
       onCleanup(stop)
       return stop
     },
-    async data(options, from = source) {
+    async data(options, from = body) {
       const { query, options: own } = parseFence(from, options)
       return { ...(await loadData(query, folder())), options: own }
     },

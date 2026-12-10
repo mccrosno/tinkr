@@ -10,6 +10,9 @@ import { parseDiff, type DiffContext } from './diff'
 import { isDataStats } from './statsData'
 import { el } from './dom'
 import { drawFlow } from './flow'
+import type { BuiltInContext } from './nextCard'
+import { looksFor } from './styling'
+import { countUp } from './dom'
 import { renderMath } from '../math'
 import { drawNext } from './nextCard'
 import { drawCalc } from './calcCard'
@@ -29,6 +32,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
       const tiles = parseStats(block.source).map((stat) => {
         const tile = el('div', { class: 'tkb-stat' }, el('small', {}, stat.label), el('strong', {}, stat.value))
         if (stat.note) tile.append(el('em', {}, stat.note))
+        if ('count' in looksFor((block as BuiltInContext).looks, 'card')) countUp(tile.querySelector('strong')!)
         if (stat.meter !== undefined) tile.append(el('div', { class: 'tkb-meter' }, el('i', { style: `width:${stat.meter}%` })))
         return tile
       })
@@ -49,7 +53,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'flow',
-    render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard, block.state),
+    render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard, block.state, (block as BuiltInContext).looks),
   },
   {
     name: 'checklist',

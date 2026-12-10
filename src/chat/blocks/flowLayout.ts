@@ -346,7 +346,7 @@ function attempt(flow: Flow, plan: Plan, width: number, direction: Axis, pins: P
     const two = wrapName(name, roomFor(name, wide)).lines.length > 1
     return shape(name) === 'decision' || two ? TALL : BOX
   }
-  const roomFor = (name: string, wide: number) => Math.floor((shape(name) === 'decision' ? wide * 0.66 : wide - 8) / NAME_CHAR)
+  const roomFor = (name: string, wide: number) => Math.floor((shape(name) === 'decision' ? wide * 0.66 : wide - 8) / NAME_CHAR) - (flow.icons?.has(name) ? 3 : 0)
 
   // Top down, the boxes share the width. Left to right, they are as wide as the columns allow.
   const columns = ranks.length
@@ -743,4 +743,39 @@ export function layoutFlow(flow: Flow, width: number, pins: Pins = {}): FlowLayo
   if (found) return found
   if (!flow.links.length) return draw('down', true)!
   return { width, height: 0, direction: 'down', list: true, boxes: [], edges: [], frames: [], legend: [] }
+}
+
+/** The same line with its corners rounded, for `style line: curved`. Hops are left as they are. */
+export function roundCorners(path: string, radius = 10): string {
+  const steps = path.match(/[MHVA][^MHVA]*/g) ?? []
+  let [x, y] = [0, 0]
+  const segments = steps.map((step) => {
+    const kind = step[0]!
+    const n = step.slice(1).trim().split(/[ ,]+/).map(Number)
+    const from: [number, number] = [x, y]
+    if (kind === 'H') x = n[0]!
+    else if (kind === 'V') y = n[0]!
+    else [x, y] = [n.at(-2)!, n.at(-1)!]
+    return { kind, step, from, to: [x, y] as [number, number] }
+  })
+  let out = ''
+  let trimmed = 0
+  segments.forEach((s, i) => {
+    if (s.kind !== 'H' && s.kind !== 'V') return void (out += s.step)
+    const next = segments[i + 1]
+    const turns = next && (next.kind === 'H' || next.kind === 'V') && next.kind !== s.kind
+    const axis = s.kind === 'H' ? 0 : 1
+    const long = Math.abs(s.to[axis] - s.from[axis]) - trimmed
+    const ahead = turns ? Math.abs(next.to[1 - axis]! - next.from[1 - axis]!) : 0
+    // Never more than half of either run, so two corners can't overlap.
+    const r = turns ? Math.max(0, Math.min(radius, long / 2, ahead / 2)) : 0
+    const way = Math.sign(s.to[axis] - s.from[axis])
+    out += `${s.kind}${s.to[axis] - way * r}`
+    trimmed = r
+    if (!r) return
+    const turn = Math.sign(next!.to[1 - axis]! - next!.from[1 - axis]!)
+    const end = axis === 0 ? [s.to[0], s.to[1] + turn * r] : [s.to[0] + turn * r, s.to[1]]
+    out += `Q${s.to[0]} ${s.to[1]} ${end[0]} ${end[1]}`
+  })
+  return out
 }

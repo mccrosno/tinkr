@@ -1,10 +1,12 @@
 // The `flow` block: boxes with arrows between them. The format is in flowModel.ts and where
 // everything goes in flowLayout.ts. A box can be dragged within its rank, which is kept.
 
+import { cardIcon } from './cardIcons'
 import { atWidth, clipText, el, svg } from './dom'
-import { DASHES, layoutFlow, type FlowLayout, type PlacedBox, type PlacedEdge, type Pins } from './flowLayout'
+import { DASHES, layoutFlow, roundCorners, type FlowLayout, type PlacedBox, type PlacedEdge, type Pins } from './flowLayout'
 import type { Flow } from './flowModel'
 import type { HoverCard } from './hover'
+import { boxPosition, looksFor, type StyleRule } from './styling'
 
 type State = { get(): unknown; set(value: unknown): void }
 
@@ -30,10 +32,13 @@ function pickOut(root: Element, flow: Flow, name: string | null) {
   })
 }
 
-function outline({ shape, x, y, width, height }: PlacedBox) {
-  if (shape === 'decision') {
-    return svg('polygon', { points: `${x},${y - height / 2} ${x + width / 2},${y} ${x},${y + height / 2} ${x - width / 2},${y}` })
-  }
+function outline({ shape, x, y, width, height }: PlacedBox, asked?: string) {
+  const [left, right, top, bottom] = [x - width / 2, x + width / 2, y - height / 2, y + height / 2]
+  const points = (...at: [number, number][]) => svg('polygon', { points: at.map((p) => p.join(',')).join(' ') })
+  if (asked === 'ellipse') return svg('ellipse', { cx: x, cy: y, rx: width / 2, ry: height / 2 })
+  if (asked === 'hexagon') return points([left + 10, top], [right - 10, top], [right, y], [right - 10, bottom], [left + 10, bottom], [left, y])
+  if (asked === 'slant') return points([left + 10, top], [right, top], [right - 10, bottom], [left, bottom])
+  if (shape === 'decision') return points([x, top], [right, y], [x, bottom], [left, y])
   return svg('rect', { x: x - width / 2, y: y - height / 2, width, height })
 }
 
@@ -63,15 +68,16 @@ function pointedAt(root: SVGSVGElement, line: SVGElement, edge: PlacedEdge, tips
   line.addEventListener('pointerleave', off)
 }
 
-function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SVGGElement, box: PlacedBox) => void) {
+function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SVGGElement, box: PlacedBox) => void, rules?: StyleRule[]) {
   const root = svg('svg', { width: layout.width, height: layout.height, role: 'group', 'aria-label': 'flow diagram' })
   for (const edge of layout.edges) {
     const ends = { 'data-from': edge.from, 'data-to': edge.to }
     const dashes = edge.style ? { 'stroke-dasharray': DASHES[edge.style]! } : {}
     const line = edge.main ? 'tkb-edge tkb-main' : 'tkb-edge'
-    root.append(svg('path', { class: line, d: edge.path, ...dashes, ...ends }), svg('path', { class: line, d: edge.head, ...ends }))
+    const path = 'curved' in looksFor(rules, 'line', edge.from, edge.to) ? roundCorners(edge.path) : edge.path
+    root.append(svg('path', { class: line, d: path, ...dashes, ...ends }), svg('path', { class: `${line} tkb-head`, d: edge.head, ...ends }))
     // A wide unseen copy, so a thin line is easy to point at.
-    const reach = svg('path', { class: 'tkb-edge-reach', d: edge.path })
+    const reach = svg('path', { class: 'tkb-edge-reach', d: path })
     pointedAt(root, reach, edge, tips)
     root.append(reach)
   }
@@ -97,12 +103,17 @@ function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SV
       root.append(marker(root, flow, box, layout, tips))
       continue
     }
-    const words = svg('text', { 'text-anchor': 'middle' }, ...lines.map((line, i) => svg('tspan', { x, y: y + 4 + (i - (lines.length - 1) / 2) * 13 }, line)))
+    const look = looksFor(rules, 'box', name)
+    // An icon sits left of the name, which moves over to make room.
+    const middle = look.icon ? x + 8 : x
+    const words = svg('text', { 'text-anchor': 'middle' }, ...lines.map((line, i) => svg('tspan', { x: middle, y: y + 4 + (i - (lines.length - 1) / 2) * 13 }, line)))
+    const longest = Math.max(...lines.map((line) => line.length)) * 6.8
     const node = svg(
       'g',
       { class: `tkb-node tkb-${shape}`, tabindex: 0, 'data-node': name, 'data-tk-kind': shape, 'aria-label': described(flow, box) },
-      outline(box),
+      outline(box, look.shape),
       words,
+      ...(look.icon ? [cardIcon(look.icon, 13, middle - longest / 2 - 11, y)] : []),
     )
     node.dataset.tkPart = 'chat.block.node'
     // The hover card is for what the drawing couldn't fit: a cut name, or a label of its lines.
@@ -183,7 +194,28 @@ function list(flow: Flow) {
   return el('ul', { class: 'tkb-flow-list', 'aria-label': 'flow diagram' }, ...rows)
 }
 
-export function drawFlow(host: HTMLElement, flow: Flow, tips?: HoverCard, state?: State) {
+/** The diagram with what the style lines change about its layout: diamonds and icons. */
+function dressed(flow: Flow, rules?: StyleRule[]): Flow {
+  if (!rules?.length) return flow
+  const shapes = new Map(flow.shapes)
+  const icons = new Set<string>()
+  for (const name of flow.rows.flat()) {
+    const look = looksFor(rules, 'box', name)
+    if (look.shape === 'diamond') shapes.set(name, 'decision')
+    if (look.icon) icons.add(name)
+  }
+  return { ...flow, shapes, icons }
+}
+
+export function drawFlow(host: HTMLElement, written: Flow, tips?: HoverCard, state?: State, rules?: StyleRule[]) {
+  const flow = dressed(written, rules)
+  /** Where the style lines put boxes; what the user dragged wins. */
+  const asked: Pins = Object.fromEntries(
+    flow.rows.flat().flatMap((name) => {
+      const at = looksFor(rules, 'box', name).position
+      return at ? [[name, boxPosition(at)]] : []
+    }),
+  )
   const area = el('div', { class: 'tkb-plot' })
   const reset = el('button', { type: 'button', class: 'tk-button tkb-flow-reset' }, 'Reset layout')
   host.append(area, reset)
@@ -196,10 +228,10 @@ export function drawFlow(host: HTMLElement, flow: Flow, tips?: HoverCard, state?
 
   function paint(width: number) {
     wide = width
-    layout = layoutFlow(flow, width, pins)
+    layout = layoutFlow(flow, width, { ...asked, ...pins })
     reset.hidden = !Object.keys(pins).length
     if (layout.list) return [list(flow)]
-    return [...(layout.legend.length ? [legend(layout)] : []), draw(flow, layout, tips, drag)]
+    return [...(layout.legend.length ? [legend(layout)] : []), draw(flow, layout, tips, drag, rules)]
   }
   const redraw = () => area.replaceChildren(...paint(wide))
 

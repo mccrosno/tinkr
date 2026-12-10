@@ -422,6 +422,17 @@ The brief is `docs/data-cards.md`; this section says what was built and decided.
 - **`card_help`** (every agent) holds each card's full format, so the prompt stays short (`cardHelp.ts`).
 - **Checked** with unit tests, the typecheck, a Rust test of the path rules, SQLite against a real file, and the real components in headless Edge with Tauri faked. **Not tried** in the running app or with a real agent turn. `sqlcmd` and `psql` have **not** been run against a server: their output is parsed from what their documentation says.
 
+### Card looks and more data steps (2.4.0)
+Section 5 of `docs/card-templates.md`.
+
+- **Lines:** `skin:`, `style <target>: <settings>` and an indented `css:` section, taken out before a card reads its text (`styling.ts`). Targets: card, box, line, series, column, rows (by condition) and legend.
+- **A card's CSS stays in the card.** Every selector is put under the card, the element around it has `contain: layout paint`, and rules that could load something are left out (Tinkr's window has no content policy, so this is the only guard). Reduced motion wins from a CSS layer.
+- **Skins:** grimoire, neon, paper, terminal, and plugins' (`api.chat.registerSkin`; colors are checked, CSS is held like a card's).
+- **Looks menu:** one button in the card header with the skin, a slider for each amount in the card's lines, and Reset. Kept with the card; it restyles without redrawing.
+- **Data steps:** `add`, `join` (another file, read by the same rules), `replace`, `pivot`, `running`, `rank`, `change`, `rename`, `format` (`shared/data/steps.ts`).
+- **Left out:** setting a box's width or height (the layout decides), and rewording labels by style (write them, or `rename:`).
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app.
+
 ## Browser panel (decided 2026-12-04, 1.1.0)
 A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
 

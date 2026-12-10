@@ -91,7 +91,7 @@ const figure = (width: number, height: number, summary: string) =>
 /** A line of names with their colors; pointing at one picks out its series in `area`. */
 function legend(names: string[], colorOf: (i: number) => string, area: HTMLElement) {
   const items = names.map((name, i) => {
-    const item = el('span', { tabindex: 0 }, el('i', { style: `background:${colorOf(i)}` }), name)
+    const item = el('span', { tabindex: 0, 'data-series': name }, el('i', { style: `background:${colorOf(i)}` }), name)
     for (const on of ['pointerenter', 'focus']) item.addEventListener(on, () => emphasize(area, 's', i))
     for (const off of ['pointerleave', 'blur']) item.addEventListener(off, () => emphasize(area, 's', null))
     return item
@@ -165,7 +165,7 @@ const NARROW = 360
 export function liesDown(labels: string[], width: number) {
   const longest = Math.max(...labels.map((l) => l.length))
   const band = (width - 40) / labels.length
-  return width < NARROW && labels.length <= 16 && longest > 6 && Math.min(longest, 12) * 7 + 8 > band
+  return width < NARROW && labels.length <= 16 && longest > 4 && Math.min(longest, 12) * 7 + 8 > band
 }
 
 /** Line, area, bar and stacked bar charts, in one plot or in panels that share x. */
@@ -247,10 +247,10 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
             if (stacked) {
               const [low, high] = stacks![s]![i]!
               const [a, b] = [y(low), y(high)]
-              if (a !== b) root.append(svg('rect', { class: 'tkb-mark', x: from, width: w, y: Math.min(a, b), height: Math.max(1, Math.abs(a - b) - 1), rx: 2, 'data-i': i, 'data-s': s, style: `fill:${paint}` }))
+              if (a !== b) root.append(svg('rect', { class: 'tkb-mark', x: from, width: w, y: Math.min(a, b), height: Math.max(1, Math.abs(a - b) - 1), rx: 2, 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
               return
             }
-            root.append(svg('path', { class: 'tkb-mark', d: barPath(from, w, baseline, y(v)), 'data-i': i, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('path', { class: 'tkb-mark', d: barPath(from, w, baseline, y(v)), 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           })
           return
         }
@@ -265,13 +265,13 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
           const line = run.map((i, k) => `${k ? 'L' : 'M'}${x(i)} ${top(i)}`).join('')
           if (type === 'area' && run.length > 1) {
             const under = [...run].reverse().map((i) => `L${x(i)} ${stacks ? y(stacks[s]![i]![0]) : baseline}`).join('')
-            root.append(svg('path', { class: stacked ? 'tkb-mark tkb-area' : 'tkb-mark tkb-area tkb-soft', d: `${line}${under}Z`, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('path', { class: stacked ? 'tkb-mark tkb-area' : 'tkb-mark tkb-area tkb-soft', d: `${line}${under}Z`, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           }
-          if (type === 'line' || !stacked) root.append(svg('path', { class: 'tkb-mark', d: line, fill: 'none', 'stroke-width': 2, 'data-s': s, style: `stroke:${paint}` }))
+          if (type === 'line' || !stacked) root.append(svg('path', { class: 'tkb-mark', d: line, fill: 'none', 'stroke-width': 2, 'data-s': s, 'data-series': series.name, style: `stroke:${paint}` }))
           // A point with gaps on both sides has no line, so it keeps its dot.
           for (const i of run) {
             if (series.values[i] === null || (!(type === 'line' && dots) && run.length > 1)) continue
-            root.append(svg('circle', { class: 'tkb-dot tkb-mark', cx: x(i), cy: top(i), r: 4, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('circle', { class: 'tkb-dot tkb-mark', cx: x(i), cy: top(i), r: 4, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           }
         }
       })
@@ -326,7 +326,7 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
                 panel.members.flatMap((s) => {
                   const v = chart.series[s]!.values[i]
                   if (v === null || v === undefined || (look.log && v <= 0)) return []
-                  return [svg('circle', { class: 'tkb-dot', cx: x(i), cy: ys[n]!(stacks ? stacks[s]![i]![1] : v), r: 5, style: `fill:${color(chart, s)}` })]
+                  return [svg('circle', { class: 'tkb-dot', cx: x(i), cy: ys[n]!(stacks ? stacks[s]![i]![1] : v), r: 5, 'data-series': chart.series[s]!.name, style: `fill:${color(chart, s)}` })]
                 }),
               )
             : []),
@@ -417,7 +417,7 @@ function horizontalPlot(chart: Chart, look: Look, say: (text: string) => void, t
         const v = series.values[i]
         if (v === null || v === undefined || (look.log && v <= 0)) return
         const end = x(v)
-        root.append(svg('rect', { class: 'tkb-mark', x: Math.min(zero, end), width: Math.max(1, Math.abs(end - zero)), y: y + bar * s, height: Math.max(1, bar - (each > 1 ? 1 : 0)), rx: 3, 'data-i': i, 'data-s': s, style: `fill:${color(chart, s)}` }))
+        root.append(svg('rect', { class: 'tkb-mark', x: Math.min(zero, end), width: Math.max(1, Math.abs(end - zero)), y: y + bar * s, height: Math.max(1, bar - (each > 1 ? 1 : 0)), rx: 3, 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${color(chart, s)}` }))
         if (each === 1) {
           const text = inUnit(formatNumber(v), unit)
           const note = noted.get(i)
@@ -486,7 +486,7 @@ function donut(chart: Chart, look: Look, say: (text: string) => void, tips?: Hov
     const paint = `var(--tk-chart-${i + 1})`
     const gap = percent < 100 ? Math.min(0.6, percent / 2) : 0
     const text = `${inUnit(formatNumber(v), unit)} (${formatNumber(percent)}%)`
-    const row = el('span', { tabindex: 0, 'data-i': i }, el('i', { style: `background:${paint}` }), `${chart.labels[i]} · ${text}`)
+    const row = el('span', { tabindex: 0, 'data-i': i, 'data-series': chart.labels[i]! }, el('i', { style: `background:${paint}` }), `${chart.labels[i]} · ${text}`)
     const read = (point: At) => {
       emphasize(wrap, 'i', i)
       tips?.show(point, { title: chart.labels[i], rows: [{ label: name, value: text, color: paint }] })
@@ -496,7 +496,7 @@ function donut(chart: Chart, look: Look, say: (text: string) => void, tips?: Hov
       tips?.hide()
     }
     if (v > 0) {
-      const slice = svg('circle', { class: 'tkb-mark', cx: 21, cy: 21, r: radius, fill: 'none', 'stroke-width': 8, 'stroke-dasharray': `${percent - gap} ${100 - percent + gap}`, 'stroke-dashoffset': 25 - before, 'data-i': i, style: `stroke:${paint}` })
+      const slice = svg('circle', { class: 'tkb-mark', cx: 21, cy: 21, r: radius, fill: 'none', 'stroke-width': 8, 'stroke-dasharray': `${percent - gap} ${100 - percent + gap}`, 'stroke-dashoffset': 25 - before, 'data-i': i, 'data-series': chart.labels[i]!, style: `stroke:${paint}` })
       slice.addEventListener('pointermove', (e) => read({ x: e.clientX, y: e.clientY }))
       slice.addEventListener('pointerleave', clear)
       root.append(slice)
@@ -569,7 +569,7 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
     const root = figure(width, height, `scatter chart of ${yTitle || data.series.join(', ')} by ${xTitle}, ${points.length} points`)
     gridLines(root, scale, y, left, width, yUnit)
     if (yTitle) root.append(svg('text', { class: 'tkb-title', x: 0, y: 12 }, yTitle))
-    for (const p of points) root.append(svg('circle', { class: 'tkb-point tkb-mark', cx: x(p.x), cy: y(p.y), r: 4, 'data-s': p.series, style: `fill:${colorOf(p.series)}` }))
+    for (const p of points) root.append(svg('circle', { class: 'tkb-point tkb-mark', cx: x(p.x), cy: y(p.y), r: 4, 'data-s': p.series, 'data-series': data.series[p.series]!, style: `fill:${colorOf(p.series)}` }))
     for (const line of look.lines) if (!look.log || line.value > 0) referenceLine(root, line.label, y(line.value), left, width)
     for (const note of notes) annotation(root, note.label, x(note.value), top, bottom, width)
     marksAlong(root, axis.marks.map((m) => ({ at: m.at, label: inUnit(m.label, xUnit) })), x, bottom + 17, left, width)
@@ -654,7 +654,7 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
     data.counts.forEach((n, i) => {
       if (!n) return
       const at = y(n)
-      root.append(svg('rect', { class: 'tkb-mark', x: left + band * i + 1, width: Math.max(1, band - 2), y: at, height: Math.max(1, bottom - at), rx: 2, 'data-i': i, style: 'fill:var(--tk-accent)' }))
+      root.append(svg('rect', { class: 'tkb-mark', x: left + band * i + 1, width: Math.max(1, band - 2), y: at, height: Math.max(1, bottom - at), rx: 2, 'data-i': i, 'data-series': data.name, style: 'fill:var(--tk-accent)' }))
     })
     for (const line of look.lines) if (!look.log || line.value > 0) referenceLine(root, line.label, y(line.value), left, width)
     for (const note of notes) annotation(root, note.label, x(note.value), top, bottom, width)

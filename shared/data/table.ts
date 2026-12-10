@@ -10,6 +10,8 @@ export type Value = string | number | boolean | Date | null
 export interface Column {
   name: string
   type: ColumnType
+  /** How its values are shown, from a `format:` line. */
+  format?: string
 }
 
 export interface Table {
@@ -54,14 +56,53 @@ export function formatDate(date: Date) {
 }
 
 /** A cell for the screen. Whole numbers under 10,000 have no separator, so years read as years. */
-export function formatValue(value: Value): string {
+export function formatValue(value: Value, format?: string): string {
   if (value === null) return ''
+  if (format) {
+    const shown = formatAs(value, format)
+    if (shown !== null) return shown
+  }
   if (value instanceof Date) return formatDate(value)
   if (typeof value === 'boolean') return value ? 'yes' : 'no'
   if (typeof value === 'string') return value
   if (!Number.isFinite(value)) return '–'
   if (Number.isInteger(value) && Math.abs(value) < 10_000) return String(value)
   return value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(value) >= 100 ? 2 : 4 })
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/**
+ * A number as "0", "0.00", "0,0" (with separators), "0a" (1.2M) or "0%" (a fraction as a
+ * percentage), with anything before or after kept: "$0,0.00", "0 ms". A date by yyyy, yy,
+ * MMMM, MMM, MM, M, dd, d, HH and mm. Null when the pattern isn't for this kind of value.
+ */
+function formatAs(value: Value, format: string): string | null {
+  if (value instanceof Date) {
+    if (!/[yMdHm]/.test(format)) return null
+    const month = value.getUTCMonth()
+    const two = (n: number) => String(n).padStart(2, '0')
+    const parts: Record<string, string> = {
+      yyyy: String(value.getUTCFullYear()), yy: two(value.getUTCFullYear() % 100),
+      MMMM: MONTHS[month]!, MMM: MONTHS[month]!.slice(0, 3), MM: two(month + 1), M: String(month + 1),
+      dd: two(value.getUTCDate()), d: String(value.getUTCDate()),
+      HH: two(value.getUTCHours()), mm: two(value.getUTCMinutes()),
+    }
+    return format.replace(/yyyy|yy|MMMM|MMM|MM|M|dd|d|HH|mm/g, (token) => parts[token]!)
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  const m = /^([^0#]*)([#0][#0,]*)(?:\.([0#]+))?(a)?(%)?(.*)$/.exec(format)
+  if (!m) return null
+  const [, before = '', whole = '', decimals = '', short, percent, after = ''] = m
+  const options = {
+    minimumFractionDigits: (decimals.match(/0/g) ?? []).length,
+    maximumFractionDigits: Math.min(decimals.length, 10),
+    useGrouping: whole.includes(','),
+    ...(short ? { notation: 'compact' as const, minimumFractionDigits: 0 } : {}),
+  }
+  const number = Math.abs(percent ? value * 100 : value).toLocaleString('en-US', options)
+  const sign = value < 0 && /[1-9]/.test(number) ? '-' : ''
+  return `${sign}${before}${number}${percent ?? ''}${after}`
 }
 
 /** Order for sorting: missing values last, numbers and dates by size, text as a person reads it. */

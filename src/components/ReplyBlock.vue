@@ -3,7 +3,7 @@
 // element its renderer draws into. A block that can't be drawn shows why, above its source.
 // The same card is what a Card panel shows (`pinned`) for a card the user pinned.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { UI_ICONS } from '../builtins/icons'
+import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { blockContext } from '../chat/blocks/context'
 import { noteCardError } from '../chat/blocks/errorNotes'
@@ -13,7 +13,10 @@ import { replyLink } from '../chat/links'
 import { NeedsApproval, sourceTitle } from '../data/gated'
 import { gatedFrom } from '../../shared/data/sources'
 import { cardRef } from '../chat/refs'
-import { blockKey } from '../chat/blocks/state'
+import { blockKey, blockState } from '../chat/blocks/state'
+import { adjust, type SavedLooks } from '../chat/blocks/looksMenu'
+import { skinNames } from '../chat/blocks/skins'
+import { applyStyling, takeStyling, type Styling } from '../chat/blocks/styling'
 import { copyCsv, saveCsv, savePicture } from '../app/cardActions'
 import { openInEditor, openOutsideFile } from '../app/openFile'
 import { pinCard } from '../app/pinnedCards'
@@ -21,6 +24,7 @@ import { useChat } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
 import { useWorkspace } from '../stores/workspace'
 import AppIcon from './AppIcon.vue'
+import CardLooks from './CardLooks.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const props = defineProps<{
@@ -46,16 +50,39 @@ const dataFile = computed(() => /^\s*from\s*:\s*([^\s].*\.(csv|tsv|json|jsonl|nd
 const card = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 const error = ref('')
+/** Something the card's own CSS asked for and didn't get. */
+const warning = ref('')
 const showSource = ref(false)
 /** The table the block says it shows, for the menu's CSV items. */
 const data = ref<{ columns: string[]; rows: unknown[][] } | null>(null)
 let cleanups: (() => void)[] = []
+
+/** The card's styling lines as written, and what the user chose over them in the looks menu. */
+const written = ref<Styling | null>(null)
+const saved = ref<SavedLooks | null>(null)
+const looksStore = () => blockState(`${props.name}.looks`, props.source)
+let undress = () => {}
+
+/** Put the looks on, again after the menu changes them: the card isn't redrawn. */
+function dress() {
+  undress()
+  undress = () => {}
+  warning.value = ''
+  undress = applyStyling(adjust(written.value!, saved.value, skinNames()), card.value!, host.value!, (text) => (warning.value = text))
+}
+function changeLooks(next: SavedLooks | null) {
+  saved.value = next
+  looksStore().set(next)
+  dress()
+}
 
 /** Counts drawings, so a slow one can't write over a newer one. */
 let draws = 0
 
 function clear() {
   draws++
+  undress()
+  undress = () => {}
   for (const cleanup of cleanups.splice(0)) {
     try {
       cleanup()
@@ -75,6 +102,7 @@ function report(e: unknown) {
 function draw() {
   clear()
   error.value = ''
+  warning.value = ''
   data.value = null
   const el = host.value
   if (!el || !block.value || waiting.value) return
@@ -89,7 +117,18 @@ function draw() {
     report(e)
     if (!props.pinned) noteCardError(props.name, heading.value, props.source, error.value)
   }
+  let styling: Styling
+  try {
+    styling = takeStyling(props.source, props.name === 'dashboard')
+    written.value = styling
+    saved.value = looksStore().get() as SavedLooks | null
+    dress()
+  } catch (e) {
+    return fail(e)
+  }
   const context = blockContext(props.name, heading.value, props.source, {
+    body: styling.source,
+    looks: styling.rules,
     onCleanup: (cleanup) => cleanups.push(cleanup),
     fail,
     offerData: (table) => {
@@ -138,6 +177,13 @@ function openMenu(event: MouseEvent) {
   menu.value = menu.value ? null : { x: rect.right - 200, y: rect.bottom + 4, anchor }
 }
 
+const looks = ref<{ x: number; y: number; anchor: HTMLElement } | null>(null)
+function openLooks(event: MouseEvent) {
+  const anchor = event.currentTarget as HTMLElement
+  const rect = anchor.getBoundingClientRect()
+  looks.value = looks.value ? null : { x: rect.right - 240, y: rect.bottom + 4, anchor }
+}
+
 const items = computed<MenuItem[]>(() => {
   const name = heading.value || props.name
   const root = props.pinned ? props.pinned.folder : useWorkspace().root
@@ -174,6 +220,9 @@ defineExpose({ items })
       <span class="spacer" />
       <span v-if="runsOn" class="runs-on">{{ runsOn }}</span>
       <slot name="nav" />
+      <button type="button" class="tk-icon-button small" title="Card looks" aria-label="Card looks" aria-haspopup="dialog" :aria-expanded="!!looks" :disabled="waiting || !!error || !written" @click="openLooks">
+        <AppIcon :icon="{ path: PANEL_ICONS.settings }" :size="14" />
+      </button>
       <button type="button" class="tk-icon-button small" title="Pin to a panel" aria-label="Pin to a panel" :disabled="waiting || !!error" @click="pin">
         <AppIcon :icon="{ path: UI_ICONS.pin }" :size="14" />
       </button>
@@ -188,8 +237,10 @@ defineExpose({ items })
       <div v-if="waiting" class="note" role="status">Drawing {{ name }}…</div>
       <div v-if="error" class="note error">Couldn't draw this {{ name }} block: {{ error }}</div>
       <div v-show="!waiting && !error" ref="host" class="tkb" />
+      <div v-if="warning && !error" class="note warning">{{ warning }}</div>
       <pre v-if="showSource || error"><code>{{ source }}</code></pre>
     </div>
+    <CardLooks v-if="looks && written" :x="looks.x" :y="looks.y" :anchor="looks.anchor" :styling="written" :saved="saved" @close="looks = null" @change="changeLooks" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="items" @close="menu = null" />
   </section>
 </template>
@@ -205,5 +256,6 @@ header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2p
 .framed .body { padding: 12px; min-width: 0; }
 .note { font-size: 12px; color: var(--tk-text-muted); }
 .error { color: var(--tk-danger); margin-bottom: 8px; }
+.warning { margin-top: 8px; }
 pre { margin: 8px 0 0; padding: 10px 12px; overflow-x: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-size: 12px; white-space: pre-wrap; }
 </style>

@@ -1,6 +1,7 @@
 # Cards: templates, controls, new types and readable diagrams
 
-Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). **A proposal: nothing here is built.**
+Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). **A proposal.** Built so far (see `SPEC.md`):
+steps 1 to 3 of section 11. Templates, the new cards and the web are not built.
 
 ## 1. The goal
 
@@ -468,7 +469,7 @@ goes in the connection, but a page could put some in the server's *name*, which 
 owner sees looked up. This is a known limit of content policies. So a page or template is not a
 safe place for a secret, and templates keep their approval step.
 
-## 11. Order of work (2.3.1)
+## 11. Order of work (2.4.0)
 
 This is a large release. Each step works without the later ones, so it can ship at any point.
 
@@ -496,7 +497,7 @@ By the author on 2026-12-10:
 - `map` uses something free.
 - Hovering follows Flight Deck, and `tree` follows the chat list's nested lines.
 - Every card is responsive, down to very narrow panes.
-- Everything for 2.3.1 ships in the one release.
+- Everything for 2.4.0 ships in the one release.
 
 Still open:
 

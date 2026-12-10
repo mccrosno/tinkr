@@ -54,3 +54,22 @@ export function clipText(text: string, width: number) {
   const room = Math.max(2, Math.floor(width / 6.8))
   return text.length > room ? `${text.slice(0, room - 1)}…` : text
 }
+
+/** Run a number up from zero to what is written (`style card: count up`), keeping what is around it. */
+export function countUp(element: Element) {
+  const text = element.textContent ?? ''
+  const found = /-?\d[\d,]*(\.\d+)?/.exec(text)
+  if (!found || typeof requestAnimationFrame === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const target = Number(found[0].replaceAll(',', ''))
+  const decimals = found[1] ? found[1].length - 1 : 0
+  const grouped = found[0].includes(',')
+  let start: number | null = null
+  const step = (now: number) => {
+    start ??= now
+    const done = Math.min(1, (now - start) / 700)
+    const value = (target * (1 - (1 - done) ** 3)).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: grouped })
+    element.textContent = done === 1 ? text : text.slice(0, found.index) + value + text.slice(found.index + found[0].length)
+    if (done < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}

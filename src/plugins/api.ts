@@ -91,7 +91,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerSkin` needs "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -1818,7 +1818,8 @@ export interface HoverContent {
 
 /** A table from `block.data()`. Since 2.3.0. */
 export interface BlockData {
-  columns: { name: string; type: 'text' | 'number' | 'date' | 'bool' }[]
+  /** `format` is set by a `format:` line: how the values should be shown. */
+  columns: { name: string; type: 'text' | 'number' | 'date' | 'bool'; format?: string }[]
   /** One array per row, in the columns' order. `null` is a missing value. */
   rows: (string | number | boolean | Date | null)[][]
   /** Rows in the source, before the steps. */
@@ -1907,8 +1908,23 @@ export interface ChatApi {
    * `claude` line or ask the user to. Since 2.3.0.
    */
   registerChartType(type: ChartTypeDefinition): Disposable
+  /** Add a look a card can ask for with `skin: <name>`. Since 2.4.0. */
+  registerSkin(skin: SkinDefinition): Disposable
   /** Rows a data card can read as `from: <name>:…`. Since 2.3.0. */
   registerDataSource(source: DataSourceDefinition): Disposable
+}
+
+/** A look for one card: the theme's colors changed, and CSS if wanted. Since 2.4.0. */
+export interface SkinDefinition {
+  /** Lowercase letters, digits and "-". The built-in names are taken. */
+  name: string
+  /** CSS colors. Those left out stay the theme's. */
+  colors?: Partial<Record<'surface' | 'surface2' | 'border' | 'text' | 'muted' | 'accent' | 'ok' | 'warn' | 'danger' | 'chart1' | 'chart2' | 'chart3' | 'chart4' | 'chart5' | 'chart6' | 'chart7' | 'chart8', string>>
+  /** Installed font names, as in CSS. */
+  font?: string
+  scheme?: 'light' | 'dark'
+  /** Applied inside the card only, as a card's `css:` section is. It can't load anything. */
+  css?: string
 }
 
 /** A source of rows for data cards, named in `from: <name>:…`. Since 2.3.0. */

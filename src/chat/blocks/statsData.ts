@@ -87,7 +87,7 @@ export function statsFromData(source: string, data: BlockData): DataStats {
   const all = optionLines(source, ['warn', 'danger'])
   // Danger first, so it wins over a warning.
   const bounds = [...limits(all.danger ?? [], 'danger', columns), ...limits(all.warn ?? [], 'warn', columns)]
-  const labels = rows.map((row, i) => (along >= 0 ? formatValue(row[along]!) || '(none)' : `row ${i + 1}`))
+  const labels = rows.map((row, i) => (along >= 0 ? formatValue(row[along]!, columns[along]!.format) || '(none)' : `row ${i + 1}`))
   const last = rows.length - 1
   const base = compare === 'none' || last === 0 ? -1 : compare === 'first' ? 0 : last - 1
 
@@ -95,6 +95,9 @@ export function statsFromData(source: string, data: BlockData): DataStats {
     const name = columns[column]!.name
     const unit = units(name)
     const values = rows.map((row) => (row[column] as number | null) ?? null)
+    const format = columns[column]!.format
+    // A format says everything about how a number looks, its unit included.
+    const shownAs = (n: number) => (format ? formatValue(n, format) : inUnit(formatValue(n), unit))
     const now = values[last]!
     const direction = good(name.toLowerCase())
     if (direction && direction !== 'up' && direction !== 'down') throw new DataError(`"good:" is up or down, not "${direction}".`)
@@ -108,7 +111,7 @@ export function statsFromData(source: string, data: BlockData): DataStats {
       else {
         const up = now > before
         const better = direction ? up === (direction === 'up') : null
-        const by = inUnit(formatValue(Number(Math.abs(now - before).toPrecision(12))), unit)
+        const by = shownAs(Number(Math.abs(now - before).toPrecision(12)))
         change = {
           text: `${up ? '▲' : '▼'} ${by} ${against}${better === null ? '' : better ? ' · better' : ' · worse'}`,
           tone: better === null ? null : better ? 'ok' : 'danger',
@@ -118,7 +121,7 @@ export function statsFromData(source: string, data: BlockData): DataStats {
 
     const hit = now === null ? undefined : bounds.find((l) => (l.column === null || l.column === column) && past(now, l))
     const limit = hit ? { state: hit.state, text: limitText(hit, unit) } : null
-    return { label: name, value: now === null ? '–' : inUnit(formatValue(now), unit), change, limit, state: limit?.state ?? change?.tone ?? null, values, unit }
+    return { label: name, value: now === null ? '–' : shownAs(now), change, limit, state: limit?.state ?? change?.tone ?? null, values, unit }
   })
 
   return { tiles, labels, current: along >= 0 && rows.length > 1 ? labels[last]! : null }

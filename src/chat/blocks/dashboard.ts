@@ -103,7 +103,7 @@ function place(section: Section, key: string, value: string, raw: string) {
 
 /** The shared lines as a data source of their own, for the filters' choices. */
 export const sharedSource = (dash: Dashboard, wheres: string[] = []) =>
-  [...dash.shared.filter((l) => /^(from|where|derive)\s*:/i.test(l)), ...wheres, ...(dash.tail ?? [])].join('\n')
+  [...dash.shared.filter((l) => /^(from|add|join|replace|where|derive)\s*:/i.test(l)), ...wheres, ...(dash.tail ?? [])].join('\n')
 
 /** What one section's card is given: its own lines, the filters, then what is shared. */
 export function sectionSource(dash: Dashboard, section: Section, wheres: string[] = []): string {

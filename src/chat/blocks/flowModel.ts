@@ -32,6 +32,8 @@ export interface Flow {
   /** Only the boxes that aren't plain. */
   shapes: Map<string, FlowShape>
   groups: FlowGroup[]
+  /** Boxes a style line gave an icon, which takes some of the room for the name. */
+  icons?: Set<string>
 }
 
 const SETTING = /^(direction|start|end|decision|group):\s+(.+)$/

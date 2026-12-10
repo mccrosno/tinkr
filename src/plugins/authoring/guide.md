@@ -324,6 +324,10 @@ api.chat.registerBlock({
   table, `chart.series()` gives labels and series as the line chart reads them,
   `chart.hoverCard` shows values and `chart.note(text)` adds a line under the chart.
   Claude isn't told about the type by this alone.
+- `api.chat.registerSkin({ name: 'blood', colors: { surface: '#200', accent: 'crimson' },
+  scheme: 'dark' })` adds a `skin:` any card can ask for (`ui` permission, since 2.4.0).
+  `colors` sets the theme's colors for that card only. `font` and `css` are optional; the
+  CSS reaches only inside the card and can't load anything.
 
 ## Drawing over Tinkr and finding things on screen
 

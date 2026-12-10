@@ -38,6 +38,14 @@ function hide() {
   window.removeEventListener('scroll', hide, true)
 }
 
+/** The color a series was given by a card's own styling, read from what is drawn. */
+function drawnColor(within: Element, series: string) {
+  const mark = within.querySelector(`.tkb-mark[data-series="${CSS.escape(series)}"]`)
+  if (!mark) return null
+  const drawn = getComputedStyle(mark)
+  return mark.getAttribute('fill') === 'none' ? drawn.stroke : drawn.fill
+}
+
 function show(by: object, at: { x: number; y: number }, content: HoverContent) {
   if (!card) {
     card = el('div', { class: 'tk-hover-card', role: 'status' })
@@ -45,9 +53,17 @@ function show(by: object, at: { x: number; y: number }, content: HoverContent) {
     // The browser view is cut out around floating things, so the card shows over a page.
     card.dataset.tkFloating = ''
   }
+  // It floats outside the card pointed at, so it takes that card's skin and colors with it.
+  const pointed = document.elementFromPoint(at.x, at.y)
+  const skin = pointed?.closest<HTMLElement>('[data-tk-skin]')?.dataset.tkSkin
+  if (skin) card.dataset.tkSkin = skin
+  else delete card.dataset.tkSkin
+  const styled = pointed?.closest('[data-tk-styled]')
   const rows = content.rows.slice(0, MAX_ROWS).map((row) => {
     const line = el('div', {}, ...(row.color ? [el('i')] : []), el('span', {}, row.label), ...(row.value === undefined ? [] : [el('b', {}, row.value)]))
-    if (row.color) line.querySelector('i')!.style.background = row.color
+    // A donut's slice is named by the popup's title, not by its row.
+    const own = row.color && styled ? (drawnColor(styled, row.label) ?? (content.title ? drawnColor(styled, content.title) : null)) : null
+    if (row.color) line.querySelector('i')!.style.background = own ?? row.color
     return line
   })
   if (content.rows.length > MAX_ROWS) rows.push(el('div', {}, el('span', {}, `and ${content.rows.length - MAX_ROWS} more`)))
@@ -58,7 +74,7 @@ function show(by: object, at: { x: number; y: number }, content: HoverContent) {
     // It is fixed to the window, so anything scrolling would leave it behind.
     window.addEventListener('scroll', hide, true)
   }
-  const under = document.elementFromPoint(at.x, at.y)?.closest('.tkb-dash-section, .reply-block')
+  const under = pointed?.closest('.tkb-dash-section, .reply-block')
   const place = placeCard(at, { width: card.offsetWidth, height: card.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, under?.getBoundingClientRect().right)
   card.style.left = `${place.left}px`
   card.style.top = `${place.top}px`

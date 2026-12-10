@@ -68,6 +68,7 @@
 .tkb-next kbd { margin-left: 8px; font: 11px var(--tk-font); opacity: 0.7; }
 .tkb-check { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; cursor: pointer; }
 .tkb-check input { accent-color: var(--tk-accent); }
+.tkb-check span { min-width: 0; overflow-wrap: anywhere; }
 .tkb-check input:checked + span { text-decoration: line-through; color: var(--tk-text-muted); }
 
 .tkb-steps { margin: 0; padding: 0; list-style: none; }
@@ -75,7 +76,7 @@
 .tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-accent); }
 .tkb-number::after { content: ''; flex: 1; width: 1px; background: var(--tk-border); }
 .tkb-steps li:last-child .tkb-number::after { display: none; }
-.tkb-steps li > div { min-width: 0; padding-bottom: 12px; }
+.tkb-steps li > div { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 .tkb-steps li:last-child > div { padding-bottom: 0; }
 .tkb-steps small { margin-left: 8px; color: var(--tk-text-muted); }
 .tkb ol.tkb-steps li p { margin: 0; }
@@ -146,13 +147,18 @@
 .tkb-run span.failed { color: var(--tk-danger); }
 .tkb-filter { width: min(220px, 100%); margin-bottom: 8px; font-size: 12px; }
 /* Its own scroll, both ways: a wide table must not widen the chat. */
-.tkb-table { max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+.tkb-table { container: tkb-table / inline-size; max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 /* `div.tkb-table` outweighs the styles of the reply's own Markdown tables (MessageBody.vue),
    which would shrink this one to its content and mark a sorted heading a second time. */
 .tkb div.tkb-table table { display: table; width: 100%; max-width: none; margin: 0; overflow: visible; border: 0; border-radius: 0; background: none; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tkb div.tkb-table th, .tkb div.tkb-table td { max-width: 320px; padding: var(--tk-row-padding, 4px) 10px; border: 0; border-bottom: 1px solid var(--tk-border); background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tkb div.tkb-table th { position: sticky; top: 0; z-index: 1; background: var(--tk-surface); color: var(--tk-text-muted); font-weight: 600; }
 .tkb div.tkb-table th[aria-sort]::after { content: none; }
+/* In a narrow card words wrap, so a few columns fit without scrolling sideways. Numbers,
+   having no spaces, stay whole. */
+@container tkb-table (max-width: 480px) {
+  .tkb div.tkb-table th, .tkb div.tkb-table td { padding-inline: 5px; white-space: normal; overflow-wrap: break-word; vertical-align: top; }
+}
 .tkb-table th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .tkb-table th button:hover { color: var(--tk-text); }
 .tkb-table th[aria-sort='ascending'] button::after { content: ' ▲'; font-size: 8px; }

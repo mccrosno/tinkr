@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseFence } from '../shared/data/query'
 import { CHART_OPTIONS, chartFromData, isDataChart, sourceLine } from '../src/chat/blocks/dataChart'
-import { changed } from '../src/chat/blocks/chart'
+import { changed, liesDown } from '../src/chat/blocks/chart'
 import { placeCard } from '../src/chat/blocks/hover'
 import { tableView, totalColumns } from '../src/chat/blocks/tableView'
 import { loadData } from '../src/data/load'
@@ -13,6 +13,11 @@ const load = async (source: string, options = CHART_OPTIONS): Promise<BlockData>
 }
 const chart = async (source: string) => chartFromData(source, await load(source))
 const SALES = 'rows:\nmonth,region,sales\n2026-01,North,3\n2026-01,South,5\n2026-02,North,4'
+
+test('upright bars lie down where a narrow card would drop their long names', () => {
+  const rituals = ['Ritual one', 'Ritual two', 'Ritual three', 'Ritual four', 'Ritual five', 'Ritual six']
+  expect([liesDown(rituals, 230), liesDown(rituals, 700), liesDown(['Q1', 'Q2', 'Q3', 'Q4'], 230)]).toEqual([true, false, false])
+})
 
 test('the change from the point before is said with its sign', () => {
   expect([changed(12, 9, ''), changed(9, 12, '%'), changed(5, 5, ''), changed(5, null, '')]).toEqual(['+3', '−3%', '±0', ''])

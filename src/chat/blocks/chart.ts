@@ -155,6 +155,19 @@ function barPath(from: number, wide: number, zero: number, top: number) {
   return `M${from} ${zero}V${top + r * up}Q${from} ${top} ${from + r} ${top}H${from + wide - r}Q${from + wide} ${top} ${from + wide} ${top + r * up}V${zero}Z`
 }
 
+/** Below this a chart changes its layout rather than only shrinking. */
+const NARROW = 360
+
+/**
+ * Whether upright bars should lie down instead: in a narrow card, where long names would
+ * mostly be left off the axis.
+ */
+export function liesDown(labels: string[], width: number) {
+  const longest = Math.max(...labels.map((l) => l.length))
+  const band = (width - 40) / labels.length
+  return width < NARROW && labels.length <= 16 && longest > 6 && Math.min(longest, 12) * 7 + 8 > band
+}
+
 /** Line, area, bar and stacked bar charts, in one plot or in panels that share x. */
 function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSettings, say: (text: string) => void, tips?: HoverCard) {
   const type = chart.type
@@ -343,10 +356,12 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
   host.append(area)
   // Narrower than this per point, and the chart scrolls sideways instead.
   const least = along ? 200 : 60 + count * (stacked || panelled ? 1 : chart.series.length) * 6
+  const flat = type === 'bar' && !panelled ? horizontalPlot(chart, look, say, tips) : null
   return atWidth(
     area,
     (width, grow) => {
       tips?.hide()
+      if (flat && liesDown(chart.labels, width)) return [flat(Math.max(width, 200))]
       return [plot(Math.max(width, least), grow)]
     },
     true,
@@ -354,8 +369,7 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
 }
 
 /** Bars lying down, for long names: one row of bars per label, read from the top. */
-function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
-  if (look.panels) throw new Error('"panels:" works with line, area and bar charts.')
+function horizontalPlot(chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
   const count = chart.labels.length
   const each = chart.series.length
   const units = perColumn(look.unit, chart.series.map((s) => s.name))
@@ -376,7 +390,10 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
 
   const plot = (width: number) => {
     const longest = Math.max(...chart.labels.map((l) => l.length))
-    const left = Math.min(width * 0.4, longest * 6.8 + 10)
+    // In a narrow card a long name goes on a line of its own, above its bars.
+    const above = width < NARROW && longest * 6.8 + 10 > width * 0.3 ? 15 : 0
+    const row = band + above
+    const left = above ? 0 : Math.min(width * 0.4, longest * 6.8 + 10)
     // Room for the number after the longest bar.
     const after = each === 1 ? Math.max(...values.map((v) => inUnit(formatNumber(v), unit).length), 1) * 7 + 8 : 8
     const right = width - after - (scale.low < 0 ? after : 0)
@@ -384,15 +401,18 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     const x = (v: number) => from + Math.min(1, Math.max(0, scale.at(v) ?? 0)) * (right - from)
     // Room above the bars for the names of lines across them.
     const top = look.lines.some((l) => l.label) ? 16 : 4
-    const bottom = top + band * count
+    const bottom = top + row * count
     const height = bottom + 20 + (look.xTitle ? 16 : 0)
     const root = figure(width, height, `horizontal bar chart of ${chart.series.map((s) => s.name).join(', ')}`)
-    for (const v of scale.ticks) root.append(svg('line', { class: v === 0 ? 'tkb-axis' : 'tkb-grid', x1: x(v), x2: x(v), y1: top, y2: bottom }))
-    marksAlong(root, scale.ticks.map((v) => ({ at: v, label: inUnit(short(v), unit) })), x, bottom + 14, from, width)
+    // With names above the bars a line down the chart would strike them, so there is none
+    // unless bars go both ways from zero.
+    for (const v of above ? (scale.low < 0 ? [0] : []) : scale.ticks) root.append(svg('line', { class: v === 0 ? 'tkb-axis' : 'tkb-grid', x1: x(v), x2: x(v), y1: top, y2: bottom }))
+    marksAlong(root, scale.ticks.map((v) => ({ at: v, label: inUnit(short(v), unit) })), x, bottom + 14, above ? 8 : from, width)
     const zero = x(look.log ? scale.low : 0)
     chart.labels.forEach((label, i) => {
-      const y = top + band * i + (band - bar * each) / 2
-      root.append(svg('text', { x: 0, y: top + band * i + band / 2 + 4 }, clipText(label, left - 8)))
+      const y = top + row * i + above + (band - bar * each) / 2
+      if (above) root.append(svg('text', { x: 0, y: top + row * i + 12 }, clipText(label, width)))
+      else root.append(svg('text', { x: 0, y: top + row * i + row / 2 + 4 }, clipText(label, left - 8)))
       chart.series.forEach((series, s) => {
         const v = series.values[i]
         if (v === null || v === undefined || (look.log && v <= 0)) return
@@ -404,7 +424,7 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
           root.append(svg('text', { class: 'tkb-value', x: v < 0 ? end - 4 : end + 4, y: y + bar / 2 + 4, 'text-anchor': v < 0 ? 'end' : 'start' }, note ? `${text} · ${note}` : text))
         }
       })
-      if (each > 1 && noted.get(i)) root.append(svg('text', { class: 'tkb-annotation-label', x: width, y: top + band * i + band / 2 + 4, 'text-anchor': 'end' }, noted.get(i)!))
+      if (each > 1 && noted.get(i)) root.append(svg('text', { class: 'tkb-annotation-label', x: width, y: top + row * i + above + band / 2 + 4, 'text-anchor': 'end' }, noted.get(i)!))
     })
     for (const line of look.lines) {
       if (look.log && line.value <= 0) continue
@@ -414,8 +434,8 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     if (look.xTitle) root.append(svg('text', { class: 'tkb-title', x: from + (right - from) / 2, y: height - 4, 'text-anchor': 'middle' }, look.xTitle))
     readable(root, {
       count,
-      under: (_, py) => (py < top || py >= bottom ? -1 : Math.floor((py - top) / band)),
-      place: (i) => ({ x: left, y: top + band * i }),
+      under: (_, py) => (py < top || py >= bottom ? -1 : Math.floor((py - top) / row)),
+      place: (i) => ({ x: left, y: top + row * i }),
       clear() {
         emphasize(root, 'i', null)
         tips?.hide()
@@ -433,9 +453,14 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     })
     return root
   }
+  return plot
+}
 
+function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
+  if (look.panels) throw new Error('"panels:" works with line, area and bar charts.')
+  const plot = horizontalPlot(chart, look, say, tips)
   const area = el('div', { class: 'tkb-plot tkb-tall' })
-  if (each > 1) host.append(legend(chart.series.map((s) => s.name), (i) => color(chart, i), area))
+  if (chart.series.length > 1) host.append(legend(chart.series.map((s) => s.name), (i) => color(chart, i), area))
   host.append(area)
   return atWidth(area, (width) => {
     tips?.hide()
@@ -754,6 +779,7 @@ export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (
   )
   return atWidth(area, (width) => {
     tips?.hide()
-    return [plot(Math.max(width, 80 + nx * 14))]
+    // Cells may narrow to 10px before the chart scrolls.
+    return [plot(Math.max(width, Math.min(80 + nx * 14, 60 + nx * 10)))]
   })
 }

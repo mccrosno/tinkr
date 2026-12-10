@@ -26,8 +26,10 @@ export interface TemplateManifest {
 
 export const TEMPLATE_LIMITS = { manifest: 20_000, html: 600_000, minHeight: 40, maxHeight: 1200, params: 30 }
 
-/** Lines every card takes for itself, so no setting can have these names. */
-const TAKEN = new Set([...STEPS, 'skin', 'style', 'css'])
+// Lines every card takes for itself, so no setting can have these names. ("rows" and "query"
+// take the rest of a card, so they end the search for styling lines.) A card with data also
+// takes every data line's name.
+const TAKEN = new Set(['skin', 'style', 'css', 'rows', 'query'])
 // Letters only, as the data lines' reader expects.
 const PARAM_KEY = /^[a-z]{1,30}$/
 
@@ -73,7 +75,7 @@ export function readManifest(json: unknown, folder: string): TemplateManifest {
   for (const p of listed) {
     const key = isRecord(p) ? p.key : undefined
     if (typeof key !== 'string' || !PARAM_KEY.test(key)) throw new Error(`a param's "key" should be lowercase letters only${typeof key === 'string' ? `, not "${key}"` : ''}`)
-    if (TAKEN.has(key)) throw new Error(`a param can't be called "${key}": cards already use that line`)
+    if (TAKEN.has(key) || (json.data === true && STEPS.includes(key))) throw new Error(`a param can't be called "${key}": cards already use that line`)
     if (isRecord(p) && p.user !== undefined && typeof p.user !== 'boolean') throw new Error(`the "${key}" param's "user" should be true or false`)
   }
   // Checked as plugin settings are.

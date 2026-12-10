@@ -119,9 +119,9 @@ card.json:
   "height": { "min": 120, "max": 560 }, "data": false,
   "params": [ { "key": "quota", "type": "number", "label": "Quota", "default": 25 },
               { "key": "speed", "type": "select", "label": "Speed", "options": ["slow", "fast"], "default": "slow", "user": true } ] }
-"name": lowercase letters, digits, "-", the same as the folder. Param types: boolean, number (min, max, step), text, select; keys are lowercase letters only; "user": true puts it in the card's menu. With "data": true the card takes data lines (from:, rows:, where: …) and gets the rows.
+"name": lowercase letters, digits, "-", the same as the folder. Param types: boolean, number (min, max, step), text, select; keys are lowercase letters only (not skin, style, css, rows or query, nor a data line's name when it takes data); "user": true puts it in the card's menu. With "data": true the card takes data lines (from:, rows:, where: …) and gets the rows.
 
-card.html: markup, <style> and <script>, all in one file. It runs in a sandbox with no network: nothing loads from the web, so inline everything (pictures and sounds as data: URLs). Color with the theme's tokens, such as var(--tk-text), var(--tk-text-muted), var(--tk-surface), var(--tk-border), var(--tk-accent), var(--tk-ok), var(--tk-warn), var(--tk-danger), var(--tk-chart-1). The card is as tall as the body's content, so don't size by the window's height. It must work from 250px wide.
+card.html: markup, <style> and <script>, all in one file. It runs in a sandbox with no network: nothing loads from the web, so inline everything (pictures and sounds as data: URLs). Color with the theme's tokens, such as var(--tk-text), var(--tk-text-muted), var(--tk-surface), var(--tk-border), var(--tk-accent), var(--tk-ok), var(--tk-warn), var(--tk-danger), var(--tk-chart-1). class="tk-button" (and "tk-button primary") is Tinkr's button. The card is as tall as the body's content, so don't size by the window's height. It must work from 250px wide.
 
 The script gets "tk":
 - tk.params, tk.data ({ columns: [{ name, type }], rows: [[…]] } or null)

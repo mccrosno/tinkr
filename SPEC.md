@@ -442,6 +442,7 @@ Sections 3, 4 and 6 of `docs/card-templates.md`. A template is `cards/<name>/car
 - **Writing:** the two files are asked about in every mode but Bypass, with "for this chat". That grant also allows what the chat writes to run: the sidecar sends the fingerprint after each covered write (`cardAllowed`, protocol 35). Other agents have no such grant yet, so their templates are allowed from the card.
 - **Agent:** `card_help templates` is the guide, `reload_card` loads one and returns script errors (asking first if it isn't allowed), and the instructions name the templates there are and nothing more.
 - **Settings, Cards:** preview, export as a zip, stop allowing, delete.
+- **From rebuilding the three mockups as templates:** the page gets Tinkr's `.tk-button`; it scrolls only past the manifest's maximum height (a bar while growing left a scaling drawing one bar short); the browser's "ResizeObserver loop" note isn't reported as a script error; and a setting may use a data line's name unless the template takes data.
 - **Left out:** saving a template card as a picture (Tinkr can't read inside the frame), reaching the web (step 7), and a template's own settings menu inside a dashboard section.
 - **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app: loading from the folder, the permission cards, `reload_card`, the Settings page and sound.
 

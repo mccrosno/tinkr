@@ -108,7 +108,7 @@ function runFrame(host: HTMLElement, template: CardTemplate, block: BuiltInConte
     frame.srcdoc = templateDocument(
       template.html,
       // What was kept by another version of the template may not mean the same thing.
-      { params: params(), data, state: kept && kept.v === manifest.version ? kept.s : null, muted, visible: entry.visible },
+      { params: params(), data, state: kept && kept.v === manifest.version ? kept.s : null, muted, visible: entry.visible, max: manifest.height.max },
       themeOf(box, skin),
       css,
     )

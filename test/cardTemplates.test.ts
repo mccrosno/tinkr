@@ -32,7 +32,10 @@ describe('card.json', () => {
     expect(wrong({}, 'other')).toThrow('have to match')
     expect(wrong({ name: 'Dice' }, 'Dice')).toThrow('lowercase')
     expect(wrong({ height: { min: 500, max: 100 } })).toThrow('more than')
-    expect(wrong({ params: [{ key: 'where', type: 'text', label: 'W', default: '' }] })).toThrow('already use')
+    expect(wrong({ data: true, params: [{ key: 'where', type: 'text', label: 'W', default: '' }] })).toThrow('already use')
+    // Without data, a data line's name is free to use.
+    expect(wrong({ params: [{ key: 'rank', type: 'number', label: 'Rank', default: 1 }] })).not.toThrow()
+    expect(wrong({ params: [{ key: 'rows', type: 'number', label: 'Rows', default: 1 }] })).toThrow('already use')
     expect(wrong({ params: [{ key: 'skin', type: 'text', label: 'S', default: '' }] })).toThrow('already use')
     expect(wrong({ params: [{ key: 'dice-count', type: 'number', label: 'D', default: 1 }] })).toThrow('letters only')
     expect(wrong({ params: [{ key: 'n', type: 'number', label: 'N', default: 'many' }] })).toThrow('param "n"')

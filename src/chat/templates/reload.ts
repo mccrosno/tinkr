@@ -29,7 +29,7 @@ function trial(template: CardTemplate, wait = 1500): Promise<{ errors: string[];
   window.addEventListener('message', heard)
   frame.srcdoc = templateDocument(
     template.html,
-    { params: paramValues(manifest, {}, undefined, undefined), data: manifest.data ? { columns: [], rows: [] } : null, state: null, muted: true, visible: true },
+    { params: paramValues(manifest, {}, undefined, undefined), data: manifest.data ? { columns: [], rows: [] } : null, state: null, muted: true, visible: true, max: manifest.height.max },
     { tokens: {}, scroll: scrollColors(), skin: '' },
   )
   document.body.append(frame)

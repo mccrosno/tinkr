@@ -27,6 +27,8 @@ export interface FrameInit {
   state: unknown
   muted: boolean
   visible: boolean
+  /** The tallest the card can be: only past this does the page scroll. */
+  max?: number
 }
 
 export const FRAME_LIMITS = { state: 50_000, tell: 2000, text: 200, rows: 12, tableColumns: 50, tableCells: 100_000, nodes: 200, links: 400, error: 500, dataRows: 5000 }
@@ -71,10 +73,15 @@ if(m.theme){var style=document.getElementById('tk-theme');if(style)style.textCon
 if(typeof m.visible==='boolean')tk.visible=m.visible
 if(typeof m.muted==='boolean')mute(m.muted)
 listeners.forEach(function(fn){try{fn({params:tk.params,visible:tk.visible,theme:!!m.theme})}catch(err){failed(err)}})})
-addEventListener('error',function(e){failed(e.message||'something failed to load')})
+// The browser's note that a resize was handled a frame late isn't the template failing.
+addEventListener('error',function(e){if(String(e.message).indexOf('ResizeObserver loop')<0)failed(e.message||'something failed to load')})
 addEventListener('unhandledrejection',function(e){failed(e.reason)})
 var last=0
-function measure(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(Math.abs(h-last)<3)return;last=h;send('height',{value:h})}
+function measure(){var h=Math.ceil(document.body.getBoundingClientRect().height)
+// A scroll bar while the frame is still growing would narrow the page, and a drawing that
+// scales with its width would then settle one bar too short.
+document.documentElement.style.overflowY=init.max&&h>init.max?'auto':'hidden'
+if(Math.abs(h-last)<3)return;last=h;send('height',{value:h})}
 addEventListener('DOMContentLoaded',function(){if(window.ResizeObserver)new ResizeObserver(measure).observe(document.body);measure()})
 addEventListener('load',function(){measure();send('ready',{})})
 })`
@@ -93,7 +100,12 @@ export function themeCss(theme: Pick<FrameTheme, 'tokens' | 'scroll'>) {
   return inStyle(`:root{color-scheme:${scheme};${tokens}}`)
 }
 
-const BASE = `html{background:transparent;overflow:auto}body{margin:0;display:flow-root;color:var(--tk-text);font:13px/1.45 var(--tk-font)}`
+// Tinkr's own button (base.css), so a template's `class="tk-button"` looks like the app's.
+const BASE =
+  `html{background:transparent;overflow-x:auto;overflow-y:hidden}body{margin:0;display:flow-root;color:var(--tk-text);font:13px/1.45 var(--tk-font)}` +
+  `.tk-button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--tk-border);background:var(--tk-surface-2);border-radius:var(--tk-radius-control);min-height:var(--tk-control-height);padding:3px 14px}` +
+  `.tk-button:hover:not(:disabled){border-color:var(--tk-text-muted)}.tk-button:disabled{opacity:.5;cursor:default}` +
+  `.tk-button.primary{background:var(--tk-accent);border-color:var(--tk-accent);color:var(--tk-on-accent)}.tk-button.primary:hover:not(:disabled){background:var(--tk-accent-hover)}`
 
 /**
  * The document for a template's frame. `css` is the card's own `css:` lines, put after the

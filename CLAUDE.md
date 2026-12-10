@@ -250,4 +250,4 @@ Version 2.1.0 fixes Claude's `browser_click`, `browser_type`, `browser_scroll` a
 
 Version 2.2.1: cards shown in a row make one gallery (`chat/gallery.ts`; `screenshot`, `record` and `show` take `group`), the viewer pages through it, and Tinkr draws its own themed sound player and playlist. Tried in a dev copy on Windows with real turns; unit tests and typecheck pass (see "Galleries and sound players" in `SPEC.md`). Also two cursor style settings (`chat.replyCursor`, `chat.composerCursor`).
 
-Version 2.2.2: the fan art line agents are given (`FAN_ART` in `sidecar/src/pluginTools.ts`) is firmer: fan art for personal use is not to be refused just because a character is copyrighted, and publishing or selling is still raised first. Unit tests and the typecheck were not run before the pull request; not tried with a real agent turn.
+Version 2.2.2: the fan art line agents are given (`FAN_ART` in `sidecar/src/pluginTools.ts`) is now a plain statement that personal themes, plugins and sprites often feature existing characters, and that publishing or selling is raised first. Not tried with a real agent turn.

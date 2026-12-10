@@ -12,6 +12,7 @@ import {
 import { useSettings } from '../stores/settings'
 import { joinPath, samePath } from '../workspace/fs'
 import { configDir } from './configFolder'
+import { scopedThemes } from './scopedThemes'
 import { recordFor } from './worktreeRecords'
 
 const PROJECTS = 'chat.projects'
@@ -75,6 +76,7 @@ export const chatProjects = {
     const members = this.members()
     this.saveMembers(setMembers(members, Object.keys(members).filter((c) => members[c] === id), null))
     this.save(this.all().filter((p) => p.id !== id))
+    scopedThemes.forget('project', id)
   },
   addFolder(id: string, folder: string) {
     this.save(attachFolder(this.all(), id, folder))

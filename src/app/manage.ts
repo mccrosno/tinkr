@@ -8,6 +8,7 @@ import type { PluginSetting } from '../plugins/api'
 import { permissionsOf } from '../plugins/approval'
 import type { PluginLoader } from '../plugins/loader'
 import { choicesOf, declaredSettings, settingValue, usableValue } from '../plugins/settingsSchema'
+import { useAppearance } from '../stores/appearance'
 import { usePlugins, type PluginRecord, type PluginState } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { PANEL_PREFIX, catalogSettings, describeAccepts, findSetting, problemWith, type Accepts } from './settingsCatalog'
@@ -150,7 +151,9 @@ export function changeSetting(key: string, value: SettingValue = null, plugin?: 
     return failure(`"${key}" wasn't changed: ${errorText(e)}`)
   }
   const safe = key === 'appearance.theme' && usePlugins().safeMode ? '\nTinkr is in safe mode, so it shows the System theme until that ends.' : ''
-  return done(`${key} is now ${show(setting.value())} (was ${show(before)}).${safe}${unsaved()}`)
+  const scoped = key === 'appearance.theme' ? useAppearance().scoped : null
+  const over = scoped ? `\nThis is the theme used everywhere else: here the ${scoped.scope}'s own theme, ${show(scoped.id)}, stays on. The user changes that in Appearance.` : ''
+  return done(`${key} is now ${show(setting.value())} (was ${show(before)}).${safe}${over}${unsaved()}`)
 }
 
 /**

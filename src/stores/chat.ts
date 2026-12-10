@@ -47,6 +47,7 @@ import type {
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
+import { scopedThemes } from '../app/scopedThemes'
 import { downloadDir } from '@tauri-apps/api/path'
 import { readFile as fsReadFile, writeFile as fsWriteFile } from '@tauri-apps/plugin-fs'
 import { exportTo } from '../app/exportRun'
@@ -1017,6 +1018,7 @@ export const useChat = defineStore('chat', () => {
         if (isNew) {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
+          scopedThemes.started(conv.key, e.sessionId)
         }
         conv.draftMode = null
         conv.draftModel = null
@@ -2028,6 +2030,7 @@ export const useChat = defineStore('chat', () => {
         saveMode(branch.sessionId, chosen)
         saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
         saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
+        if (conv.sessionId) scopedThemes.copyChat(conv.sessionId, branch.sessionId)
         await refreshChats()
         if (!(await openChat(branch.sessionId))) return false
       } else {
@@ -2432,6 +2435,7 @@ export const useChat = defineStore('chat', () => {
     saveMode(id, undefined)
     saveChoice(KEY_MODELS, id, undefined)
     saveChoice(KEY_EFFORTS, id, undefined)
+    scopedThemes.forget('chat', id)
     await refreshChats()
     return true
   }

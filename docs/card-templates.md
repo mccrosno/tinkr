@@ -434,17 +434,23 @@ Tinkr 2.3.0 on Windows, with a probe that talked only to a listener on the same 
 | Can it navigate **itself** to a web address, carrying data? | **Yes.** `show` had this gap |
 | Can it run Tauri's commands, before or after navigating? | No. `invoke` exists in the frame, but a test event sent through it never ran, and a navigated page is refused for its origin |
 | Can WebRTC get out? | **Yes.** Its packets reach any server named |
+| Can a `preconnect` link open a connection? | **Yes** |
 
 **Navigation is closed** by holding every page in a frame inside a frame of Tinkr's: the outer
 policy decides what may be loaded inside it. This leaves frames that plugins make as they were,
 which a window-wide `frame-src` rule would not. Template frames must be built the same way.
 
-**WebRTC is still open.** The `webrtc 'block'` policy directive does nothing in this webview,
-and removing `RTCPeerConnection` from the page is undone by a child frame. A WebView2 browser
-argument (`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`) may do it; it applies to
-the whole app, and needs a build to try. Until it is closed, a page or template can leak what it
-is given, so neither should be handed anything the user would not send. Name lookups from
-`preconnect` were not tested either.
+**WebRTC is closed** by `src-tauri/src/sandbox.js`, which runs in every frame before its page
+and removes `RTCPeerConnection` where the frame has no origin of its own. It was tried in a
+throwaway Tauri app with attacks from the page itself, a frame nested in it and a
+`javascript:` frame: all got out without it, and none with it. The WebView2 argument
+`--force-webrtc-ip-handling-policy` and the `webrtc 'block'` directive do nothing.
+
+**`preconnect` is still open.** `<link rel="preconnect">` opens a connection whatever the page's
+policy says, and `--disable-preconnect` and `--dns-prefetch-disable` did not stop it. No data
+goes in the connection, but a page could put some in the server's *name*, which that name's
+owner sees looked up. This is a known limit of content policies. So a page or template is not a
+safe place for a secret, and templates keep their approval step.
 
 ## 11. Order of work (2.3.1)
 

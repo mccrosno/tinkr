@@ -39,6 +39,15 @@ fn prefer_working_webkit_renderer() {
     }
 }
 
+/// Puts sandbox.js in every frame of Tinkr's window, which only a plugin can do for a
+/// window made from tauri.conf.json. The Browser panel isn't Tauri's, so websites there
+/// aren't affected.
+fn sandbox_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("tinkr-sandbox")
+        .js_init_script_on_all_frames(include_str!("sandbox.js"))
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
@@ -77,6 +86,7 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
+        .plugin(sandbox_plugin())
         .plugin(tauri_plugin_opener::init())
         // File access for the webview, limited to folders opened with `open_project`
         // (see capabilities/default.json for which fs commands are allowed). The

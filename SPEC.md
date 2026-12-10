@@ -428,7 +428,7 @@ Section 5 of `docs/card-templates.md`.
 
 - **Lines:** `skin:`, `style <target>: <settings>` and an indented `css:` section, taken out before a card reads its text (`styling.ts`). Targets: card, box, line, series, column, rows (by condition) and legend.
 - **A card's CSS stays in the card.** Every selector is put under the card, the element around it has `contain: layout paint`, and rules that could load something are left out (Tinkr's window has no content policy, so this is the only guard). Reduced motion wins from a CSS layer.
-- **Skins:** grimoire, neon, paper, terminal, and plugins' (`api.chat.registerSkin`; colors are checked, CSS is held like a card's).
+- **Skins:** none built in (the four of 2.4.0 were removed at the author's request); plugins add them (`api.chat.registerSkin`; colors are checked, CSS is held like a card's). A `skin:` nothing offers leaves the card in the theme.
 - **Looks menu:** one button in the card header with the skin, a slider for each amount in the card's lines, and Reset. Kept with the card; it restyles without redrawing.
 - **Data steps:** `add`, `join` (another file, read by the same rules), `replace`, `pivot`, `running`, `rank`, `change`, `rename`, `format` (`shared/data/steps.ts`).
 - **Left out:** setting a box's width or height (the layout decides), and rewording labels by style (write them, or `rename:`).

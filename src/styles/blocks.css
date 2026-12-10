@@ -269,44 +269,14 @@
 .tkb-template-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .tkb-muted { font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 
-/* Card styling (src/chat/blocks/styling.ts): the built-in skins, which only change the theme's
-   colors for one card, and what style lines animate with. */
+/* Card styling (src/chat/blocks/styling.ts): what a plugin's skin needs besides its own colors,
+   and what style lines animate with. */
 [data-tk-skin] {
   color: var(--tk-text);
   --tk-diff-added-bg: color-mix(in srgb, var(--tk-ok) 16%, transparent); --tk-diff-added-strong: color-mix(in srgb, var(--tk-ok) 34%, transparent);
   --tk-diff-removed-bg: color-mix(in srgb, var(--tk-danger) 16%, transparent); --tk-diff-removed-strong: color-mix(in srgb, var(--tk-danger) 34%, transparent);
 }
 .reply-block.framed[data-tk-skin] { background: var(--tk-surface); border-color: var(--tk-border); }
-[data-tk-skin="grimoire"] {
-  --tk-surface-2: #2a2017; --tk-code-bg: #2a2017; --tk-popup: #2a2017; color-scheme: dark;
-  --tk-surface: #1c1510; --tk-border: #5c4425; --tk-text: #eadfc4; --tk-text-muted: #a8976f;
-  --tk-accent: #d2a44c; --tk-ok: #8fae62; --tk-warn: #d9822b; --tk-danger: #c4503f;
-  --tk-chart-1: #d2a44c; --tk-chart-2: #b0503c; --tk-chart-3: #7f9a6a; --tk-chart-4: #8d6fa8;
-  --tk-chart-5: #5f8fa0; --tk-chart-6: #c77f45; --tk-chart-7: #a8976f; --tk-chart-8: #b86a82;
-  --tk-font: Georgia, "Times New Roman", serif; font-family: var(--tk-font);
-}
-[data-tk-skin="neon"] {
-  --tk-surface-2: #17142a; --tk-code-bg: #17142a; --tk-popup: #17142a; color-scheme: dark;
-  --tk-surface: #0d0b18; --tk-border: #3b2f6b; --tk-text: #eaf6ff; --tk-text-muted: #93a0c8;
-  --tk-accent: #2ee6d6; --tk-ok: #52f08a; --tk-warn: #ffc247; --tk-danger: #ff4d7d;
-  --tk-chart-1: #2ee6d6; --tk-chart-2: #ff4fd8; --tk-chart-3: #ffe14f; --tk-chart-4: #7c6bff;
-  --tk-chart-5: #52f08a; --tk-chart-6: #ff8a3d; --tk-chart-7: #4fb8ff; --tk-chart-8: #ff4d7d;
-}
-[data-tk-skin="paper"] {
-  --tk-surface-2: #ebe4d0; --tk-code-bg: #ebe4d0; --tk-popup: #ebe4d0; color-scheme: light;
-  --tk-surface: #f6f1e4; --tk-border: #d3c8ad; --tk-text: #2b2a26; --tk-text-muted: #6d685a;
-  --tk-accent: #2f5d8a; --tk-ok: #3f7a4a; --tk-warn: #a86a12; --tk-danger: #a63a2e;
-  --tk-chart-1: #2f5d8a; --tk-chart-2: #a63a2e; --tk-chart-3: #3f7a4a; --tk-chart-4: #7a4f8c;
-  --tk-chart-5: #a86a12; --tk-chart-6: #2c7a78; --tk-chart-7: #8a4f2f; --tk-chart-8: #5b5f97;
-}
-[data-tk-skin="terminal"] {
-  --tk-surface-2: #0e1c12; --tk-code-bg: #0e1c12; --tk-popup: #0e1c12; color-scheme: dark;
-  --tk-surface: #07100a; --tk-border: #1f4a2a; --tk-text: #b8f5c2; --tk-text-muted: #6fa87a;
-  --tk-accent: #4cf07a; --tk-ok: #4cf07a; --tk-warn: #e8d24a; --tk-danger: #ff6a5a;
-  --tk-chart-1: #4cf07a; --tk-chart-2: #e8d24a; --tk-chart-3: #4ad8e8; --tk-chart-4: #ff6a5a;
-  --tk-chart-5: #b58cff; --tk-chart-6: #ff9f43; --tk-chart-7: #9fe870; --tk-chart-8: #ff77b7;
-  --tk-font: var(--tk-font-mono, ui-monospace, Consolas, monospace); font-family: var(--tk-font);
-}
 /* Mostly size: fading further would take the words with it. */
 @keyframes tk-card-pulse { 50% { opacity: 0.85; transform: scale(1.04); } }
 @keyframes tk-card-flow { to { stroke-dashoffset: -20; } }

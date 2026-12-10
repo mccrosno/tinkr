@@ -29,7 +29,6 @@ Writing it costs tokens once. Using it costs a few lines:
 ```dice-tray Round 5
 quota: 100
 seed: 1031
-skin: grimoire
 ```
 ````
 
@@ -157,8 +156,8 @@ unusual one.
 
 ### Levels
 
-1. **Skin:** `skin: grimoire` changes a whole look. A skin is a set of token overrides, and
-   optionally CSS, scoped to one card.
+1. **Skin:** `skin: <name>` changes a whole look. A skin is a set of token overrides, and
+   optionally CSS, scoped to one card. Only plugins add them; Tinkr has none of its own.
 2. **Style lines:** any single piece of any card.
 3. **Custom CSS:** a `css:` section on any card, for what style lines do not cover.
 4. **A template:** for new structure or behaviour.

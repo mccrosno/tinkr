@@ -8,7 +8,6 @@ describe('taking the styling lines out of a card', () => {
   test('skin, style and css lines are removed and the rest is left as written', () => {
     const got = takeStyling('skin: grimoire\nstyle box "Roll": fill accent\nRoll -> Score\ncss:\n  text { letter-spacing: 1px; }\n\n  rect { rx: 2px; }\nScore -> Shop')
     expect(got.source).toBe('Roll -> Score\nScore -> Shop')
-    expect(got.skin).toBe('grimoire')
     expect(got.rules).toEqual([{ target: 'box', names: ['Roll'], settings: 'fill accent' }])
     expect(got.css).toContain('letter-spacing')
     expect(got.css).toContain('rx: 2px')
@@ -27,7 +26,6 @@ describe('taking the styling lines out of a card', () => {
 
   test("a dashboard takes only its own lines, leaving each section's", () => {
     const got = takeStyling('skin: neon\n=== chart A\nskin: paper', true)
-    expect(got.skin).toBe('neon')
     expect(got.source).toBe('=== chart A\nskin: paper')
   })
 
@@ -35,8 +33,11 @@ describe('taking the styling lines out of a card', () => {
     expect(takeStyling('style line "Quota met?" -> "Shop": dashed').rules[0]!.names).toEqual(['Quota met?', 'Shop'])
   })
 
+  test('a skin nothing offers is taken out and leaves the theme', () => {
+    expect(takeStyling('skin: grimoire\nA -> B')).toMatchObject({ skin: '', source: 'A -> B' })
+  })
+
   test('mistakes are said, not ignored', () => {
-    expect(() => takeStyling('skin: sparkly')).toThrow('no "sparkly" skin')
     expect(() => compileStyles([{ target: 'box', names: [], settings: 'wobble' }], 'X')).toThrow('no "wobble" setting')
     expect(() => compileStyles([{ target: 'line', names: [], settings: 'corner 4' }], 'X')).toThrow("doesn't apply")
   })
@@ -144,7 +145,7 @@ describe('what a card draws itself', () => {
 })
 
 describe('the looks menu', () => {
-  const styling = takeStyling(['skin: neon', 'style box "Roll": glow strong red, shape pill', 'style line: thickness thick, animate'].join(String.fromCharCode(10)))
+  const styling = { ...takeStyling(['style box "Roll": glow strong red, shape pill', 'style line: thickness thick, animate'].join(String.fromCharCode(10))), skin: 'neon' }
 
   test('a slider for each amount, starting where the line put it', () => {
     expect(slidersFor(styling.rules).map((s) => [s.label, s.value])).toEqual([
@@ -172,12 +173,12 @@ describe("plugins' skins", () => {
   const skin = { name: 'blood', colors: { surface: '#200', accent: 'crimson' }, scheme: 'dark' as const }
 
   test('can be asked for while the plugin is on', () => {
-    expect(() => takeStyling('skin: blood')).toThrow('no "blood" skin')
+    expect(takeStyling('skin: blood').skin).toBe('')
     const added = registerSkin('p', skin)
     expect(takeStyling('skin: blood').skin).toBe('blood')
     expect(() => registerSkin('q', skin)).toThrow('already')
     added.dispose()
-    expect(() => takeStyling('skin: blood')).toThrow('no "blood" skin')
+    expect(takeStyling('skin: blood').skin).toBe('')
   })
 
   test('colors and fonts are checked, so a skin cannot write other rules', () => {

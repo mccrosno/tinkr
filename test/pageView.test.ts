@@ -1,15 +1,35 @@
 import { describe, expect, test } from 'bun:test'
-import { PAGE_HEIGHTS, clampZoom, pageDocument, pageHeight } from '../src/app/pageView'
+import { PAGE_HEIGHTS, PAGE_POLICY, clampZoom, pageDocument, pageHeight } from '../src/app/pageView'
 
 const colors = { thumb: 'rgb(1, 2, 3)', hover: '#fff</style><script>' }
 
 describe('a shown page', () => {
+  // The frame inside the outer one, as the browser will read it back out of the attribute.
+  const inside = (doc: string) => /<iframe [^>]*srcdoc="([^"]*)"><\/iframe>/.exec(doc)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+
   test('has the policy first, themed scroll bars, then itself', () => {
-    const doc = pageDocument('<p>mine</p>', colors)
-    expect(doc.startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true)
-    expect(doc).toContain('rgb(1, 2, 3)')
-    expect(doc).not.toContain('#fff</style>')
-    expect(doc.endsWith('<p>mine</p>')).toBe(true)
+    const page = inside(pageDocument('<p>mine</p>', colors))
+    expect(page.startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true)
+    expect(page).toContain('rgb(1, 2, 3)')
+    expect(page).not.toContain('#fff</style>')
+    expect(page.endsWith('<p>mine</p>')).toBe(true)
+  })
+
+  test('is held in a frame whose policy stops it navigating away', () => {
+    const html = `<p title="a &quot; b">"x" &amp; </iframe><script>1</script></p>`
+    const doc = pageDocument(html, colors)
+    expect(doc.startsWith(`<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">`)).toBe(true)
+    // Nothing of the page's is loose in the outer document, however it is quoted.
+    expect(doc.match(/<iframe /g)).toHaveLength(1)
+    expect(doc).toContain('<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="')
+    expect(inside(doc).endsWith(html)).toBe(true)
+    expect(PAGE_POLICY).toContain("default-src 'none'")
+    expect(PAGE_POLICY).not.toContain('frame-src')
+  })
+
+  test('takes the theme color scheme, and nothing else from it', () => {
+    expect(pageDocument('', { ...colors, scheme: 'light' })).toContain(':root{color-scheme:light}')
+    expect(pageDocument('', { ...colors, scheme: '</style><p>' })).toContain(':root{color-scheme:dark}')
   })
 
   test('fits its height within limits', () => {

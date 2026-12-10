@@ -1389,3 +1389,4 @@ The project overview's gallery was built (2.1.0) before chat galleries (2.2.1), 
 - TaskCreate and TaskUpdate take effect when their results come back, so a task made and started in one message keeps both, and a failed update shows nothing.
 - After each, the sidecar reads what Claude Code saved (`~/.claude/tasks/<session>/<n>.json`, or under `CLAUDE_CONFIG_DIR`) and shows that, so tasks from before a restart are known. The format is not documented: without the files, the list built from the calls is used.
 - The card shows finished tasks, then the ones being worked on, then the rest.
+- Its count line folds the card to one line, which still names the task being worked on (`chat.todosFolded`, for every chat).

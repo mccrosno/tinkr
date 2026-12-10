@@ -433,6 +433,18 @@ Section 5 of `docs/card-templates.md`.
 - **Left out:** setting a box's width or height (the layout decides), and rewording labels by style (write them, or `rename:`).
 - **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app.
 
+### Card templates (2.4.0)
+Sections 3, 4 and 6 of `docs/card-templates.md`. A template is `cards/<name>/card.json` and `card.html` in the config folder, used in a reply by its name with `key: value` lines (`src/chat/templates/`).
+
+- **Sandbox:** built exactly as a `show` page is (`sandboxDocument`): `sandbox="allow-scripts"`, no network, inside a frame of Tinkr's. Everything the page sends is checked for sender, shape and size (`frame.ts`). There is no way for it to send a message.
+- **`tk`:** params, data, `on('change')`, state (kept per card, forgotten when the manifest's `version` changes), `tell`, hover, `offerData`, `random`, and `diagram.layout` (the `flow` card's layout, answered by message). Theme tokens, the card's skin and its `css:` are put in the page. Style lines are refused.
+- **Running:** a template from the folder draws an Allow box until the user allows that exact content (a SHA-256 of both files, kept in settings.json, which agents can't edit). A plugin's templates (`api.chat.registerCardTemplate`) are covered by the plugin's approval. Frames start near the screen, are told when hidden, and at most 12 run.
+- **Writing:** the two files are asked about in every mode but Bypass, with "for this chat". That grant also allows what the chat writes to run: the sidecar sends the fingerprint after each covered write (`cardAllowed`, protocol 35). Other agents have no such grant yet, so their templates are allowed from the card.
+- **Agent:** `card_help templates` is the guide, `reload_card` loads one and returns script errors (asking first if it isn't allowed), and the instructions name the templates there are and nothing more.
+- **Settings, Cards:** preview, export as a zip, stop allowing, delete.
+- **Left out:** saving a template card as a picture (Tinkr can't read inside the frame), reaching the web (step 7), and a template's own settings menu inside a dashboard section.
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app: loading from the folder, the permission cards, `reload_card`, the Settings page and sound.
+
 ## Browser panel (decided 2026-12-04, 1.1.0)
 A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
 

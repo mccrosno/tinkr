@@ -6,6 +6,7 @@
 // listeners (the review store) instead of being shown.
 
 import { invoke } from '@tauri-apps/api/core'
+import { approveTemplate } from '../chat/templates/templates'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { AGENT_LABELS, agentFeatures, isAgentId } from '@shared/agents'
@@ -240,6 +241,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   Task: 'Waiting on a sub-agent',
   Agent: 'Waiting on a sub-agent',
   mcp__tinkr__reload_plugin: 'Loading the plugin',
+  mcp__tinkr__reload_card: 'Loading the card template',
   mcp__tinkr__plugin_status: 'Checking the plugin',
   mcp__tinkr__inspect_ui: 'Looking at the window',
   mcp__tinkr__list_plugins: 'Looking at the plugins',
@@ -1129,6 +1131,9 @@ export const useChat = defineStore('chat', () => {
         if (m?.permission?.state === 'pending') m.permission.state = 'cancelled'
         break
       }
+      case 'cardAllowed':
+        approveTemplate(e.name, e.fingerprint)
+        break
       case 'fileWillChange':
       case 'fileChanged':
         // Review and the editor show the open folder. An edit in another folder (a chat

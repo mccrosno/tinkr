@@ -328,6 +328,10 @@ api.chat.registerBlock({
   scheme: 'dark' })` adds a `skin:` any card can ask for (`ui` permission, since 2.4.0).
   `colors` sets the theme's colors for that card only. `font` and `css` are optional; the
   CSS reaches only inside the card and can't load anything.
+- `api.chat.registerCardTemplate(manifest, html)` ships a card template (`ui` permission,
+  since 2.4.0): what `card.json` and `card.html` would hold. It is drawn in a sandbox with
+  the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use
+  `registerBlock` when the card needs the plugin's own powers.
 
 ## Drawing over Tinkr and finding things on screen
 

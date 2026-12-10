@@ -1,7 +1,7 @@
 # Cards: templates, controls, new types and readable diagrams
 
 Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). **A proposal.** Built so far (see `SPEC.md`):
-steps 1 to 3 of section 11. Templates, the new cards and the web are not built.
+steps 1 to 4 of section 11. The new cards and the web are not built.
 
 ## 1. The goal
 

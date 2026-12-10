@@ -29,6 +29,7 @@ import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
 import MemorySettings from './settings/MemorySettings.vue'
+import CardSettings from './settings/CardSettings.vue'
 import DataSettings from './settings/DataSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
@@ -47,7 +48,7 @@ const rail = useRail()
 const settings = useSettings()
 const view = useSettingsView()
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Data', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Data', 'Cards', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
 /** The pages written out below; the others are rows alone. */
 const WRITTEN = ['Chat', 'Editor', 'Terminal', 'Browser', 'Chats']
 const ROW_PAGES = PANEL_PAGES.map((p) => p.name).filter((n) => !WRITTEN.includes(n))
@@ -274,6 +275,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <section data-section="Data">
         <h2>Data connections</h2>
         <DataSettings />
+
+        </section>
+
+        <section data-section="Cards">
+        <h2>Card templates</h2>
+        <CardSettings />
 
         </section>
 

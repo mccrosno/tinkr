@@ -12,6 +12,7 @@ import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
 import { registerChartType } from '../chat/blocks/chartTypes'
 import { registerSkin } from '../chat/blocks/skins'
+import { registerPluginTemplate } from '../chat/templates/templates'
 import { addSource } from '../data/gated'
 import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
@@ -506,6 +507,7 @@ export function createApi(
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
       registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
+      registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
       registerDataSource: (def: DataSourceDefinition) =>
         register(() => {
           if (typeof def?.load !== 'function') throw new Error('api.chat.registerDataSource takes { name, load(rest) }')

@@ -91,7 +91,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerSkin` needs "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerSkin` and `registerCardTemplate` need "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -1910,6 +1910,12 @@ export interface ChatApi {
   registerChartType(type: ChartTypeDefinition): Disposable
   /** Add a look a card can ask for with `skin: <name>`. Since 2.4.0. */
   registerSkin(skin: SkinDefinition): Disposable
+  /**
+   * Ship a card template: a page drawn in a sandbox when a reply has a block of its name.
+   * `manifest` is what its card.json would say and `html` its card.html. The user isn't
+   * asked again about it, since they allowed the plugin. Since 2.4.0.
+   */
+  registerCardTemplate(manifest: Record<string, unknown>, html: string): Disposable
   /** Rows a data card can read as `from: <name>:…`. Since 2.3.0. */
   registerDataSource(source: DataSourceDefinition): Disposable
 }

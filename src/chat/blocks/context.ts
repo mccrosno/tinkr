@@ -15,11 +15,12 @@ import { cardRef } from '../refs'
 import type { DiffContext } from './diff'
 import { noteCardError } from './errorNotes'
 import { blockFor } from './registry'
+import { templateOf } from '../templates/templates'
 import { tauriFs } from '../../workspace/fs'
 import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
 import { isLastReply, onlyWaiting } from './next'
-import type { BuiltInContext } from './nextCard'
+import type { BuiltInContext, FrameHost } from './nextCard'
 import { hoverCardFor } from './hover'
 import { loadPicture } from './picture'
 import { isAllowedSite } from './sites'
@@ -39,6 +40,8 @@ export interface BlockHost {
   /** The text the renderer reads, when its styling lines were taken out of `source`. */
   body?: string
   looks?: StyleRule[]
+  /** For a card template (draw.ts). */
+  frame?: FrameHost
 }
 
 export function blockContext(name: string, title: string, source: string, host: BlockHost): BuiltInContext & DiffContext {
@@ -47,6 +50,8 @@ export function blockContext(name: string, title: string, source: string, host: 
   const body = host.body ?? source
   return {
     looks: host.looks,
+    inside: host.inside,
+    frame: host.frame,
     source: body,
     title,
     fail,
@@ -91,7 +96,8 @@ export function blockContext(name: string, title: string, source: string, host: 
         try {
           styling = takeStyling(innerSource, inner === 'dashboard')
           const warning = Object.assign(document.createElement('div'), { className: 'tkb-section-error' })
-          cleanups.push(applyStyling(styling, el.parentElement ?? el, el, (text) => ((warning.textContent = text), el.after(warning))), () => warning.remove())
+          const own = templateOf(entry.def) ? { ...styling, css: '' } : styling
+          cleanups.push(applyStyling(own, el.parentElement ?? el, el, (text) => ((warning.textContent = text), el.after(warning))), () => warning.remove())
         } catch (e) {
           return failed(e)
         }
@@ -104,6 +110,8 @@ export function blockContext(name: string, title: string, source: string, host: 
           offerData: () => {},
           folder: host.folder,
           inside: true,
+          // A section has no menu of its own, so a template in it takes only its lines.
+          frame: { get: () => ({ skin: styling.skin, css: styling.css, params: {}, muted: false }), onChange: () => () => {} },
         })
         try {
           const cleanup = entry.def.render(el, nested)

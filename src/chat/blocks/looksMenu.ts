@@ -9,6 +9,10 @@ export interface SavedLooks {
   skin?: string
   /** By slider id. */
   amounts?: Record<string, number>
+  /** A card template's settings, by key. */
+  params?: Record<string, boolean | string | number>
+  /** A card template's sound is off. */
+  muted?: boolean
 }
 
 export interface Slider {

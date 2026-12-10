@@ -104,6 +104,11 @@ export function parseFlow(source: string): Flow {
   if (names.size > FLOW_LIMITS.boxes) throw new Error(`A flow takes at most ${FLOW_LIMITS.boxes} boxes.`)
   if (groups.length > FLOW_LIMITS.groups) throw new Error(`A flow takes at most ${FLOW_LIMITS.groups} groups.`)
 
+  return rankFlow(names, links, direction, shapes, groups)
+}
+
+/** Boxes and arrows already told apart, put into rows. Also used by `tk.diagram.layout`. */
+export function rankFlow(names: Set<string>, links: FlowLink[], direction: Flow['direction'], shapes: Flow['shapes'], groups: FlowGroup[]): Flow {
   // A link back to a box that leads here would put the rows in a circle: it's drawn, but
   // doesn't count when placing the boxes.
   const forward = new Map<string, string[]>([...names].map((n) => [n, []]))

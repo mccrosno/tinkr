@@ -9,7 +9,9 @@
 //                       "programs": { "<name>": ["gh"] },    older form of the "run:" ones
 //                       "sources": { "<name>": {...} },      installed from git: url and version
 //                       "backgroundTasks": { "<name>": { "<id>": {...} } } },  the answer about each
-//          "plugin": { "<name>": { "<key>": <json> } } }        each plugin's own
+//          "plugin": { "<name>": { "<key>": <json> } },        each plugin's own
+//          "cards": { "approved": { "<name>": "<fingerprint>" },  card templates allowed to run
+//                     "defaults": { "<name>": { "<key>": <json> } } } }
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -26,6 +28,7 @@ interface SettingsFile {
     backgroundTasks?: Record<string, Record<string, BackgroundAnswer>>
   }
   plugin?: Record<string, Record<string, unknown>>
+  cards?: { approved?: Record<string, string>; defaults?: Record<string, Record<string, unknown>> }
 }
 
 /** The user's answer about one background task; `as` is the declaration they answered about. */
@@ -193,6 +196,32 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
+  /** The fingerprint of the card template the user allowed by this name. */
+  function cardApproval(name: string): string | undefined {
+    return data.value.cards?.approved?.[name]
+  }
+
+  function setCardApproval(name: string, fingerprint: string | undefined) {
+    data.value.cards ??= {}
+    data.value.cards.approved ??= {}
+    if (fingerprint) data.value.cards.approved[name] = fingerprint
+    else delete data.value.cards.approved[name]
+    scheduleWrite()
+  }
+
+  /** What the user saved as their own defaults for a card template. */
+  function cardDefaults(name: string): Record<string, unknown> | undefined {
+    return data.value.cards?.defaults?.[name]
+  }
+
+  function setCardDefaults(name: string, values: Record<string, unknown> | undefined) {
+    data.value.cards ??= {}
+    data.value.cards.defaults ??= {}
+    if (values) data.value.cards.defaults[name] = JSON.parse(JSON.stringify(values))
+    else delete data.value.cards.defaults[name]
+    scheduleWrite()
+  }
+
   function backgroundAnswer(plugin: string, task: string): BackgroundAnswer | undefined {
     return data.value.plugins?.backgroundTasks?.[plugin]?.[task]
   }
@@ -250,5 +279,5 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
-  return { data, loaded, error, file, load, reload, flush, flushPending, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, backgroundAnswer, setBackgroundAnswer, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, cardApproval, setCardApproval, cardDefaults, setCardDefaults, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, backgroundAnswer, setBackgroundAnswer, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

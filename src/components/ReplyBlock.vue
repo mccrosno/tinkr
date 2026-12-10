@@ -17,6 +17,8 @@ import { blockKey, blockState } from '../chat/blocks/state'
 import { adjust, type SavedLooks } from '../chat/blocks/looksMenu'
 import { skinNames } from '../chat/blocks/skins'
 import { applyStyling, takeStyling, type Styling } from '../chat/blocks/styling'
+import type { FrameHost } from '../chat/blocks/nextCard'
+import { templateOf } from '../chat/templates/templates'
 import { copyCsv, saveCsv, savePicture } from '../app/cardActions'
 import { openInEditor, openOutsideFile } from '../app/openFile'
 import { pinCard } from '../app/pinnedCards'
@@ -40,6 +42,8 @@ const props = defineProps<{
 }>()
 
 const block = computed(() => blockFor(props.name))
+/** Set when the block is a card template, which draws in a frame of its own. */
+const template = computed(() => templateOf(block.value?.def))
 const framed = computed(() => block.value?.def.frame !== 'none' && !props.pinned)
 const heading = computed(() => props.title || block.value?.def.title || '')
 /** Still being written: nothing to draw yet. */
@@ -63,12 +67,27 @@ const saved = ref<SavedLooks | null>(null)
 const looksStore = () => blockState(`${props.name}.looks`, props.source)
 let undress = () => {}
 
+const frameListeners = new Set<() => void>()
+const frameHost: FrameHost = {
+  get: () => {
+    const looks = adjust(written.value!, saved.value, skinNames())
+    return { skin: looks.skin, css: looks.css, params: saved.value?.params ?? {}, muted: !!saved.value?.muted }
+  },
+  onChange(listener) {
+    frameListeners.add(listener)
+    return () => void frameListeners.delete(listener)
+  },
+}
+
 /** Put the looks on, again after the menu changes them: the card isn't redrawn. */
 function dress() {
   undress()
   undress = () => {}
   warning.value = ''
-  undress = applyStyling(adjust(written.value!, saved.value, skinNames()), card.value!, host.value!, (text) => (warning.value = text))
+  const looks = adjust(written.value!, saved.value, skinNames())
+  // A template's `css:` styles the page in its frame, not the card around it.
+  undress = applyStyling(template.value ? { ...looks, css: '' } : looks, card.value!, host.value!, (text) => (warning.value = text))
+  for (const listener of frameListeners) listener()
 }
 function changeLooks(next: SavedLooks | null) {
   saved.value = next
@@ -129,6 +148,7 @@ function draw() {
   const context = blockContext(props.name, heading.value, props.source, {
     body: styling.source,
     looks: styling.rules,
+    frame: frameHost,
     onCleanup: (cleanup) => cleanups.push(cleanup),
     fail,
     offerData: (table) => {
@@ -194,7 +214,9 @@ const items = computed<MenuItem[]>(() => {
     action: 'tell',
     run: () => useChat().addRef(cardRef(blockKey(props.name, props.source), name, `I mean this ${props.name} card${dataFile.value ? ` (from ${dataFile.value})` : ''}.`)),
   })
-  list.push({ label: 'Save as picture', action: 'picture', separator: true, run: () => void savePicture(card.value!, name) })
+  // A picture is drawn from the card's elements, which stop at a template's frame.
+  if (!template.value) list.push({ label: 'Save as picture', action: 'picture', separator: true, run: () => void savePicture(card.value!, name) })
+  else list.push({ label: saved.value?.muted ? 'Unmute sound' : 'Mute sound', action: 'mute', separator: true, run: () => changeLooks({ ...saved.value, muted: !saved.value?.muted }) })
   if (data.value) {
     list.push({ label: 'Copy data as CSV', action: 'copy-csv', run: () => void copyCsv(data.value!) })
     list.push({ label: 'Save data as CSV…', action: 'save-csv', run: () => void saveCsv(data.value!, name) })
@@ -240,7 +262,7 @@ defineExpose({ items })
       <div v-if="warning && !error" class="note warning">{{ warning }}</div>
       <pre v-if="showSource || error"><code>{{ source }}</code></pre>
     </div>
-    <CardLooks v-if="looks && written" :x="looks.x" :y="looks.y" :anchor="looks.anchor" :styling="written" :saved="saved" @close="looks = null" @change="changeLooks" />
+    <CardLooks v-if="looks && written" :x="looks.x" :y="looks.y" :anchor="looks.anchor" :styling="written" :saved="saved" :template="template" @close="looks = null" @change="changeLooks" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="items" @close="menu = null" />
   </section>
 </template>

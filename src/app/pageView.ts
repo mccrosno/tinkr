@@ -30,7 +30,7 @@ export interface ScrollColors {
 // Colors come from the theme; anything that could end the style block is dropped.
 const color = (c: string) => c.replace(/[^\w#(),.%/ -]/g, '')
 
-const scrollStyle = ({ thumb, hover }: ScrollColors) =>
+export const scrollStyle = ({ thumb, hover }: ScrollColors) =>
   `<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}` +
   `::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:999px;background:${color(thumb)} padding-box}` +
   `::-webkit-scrollbar-thumb:hover{background-color:${color(hover)}}</style>`
@@ -55,13 +55,17 @@ const attribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&
  * policy comes first, so the page can't loosen it; its own styles come after Tinkr's and win.
  */
 export function pageDocument(html: string, colors: ScrollColors, large = false) {
-  const page = `${policy}${scrollStyle(colors)}<script>${large ? ZOOMING : MEASURE}</script>${html}`
+  return sandboxDocument(`${scrollStyle(colors)}<script>${large ? ZOOMING : MEASURE}</script>${html}`, colors)
+}
+
+/** `page` under the policy, in a sandboxed frame of its own inside Tinkr's. Also used for card templates. */
+export function sandboxDocument(page: string, colors: ScrollColors) {
   // The outer page takes the theme's color scheme: where a frame's differs from what
   // holds it, the browser paints a backing behind it.
   const scheme = colors.scheme === 'light' ? 'light' : 'dark'
   return (
     `${policy}<style>:root{color-scheme:${scheme}}html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style>` +
-    `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(page)}"></iframe><script>${RELAY}</script>`
+    `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(`${policy}${page}`)}"></iframe><script>${RELAY}</script>`
   )
 }
 

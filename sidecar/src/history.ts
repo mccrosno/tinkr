@@ -26,9 +26,9 @@ export function chatTitle(info: Pick<SDKSessionInfo, 'customTitle' | 'firstPromp
   return prompt.length > MAX_TITLE ? prompt.slice(0, MAX_TITLE - 1) + '…' : prompt
 }
 
-/** Drop Tinkr's <selection> and <page-element> blocks from a prompt, leaving what the user typed. */
+/** Drop Tinkr's <selection>, <page-element> and <card> blocks from a prompt, leaving what the user typed. */
 function stripSelections(text: string) {
-  return text.replace(/<(selection|page-element)\b[^>]*>[\s\S]*?<\/\1>/g, '')
+  return text.replace(/<(selection|page-element|card)\b[^>]*>[\s\S]*?<\/\1>/g, '')
 }
 
 /** `folder` is the chat's folder as the protocol says it: null for the home folder. */

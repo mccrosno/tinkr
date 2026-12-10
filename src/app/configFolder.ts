@@ -10,6 +10,9 @@ import { useSettings } from '../stores/settings'
 import { setPluginConfigRoot } from '../plugins/pluginFiles'
 import type { ThemeFolder } from '../theme/userThemes'
 import { joinPath, relativeTo, samePath, tauriFs } from '../workspace/fs'
+import { oldCardState } from '../chat/blocks/state'
+import { cardStateFile, pinnedCardsFile } from './cardFiles'
+import { connectionsFile } from '../data/connections'
 import { openLayoutFile } from './layoutFile'
 import { moveFromBrowserStorage } from './migrate'
 
@@ -40,6 +43,9 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   const themesDir = joinPath(dir, 'themes')
 
   await settings.load(tauriFs, settingsFile)
+  await cardStateFile.open(tauriFs, joinPath(dir, 'card-state.json'), oldCardState)
+  await pinnedCardsFile.open(tauriFs, joinPath(dir, 'pinned-cards.json'))
+  await connectionsFile.open(tauriFs, joinPath(dir, 'data-connections.json'))
 
   // Each of these can fail without taking the rest of Tinkr with it.
   try {

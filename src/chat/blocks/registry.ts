@@ -6,12 +6,14 @@
 import { shallowRef } from 'vue'
 import type { ReplyBlockDefinition } from '../../plugins/api'
 import type { BlockNote } from '../../../shared/protocol'
-import { MAX_BLOCK_NOTES, MAX_BLOCK_NOTE_CHARS } from '../../../shared/protocol'
+import { MAX_BLOCK_NOTE_CHARS } from '../../../shared/protocol'
 
 export interface RegisteredBlock {
   plugin: string
   builtIn: boolean
   def: ReplyBlockDefinition
+  /** Which registration it is, kept when `redrawBlock` makes a new entry for it. */
+  token: object
 }
 
 const byName = new Map<string, RegisteredBlock[]>()
@@ -24,12 +26,13 @@ export const BLOCK_NAME = /^[a-z][a-z0-9-]{0,39}$/
 export function registerBlock(plugin: string, builtIn: boolean, def: ReplyBlockDefinition) {
   if (!BLOCK_NAME.test(def.name)) throw new Error(`"${def.name}" can't name a block: use lowercase letters, digits and "-", starting with a letter`)
   if (typeof def.render !== 'function') throw new Error(`the "${def.name}" block needs a render function`)
-  const entry: RegisteredBlock = { plugin, builtIn, def }
+  const token = {}
+  const entry: RegisteredBlock = { plugin, builtIn, def, token }
   byName.set(def.name, [...(byName.get(def.name) ?? []), entry])
   revision.value++
   return {
     dispose() {
-      const left = (byName.get(def.name) ?? []).filter((x) => x !== entry)
+      const left = (byName.get(def.name) ?? []).filter((x) => x.token !== token)
       if (left.length) byName.set(def.name, left)
       else byName.delete(def.name)
       revision.value++
@@ -37,10 +40,24 @@ export function registerBlock(plugin: string, builtIn: boolean, def: ReplyBlockD
   }
 }
 
+/**
+ * Draw the blocks of this name again, when something they draw with has changed (a chart
+ * type came or went). A new definition object is what the cards watch for.
+ */
+export function redrawBlock(name: string) {
+  const list = byName.get(name)
+  const entry = list?.at(-1)
+  if (!list || !entry) return
+  byName.set(name, [...list.slice(0, -1), { ...entry, def: { ...entry.def } }])
+  revision.value++
+}
+
 export function blockFor(name: string): RegisteredBlock | undefined {
   void revision.value
   return byName.get(name)?.at(-1)
 }
+
+export const blockNames = () => [...byName.keys()].sort()
 
 /**
  * What plugins want Claude told about their blocks (Tinkr's own are already in its
@@ -54,5 +71,4 @@ export function blockNotes(): BlockNote[] {
       const use = def.claude?.replace(/\s+/g, ' ').trim()
       return builtIn || !use ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
     })
-    .slice(0, MAX_BLOCK_NOTES)
 }

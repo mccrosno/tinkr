@@ -2,6 +2,7 @@
 // The text lives here; EditorPane.vue keeps a CodeMirror state per tab (for undo history)
 // and syncs with this store.
 
+import { prefs } from '../app/preferences'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -40,7 +41,11 @@ export interface Tab {
   unsupported: string | null
   /** Bumped when the store replaces the text (reload), so the view resets its document. */
   revision: number
+  /** A Markdown file shown as a document instead of its text. */
+  preview?: boolean
 }
+
+export const isMarkdownName = (name: string) => /\.(md|markdown)$/i.test(name)
 
 export const useEditor = defineStore('editor', () => {
   const tabs = ref<Tab[]>([])
@@ -128,13 +133,18 @@ export const useEditor = defineStore('editor', () => {
     panelOpen.value = true
     if (existing) {
       activePath.value = existing.path
-      if (line) reveal.value = { path: existing.path, line }
+      if (line) {
+        // A line is in the text, not in a preview of it.
+        existing.preview = false
+        reveal.value = { path: existing.path, line }
+      }
       return existing
     }
     try {
       const { text, unsupported } = await readForEditing(path)
       const name = baseName(path)
       const tab: Tab = { path, name, language: languageOf(name), text, savedText: text, conflict: false, unsupported, revision: 0 }
+      if (isMarkdownName(name) && !line && !unsupported) tab.preview = prefs.markdownView.get() === 'preview'
       tabs.value.push(tab)
       activePath.value = path
       if (line && !unsupported) reveal.value = { path, line }

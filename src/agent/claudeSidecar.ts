@@ -8,8 +8,8 @@ import { parseLine, type Attachment, type BranchKind, type ChatBranch, type Chat
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, FileRewind, McpServerInfo, PermissionDecision, RewindFilesRequest, SendOptions } from './types'
 
 /** Answers to history requests; they are resolved by request id, not shown as events. */
-type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'filesRewound' | 'mcpStatusList' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' | 'subagentList' | 'card' }>
-const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'filesRewound', 'mcpStatusList', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset', 'subagentList', 'card'])
+type Reply = Extract<SidecarEvent, { type: 'chatList' | 'chatHistory' | 'requestDone' | 'chatBranch' | 'commandList' | 'usageReport' | 'filesRewound' | 'mcpStatusList' | 'sideAnswer' | 'backgroundResult' | 'backgroundFileResult' | 'account' | 'agents' | 'agentModels' | 'agentAccount' | 'agentUsage' | 'agentReset' | 'subagentList' | 'card' | 'sqliteResult' }>
+const REPLY_TYPES = new Set(['chatList', 'chatHistory', 'requestDone', 'chatBranch', 'commandList', 'usageReport', 'filesRewound', 'mcpStatusList', 'sideAnswer', 'backgroundResult', 'backgroundFileResult', 'account', 'agents', 'agentModels', 'agentAccount', 'agentUsage', 'agentReset', 'subagentList', 'card', 'sqliteResult'])
 
 /** Distributes a request's type over the union, so `Omit` keeps each variant's fields. */
 type WithoutRequestId<T> = T extends unknown ? Omit<T, 'requestId'> : never
@@ -63,6 +63,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'sideAnswer':
     case 'subagentList':
     case 'card':
+    case 'sqliteResult':
     case 'backgroundResult':
     case 'backgroundFileResult':
     case 'account':
@@ -207,6 +208,12 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async loadCard(sessionId: string, cardId: string): Promise<string | null> {
     const r = await this.ask({ type: 'loadCard', sessionId, cardId })
     return r.type === 'card' ? r.data : null
+  }
+
+  async querySqlite(file: string, sql: string, maxRows: number) {
+    const r = await this.ask({ type: 'sqliteQuery', file, sql, maxRows })
+    if (r.type !== 'sqliteResult') throw new Error("Couldn't read the database.")
+    return { columns: r.columns, rows: r.rows }
   }
 
   async renameChat(sessionId: string, title: string, cwd?: string) {

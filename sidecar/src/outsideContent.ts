@@ -14,7 +14,8 @@ import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import { BROWSER_TOOLS } from './browserTools'
 import { DATA_TOOLS, dataToolName, CHAT_TOOL_NAMES } from './dataNames'
 import { readTranscript } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LIST_TASKS_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, LIST_TASKS_TOOL, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL } from './pluginTools'
+import { gatedFrom } from '../../shared/data/sources'
 import { EDIT_TOOLS, editTarget, expandHome, followLinks, isClaudeOwnFile, isInside } from './tools'
 
 /** One chat's flag. */
@@ -147,6 +148,13 @@ export function toolReadsOutside(name: string, input: unknown, project: string |
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const cwd = base ?? project ?? homedir()
   if (QUIET.has(name)) return false
+  // What it returns is the file's content, so it counts the way reading that file would.
+  if (name === QUERY_DATA_TOOL) {
+    // A database's rows, or a plugin's, were not written in this project.
+    if (typeof i.query === 'string' && gatedFrom(i.query)) return true
+    const from = typeof i.query === 'string' ? /^\s*from\s*:\s*["'`]?(.+?)["'`]?\s*$/m.exec(i.query)?.[1] : undefined
+    return !!from && !inProject(from, project, cwd)
+  }
   if (name.startsWith('mcp__')) return !isQuietTinkr(name)
   if (name === 'Task' || name === 'Agent') return replayed || i.isolation === 'remote'
   if (SHELLS.has(name)) return typeof i.command !== 'string' || commandReachesOut(i.command, project, cwd)

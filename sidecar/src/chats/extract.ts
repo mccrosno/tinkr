@@ -13,7 +13,7 @@ export interface ChatMessage {
 }
 
 /** Blocks that Claude Code and Tinkr add to a message; nobody in the chat wrote them. */
-const INJECTED = ['system-reminder', 'selection', 'tinkr-memory', 'ide_opened_file', 'ide_selection']
+const INJECTED = ['system-reminder', 'selection', 'card','tinkr-memory', 'ide_opened_file', 'ide_selection']
 const CLOSED = new RegExp(`<(${INJECTED.join('|')})(?=[\\s>])[^>]*>[\\s\\S]*?</\\1>`, 'g')
 const UNCLOSED = new RegExp(`<(${INJECTED.join('|')})(?=[\\s>]|$)[\\s\\S]*$`)
 

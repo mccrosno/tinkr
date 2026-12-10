@@ -243,7 +243,7 @@ describe('the other agents', () => {
 
   test('are offered the same tools, and Tinkr asks before each runs', async () => {
     const t = await acp([{ name: 'browser_open', args: { url: LOCAL } }, { name: 'browser_read' }], ['allow', 'deny'])
-    expect(t.listed).toEqual(['tinkr_help', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
+    expect(t.listed).toEqual(['tinkr_help', 'card_help', 'query_data', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
     expect(t.cards).toHaveLength(2)
     expect(t.cards[0]).toMatchObject({ toolName: 'mcp__tinkr__browser_open', summary: LOCAL, appChange: { verb: 'open a page on this computer', kept: true } })
     expect(t.results[0]).toEqual({ content: [{ type: 'text', text: 'did browserOpen' }] })

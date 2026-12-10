@@ -38,33 +38,56 @@ export function parseStats(source: string): Stat[] {
 }
 
 export interface Chart {
-  type: 'line' | 'bar' | 'donut'
+  /** A chart type's name (chartTypes.ts), built in or a plugin's. */
+  type: string
   labels: string[]
-  series: { name: string; values: number[] }[]
+  /** `null` is a gap: no value for that label (`-` in the typed format). */
+  series: { name: string; values: (number | null)[] }[]
+  /** The typed format's other lines, such as `unit:`, when it has any. */
+  options?: Record<string, string[]>
 }
 
 /** The chart colors there are (`--tk-chart-1` and on); more series than this can't be told apart. */
 export const MAX_SERIES = 8
 
-/** `type: line`, `x: a, b, c`, then one `name: 1, 2, 3` line per series. */
-export function parseChart(source: string): Chart {
-  let type: Chart['type'] = 'line'
+/** The typed values that mean "nothing here". */
+const GAP = /^(-|null)$/i
+const isNumbers = (rest: string, count: number) => {
+  const values = rest.split(',').map((s) => s.trim())
+  return values.length === count && values.every((v) => GAP.test(v) || (v !== '' && Number.isFinite(Number(v))))
+}
+
+/**
+ * `type: line`, `x: a, b, c`, then one `name: 1, 2, 3` line per series. `options` are the
+ * names of other lines it takes, such as `unit`; a line that has a number for every label
+ * is a series even if it is called that.
+ */
+export function parseChart(source: string, options: string[] = []): Chart {
+  let type = 'line'
   let labels: string[] = []
   const series: Chart['series'] = []
-  for (const line of lines(source)) {
+  const own: Record<string, string[]> = {}
+  const all = lines(source)
+  const x = all.findLast((line) => /^x\s*:/.test(line))
+  const count = x ? x.slice(x.indexOf(':') + 1).split(',').length : 0
+  for (const line of all) {
     // The last colon: a series may be named "Phase 2: errors".
     const at = line.lastIndexOf(':')
+    const option = /^([a-z]+)\s*:\s*(.*)$/i.exec(line)
+    if (option && options.includes(option[1]!.toLowerCase()) && !isNumbers(line.slice(at + 1), count)) {
+      ;(own[option[1]!.toLowerCase()] ??= []).push(option[2]!)
+      continue
+    }
     if (at < 1) throw new Error(`"${line}" isn't "name: values".`)
     const name = line.slice(0, at).trim()
     const rest = line.slice(at + 1).trim()
     if (name === 'type') {
-      if (rest !== 'line' && rest !== 'bar' && rest !== 'donut') throw new Error(`"${rest}" isn't a chart type: use line, bar or donut.`)
-      type = rest
+      type = rest.toLowerCase()
     } else if (name === 'x') {
       labels = rest.split(',').map((s) => s.trim())
     } else {
-      const values = rest.split(',').map((s) => (s.trim() ? Number(s) : Number.NaN))
-      if (values.some((v) => !Number.isFinite(v))) throw new Error(`"${name}" has a value that isn't a number (write 1200, not 1,200).`)
+      const values = rest.split(',').map((s) => (GAP.test(s.trim()) ? null : s.trim() ? Number(s) : Number.NaN))
+      if (values.some((v) => v !== null && !Number.isFinite(v))) throw new Error(`"${name}" has a value that isn't a number (write 1200, not 1,200).`)
       series.push({ name, values })
     }
   }
@@ -72,55 +95,14 @@ export function parseChart(source: string): Chart {
   some(series, 'series')
   const uneven = series.find((s) => s.values.length !== labels.length)
   if (uneven) throw new Error(`"${uneven.name}" has ${uneven.values.length} values for ${labels.length} labels.`)
-  if (series.length > MAX_SERIES) throw new Error(`A chart takes at most ${MAX_SERIES} series.`)
+  // A heatmap's series are rows of cells, which aren't told apart by color.
+  if (series.length > MAX_SERIES && type !== 'heatmap') throw new Error(`A chart takes at most ${MAX_SERIES} series.`)
   if (type === 'donut') {
     if (series.length > 1) throw new Error('A donut takes one series.')
     if (labels.length > MAX_SERIES) throw new Error(`A donut takes at most ${MAX_SERIES} slices.`)
-    if (series[0]!.values.some((v) => v < 0) || !series[0]!.values.some((v) => v > 0)) throw new Error('A donut needs values of zero or more, not all zero.')
+    if (series[0]!.values.some((v) => (v ?? 0) < 0) || !series[0]!.values.some((v) => (v ?? 0) > 0)) throw new Error('A donut needs values of zero or more, not all zero.')
   }
-  return { type, labels, series }
-}
-
-export interface Flow {
-  /** Boxes row by row, top to bottom. */
-  rows: string[][]
-  links: { from: string; to: string }[]
-}
-
-/** One `a -> b` per line (`a -> b -> c` chains), laid out in rows below what points at them. */
-export function parseFlow(source: string): Flow {
-  const names = new Set<string>()
-  const links: Flow['links'] = []
-  for (const line of some(lines(source), 'boxes')) {
-    const chain = line.split('->').map((s) => s.trim())
-    if (chain.some((n) => !n)) throw new Error(`"${line}" has an arrow with nothing on one side.`)
-    chain.forEach((name, i) => {
-      names.add(name)
-      const from = chain[i - 1]
-      if (from !== undefined && from !== name && !links.some((l) => l.from === from && l.to === name)) links.push({ from, to: name })
-    })
-  }
-  if (names.size > 40) throw new Error('A flow takes at most 40 boxes.')
-
-  // A link back to a box that leads here would put the rows in a circle: it's drawn, but
-  // doesn't count when placing the boxes.
-  const forward = new Map<string, string[]>([...names].map((n) => [n, []]))
-  const reaches = (from: string, to: string, seen = new Set<string>()): boolean =>
-    from === to || forward.get(from)!.some((next) => !seen.has(next) && !!seen.add(next) && reaches(next, to, seen))
-  for (const { from, to } of links) if (!reaches(to, from)) forward.get(from)!.push(to)
-
-  const row = new Map<string, number>([...names].map((n) => [n, 0]))
-  const place = (name: string) => {
-    for (const next of forward.get(name)!) {
-      if (row.get(next)! > row.get(name)!) continue
-      row.set(next, row.get(name)! + 1)
-      place(next)
-    }
-  }
-  for (const name of names) place(name)
-  const rows: string[][] = []
-  for (const name of names) (rows[row.get(name)!] ??= []).push(name)
-  return { rows: rows.filter(Boolean), links }
+  return { type, labels, series, ...(Object.keys(own).length ? { options: own } : {}) }
 }
 
 export interface Check {
@@ -198,54 +180,6 @@ export function parseSteps(source: string): Step[] {
     const [name = '', ...rest] = cells(line)
     return rest.length > 1 ? { name, when: rest[0]!, text: rest.slice(1).join(' | ') } : { name, when: '', text: rest[0] ?? '' }
   })
-}
-
-export interface Slider {
-  id: string
-  label: string
-  min: number
-  max: number
-  start: number
-  step: number
-}
-
-export interface Output {
-  label: string
-  formula: string
-  unit: string
-}
-
-export interface Calc {
-  sliders: Slider[]
-  outputs: Output[]
-}
-
-const NUMBER = '(-?\\d+(?:\\.\\d+)?)'
-const SLIDER = new RegExp(`^slider\\s+([A-Za-z_]\\w*)\\s+"([^"]*)"\\s+${NUMBER}\\s+${NUMBER}\\s+${NUMBER}(?:\\s+step\\s+${NUMBER})?$`)
-const OUTPUT = /^out\s+"([^"]*)"\s*=\s*(.+?)(?:\s+"([^"]*)")?$/
-
-/**
- * `slider id "label" min max start [step n]` and `out "label" = formula ["unit"]`.
- * Formulas use the slider ids (see calc.ts).
- */
-export function parseCalc(source: string): Calc {
-  const calc: Calc = { sliders: [], outputs: [] }
-  for (const line of lines(source)) {
-    const s = SLIDER.exec(line)
-    if (s) {
-      const [min, max, start] = [Number(s[3]), Number(s[4]), Number(s[5])]
-      if (!(max > min)) throw new Error(`"${line}": the maximum must be above the minimum.`)
-      const whole = [min, max, start].every(Number.isInteger)
-      calc.sliders.push({ id: s[1]!, label: s[2]!, min, max, start: Math.min(max, Math.max(min, start)), step: s[6] ? Number(s[6]) : whole ? 1 : (max - min) / 100 })
-      continue
-    }
-    const o = OUTPUT.exec(line)
-    if (!o) throw new Error(`"${line}" isn't a slider or an out line.`)
-    calc.outputs.push({ label: o[1]!, formula: o[2]!, unit: o[3] ?? '' })
-  }
-  some(calc.sliders, 'sliders')
-  some(calc.outputs, 'out lines')
-  return calc
 }
 
 export interface MediaRow {

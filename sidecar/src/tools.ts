@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, QUERY_DATA_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
@@ -168,6 +168,8 @@ export function describeTool(name: string, input: unknown, cwd?: string): string
       return str('panel') ? `${str('panel')} panel` : "Tinkr's window"
     case BROWSER_OPEN_TOOL:
       return clip(str('url'))
+    case QUERY_DATA_TOOL:
+      return clip(/^\s*from\s*:\s*(.+)$/m.exec(str('query'))?.[1]?.trim() ?? 'typed rows')
     case SHOW_TOOL:
       return clip(str('image_path') || str('html_path') || str('title') || 'a page')
     case CALL_PLUGIN_TOOL:
@@ -362,6 +364,7 @@ export async function coveredAnywhere(files: string[], pluginsDir?: string): Pro
  * - Edits to Tinkr's shared memory files, and to chat projects' added files: deny, whoever asks.
  * - Claude Code's own plans and memory notes: allow.
  * - Edits to Tinkr's settings file: deny, or Claude could approve its own plugin.
+ * - Edits to the database connections file: deny.
  * - Edits to a plugin's git data: deny. Settings there can name programs for git to run.
  * - Any other edit while planning: deny. Nothing changes until the plan is approved.
  * - Edits in the plugins folder or the project: ask.
@@ -404,6 +407,10 @@ export function decide(toolName: string, input: unknown, project: string | undef
     }
     if (pluginsDir && [pluginsDir, themesFolder(pluginsDir)].some((root) => isInside(path, root) && inGitData(path, root))) {
       return { kind: 'deny', message: "That's a plugin's git data, which Tinkr uses to update it. Claude can't edit it." }
+    }
+    // A connection says which database a query reaches: only the user makes one.
+    if (pluginsDir && isInside(path, join(dirname(pluginsDir), 'data-connections.json'))) {
+      return { kind: 'deny', message: 'Only the user adds or changes database connections, in Settings > Data.' }
     }
     if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
     if (pluginsDir && isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }

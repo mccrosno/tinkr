@@ -3,11 +3,13 @@
 // the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
+import { CARD_PANEL, forgetPin } from '../app/pinnedCards'
 import { prefs } from '../app/preferences'
 import type { TinkrApi } from '../plugins/api'
 import type { BuiltInPlugin } from '../plugins/loader'
 import BrowserPanel from '../components/BrowserPanel.vue'
 import CapturePanel from '../components/CapturePanel.vue'
+import CardPanel from '../components/CardPanel.vue'
 import ChatList from '../components/ChatList.vue'
 import ChatView from '../components/ChatView.vue'
 import ConsolePanel from '../components/ConsolePanel.vue'
@@ -25,6 +27,7 @@ import { ui } from '../app/ui'
 import { viewSharing } from '../capture/sharing'
 import { changeCaptureWindow } from '../capture/views'
 import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
+import { BUILT_IN_CHART_TYPES } from '../chat/blocks/chartBlock'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useBrowser } from '../stores/browser'
@@ -50,6 +53,7 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   themes,
   builtIn('chat', 'Chat', (api) => {
     for (const block of BUILT_IN_BLOCKS) api.chat.registerBlock(block)
+    for (const type of BUILT_IN_CHART_TYPES) api.chat.registerChartType(type)
     api.panels.register({
       id: 'chat',
       title: 'Chat',
@@ -111,6 +115,19 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
       mount: (el, ctx) => vueMount(BrowserPanel, { ctx })(el, ctx),
     })
     api.commands.register({ id: 'view.browser', title: 'View: Browser', keybinding: 'Ctrl+Alt+B', run: () => api.layout.show('browser') })
+  }),
+  builtIn('cards', 'Pinned cards', (api) => {
+    api.panels.register({
+      id: CARD_PANEL,
+      title: 'Card',
+      location: 'right',
+      icon: UI_ICONS.pin,
+      // One per pinned card.
+      multiple: true,
+      mount: vueMount(CardPanel, (ctx) => ({ ctx })),
+    })
+    // A closed copy is gone, and so is what it showed.
+    usePlugins().onPanelRemoved((id) => id.startsWith(`${CARD_PANEL}#`) && forgetPin(id))
   }),
   builtIn('capture', 'Window view', (api) => {
     api.panels.register({

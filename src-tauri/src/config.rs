@@ -155,6 +155,82 @@ pub fn path_info(path: String) -> Option<PathInfo> {
     Some(PathInfo { is_directory: meta.is_dir(), is_file: meta.is_file(), size: meta.len() })
 }
 
+/// The file types a data card may read. The same list as `formatOf` in shared/data/read.ts.
+const DATA_FILES: [&str; 5] = ["csv", "tsv", "json", "jsonl", "ndjson"];
+/// The same limit as `DATA_LIMITS.fileBytes` in shared/data/table.ts.
+const MAX_DATA_BYTES: u64 = 20 * 1024 * 1024;
+
+/// JS: `invoke('read_data_file', { folder, file })`. The bytes of a data file in a chat's
+/// folder, for data cards and the agent's `query_data`. The webview can't follow links
+/// itself, so the check that the file really is inside the folder is made here.
+///
+/// `async` makes Tauri run it off the main thread, so a big file doesn't stall the window.
+/// `tauri::ipc::Response` sends the bytes as they are instead of as a JSON list of numbers.
+#[tauri::command]
+pub async fn read_data_file(app: AppHandle, folder: String, file: String) -> Result<tauri::ipc::Response, String> {
+    // Only a folder the user has opened.
+    if !app.fs_scope().is_allowed(&folder) {
+        return Err("that folder isn't open".into());
+    }
+    // `?` returns the error to the caller at once; otherwise `real` is the path.
+    let real = data_file(Path::new(&folder), &file)?;
+    let bytes = std::fs::read(&real).map_err(|e| format!("couldn't read {file}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Where `file` (relative to `folder`, or a full path) really is, if it may be read.
+fn data_file(folder: &Path, file: &str) -> Result<PathBuf, String> {
+    // Just reaching for a network path can send the Windows sign-in to that server.
+    if file.starts_with("\\\\") || file.starts_with("//") {
+        return Err("network files aren't read".into());
+    }
+    // `join` with a full path gives that path, which the check below still has to pass.
+    // `canonicalize` follows links and `..`, and fails if there is nothing there.
+    let real = folder.join(file).canonicalize().map_err(|_| format!("there is no file {file}"))?;
+    let root = folder.canonicalize().map_err(|e| e.to_string())?;
+    if !real.starts_with(&root) {
+        return Err(format!("{file} is outside the chat's folder"));
+    }
+    // The type of the file it leads to, so a link named .csv can't open something else.
+    let data = real
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DATA_FILES.contains(&e.to_ascii_lowercase().as_str()));
+    if !data {
+        return Err(format!("{file} isn't a CSV, TSV, JSON or JSON Lines file"));
+    }
+    let meta = real.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("{file} isn't a file"));
+    }
+    if meta.len() > MAX_DATA_BYTES {
+        return Err(format!("{file} is larger than 20 MB"));
+    }
+    Ok(real)
+}
+
+#[cfg(test)]
+mod data_file_tests {
+    use super::data_file;
+
+    #[test]
+    fn reads_only_data_files_inside_the_folder() {
+        let dir = std::env::temp_dir().join(format!("tinkr-data-{}", std::process::id()));
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join("data")).unwrap();
+        for name in ["project/data/a.CSV", "project/.env", "outside.csv"] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        assert!(data_file(&project, "data/a.CSV").is_ok());
+        assert!(data_file(&project, "../outside.csv").is_err());
+        assert!(data_file(&project, dir.join("outside.csv").to_str().unwrap()).is_err());
+        assert!(data_file(&project, ".env").is_err());
+        assert!(data_file(&project, "missing.csv").is_err());
+        assert!(data_file(&project, "//server/share/a.csv").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// JS: `invoke('new_export', { path })`. Makes an empty zip at `path` and lets the webview
 /// write it, for an export an agent asked for and the user approved. It never replaces a file.
 #[tauri::command]

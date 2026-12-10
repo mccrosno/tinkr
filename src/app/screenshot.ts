@@ -65,21 +65,37 @@ export async function takeScreenshot(panel?: string): Promise<Shot> {
   }
   if (!panel) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
 
+  const cut = await cropped(bytes, element!, `The panel "${panel}" is outside the window.`)
+  return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await cut.blob.arrayBuffer())) }, width: cut.width, height: cut.height }
+}
+
+/** The part of a picture of the window where `element` is. */
+async function cropped(bytes: Uint8Array, element: Element, outside: string) {
   const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }))
   try {
-    const rect = element!.getBoundingClientRect()
-    const box = cropBox(bitmap, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, rect)
-    if (!box) throw new Error(`The panel "${panel}" is outside the window.`)
+    const box = cropBox(bitmap, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, element.getBoundingClientRect())
+    if (!box) throw new Error(outside)
     const canvas = document.createElement('canvas')
     canvas.width = box.w
     canvas.height = box.h
     canvas.getContext('2d')!.drawImage(bitmap, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
     if (!blob) throw new Error("Couldn't encode the cropped picture.")
-    return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await blob.arrayBuffer())) }, width: box.w, height: box.h }
+    return { blob, width: box.w, height: box.h }
   } finally {
     bitmap.close()
   }
+}
+
+/**
+ * A PNG of one element as it is on screen, scrolled into view first. What is off screen
+ * (an element taller than its place) isn't in it.
+ */
+export async function pictureOf(element: Element): Promise<Blob> {
+  element.scrollIntoView({ block: 'nearest' })
+  await painted()
+  const bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
+  return (await cropped(bytes, element, "It isn't on screen.")).blob
 }
 
 /** A PNG's size, read from its header (width and height are the two numbers after "IHDR"). */

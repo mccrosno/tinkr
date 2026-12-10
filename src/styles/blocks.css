@@ -7,7 +7,6 @@
 .tkb-plot > svg { display: block; }
 .tkb-grid { stroke: var(--tk-border); }
 .tkb-axis { stroke: var(--tk-text-muted); }
-.tkb-mark:hover { filter: brightness(1.15); }
 .tkb-dot { stroke: var(--tk-surface); stroke-width: 2; }
 .tkb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 12px; color: var(--tk-text-muted); }
 .tkb-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
@@ -18,6 +17,15 @@
 .tkb-node rect { fill: var(--tk-surface-2); stroke: var(--tk-border); rx: var(--tk-radius-sm); }
 .tkb .tkb-node text { fill: var(--tk-text); font-size: 12px; }
 .tkb-edge { fill: none; stroke: var(--tk-text-muted); }
+.tkb-node polygon { fill: var(--tk-surface-2); stroke: var(--tk-border); }
+.tkb-node.tkb-start rect, .tkb-node.tkb-end rect { rx: 17px; }
+.tkb-node:focus-visible polygon, .tkb-node:hover polygon { stroke: var(--tk-accent); }
+.tkb-group rect { fill: none; stroke: var(--tk-border); stroke-dasharray: 4 3; rx: var(--tk-radius); }
+/* An outline in the card's color keeps a label readable where a line crosses it. */
+.tkb .tkb-group text, .tkb .tkb-edge-label { paint-order: stroke; stroke: var(--tk-surface); stroke-width: 3px; }
+.tkb .tkb-edge-label { transition: opacity 0.12s ease-out; }
+.tkb .tkb-edge-label.tkb-on { fill: var(--tk-text); }
+@media (prefers-reduced-motion: reduce) { .tkb .tkb-edge-label { transition: none; } }
 
 .tkb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; }
 .tkb-stat { min-width: 0; overflow-wrap: anywhere; }
@@ -59,7 +67,12 @@
 .tkb-field span { flex: 0 1 160px; }
 .tkb-field input { flex: 1 1 120px; min-width: 0; accent-color: var(--tk-accent); }
 .tkb-field b { min-width: 48px; text-align: right; }
-.tkb-results { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tk-border); }
+.tkb-field input.tk-switch { flex: none; }
+.tkb-field select { flex: 0 1 220px; min-width: 0; }
+.tkb-out { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--tk-border); overflow-wrap: anywhere; }
+.tkb-out b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.tkb-out:hover { background: var(--tk-surface-2); }
+.tkb-subtitle { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--tk-text-muted); }
 
 /* A diff goes to the card's edges; its lines wrap rather than scroll sideways. */
 .reply-block.framed[data-tk-kind='diff'] > .body { padding: 0; }
@@ -105,3 +118,121 @@
   .tkb-media-row { flex-direction: column; align-items: stretch; gap: 10px; }
   .tkb-media-picture { width: 100%; }
 }
+
+/* Data cards: where the numbers came from, and the table. */
+.tkb-loading, .tkb-source { font-size: 11px; color: var(--tk-text-muted); }
+.tkb-source { margin-top: 8px; overflow-wrap: anywhere; }
+.tkb-source button { vertical-align: middle; margin-left: 4px; }
+.tkb-run pre { max-height: 200px; overflow: auto; margin: 0 0 8px; padding: 8px 10px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tkb-run > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--tk-text-muted); }
+.tkb-run span { min-width: 0; overflow-wrap: anywhere; }
+.tkb-run span.failed { color: var(--tk-danger); }
+.tkb-filter { width: min(220px, 100%); margin-bottom: 8px; font-size: 12px; }
+/* Its own scroll, both ways: a wide table must not widen the chat. */
+.tkb-table { max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+/* `div.tkb-table` outweighs the styles of the reply's own Markdown tables (MessageBody.vue),
+   which would shrink this one to its content and mark a sorted heading a second time. */
+.tkb div.tkb-table table { display: table; width: 100%; max-width: none; margin: 0; overflow: visible; border: 0; border-radius: 0; background: none; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tkb div.tkb-table th, .tkb div.tkb-table td { max-width: 320px; padding: var(--tk-row-padding, 4px) 10px; border: 0; border-bottom: 1px solid var(--tk-border); background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tkb div.tkb-table th { position: sticky; top: 0; z-index: 1; background: var(--tk-surface); color: var(--tk-text-muted); font-weight: 600; }
+.tkb div.tkb-table th[aria-sort]::after { content: none; }
+.tkb-table th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tkb-table th button:hover { color: var(--tk-text); }
+.tkb-table th[aria-sort='ascending'] button::after { content: ' ▲'; font-size: 8px; }
+.tkb-table th[aria-sort='descending'] button::after { content: ' ▼'; font-size: 8px; }
+.tkb div.tkb-table .tkb-right { text-align: right; }
+.tkb div.tkb-table tbody tr:hover td { background: var(--tk-surface-2); }
+.tkb div.tkb-table tbody tr:last-child td { border-bottom: 0; }
+.tkb div.tkb-table tfoot td { position: sticky; bottom: 0; background: var(--tk-surface); border-top: 1px solid var(--tk-border); border-bottom: 0; font-weight: 600; }
+.tkb-table-foot { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 4px; min-height: 24px; }
+.tkb-table-foot .tkb-count { margin: 0 auto 0 0; }
+.tkb-table-foot .tk-icon-button { min-width: 24px; height: 24px; }
+.tkb-table-foot .tk-icon-button:disabled { opacity: 0.4; }
+.tkb-table-foot [hidden] { display: none; }
+.tkb svg.tkb-icon { display: block; }
+
+/* Charts: areas, lines at a value, notes at a place, scatter points and heatmap cells. */
+.tkb-plot.tkb-tall { max-height: min(520px, 70vh); overflow: auto; }
+.tkb svg text.tkb-title { fill: var(--tk-text-muted); font-size: 11px; font-weight: 600; }
+.tkb svg text.tkb-value { fill: var(--tk-text); }
+.tkb-area { stroke: var(--tk-surface); stroke-width: 1; fill-opacity: 0.75; }
+.tkb-area.tkb-soft { stroke: none; fill-opacity: 0.25; }
+.tkb-ref { stroke: var(--tk-warn); stroke-dasharray: 5 4; }
+.tkb-annotation { stroke: var(--tk-text-muted); stroke-dasharray: 2 3; }
+/* Outlined in the card's color, so a label stays readable over the marks. */
+.tkb svg text.tkb-ref-label, .tkb svg text.tkb-annotation-label { paint-order: stroke; stroke: var(--tk-surface); stroke-width: 3; stroke-linejoin: round; }
+.tkb svg text.tkb-annotation-label { fill: var(--tk-text); }
+.tkb-point { stroke: var(--tk-surface); fill-opacity: 0.8; }
+.tkb-ring { stroke: var(--tk-text); stroke-width: 2; pointer-events: none; }
+.tkb-cell-empty { fill: none; stroke: var(--tk-border); stroke-dasharray: 3 2; }
+.tkb-cell-on { fill: none; stroke: var(--tk-text); stroke-width: 2; pointer-events: none; }
+.tkb-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; color: var(--tk-text-muted); }
+.tkb-scale i { width: 90px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--tk-chart-1) 12%, var(--tk-surface)), var(--tk-chart-1)); }
+
+/* Table: the row of controls, headings of grouped rows and picked rows. */
+.tkb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; min-width: 0; }
+.tkb-toolbar:empty, .tkb-toolbar:not(:has(> :not([hidden]))) { display: none; }
+.tkb-toolbar .tkb-filter { margin: 0; flex: 0 1 220px; }
+.tkb-toolbar button.tk-chip { max-width: 100%; min-height: var(--tk-control-height); overflow: hidden; text-overflow: ellipsis; }
+.tkb-toolbar .tkb-tell { margin-left: auto; font-size: 12px; }
+.tkb-toolbar [hidden] { display: none; }
+.tkb div.tkb-table tr.tkb-group td { background: var(--tk-surface-2); font-weight: 600; }
+.tkb-table button.tkb-group-toggle { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tkb-row { cursor: pointer; }
+.tkb-row:focus-visible { outline: 2px solid var(--tk-accent); outline-offset: -2px; }
+.tkb div.tkb-table tbody tr.tkb-row[aria-selected='true'] td { background: color-mix(in srgb, var(--tk-accent) 20%, transparent); }
+/* A tick as well as the tint, so a picked row isn't told by color alone. */
+.tkb-row[aria-selected='true'] td:first-child::before { content: '✓ '; color: var(--tk-accent); }
+.tkb-menu { position: fixed; z-index: 2147483000; max-height: 50vh; max-width: min(280px, calc(100vw - 12px)); overflow: auto; }
+.tkb-menu .tk-menu-item span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Stats from data: the change, any limit it is past, and the sparkline. */
+.tkb-data-stats > .tkb-stat { display: flex; flex-direction: column; align-items: flex-start; }
+.tkb-change { font-size: 11px; color: var(--tk-text-muted); }
+.tkb-change.tkb-ok { color: var(--tk-ok); }
+.tkb-change.tkb-warn { color: var(--tk-warn); }
+.tkb-change.tkb-danger { color: var(--tk-danger); }
+.tkb svg.tkb-spark { display: block; max-width: 100%; margin-top: 4px; color: var(--tk-text-muted); touch-action: pan-x pan-y; }
+.tkb-stat[data-tk-state='ok'] svg.tkb-spark { color: var(--tk-ok); }
+.tkb-stat[data-tk-state='warn'] svg.tkb-spark { color: var(--tk-warn); }
+.tkb-stat[data-tk-state='danger'] svg.tkb-spark { color: var(--tk-danger); }
+.tkb-spark path { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.tkb-spark circle { fill: currentColor; }
+
+/* Answering the pointer and the keyboard (section 5.12 of docs/data-cards.md). */
+.tkb-mark, .tkb-node, .tkb-edge, .tkb-legend span, .tkb-donut circle { transition: opacity 0.12s ease-out; }
+.tkb .tkb-dim { opacity: 0.3; }
+.tkb-crosshair { stroke: var(--tk-text-muted); stroke-dasharray: 3 3; pointer-events: none; }
+.tkb-plot > svg { touch-action: pan-x pan-y; }
+.tkb svg:focus-visible, .tkb-legend span:focus-visible { outline: 2px solid var(--tk-accent); outline-offset: 1px; }
+.tkb-legend span { border-radius: var(--tk-radius-sm); }
+.tkb-node:focus-visible { outline: none; }
+.tkb-node:focus-visible rect, .tkb-node:hover rect { stroke: var(--tk-accent); }
+.tkb-edge.tkb-on { stroke: var(--tk-accent); }
+.tkb-stat, .tkb-check, .tkb-steps li { border-radius: var(--tk-radius-sm); }
+.tkb-stats > .tkb-stat:hover, .tkb-check:hover, .tkb-steps li:hover { background: var(--tk-surface-2); }
+.tkb-stats > .tkb-stat { margin: -4px -6px; padding: 4px 6px; }
+
+.tk-hover-card { position: fixed; z-index: 2147483000; max-width: min(320px, calc(100vw - 12px)); padding: 5px 9px; pointer-events: none; background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); box-shadow: var(--tk-shadow); color: var(--tk-text); font-size: 11px; line-height: 1.5; }
+.tk-hover-card strong { display: block; overflow-wrap: anywhere; }
+.tk-hover-card div { display: flex; align-items: baseline; gap: 6px; }
+.tk-hover-card i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.tk-hover-card span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); }
+.tk-hover-card b { margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tkb-mark, .tkb-node, .tkb-edge, .tkb-legend span, .tkb-donut circle { transition: none; } }
+
+/* Dashboard: sections split by lines, one column in a narrow card. */
+.tkb-dash { container-type: inline-size; }
+.reply-block.framed .tkb-dash { margin: -12px; }
+.tkb-dash-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border-bottom: 1px solid var(--tk-border); }
+.tkb-dash-filters label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
+.tkb-dash-filters select { max-width: 160px; min-height: 26px; font-size: 12px; }
+.tkb-dash-filters .tk-button { min-height: 26px; margin-left: auto; padding: 0 12px; font-size: 12px; }
+.tkb-dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--tk-border); }
+.tkb-dash-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.tkb-dash-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tkb-dash-section { min-width: 0; padding: 12px; background: var(--tk-surface); }
+.tkb-dash-section.wide { grid-column: 1 / -1; }
+.tkb-dash-section h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+.tkb-section-error { font-size: 12px; color: var(--tk-danger); overflow-wrap: anywhere; }
+@container (max-width: 460px) { .tkb-dash-grid.tkb-dash-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -8,7 +8,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
 import { chatOrder } from '../app/pinnedChats'
 import { PANEL_PAGES, PANEL_ROWS } from '../app/panelSettings'
@@ -29,6 +29,7 @@ import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
 import MemorySettings from './settings/MemorySettings.vue'
+import DataSettings from './settings/DataSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ShortcutSettings from './settings/ShortcutSettings.vue'
@@ -46,7 +47,7 @@ const rail = useRail()
 const settings = useSettings()
 const view = useSettingsView()
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Data', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
 /** The pages written out below; the others are rows alone. */
 const WRITTEN = ['Chat', 'Editor', 'Terminal', 'Browser', 'Chats']
 const ROW_PAGES = PANEL_PAGES.map((p) => p.name).filter((n) => !WRITTEN.includes(n))
@@ -270,6 +271,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
+        <section data-section="Data">
+        <h2>Data connections</h2>
+        <DataSettings />
+
+        </section>
+
         <section data-section="Memory">
         <h2>Memory</h2>
         <MemorySettings :shown="view.page === 'tinkr' && (currentSection === 'Memory' || !!query.trim())" />
@@ -456,6 +463,11 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Wrap long lines" :changed="!prefs.wordWrap.isDefault()" @reset="prefs.wordWrap.reset()">
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Open Markdown as" :changed="!prefs.markdownView.isDefault()" @reset="prefs.markdownView.reset()">
+            <select v-bind="bind" class="tk-input" data-testid="markdown-view" :value="prefs.markdownView.get()" @change="prefs.markdownView.set(($event.target as HTMLSelectElement).value as MarkdownView)">
+              <option v-for="o in MARKDOWN_VIEWS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
           </SettingRow>
         </div>
 

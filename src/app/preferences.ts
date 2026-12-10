@@ -176,6 +176,13 @@ export const SCHEDULE_DAYS: Option<ScheduleDays>[] = [
 
 export const NEW_SCHEDULE_MODES: Option<ScheduleMode>[] = SCHEDULE_MODES.map((m) => ({ value: m, label: SCHEDULE_MODE_LABELS[m] }))
 
+/** How a Markdown file opens in the editor. */
+export type MarkdownView = 'text' | 'preview'
+export const MARKDOWN_VIEWS: { value: MarkdownView; label: string }[] = [
+  { value: 'text', label: 'Text' },
+  { value: 'preview', label: 'Preview' },
+]
+
 export const prefs = {
   chatsAllFolders: flag('chat.allFolders', false),
   chatsGroupByDay: flag('chats.groupByDay', true),
@@ -244,6 +251,7 @@ export const prefs = {
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),
+  markdownView: oneOf<MarkdownView>('editor.markdownView', MARKDOWN_VIEWS, 'text'),
   terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
   terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
   cursorBlink: flag('terminal.cursorBlink', true),

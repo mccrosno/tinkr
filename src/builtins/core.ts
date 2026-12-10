@@ -2,6 +2,7 @@
 // editor and terminal panels in step with their stores. Registered through the plugin API like everything else, so a plugin can call
 // any of these commands (e.g. api.commands.execute('workspace.openFolder', path)).
 
+import { toggleMarkdownPreview } from '../editor/markdownPreview'
 import { computed, watch } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { ui } from '../app/ui'
@@ -146,6 +147,13 @@ function activate(api: TinkrApi) {
     run() {
       editor.newFile()
       layout.show('editor') // also brings it to the front if it's a background tab
+    },
+  })
+  command({
+    id: 'editor.markdownPreview',
+    title: 'Preview the Markdown file',
+    run() {
+      toggleMarkdownPreview()
     },
   })
   command({

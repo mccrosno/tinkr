@@ -101,6 +101,9 @@ class FakeProvider implements AgentProvider {
     this.historyCalls.push(`card ${sessionId} ${cardId}`)
     return this.cards.get(cardId) ?? null
   }
+  async querySqlite() {
+    return { columns: [], rows: [] }
+  }
   async listAgentModels() {
     return [
       { value: 'default', displayName: 'Default', description: '', efforts: ['low' as const, 'high' as const] },

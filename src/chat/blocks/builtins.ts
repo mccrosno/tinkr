@@ -3,14 +3,18 @@
 // prompt (sidecar/src/replyBlocks.ts): keep the two in step.
 
 import type { ReplyBlockDefinition } from '../../plugins/api'
-import { drawChart } from './chart'
+import { drawChartBlock } from './chartBlock'
+import { drawDashboard } from './dashboard'
+import { drawDataStats, drawTable } from './dataBlocks'
 import { parseDiff, type DiffContext } from './diff'
+import { isDataStats } from './statsData'
 import { el } from './dom'
 import { drawFlow } from './flow'
 import { renderMath } from '../math'
 import { drawNext } from './nextCard'
-import { compileFormula, formatNumber, withUnit } from './formula'
-import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from './parse'
+import { drawCalc } from './calcCard'
+import { parseFlow } from './flowModel'
+import { parseChecklist, parseMedia, parseStats, parseSteps } from './parse'
 
 export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   {
@@ -21,6 +25,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   {
     name: 'stats',
     render(host, block) {
+      if (isDataStats(block.source)) return drawDataStats(host, block)
       const tiles = parseStats(block.source).map((stat) => {
         const tile = el('div', { class: 'tkb-stat' }, el('small', {}, stat.label), el('strong', {}, stat.value))
         if (stat.note) tile.append(el('em', {}, stat.note))
@@ -32,11 +37,19 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'chart',
-    render: (host, block) => drawChart(host, parseChart(block.source)),
+    render: drawChartBlock,
+  },
+  {
+    name: 'table',
+    render: drawTable,
+  },
+  {
+    name: 'dashboard',
+    render: drawDashboard,
   },
   {
     name: 'flow',
-    render: (host, block) => drawFlow(host, parseFlow(block.source)),
+    render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard),
   },
   {
     name: 'checklist',
@@ -78,32 +91,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'calc',
-    render(host, block) {
-      const { sliders, outputs } = parseCalc(block.source)
-      const names = sliders.map((s) => s.id)
-      const kept = block.state.get() as Record<string, unknown> | null
-      const values: Record<string, number> = {}
-      const results = outputs.map((o) => ({ ...o, work: compileFormula(o.formula, names), shown: el('strong') }))
-      const update = () => {
-        for (const r of results) r.shown.textContent = withUnit(r.work(values), r.unit)
-      }
-      for (const s of sliders) {
-        const saved = kept?.[s.id]
-        values[s.id] = typeof saved === 'number' && saved >= s.min && saved <= s.max ? saved : s.start
-        const input = el('input', { type: 'range', min: s.min, max: s.max, step: s.step, 'aria-label': s.label })
-        input.value = String(values[s.id])
-        const shown = el('b', {}, formatNumber(values[s.id]!))
-        input.addEventListener('input', () => {
-          values[s.id] = Number(input.value)
-          shown.textContent = formatNumber(values[s.id]!)
-          block.state.set(values)
-          update()
-        })
-        host.append(el('div', { class: 'tkb-field' }, el('span', {}, s.label), input, shown))
-      }
-      update()
-      host.append(el('div', { class: 'tkb-stats tkb-results' }, ...results.map((r) => el('div', { class: 'tkb-stat' }, el('small', {}, r.label), r.shown))))
-    },
+    render: drawCalc,
   },
   {
     name: 'diff',

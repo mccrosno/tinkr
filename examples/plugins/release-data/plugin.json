@@ -1,0 +1,8 @@
+{
+  "name": "release-data",
+  "displayName": "Release data",
+  "version": "0.1.0",
+  "description": "Adds a data source (`from: sample:releases`) and a `lollipop` chart type to data cards.",
+  "minTinkr": "2.3.0",
+  "permissions": ["ui"]
+}

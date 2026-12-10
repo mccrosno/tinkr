@@ -2,10 +2,21 @@
 // there after the chat is reopened. Keyed by the block's own text, since that's what stays
 // the same between a live reply and its transcript; the oldest are forgotten.
 
+import { cardStateFile } from '../../app/cardFiles'
+
 const KEY = 'tk.replyBlocks'
-const KEPT = 200
+const KEPT = 5000
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
+
+/** Where it is kept: card-state.json in the config folder (since 2.3.0). */
+const inFile: Store = {
+  getItem: () => cardStateFile.get(),
+  setItem: (_key, value) => cardStateFile.set(value),
+}
+
+/** What was kept in the browser's storage before 2.3.0, to start the file with. */
+export const oldCardState = (): string | null => globalThis.localStorage?.getItem(KEY) ?? null
 
 function hash(text: string) {
   // FNV-1a: short and stable. Nothing depends on it being hard to collide with.
@@ -23,8 +34,11 @@ function read(store: Store): [string, unknown][] {
   }
 }
 
-export function blockState(name: string, source: string, store: Store | undefined = globalThis.localStorage) {
-  const id = `${name}:${hash(source)}`
+/** What tells one block from another: its name and its text. */
+export const blockKey = (name: string, source: string) => `${name}:${hash(source)}`
+
+export function blockState(name: string, source: string, store: Store | undefined = inFile) {
+  const id = blockKey(name, source)
   return {
     get: (): unknown => (store ? (read(store).find(([k]) => k === id)?.[1] ?? null) : null),
     set(value: unknown) {

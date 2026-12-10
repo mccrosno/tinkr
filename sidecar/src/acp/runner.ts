@@ -27,8 +27,8 @@ export const INSTRUCTIONS = `You are running inside Tinkr, a desktop app with a 
 Your tools from Tinkr are the ones of the MCP server "tinkr".
 The user is asked before you change a file or run a command. If they say no, don't try to get the same thing done another way.`
 
-/** The tools offered when there's no plugins folder: help, showing things and the browser. */
-const BASIC_TOOLS = new Set<string>(['tinkr_help', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
+/** The tools offered when there's no plugins folder: help, data, showing things and the browser. */
+const BASIC_TOOLS = new Set<string>(['tinkr_help', 'card_help', 'query_data', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
 
 export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess, chatProject?: ChatProjectContext) {
   return [
@@ -179,6 +179,7 @@ export class AcpRunner {
           { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
           { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
           { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
+          { take: (approval) => this.app.approvals.takeQuery(turnId, approval) },
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(

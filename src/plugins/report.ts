@@ -3,6 +3,8 @@
 // Claude can act on - its state, what it registered, what it has on screen and what it
 // logged - or describe the window. The ones that manage the app are in app/manage.ts.
 
+import { queryDataTool } from '../app/queryDataTool'
+import { cardHelp } from '../chat/blocks/cardHelp'
 import { browserPage, runBrowserTool } from '../app/browserTool'
 import { takeRecording, type RecordOptions } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
@@ -184,6 +186,11 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'browserScroll':
     case 'browserJs':
       return runBrowserTool(ask)
+    case 'cardHelp':
+      return cardHelp(ask.name)
+    case 'queryData':
+      // The folder of the chat asking, which may not be the one on screen.
+      return queryDataTool(ask.query, caller ? caller.folder : useWorkspace().root, undefined, ask.approved === true)
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':

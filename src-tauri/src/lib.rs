@@ -114,6 +114,7 @@ pub fn run() {
             config::close_project,
             config::allow_file,
             config::path_info,
+            config::read_data_file,
             config::new_export,
             plugins::open_document,
             config::folder_exists,

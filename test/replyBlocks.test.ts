@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { compileFormula, formatNumber, withUnit } from '../src/chat/blocks/formula'
+import { withUnit } from '../src/chat/blocks/formula'
 import { ticks } from '../src/chat/blocks/chart'
-import { parseCalc, parseChart, parseChecklist, parseFlow, parseMedia, parseStats, parseSteps } from '../src/chat/blocks/parse'
+import { parseFlow } from '../src/chat/blocks/flowModel'
+import { parseChart, parseChecklist, parseMedia, parseStats, parseSteps } from '../src/chat/blocks/parse'
 import { pictureSource } from '../src/chat/blocks/picture'
 import { blockFor, blockNotes, registerBlock } from '../src/chat/blocks/registry'
 import { splitReply } from '../src/chat/blocks/split'
@@ -100,35 +101,10 @@ describe('block formats', () => {
       { picture: null, alt: '', text: 'No picture' },
     ])
   })
-
-  test('calc', () => {
-    const calc = parseCalc('slider p "Chance (%)" 1 100 17\nslider n "Tries" 1 30 4\nout "Hit" = 100 * (1 - (1 - p/100)^n) "%"')
-    expect(calc.sliders[0]).toEqual({ id: 'p', label: 'Chance (%)', min: 1, max: 100, start: 17, step: 1 })
-    expect(calc.outputs[0]).toMatchObject({ label: 'Hit', unit: '%' })
-    const work = compileFormula(calc.outputs[0]!.formula, ['p', 'n'])
-    expect(work({ p: 17, n: 4 })).toBeCloseTo(52.54, 2)
-    expect(() => parseCalc('slider p "x" 5 1 2\nout "y" = p')).toThrow()
-  })
 })
 
-describe('formulas', () => {
-  test('a currency sign goes in front of the number', () => {
-    expect([withUnit(72, '$'), withUnit(-5, '€'), withUnit(50, '%'), withUnit(2, ' days')]).toEqual(['$72', '-€5', '50%', '2 days'])
-  })
-  const value = (f: string) => compileFormula(f, ['a'])({ a: 3 })
-  test('arithmetic in the usual order', () => {
-    expect(value('1 + 2 * a')).toBe(7)
-    expect(value('-2^2')).toBe(-4)
-    expect(value('2^-1')).toBe(0.5)
-    expect(value('2^3^2')).toBe(512)
-    expect(value('max(1, a, 2) % 2')).toBe(1)
-    expect(formatNumber(value('1/0'))).toBe('–')
-  })
-  test('nothing else is run', () => {
-    for (const f of ['alert(1)', 'constructor', 'a.b', 'toString(1)', '"x"', '1;2', '(1', 'a a', '__proto__', '('.repeat(100) + '1' + ')'.repeat(100)]) {
-      expect(() => compileFormula(f, ['a'])).toThrow()
-    }
-  })
+test('a currency sign goes in front of the number', () => {
+  expect([withUnit(72, '$'), withUnit(-5, '€'), withUnit(50, '%'), withUnit(2, ' days')]).toEqual(['$72', '-€5', '50%', '2 days'])
 })
 
 describe('pictures', () => {

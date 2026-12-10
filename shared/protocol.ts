@@ -12,9 +12,10 @@ import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 32
+export const PROTOCOL_VERSION = 34
 
-export const MAX_BLOCK_NOTES = 20
+/** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
+export const MAX_BLOCK_NOTES = 40
 export const MAX_BLOCK_NOTE_CHARS = 600
 
 /** Tinkr's own data that every agent can be given: shared memory, and past chats to search. */
@@ -135,6 +136,8 @@ export type SidecarRequest =
   | { type: 'listChats'; requestId: string; cwd?: string; allFolders?: boolean }
   /** One chat's messages, to show it again. Answered with `chatHistory`. */
   | { type: 'loadChat'; requestId: string; sessionId: string; cwd?: string }
+  /** One read-only query on a SQLite file the user made a connection to. Answered with `sqliteResult`. */
+  | { type: 'sqliteQuery'; requestId: string; file: string; sql: string; maxRows: number }
   /** The data of a card `chatHistory` left for later. Answered with `card`. */
   | { type: 'loadCard'; requestId: string; sessionId: string; cardId: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
@@ -599,6 +602,14 @@ export type PluginAsk =
   | { action: 'status'; name: string }
   | { action: 'inspect'; name?: string; part?: string; panel?: string }
   | { action: 'listPlugins' }
+  /**
+   * Run a data card's lines for the agent (`query_data`): a file in the chat's folder, typed
+   * rows, or a database or plugin source. The last two run only with `approved`, which the
+   * sidecar sets after the user said yes to this call.
+   */
+  | { action: 'queryData'; query: string; approved?: boolean }
+  /** How to write a card (`card_help`): one card's format, or without a name the list. */
+  | { action: 'cardHelp'; name?: string }
   /** How to use Tinkr: one help topic, or without one the list of them. */
   | { action: 'help'; topic?: string }
   /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
@@ -891,6 +902,7 @@ export type SidecarEvent =
   /** `agent` omitted = Claude. */
   | { type: 'chatHistory'; requestId: string; items: HistoryItem[]; agent?: AgentId }
   | { type: 'chatBranch'; requestId: string; branch: ChatBranch }
+  | { type: 'sqliteResult'; requestId: string; columns: string[]; rows: (string | number | null)[][] }
   /** `data` is null if the card isn't there any more. */
   | { type: 'card'; requestId: string; data: string | null }
   | { type: 'commandList'; requestId: string; commands: SlashCommandInfo[] }

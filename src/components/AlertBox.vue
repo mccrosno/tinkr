@@ -93,7 +93,7 @@ const vContent: Directive<Content, Alert['mount']> = {
 .icon { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--level); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* Long content scrolls inside the alert instead of running off the window. */
 .body { flex: 1; min-width: 0; min-height: 0; align-self: stretch; overflow: auto; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
-.from { color: var(--tk-text-muted); font-size: 11px; }
+.from { color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 strong { font-weight: 600; }
 .text { white-space: pre-line; }
 .custom { min-width: 0; }
@@ -103,12 +103,12 @@ strong { font-weight: 600; }
 .error { color: var(--tk-danger); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 /* Mixed from the alert's own colors, so they show on any theme. */
-.action { padding: 4px 12px; border: 1px solid var(--tk-alert-border); border-radius: var(--tk-radius-sm); background: color-mix(in srgb, var(--tk-alert-text) 7%, transparent); color: inherit; font: inherit; font-size: 12px; }
+.action { padding: 4px 12px; border: 1px solid var(--tk-alert-border); border-radius: var(--tk-radius-sm); background: color-mix(in srgb, var(--tk-alert-text) 7%, transparent); color: inherit; font: inherit; font-size: calc(12px * var(--tk-text-scale)); }
 .action:hover { background: color-mix(in srgb, var(--tk-alert-text) 14%, transparent); }
 .action.confirm { border-color: color-mix(in srgb, var(--level) 60%, transparent); background: color-mix(in srgb, var(--level) 18%, transparent); }
 .action.confirm:hover { background: color-mix(in srgb, var(--level) 30%, transparent); }
 .action.deny { border-color: color-mix(in srgb, var(--tk-danger) 60%, transparent); color: var(--tk-danger); }
-.close { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 16px; line-height: 1; }
+.close { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(16px * var(--tk-text-scale)); line-height: 1; }
 .close:hover { background: color-mix(in srgb, var(--tk-alert-text) 10%, transparent); color: var(--tk-alert-text); }
 .timer { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--level); transform-origin: left; animation: drain linear forwards; }
 @keyframes drain { to { transform: scaleX(0); } }

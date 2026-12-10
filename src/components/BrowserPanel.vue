@@ -235,22 +235,22 @@ function choose(run: () => unknown) {
     </section>
 
     <PopupBox v-if="menu" :x="menu.x" :y="menu.y" :anchor="moreButton" label="Browser" @close="menu = null">
-      <button class="tk-menu-item" role="menuitem" :disabled="!browser.canForward" @click="choose(() => browser.action('forward'))">Forward</button>
-      <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action(browser.loading ? 'stop' : 'reload'))">{{ browser.loading ? 'Stop loading' : 'Reload' }}</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!browser.canForward" @click="choose(() => browser.action('forward'))">Forward</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action(browser.loading ? 'stop' : 'reload'))">{{ browser.loading ? 'Stop loading' : 'Reload' }}</button>
       <div class="tk-menu-sep" role="separator" />
-      <button v-if="canPick" class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(togglePick)">{{ browser.picking ? 'Stop picking' : 'Pick an element' }}</button>
-      <button class="tk-menu-item" role="menuitem" data-testid="browser-markup" :disabled="!browser.open || picturing" @click="choose(markUp)">Mark up page</button>
-      <button class="tk-menu-item" role="menuitem" title="The page's console and failed requests" @click="choose(() => (consoleOpen = !consoleOpen))">
+      <button v-if="canPick" class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!browser.open" @click="choose(togglePick)">{{ browser.picking ? 'Stop picking' : 'Pick an element' }}</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" data-testid="browser-markup" :disabled="!browser.open || picturing" @click="choose(markUp)">Mark up page</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" title="The page's console and failed requests" @click="choose(() => (consoleOpen = !consoleOpen))">
         {{ consoleOpen ? 'Hide console' : 'Console' }}
         <span v-if="errors" class="errors">{{ errors }}</span>
       </button>
       <div class="tk-menu-sep" role="separator" />
-      <button class="tk-menu-item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action('devtools'))">Developer tools</button>
-      <button class="tk-menu-item" role="menuitem" :disabled="!shownUrl" @click="choose(() => browser.openOutside())">Open in system browser</button>
-      <button class="tk-menu-item" role="menuitem" :disabled="!browser.supported" @click="choose(browser.clearData)">Clear browsing data</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!browser.open" @click="choose(() => browser.action('devtools'))">Developer tools</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!shownUrl" @click="choose(() => browser.openOutside())">Open in system browser</button>
+      <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!browser.supported" @click="choose(browser.clearData)">Clear browsing data</button>
       <template v-for="item in pluginItems" :key="item.action">
         <div v-if="item.separator" class="tk-menu-sep" role="separator" />
-        <button class="tk-menu-item" role="menuitem" :data-action="item.action" :title="item.title" :disabled="item.disabled" @click="choose(item.run!)">{{ item.label }}</button>
+        <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :data-action="item.action" :title="item.title" :disabled="item.disabled" @click="choose(item.run!)">{{ item.label }}</button>
       </template>
     </PopupBox>
   </div>
@@ -269,11 +269,11 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .console header { display: flex; justify-content: space-between; padding: 4px 8px; color: var(--tk-text-muted); }
 .console header button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .console header button:hover { color: var(--tk-text); }
-.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; font-size: 12px; background: var(--tk-surface-2); }
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; font-size: calc(12px * var(--tk-text-scale)); background: var(--tk-surface-2); }
 .notice span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 /* Room on three sides, so the card's rounded corners and the window's edges stay free. */
 .view { flex: 1; min-height: 0; margin: 4px; display: flex; flex-direction: column; justify-content: center; overflow: auto; }
-.console { max-height: 45%; overflow: auto; border-top: 1px solid var(--tk-border); font-size: 12px; }
+.console { max-height: 45%; overflow: auto; border-top: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); }
 .capture { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
 .console ul { list-style: none; margin: 0; padding: 0; font-family: var(--tk-font-mono); }
 .console li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 8px; border-bottom: 1px solid var(--tk-border); user-select: text; }

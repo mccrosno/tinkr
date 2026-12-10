@@ -604,7 +604,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="markup" tabindex="-1" data-testid="markup" @mousedown="onMouseDown">
+  <div ref="root" class="markup" data-tk-part="markup" tabindex="-1" data-testid="markup" @mousedown="onMouseDown">
     <div class="controls">
       <div class="bar">
         <span class="title" :title="name">{{ name }}</span>
@@ -759,10 +759,10 @@ onBeforeUnmount(() => {
 .markup { container-type: size; display: flex; flex: 1; flex-direction: column; width: 100%; min-width: 0; min-height: 0; outline: none; }
 /* In a small window the controls scroll rather than squeeze the picture away. */
 .controls { flex: none; max-height: 45%; overflow-y: auto; padding: 6px 10px; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: calc(13px * var(--tk-text-scale)); }
 .bar + .bar { margin-top: 6px; column-gap: 14px; }
 .title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status, .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
+.status, .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .spacer { flex: 1; }
 .group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
 /* Room for the ring around the chosen color, which the scrolling box would otherwise clip. */
@@ -779,13 +779,13 @@ onBeforeUnmount(() => {
 .stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 /* Out of the flow, so the canvas's own pixel size never changes the stage's. */
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
-.entry { position: absolute; z-index: 1; margin: 0; padding: 0 2px; border: 1px dashed var(--tk-accent); border-radius: 3px; outline: none; resize: none; overflow: auto; font-family: var(--tk-font); font-weight: 700; line-height: 1.25; white-space: pre; }
+.entry { position: absolute; z-index: 1; margin: 0; padding: 0 2px; border: 1px dashed var(--tk-accent); border-radius: min(3px, var(--tk-radius-sm)); outline: none; resize: none; overflow: auto; font-family: var(--tk-font); font-weight: 700; line-height: 1.25; white-space: pre; }
 .failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 12px; text-align: center; color: var(--tk-text-muted); }
 .notes { flex: none; width: min(260px, 38%); min-height: 0; margin: 0; padding: 4px 10px 10px 4px; overflow-y: auto; list-style: none; }
 .notes li { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px; border-radius: var(--tk-radius-sm); }
 .notes li.selected { background: var(--tk-surface-2); }
 .notes input { flex: 1; min-width: 0; width: 0; }
-.number { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700; }
+.number { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-size: calc(11px * var(--tk-text-scale)); font-weight: 700; }
 /* A narrow window: the notes go under the picture. */
 @container (max-width: 560px) {
   .body { flex-direction: column; }

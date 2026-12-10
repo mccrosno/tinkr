@@ -33,20 +33,20 @@ async function revoke(id?: string) {
   <PopupBox v-if="at" v-bind="at" above label="Allowed in this chat" :anchor="button" @close="close">
     <div class="list">
       <p class="note">Runs without asking in this chat. Click one to take it back.</p>
-      <button v-for="g in chat.grants" :key="g.id" type="button" class="tk-menu-item grant" role="menuitem" :title="`Take back: ${g.label}`" @click="revoke(g.id)">
+      <button v-for="g in chat.grants" :key="g.id" type="button" class="tk-menu-item grant" data-tk-part="menu.item" role="menuitem" :title="`Take back: ${g.label}`" @click="revoke(g.id)">
         <span class="name">{{ g.label }}</span>
         <span aria-hidden="true">✕</span>
       </button>
-      <button v-if="chat.grants.length > 1" type="button" class="tk-menu-item grant all" role="menuitem" @click="revoke()">Take back all</button>
+      <button v-if="chat.grants.length > 1" type="button" class="tk-menu-item grant all" data-tk-part="menu.item" role="menuitem" @click="revoke()">Take back all</button>
     </div>
   </PopupBox>
 </template>
 
 <style scoped>
-.grants { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
+.grants { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .grants:hover, .grants[aria-expanded='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .list { display: flex; flex-direction: column; max-width: 420px; max-height: 40vh; overflow-y: auto; }
-.note { margin: 0; padding: 4px 8px; color: var(--tk-text-muted); font-size: 12px; }
+.note { margin: 0; padding: 4px 8px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .grant { justify-content: space-between; gap: 12px; text-align: left; }
 .name { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .all { border-top: 1px solid var(--tk-border); }

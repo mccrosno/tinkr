@@ -53,11 +53,11 @@ function reset() {
 </template>
 
 <style scoped>
-h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+h3 { margin: 18px 0 8px; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
 .group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; font-size: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; font-size: calc(12px * var(--tk-text-scale)); }
 .row .tk-input { flex: 1 1 220px; min-width: 0; }
-.note { margin: 0; padding: 10px 12px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: 12px; }
+.note { margin: 0; padding: 10px 12px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .note.row { justify-content: space-between; }
 .problem { color: var(--tk-danger); }
 </style>

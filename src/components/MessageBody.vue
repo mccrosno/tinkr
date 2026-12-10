@@ -213,7 +213,7 @@ function onAuxClick(e: MouseEvent) {
 .md :deep(.code-copy svg) { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .md :deep(.code-copy .check), .md :deep(.code-copy[data-copied] .copy) { display: none; }
 .md :deep(.code-copy[data-copied] .check) { display: block; }
-.md :deep(:not(pre) > code) { background: var(--tk-code-bg); border-radius: 4px; padding: 1px 5px; }
+.md :deep(:not(pre) > code) { background: var(--tk-code-bg); border-radius: min(4px, var(--tk-radius-sm)); padding: 1px 5px; }
 .md :deep(a) { color: var(--tk-accent); }
 .md :deep(blockquote) { margin: 0.6em 0; padding-left: 12px; border-left: 3px solid var(--tk-border); color: var(--tk-text-muted); }
 /* A table is a card like a reply block. Wider than the panel, it scrolls sideways instead
@@ -231,12 +231,12 @@ function onAuxClick(e: MouseEvent) {
 /* The typing cursor: after the last thing written, inside it if that's a code block. A
    block being written says so itself. */
 .streaming > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
-.streaming > .md-part:last-child :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink 1.2s steps(1) infinite; }
+.streaming > .md-part:last-child :deep(> .code-block:last-child code)::after { content: '▍'; color: var(--tk-accent); animation: blink calc(1.2s * var(--tk-motion-loop)) steps(1) infinite; }
 /* The other cursor styles (Settings > Chat > Reply cursor); every one keeps the block. */
 .streaming[data-cursor='pulse'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
-.streaming[data-cursor='pulse'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink 1s steps(2) infinite; }
+.streaming[data-cursor='pulse'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink calc(1s * var(--tk-motion-loop)) steps(2) infinite; }
 .streaming[data-cursor='smooth'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
-.streaming[data-cursor='smooth'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink 1.2s ease-in-out infinite; }
+.streaming[data-cursor='smooth'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: blink calc(1.2s * var(--tk-motion-loop)) ease-in-out infinite; }
 .streaming[data-cursor='steady'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,
 .streaming[data-cursor='steady'] > .md-part:last-child :deep(> .code-block:last-child code)::after { animation: none; }
 .streaming[data-cursor='off'] > .md-part:last-child :deep(> :last-child:not(.code-block))::after,

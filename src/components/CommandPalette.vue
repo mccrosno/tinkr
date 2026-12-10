@@ -101,6 +101,7 @@ function onKeydown(e: KeyboardEvent) {
     <div class="palette" role="dialog" aria-label="Commands, files and chats" data-testid="palette" data-tk-part="palette">
       <input
         ref="input"
+        data-tk-part="palette.input"
         v-model="query"
         :placeholder="ws.root ? 'Search commands, files and chats' : 'Search commands and chats'"
         aria-label="Command"
@@ -112,6 +113,8 @@ function onKeydown(e: KeyboardEvent) {
           <li
             role="option"
             class="item"
+            data-tk-part="palette.row"
+            :data-tk-state="i === index ? 'active' : undefined"
             :aria-selected="i === index"
             :data-command="m.group === 'Commands' ? m.id : undefined"
             :title="m.detail"
@@ -132,13 +135,13 @@ function onKeydown(e: KeyboardEvent) {
 <style scoped>
 .backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: color-mix(in srgb, var(--tk-bg) 40%, transparent); }
 .palette { width: min(560px, 90vw); background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius); box-shadow: var(--tk-shadow); overflow: hidden; }
-input { width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--tk-border); background: var(--tk-bg); outline: none; font-size: 14px; }
+input { width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--tk-border); background: var(--tk-bg); outline: none; font-size: calc(14px * var(--tk-text-scale)); }
 ul { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow: auto; }
-.section { padding: 8px 10px 2px; color: var(--tk-text-muted); font-size: 11px; font-weight: 600; }
+.section { padding: 8px 10px 2px; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; }
 .item { display: flex; align-items: center; gap: 12px; min-width: 0; padding: var(--tk-row-padding) 10px; border-radius: var(--tk-radius-sm); cursor: pointer; }
 .item[aria-selected='true'] { background: var(--tk-selection); }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail { flex: 0 1 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 11.5px; }
-kbd { font-family: var(--tk-font-mono); font-size: 11.5px; color: var(--tk-text-muted); }
+.detail { flex: 0 1 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
+kbd { font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .none { padding: var(--tk-row-padding) 10px; color: var(--tk-text-muted); }
 </style>

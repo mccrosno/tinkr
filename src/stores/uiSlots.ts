@@ -3,16 +3,16 @@
 
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
-import type { Disposable, SlotName } from '../plugins/api'
+import type { Disposable, SlotContext, SlotName } from '../plugins/api'
 
-export const SLOTS: readonly SlotName[] = ['chat.aboveComposer']
+export const SLOTS: readonly SlotName[] = ['chat.aboveComposer', 'chat.belowComposer', 'chat.belowMessage', 'chat.list.bottom', 'titlebar.end']
 
 export interface SlotEntry {
   id: number
   plugin: string
   slot: SlotName
   /** Build the content in `el`; returns the way to undo it. Must not throw. */
-  mount(el: HTMLElement): () => void
+  mount(el: HTMLElement, context: SlotContext): () => void
 }
 
 let nextId = 1
@@ -31,5 +31,8 @@ export const useUiSlots = defineStore('uiSlots', () => {
     return { dispose: () => void (entries.value = entries.value.filter((e) => e !== entry)) }
   }
 
-  return { entries, add }
+  /** Has any plugin added to this slot? Places that repeat (each message) ask once. */
+  const used = (slot: SlotName) => entries.value.some((e) => e.slot === slot)
+
+  return { entries, add, used }
 })

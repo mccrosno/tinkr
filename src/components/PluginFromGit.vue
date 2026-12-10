@@ -101,7 +101,7 @@ function chooseVersion() {
 </template>
 
 <style scoped>
-.git { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.git { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; font-size: calc(12px * var(--tk-text-scale)); }
 .source { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .source .from { flex: 1 1 90px; min-width: 0; }
 p { margin: 0; overflow-wrap: anywhere; }
@@ -110,8 +110,8 @@ p { margin: 0; overflow-wrap: anywhere; }
 input { flex: 1 1 160px; min-width: 0; padding: 4px 8px; background: var(--tk-surface); color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 input:focus { border-color: var(--tk-accent); outline: none; }
 .confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }
-pre { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; font-size: 12px; }
+pre { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; font-size: calc(12px * var(--tk-text-scale)); }
 .warn { color: var(--tk-danger); }
 .error { color: var(--tk-danger); white-space: pre-wrap; }
-code { font-family: var(--tk-font-mono); font-size: 12px; }
+code { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

@@ -8,6 +8,7 @@ import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { composerMarkdown } from '../chat/composerEditor'
 import { prefs } from '../app/preferences'
+import { composerHub } from '../ui/composerState'
 
 const props = defineProps<{ modelValue: string; placeholder: string; disabled?: boolean }>()
 const emit = defineEmits<{
@@ -57,14 +58,33 @@ const makeState = (doc: string) =>
         EditorView.updateListener.of((u) => {
           if (u.docChanged) emit('update:modelValue', u.state.doc.toString())
           if (u.docChanged || u.selectionSet) emit('caret', u.state.selection.main.head)
+          // For plugins (api.ui.composer); costs nothing while none listens.
+          if (u.docChanged || u.selectionSet || u.focusChanged || u.geometryChanged) composerHub.changed()
         }),
       ],
   })
 
+/** What plugins are told about the box: never what's in it. */
+function boxState() {
+  const onScreen = !!view?.dom.getClientRects().length
+  const focused = onScreen && view!.hasFocus
+  const at = focused ? view!.coordsAtPos(view!.state.selection.main.head) : null
+  return {
+    focused,
+    length: view?.state.doc.length ?? 0,
+    caret: at ? { x: at.left, y: at.top, height: at.bottom - at.top } : null,
+  }
+}
+
+let detach: (() => void) | null = null
 onMounted(() => {
   view = new EditorView({ parent: host.value!, state: makeState(props.modelValue) })
+  detach = composerHub.attach({ state: boxState })
 })
-onBeforeUnmount(() => view?.destroy())
+onBeforeUnmount(() => {
+  detach?.()
+  view?.destroy()
+})
 
 // Text set from outside (a picked command, the box cleared after sending) starts afresh,
 // with nothing to undo: an old edit undone over new text would bring back words from it.
@@ -73,6 +93,7 @@ watch(
   (text) => {
     if (!view || text === view.state.doc.toString()) return
     view.setState(makeState(text))
+    composerHub.changed() // a new state tells the update listener nothing
   },
 )
 watch(

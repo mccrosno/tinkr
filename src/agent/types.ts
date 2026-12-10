@@ -7,7 +7,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck, TokenCount,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
 import type { FileRewind, McpServerInfo, RewindFile } from '@shared/protocol'
@@ -33,7 +33,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem, TaskCheck,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem, TaskCheck, TokenCount,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -112,7 +112,7 @@ export type AgentEvent =
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
-  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null }
+  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null; turnCostUsd?: number; tokens?: TokenCount }
   | { type: 'log'; message: string }
 
 /** A sign-in in progress. `done` rejects if it fails or is cancelled. */

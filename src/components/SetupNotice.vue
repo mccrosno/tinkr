@@ -70,12 +70,12 @@ const view = computed(() => {
 
 <style scoped>
 .notice { margin: 24px auto; max-width: 560px; padding: 16px 20px; background: var(--tk-surface); border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
-h2 { margin: 0 0 8px; font-size: 16px; }
+h2 { margin: 0 0 8px; font-size: calc(16px * var(--tk-text-scale)); }
 p { margin: 8px 0; color: var(--tk-text-muted); }
 .cmd { display: flex; min-width: 0; gap: 8px; align-items: center; background: var(--tk-code-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 3px 4px 3px 10px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
 pre { white-space: pre-wrap; background: var(--tk-code-bg); padding: 8px; border-radius: var(--tk-radius-sm); }
-details { color: var(--tk-text-muted); font-size: 13px; }
+details { color: var(--tk-text-muted); font-size: calc(13px * var(--tk-text-scale)); }
 .actions { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
 .actions .tk-button { min-height: 0; height: 28px; padding: 0 14px; }
 .notice { min-width: 0; overflow-wrap: anywhere; }

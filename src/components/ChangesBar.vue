@@ -79,7 +79,7 @@ async function rejectAll() {
 </template>
 
 <style scoped>
-.changes { border-top: 1px solid var(--tk-border); font-size: 13px; padding: 6px 0; margin-bottom: 8px; container-type: inline-size; }
+.changes { border-top: 1px solid var(--tk-border); font-size: calc(13px * var(--tk-text-scale)); padding: 6px 0; margin-bottom: 8px; container-type: inline-size; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 10px 0 20px; }
 header, li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 /* The list always keeps room for its scroll bar, and the header leaves the same, so the
@@ -87,7 +87,7 @@ header, li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; 
 header { padding-right: 10px; }
 .toggle { display: inline-flex; flex: 1 1 60px; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 0; font-weight: 600; white-space: nowrap; overflow: hidden; }
 .stats { display: inline-flex; flex: none; gap: 8px; }
-.stat { min-width: 4ch; text-align: right; white-space: nowrap; font-family: var(--tk-font-mono); font-size: 12px; }
+.stat { min-width: 4ch; text-align: right; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 .add { color: var(--tk-ok); }
 .del { color: var(--tk-danger); }
 .answers { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
@@ -95,13 +95,13 @@ header { padding-right: 10px; }
 .accept { min-height: 0; height: 26px; padding: 0 10px; }
 ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 160px; overflow-y: scroll; }
 li { padding: 1px 0 1px 16px; }
-.file { display: flex; align-items: center; flex: 1 1 60px; min-width: 0; text-align: left; border: 0; background: none; padding: 0; font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; white-space: nowrap; }
+.file { display: flex; align-items: center; flex: 1 1 60px; min-width: 0; text-align: left; border: 0; background: none; padding: 0; font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); overflow: hidden; white-space: nowrap; }
 .file:hover { text-decoration: underline; }
 /* The folders are cut short long before the file's name is. */
 .dir, .base { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dir { flex: 0 1000 auto; }
 .base { flex: none; max-width: 100%; }
-.tag { flex: none; margin-left: 6px; padding: 0 4px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-family: var(--tk-font); font-size: 11px; }
+.tag { flex: none; margin-left: 6px; padding: 0 4px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-family: var(--tk-font); font-size: calc(11px * var(--tk-text-scale)); }
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 24px; border: 0; background: none; padding: 0; color: var(--tk-text-muted); }
 .icon.ok:hover { color: var(--tk-ok); }
 .icon.bad:hover { color: var(--tk-danger); }
@@ -112,7 +112,7 @@ li { padding: 1px 0 1px 16px; }
 }
 @container (max-width: 130px) {
   .yes { width: 48px; }
-  .accept { padding: 0 3px; font-size: 12px; }
+  .accept { padding: 0 3px; font-size: calc(12px * var(--tk-text-scale)); }
   .answers { gap: 0; }
 }
 </style>

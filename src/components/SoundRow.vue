@@ -66,14 +66,14 @@ function seek(e: Event) {
 </template>
 
 <style scoped>
-.sound-row { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 3px 6px; font-size: 12.5px; color: var(--tk-text); }
+.sound-row { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 3px 6px; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text); }
 .sound-row.started { background: var(--tk-surface-2); }
 .play { min-width: 26px; height: 26px; }
 .started .play { color: var(--tk-accent); }
 .name { flex: 0 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tk-text-muted); }
+.time { flex: none; font-size: calc(12px * var(--tk-text-scale)); font-variant-numeric: tabular-nums; color: var(--tk-text-muted); }
 .seek { appearance: none; flex: 1; min-width: 30px; height: 14px; margin: 0; background: none; cursor: pointer; }
-.seek::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--tk-accent) var(--filled), var(--tk-border) var(--filled)); }
+.seek::-webkit-slider-runnable-track { height: 3px; border-radius: min(2px, var(--tk-radius-control)); background: linear-gradient(to right, var(--tk-accent) var(--filled), var(--tk-border) var(--filled)); }
 .seek::-webkit-slider-thumb { appearance: none; width: 9px; height: 9px; margin-top: -3px; border: 0; border-radius: 50%; background: var(--tk-accent); opacity: 0; }
 .seek:hover::-webkit-slider-thumb, .seek:focus-visible::-webkit-slider-thumb { opacity: 1; }
 .seek:focus-visible { outline: 2px solid var(--tk-focus); border-radius: var(--tk-radius-sm); }

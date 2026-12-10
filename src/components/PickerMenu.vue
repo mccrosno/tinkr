@@ -113,7 +113,7 @@ function pick(option: PickerOption) {
   </button>
   <PopupBox v-if="at" v-bind="at" :above="!below" class="picker-popup" :label="label" :anchor="button" @close="close">
     <div ref="list" class="list" @keydown.left="opened && back()">
-      <button v-if="opened" type="button" class="tk-menu-item choice back" role="menuitem" :aria-label="`Back from ${opened.label}`" @click="back">
+      <button v-if="opened" type="button" class="tk-menu-item choice back" data-tk-part="menu.item" role="menuitem" :aria-label="`Back from ${opened.label}`" @click="back">
         <span class="check" aria-hidden="true">‹</span>
         <span class="name">{{ opened.label }}</span>
       </button>
@@ -121,7 +121,7 @@ function pick(option: PickerOption) {
         <div v-if="o.heading" class="tk-menu-title" role="presentation">{{ o.heading }}</div>
         <button
           type="button"
-          class="tk-menu-item choice"
+          class="tk-menu-item choice" data-tk-part="menu.item"
           :class="{ warning: o.warning }"
           :role="o.children || o.action ? 'menuitem' : 'menuitemradio'"
           :aria-checked="o.children || o.action ? undefined : holdsCurrent(o)"
@@ -144,7 +144,7 @@ function pick(option: PickerOption) {
 </template>
 
 <style scoped>
-.picker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: min(220px, 100%); height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: 12.5px; }
+.picker { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: min(220px, 100%); height: 28px; padding: 0 6px; background: transparent; border: 0; border-radius: var(--tk-radius-sm); color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 /* In a narrow card the pickers wrap (ChatView.vue). Only a model name too long for a
    line of its own is cut short; the mode and effort stay readable. */
 .picker.fixed { flex: none; }

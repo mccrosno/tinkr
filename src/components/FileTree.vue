@@ -3,6 +3,7 @@ import { prefs } from '../app/preferences'
 import { computed, nextTick, ref, watch } from 'vue'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import { UI_ICONS } from '../builtins/icons'
+import { slotItems } from '../plugins/menuActions'
 import { useEditor } from '../stores/editor'
 import { usePlugins } from '../stores/plugins'
 import { useWorkspace } from '../stores/workspace'
@@ -113,7 +114,7 @@ function openMenu(e: MouseEvent, entry: DirEntry) {
   const items: MenuItem[] = entry.isDir
     ? [...newItems(entry.path), ...pathItems(entry.path).map((item, i) => (i ? item : { ...item, separator: true }))]
     : [{ label: 'Open', run: () => void editor.open(entry.path) }, ...pathItems(entry.path)]
-  menu.value = { x: e.clientX, y: e.clientY, items, anchor: null }
+  menu.value = { x: e.clientX, y: e.clientY, items: [...items, ...slotItems('files.menu', { kind: 'file', path: entry.path, isDir: entry.isDir })], anchor: null }
 }
 
 function headerMenu(e: MouseEvent) {
@@ -191,7 +192,7 @@ function headerMenu(e: MouseEvent) {
 </template>
 
 <style scoped>
-.tree { height: 100%; display: flex; flex-direction: column; font-size: 13px; min-width: 0; container-type: inline-size; }
+.tree { height: 100%; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); min-width: 0; container-type: inline-size; }
 .header { display: flex; align-items: center; gap: 2px; padding: 5px 6px 7px 12px; border-bottom: 1px solid var(--tk-border); }
 .title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header .tk-icon-button { min-width: 24px; height: 24px; }
@@ -206,7 +207,7 @@ li:focus-visible { outline-offset: -2px; }
 li.adding, li.problem { cursor: default; background: none; }
 .adding input { flex: 1; min-width: 0; padding: 0 4px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
 .adding input[aria-invalid='true'] { border-color: var(--tk-danger); }
-li.problem { white-space: normal; color: var(--tk-danger); font-size: 12px; }
+li.problem { white-space: normal; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }
 /* Narrow: making things moves into the ··· menu, so the folder's name keeps some room. */

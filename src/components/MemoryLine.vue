@@ -33,10 +33,10 @@ function view() {
 </template>
 
 <style scoped>
-.memory-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: 12.5px; color: var(--tk-text-muted); }
+.memory-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .text { min-width: 0; overflow-wrap: anywhere; }
 strong { color: var(--tk-text); font-weight: 600; }
-.scope { font-size: 11.5px; }
+.scope { font-size: calc(11.5px * var(--tk-text-scale)); }
 /* Small, so it doesn't make the line taller than its text. */
 .view { min-width: 22px; height: 20px; margin-left: -4px; }
 </style>

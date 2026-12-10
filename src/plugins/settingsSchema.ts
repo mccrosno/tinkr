@@ -17,10 +17,26 @@ export interface DeclaredSettings {
 }
 
 const KEY = /^[A-Za-z][A-Za-z0-9_.-]*$/
-const TYPES = ['boolean', 'text', 'number', 'select']
+const TYPES = ['boolean', 'text', 'number', 'select', 'color', 'file', 'folder']
+const COLOR = /^#[0-9a-fA-F]{6}$/
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/**
+ * Options a plugin gave while running (`api.settings.setOptions`): a copy, each value once.
+ * Throws for anything that isn't a text or a { value, label } pair.
+ */
+export function checkOptions(options: unknown): SettingChoice[] {
+  if (!Array.isArray(options)) throw new Error('settings.setOptions takes a list of texts, or { value, label } pairs')
+  const found = new Map<string, SettingChoice>()
+  for (const o of options as unknown[]) {
+    if (typeof o === 'string') found.set(o, { value: o, label: o })
+    else if (isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string') found.set(o.value, { value: o.value, label: o.label })
+    else throw new Error('settings.setOptions takes a list of texts, or { value, label } pairs')
+  }
+  return [...found.values()]
+}
 
 /** A select's options, each with a value and a label (a plain string is both). */
 export function choicesOf(setting: Extract<PluginSetting, { type: 'select' }>): SettingChoice[] {
@@ -33,7 +49,11 @@ export function usableValue(setting: PluginSetting, saved: unknown): boolean | s
     case 'boolean':
       return typeof saved === 'boolean' ? saved : undefined
     case 'text':
+    case 'file':
+    case 'folder':
       return typeof saved === 'string' ? saved : undefined
+    case 'color':
+      return typeof saved === 'string' && COLOR.test(saved) ? saved : undefined
     case 'number':
       return isNumber(saved) ? Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, saved)) : undefined
     case 'select':
@@ -68,6 +88,9 @@ const DEFAULT_SHOULD: Record<PluginSetting['type'], string> = {
   text: '"default" should be text',
   number: '"default" should be a number between "min" and "max"',
   select: '"default" should be one of the options',
+  color: '"default" should be a color like "#3366cc"',
+  file: '"default" should be text (a path, or "")',
+  folder: '"default" should be text (a path, or "")',
 }
 
 /** The settings a plugin.json declares. Entries that can't be used are left out and explained. */

@@ -149,10 +149,10 @@ function logOut(a: AgentInfo) {
 .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
 .status { min-width: 0; overflow-wrap: anywhere; color: var(--tk-text-muted); }
 p { margin: 0; }
-.usage { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.usage { margin: 0; padding: 0; list-style: none; font-size: calc(12.5px * var(--tk-text-scale)); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .muted { margin: 0; color: var(--tk-text-muted); }
-.quiet { margin-left: auto; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet { margin-left: auto; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .quiet:hover:enabled { color: var(--tk-text); }
 .problem { margin: 0; color: var(--tk-danger); }
 </style>

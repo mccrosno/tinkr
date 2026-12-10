@@ -31,8 +31,8 @@ watch(
 
 <style scoped>
 .file-menu { position: absolute; left: 12px; right: 12px; bottom: calc(100% - 8px); z-index: 20; max-width: 720px; margin: 0 auto; padding: 4px; max-height: 280px; overflow-y: auto; list-style: none; background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-popup); box-shadow: var(--tk-shadow); }
-li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: var(--tk-radius-sm); font-size: 13px; cursor: pointer; }
+li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: var(--tk-radius-sm); font-size: calc(13px * var(--tk-text-scale)); cursor: pointer; }
 li.active, li:hover { background: var(--tk-surface-2); }
 .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); color: var(--tk-text); }
-.path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
+.path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

@@ -235,7 +235,7 @@ const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for
 .slot { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 28px; min-height: var(--tk-control-height); overflow: hidden; }
 .controls { display: flex; flex: none; align-items: center; gap: 4px; width: max-content; padding: 2px; }
 .controls.collapsed { position: absolute; left: 0; visibility: hidden; }
-.agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: 12.5px; }
+.agent-name { flex: none; padding: 0 6px; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .end { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
 .context { display: inline-flex; padding: 4px; color: var(--tk-text-muted); }
 .context.full { color: var(--tk-warn); }

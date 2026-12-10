@@ -18,5 +18,5 @@ defineProps<{ depth: number; last: boolean; rails: boolean[]; nested: boolean; o
 .tree-rail, .tree-stem { width: var(--line); bottom: 0; background: var(--tk-tree-line); }
 .tree-rail { top: 0; }
 .tree-stem { top: calc(var(--dot-y) + 5px); }
-.tree-elbow { top: 0; width: calc(var(--indent) - 5px + var(--line) / 2); height: calc(var(--dot-y) + var(--line) / 2); border-left: var(--line) solid var(--tk-tree-line); border-bottom: var(--line) solid var(--tk-tree-line); border-bottom-left-radius: 10px; box-sizing: border-box; }
+.tree-elbow { top: 0; width: calc(var(--indent) - 5px + var(--line) / 2); height: calc(var(--dot-y) + var(--line) / 2); border-left: var(--line) solid var(--tk-tree-line); border-bottom: var(--line) solid var(--tk-tree-line); border-bottom-left-radius: min(10px, var(--tk-radius)); box-sizing: border-box; }
 </style>

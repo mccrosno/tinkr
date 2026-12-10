@@ -48,7 +48,7 @@ onMounted(() => nextTick(() => setTimeout(() => field.value?.focus())))
 .comment-box { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(320px, calc(100vw - 24px)); padding: 7px; }
 .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.head span { flex: none; color: var(--tk-text-muted); font-size: 12px; }
+.head span { flex: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 textarea { display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; border-radius: var(--tk-radius-sm); resize: none; }
 .foot { display: flex; align-items: center; margin-top: 4px; }
 .tk-confirm { gap: 8px; }

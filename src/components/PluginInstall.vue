@@ -68,6 +68,6 @@ input:focus { border-color: var(--tk-accent); outline: none; }
 .url { flex: 3 1 220px; }
 .version { flex: 1 1 110px; }
 p { margin: 6px 0 0; overflow-wrap: anywhere; }
-.hint { color: var(--tk-text-muted); font-size: 12px; }
+.hint { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .error { color: var(--tk-danger); white-space: pre-wrap; }
 </style>

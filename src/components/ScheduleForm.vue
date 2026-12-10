@@ -165,7 +165,7 @@ textarea { box-sizing: border-box; width: 100%; min-height: 60px; max-height: 24
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .when { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.word { color: var(--tk-text-muted); font-size: 12.5px; }
+.word { color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .line :deep(.picker) { border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); padding: 0 8px 0 10px; color: var(--tk-text); }
 .stepper { display: inline-flex; align-items: center; height: 28px; box-sizing: border-box; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); overflow: hidden; }
 .stepper:focus-within { border-color: var(--tk-accent); }
@@ -174,13 +174,13 @@ textarea { box-sizing: border-box; width: 100%; min-height: 60px; max-height: 24
 .stepper button:disabled { opacity: 0.4; }
 /* The stepper clips what is outside it, so its buttons' focus ring goes inside. */
 .stepper button:focus-visible { outline-offset: -2px; }
-.stepper input { width: 28px; padding: 0; border: 0; outline: none; background: none; color: var(--tk-text); font: inherit; font-size: 12.5px; text-align: center; }
+.stepper input { width: 28px; padding: 0; border: 0; outline: none; background: none; color: var(--tk-text); font: inherit; font-size: calc(12.5px * var(--tk-text-scale)); text-align: center; }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 264px; }
-.day { height: 28px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: none; color: var(--tk-text-muted); font-size: 12px; }
+.day { height: 28px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .day:hover { border-color: var(--tk-text-muted); color: var(--tk-text); }
 .day[aria-pressed='true'] { background: var(--tk-accent); border-color: var(--tk-accent); color: var(--tk-on-accent); font-weight: 600; }
-.next { margin: 0; color: var(--tk-text-muted); font-size: 12px; }
-.error { margin: 0; color: var(--tk-danger); font-size: 12px; }
+.next { margin: 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.error { margin: 0; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-confirm { gap: 8px; }
 .tk-confirm .tk-button { min-width: 72px; }
 </style>

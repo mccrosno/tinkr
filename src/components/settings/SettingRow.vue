@@ -17,7 +17,7 @@ const id = `tk-setting-${++rows}`
 </script>
 
 <template>
-  <div class="setting">
+  <div class="setting" data-tk-part="settings.row">
     <div class="text" :title="tip">
       <label :for="id">{{ label }}</label>
       <small v-if="description" :id="`${id}-help`">{{ description }}</small>
@@ -37,7 +37,7 @@ const id = `tk-setting-${++rows}`
 .setting + .setting { border-top: 1px solid var(--tk-border); }
 .text { flex: 1 1 160px; min-width: 0; }
 label { display: block; }
-small { display: block; color: var(--tk-text-muted); font-size: 12px; }
+small { display: block; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 /* In a narrow panel the controls wrap and shrink instead of spilling out. */
 .control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; max-width: 100%; margin-left: auto; }
 .control :deep(select) { min-width: 0; max-width: 100%; }

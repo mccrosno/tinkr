@@ -6,7 +6,7 @@
 .tkb-map-frame:focus-visible { outline: 2px solid var(--tk-focus, var(--tk-accent)); outline-offset: 1px; }
 .tkb-map-frame.tkb-map-dragging { cursor: grabbing; }
 .tkb-map-tiles { position: absolute; inset: 0; }
-.tkb-map-tile { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.tkb-map-tile { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; opacity: 0; transition: opacity calc(0.2s * var(--tk-motion)); pointer-events: none; }
 .tkb-map-tile.tkb-map-loaded { opacity: 1; }
 .tkb-map-marks { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .tkb-map-grid { fill: none; stroke: var(--tk-border); stroke-width: 1; }
@@ -18,33 +18,33 @@
 .tkb .tkb-map-label.tkb-on { font-weight: 600; }
 
 .tkb-map-controls { position: absolute; top: 6px; right: 6px; display: flex; flex-direction: column; gap: 2px; }
-.tkb-map-button { width: 26px; height: 26px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text); font-size: 14px; line-height: 1; cursor: pointer; }
+.tkb-map-button { width: 26px; height: 26px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text); font-size: calc(14px * var(--tk-text-scale)); line-height: 1; cursor: pointer; }
 .tkb-map-button:hover:not(:disabled) { border-color: var(--tk-accent); }
 .tkb-map-button:disabled { color: var(--tk-text-muted); cursor: default; }
-.tkb-map-credit { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 1px 5px; border: 0; border-top-left-radius: var(--tk-radius-sm); background: color-mix(in srgb, var(--tk-surface) 85%, transparent); color: var(--tk-text-muted); font-size: 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tkb-map-credit { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 1px 5px; border: 0; border-top-left-radius: var(--tk-radius-sm); background: color-mix(in srgb, var(--tk-surface) 85%, transparent); color: var(--tk-text-muted); font-size: calc(10px * var(--tk-text-scale)); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tkb-map-credit:hover { color: var(--tk-text); text-decoration: underline; }
 
-.tkb-map-gate { position: absolute; left: 8px; right: 40px; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text-muted); font-size: 12px; cursor: default; }
+.tkb-map-gate { position: absolute; left: 8px; right: 40px; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); cursor: default; }
 .tkb-map-gate[hidden] { display: none; }
 .tkb-map-gate-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.tkb-map-gate .tk-button { min-height: 24px; padding: 0 10px; font-size: 12px; }
+.tkb-map-gate .tk-button { min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
 
-.tkb-map-status { color: var(--tk-warn); font-size: 12px; }
+.tkb-map-status { color: var(--tk-warn); font-size: calc(12px * var(--tk-text-scale)); }
 .tkb-map-status:empty { display: none; }
 .tkb-map-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.tkb-map-show { align-self: flex-start; min-height: 24px; padding: 0 10px; font-size: 12px; }
+.tkb-map-show { align-self: flex-start; min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
 .tkb-map-show[hidden] { display: none; }
 
-.tkb-map-places > summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12px; }
+.tkb-map-places > summary { cursor: pointer; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .tkb ol.tkb-map-list, .tkb ul.tkb-map-routes { margin: 4px 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .tkb-map-list > li, .tkb-map-routes > li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; }
 .tkb-map-list > li + li, .tkb-map-routes > li + li { border-top: 1px solid var(--tk-border); }
 .tkb-map-list > li > div { min-width: 0; }
-.tkb-map-list small, .tkb-map-routes small { margin-left: 6px; color: var(--tk-text-muted); font-size: 11px; white-space: nowrap; }
-.tkb-map-list p, .tkb-map-routes p { margin: 2px 0 0; color: var(--tk-text-muted); font-size: 12px; flex-basis: 100%; }
+.tkb-map-list small, .tkb-map-routes small { margin-left: 6px; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); white-space: nowrap; }
+.tkb-map-list p, .tkb-map-routes p { margin: 2px 0 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); flex-basis: 100%; }
 .tkb-map-routes > li { flex-wrap: wrap; }
 .tkb-map-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tk-accent); }
-.tkb-map-swatch { flex: none; width: 12px; height: 3px; border-radius: 2px; align-self: center; }
+.tkb-map-swatch { flex: none; width: 12px; height: 3px; border-radius: min(2px, var(--tk-radius-sm)); align-self: center; }
 .tkb-map-name { padding: 0; border: 0; background: none; color: var(--tk-text); font: inherit; text-align: left; cursor: pointer; }
 .tkb-map-name:hover, .tkb-map-list > li.tkb-on .tkb-map-name { color: var(--tk-accent); text-decoration: underline; }
 .tkb-map-list > li.tkb-on .tkb-map-dot { box-shadow: 0 0 0 2px var(--tk-surface), 0 0 0 3px var(--tk-text); }

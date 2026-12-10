@@ -66,6 +66,11 @@ export function relativeTo(root: string | null, path: string) {
   return inside ? path.slice(r.length + 1).replaceAll('\\', '/') : path
 }
 
+export /** Is `path` the folder `root` or inside it? Either slash, any case on Windows (like `samePath`). */
+function isInside(path: string, root: string) {
+  return samePath(path, root) || relativeTo(root, path) !== path
+}
+
 /** How long changed paths are collected before they're reported together. */
 export const WATCH_BATCH_MS = 150
 

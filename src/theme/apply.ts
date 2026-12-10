@@ -32,6 +32,16 @@ export interface ResolvedTheme {
   panelTranslucency?: Record<string, number>
   blur: number
   css: string
+  /** A "system" theme's differences when the computer is light or dark. */
+  light?: ThemeVariant
+  dark?: ThemeVariant
+  /** Which of them is on, for a theme whose `kind` is null. */
+  shade?: 'dark' | 'light'
+}
+
+export interface ThemeVariant {
+  tokens: Record<string, string>
+  background: ResolvedTheme['background']
 }
 
 /** Panels and bars that turn see-through over a background (menus use --tk-popup and stay opaque). */
@@ -41,6 +51,25 @@ export const SEE_THROUGH_TOKENS = ['--tk-bg', '--tk-surface', '--tk-surface-2', 
 export const tokenName = (name: string) => (name.startsWith('--') ? name : `--tk-${name.replace(/^tk-/, '')}`)
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo))
+
+/** The theme as it is when the computer is light or dark: that side's tokens and picture on top. */
+export function forScheme(theme: ResolvedTheme, light: boolean): ResolvedTheme {
+  if (theme.kind) return theme
+  const shade = light ? 'light' : 'dark'
+  const variant = theme[shade]
+  if (!theme.light && !theme.dark) return theme
+  // Both with full names, so "accent" and "--tk-accent" are one token.
+  const named = (tokens: Record<string, string>) => Object.fromEntries(Object.entries(tokens).map(([k, v]) => [tokenName(k), v]))
+  return {
+    ...theme,
+    shade,
+    tokens: { ...named(theme.tokens), ...named(variant?.tokens ?? {}) },
+    background: variant?.background ?? theme.background,
+  }
+}
+
+/** Tokens that are plain numbers, and the range each is kept in. */
+export const NUMBER_TOKENS = { '--tk-text-scale': [0.85, 1.3], '--tk-motion': [0, 2] } as const
 
 export interface ThemeVars {
   /** data-tk-scheme on <html>; null = follow the OS. */
@@ -77,10 +106,16 @@ export function themeVars(
   const gap = vars['--tk-gap'] === undefined ? null : readGap(vars['--tk-gap'])
   if (gap === null) delete vars['--tk-gap']
   else vars['--tk-gap'] = `${gap}px`
+  // These are multiplied by in the CSS: keep them numbers, in range, or leave the default.
+  for (const [name, [lo, hi]] of Object.entries(NUMBER_TOKENS)) {
+    if (vars[name] === undefined) continue
+    if (/^(\d+\.?\d*|\.\d+)$/.test(vars[name])) vars[name] = String(clamp(Number(vars[name]), lo, hi))
+    else delete vars[name]
+  }
   // The opaque colors follow the theme's own bg/surface unless it sets them itself:
   // the window around the panel cards (darker than bg, so the cards stand out), and
   // menus/popups.
-  const darken = theme.kind === 'light' ? 93 : 65
+  const darken = (theme.kind ?? theme.shade) === 'light' ? 93 : 65
   if (vars['--tk-bg']) vars['--tk-window'] ??= `color-mix(in srgb, ${vars['--tk-bg']} ${darken}%, black)`
   if (vars['--tk-surface']) vars['--tk-popup'] ??= vars['--tk-surface']
 

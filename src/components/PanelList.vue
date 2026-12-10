@@ -33,7 +33,7 @@ function open(id: PanelId) {
   <PopupBox class="panel-list" style="width: 300px" role="dialog" label="All panels" :x="x" :y="y" :anchor="anchor" @close="emit('close')">
     <div class="tk-menu-title">All panels</div>
     <div v-for="p in rows" :key="p.id" class="row" :data-panel-item="p.id">
-      <button type="button" class="tk-menu-item open" :disabled="!p.enabled" @click="open(p.id)">
+      <button type="button" class="tk-menu-item open" data-tk-part="menu.item" :disabled="!p.enabled" @click="open(p.id)">
         <AppIcon :icon="p.icon" :title="p.title" :size="16" />
         <span class="title">{{ p.title }}</span>
         <span class="state">{{ p.state }}</span>
@@ -55,8 +55,8 @@ function open(id: PanelId) {
 .row { display: flex; align-items: center; gap: 4px; }
 .open { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; padding-block: 5px; }
 .title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.state { font-size: 11px; color: var(--tk-text-muted); }
-.pin { flex: none; width: 52px; height: 24px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; font-size: 11px; }
+.state { font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.pin { flex: none; width: 52px; height: 24px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; font-size: calc(11px * var(--tk-text-scale)); }
 .pin:hover { border-color: var(--tk-text-muted); }
 .pin[aria-pressed='true'] { background: var(--tk-surface-2); }
 </style>

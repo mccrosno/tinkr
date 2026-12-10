@@ -1,7 +1,8 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
 // registers is tracked so unloading removes it, and the "agent", "agent:tools", "tasks", "fs", "pty",
-// "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks for them.
+// "pty:read", "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks
+// for them.
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
@@ -35,9 +36,12 @@ import { loadBytes, webAudio } from '../sound/webAudio'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
-import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
+import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
+import { detached } from './detached'
+import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
+import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
   ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
@@ -46,7 +50,12 @@ import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
 import { tauriRunner, type ProgramRunner } from './programs'
-import { declaredSettings, settingValue } from './settingsSchema'
+import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
+import { checkDecorations } from '../editor/decorations'
+import { currentCursor, currentSelection, onSelectionMaybeChanged } from '../editor/selectionBridge'
+import { useEditorExtras, type FileViewerEntry, type MarginEntry } from '../stores/editorExtras'
+import { useSettingOptions } from '../stores/settingOptions'
+import type { DecorationHandle, FileViewerDefinition, LineDecoration, MarginDefinition, SelectionInfo } from './api'
 import { startupEnv, startupScript } from './terminalStartup'
 
 /** What `createApi` needs to know about the plugin. */
@@ -86,11 +95,6 @@ function safeJson(v: unknown) {
   }
 }
 
-/** Is `path` the folder `root` or inside it? Either slash, any case on Windows (like `samePath`). */
-function isInside(path: string, root: string) {
-  return samePath(path, root) || relativeTo(root, path) !== path
-}
-
 /** The part of the Browser panel's state plugins see. */
 function browserState(): BrowserState {
   const { url, title, loading } = useBrowser()
@@ -120,7 +124,7 @@ export function createApi(
   }
   const register = (make: () => Disposable) => track(make, nothing)
   /** A subscription; `subscribe` returns the function that ends it. */
-  const listen = (subscribe: () => () => void) => register(() => ({ dispose: subscribe() }))
+  const listen = (subscribe: () => () => void) => register(() => ({ dispose: detached(subscribe) }))
   /** A plugin's callback: its errors are logged under the plugin and stop nothing else. */
   function guard<A extends unknown[]>(what: string, fn: (...args: A) => unknown) {
     return (...args: A) => {
@@ -225,6 +229,11 @@ export function createApi(
       }
       return agentReport(agent, await chat.agentUsage(agent, maxAge))
     },
+    chat: (chatId) => useChat().chatUsage(chatId),
+    onDidChange(listener) {
+      const tell = guard('a usage.onDidChange listener', listener)
+      return listen(() => useChat().onUsage(tell))
+    },
   }
 
   const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
@@ -260,9 +269,9 @@ export function createApi(
     return fullId(def.id)
   }
 
-  /** A source, or the id of a sound this plugin registered. */
+  /** A source, or the id of a sound this plugin registered: as given, or as "<plugin>.<id>". */
   function ownClip(sound: SoundSource | (string & {})) {
-    const own = typeof sound === 'string' ? useSounds().sound(fullId(sound)) : null
+    const own = typeof sound === 'string' ? (useSounds().sound(fullId(sound)) ?? (sound.startsWith(`${plugin.name}.`) ? useSounds().sound(sound) : null)) : null
     return own ? own.clip : toClip(sound as SoundSource, fileUrl)
   }
 
@@ -287,10 +296,13 @@ export function createApi(
 
   const declared = new Map(declaredSettings(plugin.manifest).settings.map((s) => [s.key, s]))
   const getSetting = (key: string, fallback?: unknown) => {
-    const setting = declared.get(key)
-    if (!setting) return useSettings().pluginValue<unknown>(plugin.name, key, fallback)
+    const listed = declared.get(key)
+    if (!listed) return useSettings().pluginValue<unknown>(plugin.name, key, fallback)
+    const setting = useSettingOptions().apply(plugin.name, [listed])[0]!
     return settingValue(setting, useSettings().pluginValue<unknown>(plugin.name, key, undefined))
   }
+  /** The settings whose options `setOptions` has replaced (once each, to put them back). */
+  const replacedOptions = new Set<string>()
 
   /** What `api.ui` and `api.app` need from here. */
   const scope: PluginScope = {
@@ -330,6 +342,78 @@ export function createApi(
       t.write(key, text)
     },
   })
+
+  /** For `onDidOutput`, which "pty:read" alone allows: such a plugin can't type into them. */
+  const readHandle = (started: StartedTerminal): TerminalHandle => {
+    const handle = terminalHandle(started)
+    if (plugin.builtIn || granted.has('pty')) return handle
+    return {
+      ...handle,
+      sendText: async () => {
+        throw new Error(`terminal.sendText needs "pty" in the "permissions" list of ${plugin.name}/plugin.json`)
+      },
+    }
+  }
+
+  /** The file in front. A new file that hasn't been saved has no path to give. */
+  const activeFile = () => (useEditor().active?.untitled ? null : useEditor().activePath)
+
+  /** The selection, unless its file is outside the open folder: "fs" doesn't reach there. */
+  function selectionInProject() {
+    const root = useWorkspace().root
+    const selection = currentSelection()
+    return selection && root && isInside(selection.path, root) ? { ...selection } : null
+  }
+
+  /** A plugin's claim on the margin, checked and made safe to call. */
+  function margin(def: MarginDefinition): Omit<MarginEntry, 'id'> {
+    if (!def || typeof def.onClick !== 'function') throw new Error('editor.registerMargin needs an "onClick" function')
+    if (def.hint !== undefined && typeof def.hint !== 'string') throw new Error('editor.registerMargin: "hint" must be text')
+    let extensions: string[] | null = null
+    if (def.extensions !== undefined) {
+      extensions = Array.isArray(def.extensions) ? def.extensions.map((x) => (typeof x === 'string' ? x.replace(/^\./, '').toLowerCase() : '')) : []
+      if (!extensions.length || extensions.some((x) => !x || /[\\/]/.test(x))) {
+        throw new Error('editor.registerMargin: "extensions" is a list like ["js"], or left out for every file')
+      }
+    }
+    return { extensions, hint: Array.from(def.hint ?? '').slice(0, 2).join(''), onClick: guard('an editor margin click', def.onClick) }
+  }
+
+  /** A plugin's file viewer, made safe to call: what it throws is shown and logged. */
+  function fileViewer(def: FileViewerDefinition): Omit<FileViewerEntry, 'id'> {
+    if (!def || typeof def.id !== 'string' || !def.id) throw new Error('editor.registerViewer needs an "id"')
+    if (typeof def.title !== 'string' || !def.title.trim()) throw new Error(`the file viewer "${def.id}" needs a "title"`)
+    if (typeof def.mount !== 'function') throw new Error(`the file viewer "${def.id}" needs a "mount" function`)
+    const extensions = Array.isArray(def.extensions) ? def.extensions.map((x) => (typeof x === 'string' ? x.replace(/^\./, '').toLowerCase() : '')) : []
+    if (!extensions.length || extensions.some((x) => !x || /[\\/]/.test(x))) {
+      throw new Error(`the file viewer "${def.id}" needs "extensions", like ["csv"]`)
+    }
+    return {
+      plugin: plugin.name,
+      title: def.title,
+      extensions,
+      mount(el, file) {
+        let cleanup: unknown
+        const failed = (e: unknown) => {
+          log('error')(`file viewer "${def.id}" failed to show ${file.path}:`, e)
+          el.textContent = `This view failed: ${e instanceof Error ? e.message : String(e)}`
+        }
+        try {
+          cleanup = def.mount(el, {
+            path: file.path,
+            onDidChange: (listener) => file.onDidChange(guard(`a file viewer's onDidChange listener`, listener)),
+          })
+          if (cleanup instanceof Promise) cleanup.catch(failed)
+        } catch (e) {
+          failed(e)
+        }
+        return () => {
+          if (typeof cleanup === 'function') guard("a file viewer's cleanup", cleanup as () => void)()
+          el.replaceChildren()
+        }
+      },
+    }
+  }
 
   /** A theme handle that does nothing, for calls made after unload. */
   const noTheme: ThemeHandle = { ...nothing, set: () => {} }
@@ -424,7 +508,11 @@ export function createApi(
 
     commands: {
       register: (def) => register(() => registry.registerCommand(plugin.name, fullId(def.id), def)),
-      execute: (id, ...args) => registry.executeCommand(id, ...args),
+      execute: async (id, ...args) => {
+        // The open folder is what "fs" is limited to: a plugin doesn't move it by itself.
+        if (!plugin.builtIn && !(await mayExecute(displayName, id, args))) return
+        return registry.executeCommand(id, ...args)
+      },
     },
 
     actions: {
@@ -432,6 +520,9 @@ export function createApi(
         // They are told the address and title of the page, like `api.browser.state()`.
         if (String(def.slot).startsWith('browser.') && !plugin.builtIn && !granted.has('browser'))
           throw new Error(`the "${def.slot}" slot needs the "browser" permission in plugin.json`)
+        // These are told what a chat says: a message's text, a chat's title.
+        if ((def.slot === 'chat.message.menu' || def.slot === 'chat.list.menu') && !plugin.builtIn && !granted.has('agent'))
+          throw new Error(`the "${def.slot}" slot needs the "agent" permission in plugin.json`)
         return register(() => registry.registerAction(plugin.name, fullId(def.id), def, fileUrl))
       },
     },
@@ -546,16 +637,77 @@ export function createApi(
     files: { save: (options) => saveFileAs(fs, options) },
 
     editor: {
-      open: async (path) => {
-        await useEditor().open(projectPath(path))
+      open: async (path, options) => {
+        const line = options?.line
+        if (line !== undefined && !(Number.isInteger(line) && line >= 1)) throw new Error('editor.open: "line" is a whole number, 1 or more')
+        await useEditor().open(projectPath(path), line ?? null)
       },
-      // A new file that hasn't been saved has no path to give.
-      activePath: () => (useEditor().active?.untitled ? null : useEditor().activePath),
+      activePath: activeFile,
+      cursor() {
+        const root = useWorkspace().root
+        const at = currentCursor()
+        return at && root && isInside(at.path, root) ? at : null
+      },
+      onDidChangeActive(listener) {
+        const tell = guard('an editor.onDidChangeActive listener', listener)
+        return listen(() => watch(activeFile, (path) => tell(path)))
+      },
+      // These give what a file says, so they need what reading one needs.
+      ...needs('fs', 'editor', {
+        selection: selectionInProject,
+        onDidChangeSelection(listener: (selection: SelectionInfo | null) => void) {
+          const tell = guard('an editor.onDidChangeSelection listener', listener)
+          return listen(() => {
+            let last = JSON.stringify(selectionInProject())
+            return onSelectionMaybeChanged(() => {
+              const now = selectionInProject()
+              const text = JSON.stringify(now)
+              if (text === last) return
+              last = text
+              tell(now)
+            })
+          })
+        },
+        text(path: string) {
+          const absolute = projectPath(path)
+          const tab = useEditor().tabs.find((t) => samePath(t.path, absolute))
+          return tab && !tab.unsupported ? tab.text : null
+        },
+      }),
+      ...needs('ui', 'editor', {
+        decorate(path: string, decorations: LineDecoration[]): DecorationHandle {
+          const absolute = projectPath(path)
+          // A click handler is the plugin's code: its errors are the plugin's, in the Console.
+          const checked = (given: LineDecoration[]) =>
+            checkDecorations(given).map((d) => (d.onGutterClick ? { ...d, onGutterClick: guard('an editor mark click', d.onGutterClick) } : d))
+          const list = checked(decorations)
+          const nothingMade = { ...nothing, set: () => {}, get: () => list, onMove: () => nothing }
+          const made = track(() => useEditorExtras().addDecorations(absolute, list), nothingMade)
+          return {
+            dispose: () => made.dispose(),
+            set: (next) => made.set(checked(next)),
+            get: () => made.get().map((d) => ({ ...d })),
+            onDidMove(listener) {
+              const tell = guard('a decorations onDidMove listener', listener)
+              return made.onMove((moved) => tell(moved.map((d) => ({ ...d }))))
+            },
+          }
+        },
+        registerMargin: (def: MarginDefinition) => register(() => useEditorExtras().addMargin(margin(def))),
+        registerViewer: (viewer: FileViewerDefinition) => register(() => useEditorExtras().addViewer(fileViewer(viewer))),
+      }),
     },
 
     agent: {
       ...needs('agent', 'agent', {
-        send: (text: string) => useChat().send(text),
+        ...agentChats({
+          listen,
+          guard,
+          // The same question as running "chat.openIn": it moves what "fs" reaches.
+          mayOpen: async (folder, sessionId) => plugin.builtIn || mayExecute(displayName, 'chat.openIn', [folder, sessionId]),
+        }),
+        // Not the user's own message, so `app.onDidSendMessage` isn't told: no loops.
+        send: (text: string) => useChat().send(text, { byUser: false }),
         setDraft: (text: string) => useChat().setDraft(text),
         async attach(picture: Blob, name = 'picture.png') {
           if (!(picture instanceof Blob) || !picture.type.startsWith('image/')) throw new Error('agent.attach takes a picture as a Blob (what canvas.toBlob gives)')
@@ -603,6 +755,18 @@ export function createApi(
           const tell = guard('a terminal.onDidStart listener', listener)
           return listen(() => useTerminal().onDidStart((started) => tell(terminalHandle(started))))
         },
+        list: () => useTerminal().running().map(terminalHandle),
+        onDidExit(listener: (terminal: TerminalHandle, code: number | null) => void) {
+          const tell = guard('a terminal.onDidExit listener', listener)
+          return listen(() => useTerminal().onDidExit((ended, code) => tell(terminalHandle(ended), code)))
+        },
+      }),
+      // Apart from "pty": reading everything printed is asked about on its own.
+      ...needs('pty:read', 'terminal', {
+        onDidOutput(listener: (terminal: TerminalHandle, data: string) => void) {
+          const tell = guard('a terminal.onDidOutput listener', listener)
+          return listen(() => useTerminal().onDidOutput((from, text) => tell(readHandle(from), text)))
+        },
       }),
       // Apart from the rest: it has its own permission, which the user is asked about.
       ...needs('pty:startup', 'terminal', {
@@ -640,6 +804,17 @@ export function createApi(
     settings: {
       get: getSetting as SettingsApi['get'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
+      setOptions(key, options) {
+        if (declared.get(key)?.type !== 'select') throw new Error(`settings.setOptions: plugin.json lists no "select" setting called "${key}"`)
+        const choices = checkOptions(options)
+        if (!replacedOptions.has(key)) {
+          register(() => {
+            replacedOptions.add(key)
+            return { dispose: () => useSettingOptions().set(plugin.name, key, null) }
+          })
+        }
+        if (!disposed) useSettingOptions().set(plugin.name, key, choices)
+      },
       onDidChange: (listener) =>
         listen(() => useSettings().onPluginValueChange((p, key) => {
           // A listener that throws mustn't stop the change, or the other listeners.

@@ -56,11 +56,11 @@ function restart() {
       <span v-if="auth" class="auth" data-testid="auth-status">{{ auth }}</span>
     </div>
     <div class="tk-menu-sep" role="separator" />
-    <button type="button" class="tk-menu-item" role="menuitem" :aria-expanded="showLog" data-testid="show-log" @click="showLog = !showLog">
+    <button type="button" class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :aria-expanded="showLog" data-testid="show-log" @click="showLog = !showLog">
       {{ showLog ? 'Hide agent log' : 'Show agent log' }}
     </button>
-    <button type="button" class="tk-menu-item" role="menuitem" data-testid="open-account" @click="account">Account…</button>
-    <button type="button" class="tk-menu-item" role="menuitem" data-testid="restart-agent" @click="restart">Restart agent</button>
+    <button type="button" class="tk-menu-item" data-tk-part="menu.item" role="menuitem" data-testid="open-account" @click="account">Account…</button>
+    <button type="button" class="tk-menu-item" data-tk-part="menu.item" role="menuitem" data-testid="restart-agent" @click="restart">Restart agent</button>
     <pre v-if="showLog" class="log" data-testid="log">{{ chat.log.join('\n') || 'Nothing yet.' }}</pre>
   </PopupBox>
 </template>
@@ -71,6 +71,6 @@ function restart() {
 [data-tone='warn'] .dot { background: var(--tk-warn); }
 [data-tone='bad'] .dot { background: var(--tk-danger); }
 .status { display: flex; flex-direction: column; padding: 4px 10px; }
-.auth { font-size: 11.5px; color: var(--tk-text-muted); }
-.log { width: min(600px, calc(100vw - 80px)); max-height: 40vh; overflow: auto; margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid var(--tk-border); font-size: 11.5px; white-space: pre-wrap; color: var(--tk-text-muted); }
+.auth { font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.log { width: min(600px, calc(100vw - 80px)); max-height: 40vh; overflow: auto; margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid var(--tk-border); font-size: calc(11.5px * var(--tk-text-scale)); white-space: pre-wrap; color: var(--tk-text-muted); }
 </style>

@@ -461,20 +461,20 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
 </template>
 
 <style scoped>
-.overview { display: flex; flex-direction: column; gap: 18px; min-width: 0; font-size: 13px; }
+.overview { display: flex; flex-direction: column; gap: 18px; min-width: 0; font-size: calc(13px * var(--tk-text-scale)); }
 header { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--tk-border); }
-h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
-.name-input { flex: 1; min-width: 0; font-size: 15px; }
+h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(17px * var(--tk-text-scale)); font-weight: 600; }
+.name-input { flex: 1; min-width: 0; font-size: calc(15px * var(--tk-text-scale)); }
 input, textarea { padding: 4px 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); color: var(--tk-text); font-family: inherit; }
-textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: 13px; }
-h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: calc(13px * var(--tk-text-scale)); }
+h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; color: var(--tk-text-muted); }
 .links { display: flex; gap: 12px; }
-.link { border: 0; background: none; padding: 0; color: var(--tk-accent); font-size: 11px; cursor: pointer; }
+.link { border: 0; background: none; padding: 0; color: var(--tk-accent); font-size: calc(11px * var(--tk-text-scale)); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .about { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .hint { margin: 0; color: var(--tk-text-muted); }
-.path { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: 11.5px; }
+.path { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); }
 .line, button.row { margin-inline: -6px; }
 .line { display: flex; align-items: center; gap: 4px; }
 .line > .row { margin-inline: 0; }
@@ -483,15 +483,15 @@ section > .row { width: calc(100% + 12px); }
 .row:hover { background: var(--tk-surface-2); }
 .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row > .text:first-of-type { flex: 0 1 auto; max-width: 70%; }
-small { flex: 1; min-width: 0; text-align: right; color: var(--tk-text-muted); font-size: 11.5px; }
+small { flex: 1; min-width: 0; text-align: right; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .note { margin: 2px 0 8px; color: var(--tk-text-muted); }
 .row > small { flex: 1; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 figure { margin: 0; min-width: 0; }
-.thumb { width: 100%; height: 76px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text-muted); font-size: 17px; cursor: pointer; }
+.thumb { width: 100%; height: 76px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); color: var(--tk-text-muted); font-size: calc(17px * var(--tk-text-scale)); cursor: pointer; }
 .thumb:hover { border-color: var(--tk-accent); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
-figcaption { display: flex; align-items: center; gap: 2px; font-size: 11.5px; color: var(--tk-text-muted); }
+figcaption { display: flex; align-items: center; gap: 2px; font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 figcaption .text { flex: 1; }
 figcaption .tk-icon-button { min-width: 18px; height: 18px; visibility: hidden; }
 figure:hover figcaption .tk-icon-button, figure:focus-within figcaption .tk-icon-button { visibility: visible; }

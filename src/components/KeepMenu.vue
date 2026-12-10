@@ -79,5 +79,5 @@ function toggle(e: MouseEvent) {
 
 <style scoped>
 .keep { flex: none; min-width: 24px; height: 24px; }
-.kept { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--tk-text-muted); }
+.kept { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 </style>

@@ -8,7 +8,7 @@ const show = () => void plugins.executeCommand('view.plugins').catch(() => {}) /
 </script>
 
 <template>
-  <div v-if="plugins.safeMode" class="safe-mode" role="status" data-testid="safe-mode">
+  <div v-if="plugins.safeMode" class="safe-mode" data-tk-part="safemode" role="status" data-testid="safe-mode">
     <span>
       <strong>Safe mode.</strong>
       {{ plugins.safeMode === 'crashes' ? "Tinkr didn't finish starting twice in a row, so plugins are off." : 'Plugins are off, and the System theme is showing.' }}
@@ -20,6 +20,6 @@ const show = () => void plugins.executeCommand('view.plugins').catch(() => {}) /
 </template>
 
 <style scoped>
-.safe-mode { display: flex; flex: none; align-items: center; gap: 8px; margin: 0 var(--tk-gap) var(--tk-gap); padding: 6px 12px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); background: var(--tk-popup); font-size: 13px; }
+.safe-mode { display: flex; flex: none; align-items: center; gap: 8px; margin: 0 var(--tk-gap) var(--tk-gap); padding: 6px 12px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); background: var(--tk-popup); font-size: calc(13px * var(--tk-text-scale)); }
 span { flex: 1; min-width: 0; }
 </style>

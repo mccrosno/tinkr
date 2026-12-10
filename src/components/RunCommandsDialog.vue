@@ -64,7 +64,7 @@ onMounted(() => box.value?.querySelector('input')?.focus())
 <template>
   <Teleport to="body">
     <div class="veil" data-tk-floating @keydown.escape.stop="emit('close')">
-      <form ref="box" class="box" role="dialog" aria-modal="true" aria-label="Run commands" @submit.prevent="save">
+      <form ref="box" class="box" data-tk-part="dialog" role="dialog" aria-modal="true" aria-label="Run commands" @submit.prevent="save">
         <b>Run commands for {{ baseName(folder) }}</b>
         <div class="grid cols" aria-hidden="true"><span /><span>Name</span><span title="Each line runs in a terminal tab of its own">Command</span></div>
         <div class="list tk-thin-scrollbar">
@@ -107,15 +107,15 @@ onMounted(() => box.value?.querySelector('input')?.focus())
 
 <style scoped>
 .veil { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--tk-alert-backdrop); }
-.box { display: flex; flex-direction: column; gap: 4px; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 12px; background: var(--tk-alert-bg); color: var(--tk-alert-text); border: 1px solid var(--tk-alert-border); border-radius: var(--tk-alert-radius); box-shadow: var(--tk-shadow); font-size: 13px; }
+.box { display: flex; flex-direction: column; gap: 4px; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 12px; background: var(--tk-alert-bg); color: var(--tk-alert-text); border: 1px solid var(--tk-alert-border); border-radius: var(--tk-alert-radius); box-shadow: var(--tk-shadow); font-size: calc(13px * var(--tk-text-scale)); }
 .box > b { margin-bottom: 4px; }
 .grid { display: grid; grid-template-columns: 14px minmax(0, 130px) minmax(0, 1fr) 28px; column-gap: 8px; align-items: start; }
-.cols { color: var(--tk-text-muted); font-size: 11px; }
+.cols { color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 /* A scrolling box clips what is drawn outside it: leave room for the focus ring. */
 .list { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; padding: 3px; margin: -3px; }
 .field { box-sizing: border-box; width: 100%; padding: 0 10px; height: 30px; border-radius: var(--tk-radius-sm); }
-textarea.field { field-sizing: content; height: auto; max-height: 130px; padding-block: 5px; line-height: 18px; resize: none; }
-.command { font-family: var(--tk-font-mono); font-size: 12px; }
+textarea.field { field-sizing: content; height: auto; max-height: 130px; padding-block: 5px; line-height: calc(18px * var(--tk-text-scale)); resize: none; }
+.command { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 .grip { display: flex; align-items: center; height: 30px; color: var(--tk-text-muted); cursor: grab; }
 .remove { margin-top: 1px; }
 .grip, .remove { opacity: 0; }

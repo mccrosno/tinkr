@@ -168,7 +168,7 @@ function onKeydown(e: KeyboardEvent) {
 .viewer { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); outline: none; }
 /* Solid while marking: the canvas redraws often, and blurring behind it would cost each time. */
 .viewer.marking { background: var(--tk-bg); backdrop-filter: none; }
-header { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; color: var(--tk-text-muted); font-size: 13px; }
+header { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; color: var(--tk-text-muted); font-size: calc(13px * var(--tk-text-scale)); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }
 .spacer { flex: 1; }
@@ -186,7 +186,7 @@ header svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke
 .thumb { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 72px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); overflow: hidden; opacity: 0.7; cursor: pointer; }
 .thumb:hover, .thumb.on { opacity: 1; }
 .thumb.on { border-color: var(--tk-accent); }
-.badge { position: absolute; right: 2px; bottom: 2px; display: flex; padding: 2px; border-radius: 4px; background: var(--tk-popup); color: var(--tk-text); }
+.badge { position: absolute; right: 2px; bottom: 2px; display: flex; padding: 2px; border-radius: min(4px, var(--tk-radius-sm)); background: var(--tk-popup); color: var(--tk-text); }
 .thumb .badge svg { width: 10px; height: 10px; }
 .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .mini { position: absolute; top: 0; left: 0; width: 680px; height: 400px; border: 0; background: var(--tk-surface); transform: scale(0.1); transform-origin: top left; pointer-events: none; }

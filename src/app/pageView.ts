@@ -25,6 +25,8 @@ export interface ScrollColors {
   hover: string
   /** The theme's color scheme. */
   scheme?: string
+  /** The theme's `--tk-…` variables, for a page that wants to use them. */
+  tokens?: Record<string, string>
 }
 
 // Colors come from the theme; anything that could end the style block is dropped.
@@ -32,8 +34,18 @@ const color = (c: string) => c.replace(/[^\w#(),.%/ -]/g, '')
 
 export const scrollStyle = ({ thumb, hover }: ScrollColors) =>
   `<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}` +
-  `::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:999px;background:${color(thumb)} padding-box}` +
+  `::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:min(999px,var(--tk-radius-control,999px));background:${color(thumb)} padding-box}` +
   `::-webkit-scrollbar-thumb:hover{background-color:${color(hover)}}</style>`
+
+/** The theme's variables as declarations; anything that could end the rule is dropped. */
+export const tokenDeclarations = (tokens: Record<string, string>) =>
+  Object.entries(tokens)
+    .filter(([name]) => /^--tk-[a-z0-9-]+$/i.test(name))
+    .map(([name, value]) => `${name}:${value.replace(/[<>{};]/g, '')}`)
+    .join(';')
+
+// Only variables: nothing here changes how the page looks unless the page uses one.
+const tokenStyle = ({ tokens }: ScrollColors) => (tokens ? `<style>:root{${tokenDeclarations(tokens)}}</style>` : '')
 
 // Height is told once, on load: a page sized by the window would otherwise grow without end.
 const MEASURE = `addEventListener('load',function(){var b=document.body,h=0;for(var e of b.children){var r=e.getBoundingClientRect();if(r.height)h=Math.max(h,r.bottom+scrollY)}h=h?h+parseFloat(getComputedStyle(b).marginBottom):b.scrollHeight;parent.postMessage({tkPage:'height',value:Math.ceil(h)},'*')})`
@@ -55,7 +67,7 @@ const attribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&
  * policy comes first, so the page can't loosen it; its own styles come after Tinkr's and win.
  */
 export function pageDocument(html: string, colors: ScrollColors, large = false) {
-  return sandboxDocument(`${scrollStyle(colors)}<script>${large ? ZOOMING : MEASURE}</script>${html}`, colors)
+  return sandboxDocument(`${tokenStyle(colors)}${scrollStyle(colors)}<script>${large ? ZOOMING : MEASURE}</script>${html}`, colors)
 }
 
 /** `page` under the policy, in a sandboxed frame of its own inside Tinkr's. Also used for card templates. */
@@ -69,14 +81,25 @@ export function sandboxDocument(page: string, colors: ScrollColors) {
   )
 }
 
-/** The theme's scroll bar colors as plain values, since the frame can't see Tinkr's variables. */
+/** The `--tk-…` variables an element has. */
+export function themeTokens(element: Element) {
+  const computed = getComputedStyle(element)
+  const tokens: Record<string, string> = {}
+  for (let i = 0; i < computed.length; i++) {
+    const name = computed[i]!
+    if (name.startsWith('--tk-')) tokens[name] = computed.getPropertyValue(name).trim()
+  }
+  return tokens
+}
+
+/** The theme's scroll bar colors and variables as plain values, since the frame can't see Tinkr's. */
 export function scrollColors(): ScrollColors {
   const probe = document.body.appendChild(document.createElement('span'))
   const read = (name: string) => {
     probe.style.color = `var(${name})`
     return getComputedStyle(probe).color
   }
-  const colors = { thumb: read('--tk-scrollbar-thumb'), hover: read('--tk-scrollbar-thumb-hover'), scheme: getComputedStyle(document.documentElement).colorScheme }
+  const colors = { thumb: read('--tk-scrollbar-thumb'), hover: read('--tk-scrollbar-thumb-hover'), scheme: getComputedStyle(document.documentElement).colorScheme, tokens: themeTokens(document.documentElement) }
   probe.remove()
   return colors
 }

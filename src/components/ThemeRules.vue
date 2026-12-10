@@ -49,10 +49,10 @@ const rows = computed(() => {
 </template>
 
 <style scoped>
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 14px 0 8px; }
+h2 { font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 14px 0 8px; }
 .rules { list-style: none; margin: 0; padding: 0; }
 li { display: flex; align-items: center; gap: 6px; }
 li + li { margin-top: 4px; }
 .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: 12px; }
+small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

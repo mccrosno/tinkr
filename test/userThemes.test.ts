@@ -87,6 +87,23 @@ describe('copying a theme', () => {
     translucency: 0.5, blur: 18, css: '',
   }
 
+  test('a copy of a light-and-dark theme keeps both sides', async () => {
+    const sided: ResolvedTheme = {
+      id: 'p.day', plugin: 'p', name: 'Day', kind: null, tokens: {}, background: null, translucency: 0.2, blur: 0, css: '',
+      light: { tokens: { '--tk-bg': '#fbf4e6' }, background: { url: '/day.svg', size: 'cover', position: 'center', opacity: 1 } },
+      dark: { tokens: { '--tk-bg': '#0e1424' }, background: { url: '/night.svg', size: 'cover', position: 'center', opacity: 1 } },
+    }
+    const f = folder({})
+    await copyTheme(f, sided, 'dark', baseTokens(css, 'dark'), async (url) => ({ type: 'image/svg+xml', text: url }))
+    const written = JSON.parse(f.files.get('my-day.json')!)
+    expect(written.kind).toBe('system')
+    expect(written.tokens).toEqual({}) // no starter colors: they would be the same on both sides
+    expect([written.light.tokens.bg, written.dark.tokens.bg]).toEqual(['#fbf4e6', '#0e1424'])
+    expect([written.light.background.image, written.dark.background.image]).toEqual(['my-day-light.svg', 'my-day-dark.svg'])
+    expect(f.files.get('my-day-dark.svg')).toBe('/night.svg')
+    expect(written.translucency).toBe(0.2)
+  })
+
   test('the starter colors come from tokens.css', () => {
     expect(baseTokens(css, 'dark').bg).toBe('#15161a')
     expect(baseTokens(css, 'light').bg).toBe('#f6f5f2')

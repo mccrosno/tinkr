@@ -89,7 +89,8 @@ async function makeCopy() {
   copying.value = true
   problem.value = ''
   try {
-    const t = appearance.theme
+    // As registered: `appearance.theme` has the side that's on already mixed in.
+    const t = usePlugins().themes.find((p) => p.id === appearance.theme.id) ?? appearance.theme
     const kind = t.kind ?? systemKind()
     const file = await copyTheme(folder, t, kind, baseTokens(tokensCss, kind), fetchPicture)
     await appearance.userThemes?.load()
@@ -214,7 +215,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 </script>
 
 <template>
-  <section class="appearance" data-testid="appearance">
+  <section class="appearance" data-tk-part="appearance" data-testid="appearance">
     <div v-if="editing" class="scroll theme-settings" data-testid="theme-settings">
       <header>
         <button ref="back" type="button" class="tk-icon-button" title="Appearance" aria-label="Back to Appearance" data-action="back" @click="view.theme = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
@@ -237,6 +238,8 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
         <li v-for="c in cards" :key="c.key" :data-plugin="c.plugin?.name">
           <button
             class="card"
+            data-tk-part="appearance.theme"
+            :data-tk-state="c.theme?.id === chosen ? 'active' : undefined"
             role="radio"
             :aria-checked="c.theme?.id === chosen"
             :data-theme="c.theme?.id"
@@ -309,9 +312,9 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 </template>
 
 <style scoped>
-.appearance { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; }
+.appearance { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 16px; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 14px 0 8px; }
+h2 { font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); margin: 14px 0 8px; }
 .themes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .card { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); text-align: left; }
 .card[aria-checked='true'] { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); }
@@ -321,22 +324,22 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: 
 .mini-accent { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 8px; }
 .themes li { position: relative; }
 .more { position: absolute; top: 10px; right: 10px; background: var(--tk-popup); }
-.swatch.unloaded { align-items: center; justify-content: center; border-style: dashed; color: var(--tk-text-muted); font-size: 12px; }
-.broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
+.swatch.unloaded { align-items: center; justify-content: center; border-style: dashed; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .name { font-weight: 600; }
 .theme-settings { padding-top: 10px; }
 .theme-settings header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--tk-border); }
-.theme-settings header small { color: var(--tk-text-muted); font-size: 12px; }
+.theme-settings header small { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .theme-settings .spacer { flex: 1; }
-.theme-settings h3 { min-width: 0; margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; text-align: left; }
+.theme-settings h3 { min-width: 0; margin: 0; overflow: hidden; font-size: calc(14px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-align: left; }
 .quiet:hover:enabled { color: var(--tk-text); }
 .theme-settings .note { margin: 6px 0 12px; }
-.kind { color: var(--tk-text-muted); font-size: 12px; }
+.kind { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .option input { margin-top: 3px; accent-color: var(--tk-accent); }
-.option small { display: block; color: var(--tk-text-muted); font-size: 12px; }
+.option small { display: block; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .buttons { display: flex; flex-wrap: wrap; gap: 14px; }
-.note { margin: 8px 0 0; color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.note { margin: 8px 0 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .problem { color: var(--tk-danger); }
 </style>

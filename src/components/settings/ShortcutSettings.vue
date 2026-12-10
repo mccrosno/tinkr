@@ -131,7 +131,7 @@ function take() {
     <section v-for="g in groups" :key="g.name" class="area" :aria-label="g.name">
     <h3>{{ g.name }}</h3>
     <ul class="card">
-      <li v-for="s in g.rows" :key="s.id" :data-shortcut="s.id">
+      <li v-for="s in g.rows" :key="s.id" :data-shortcut="s.id" data-tk-part="settings.row">
         <div class="line">
           <span class="title" :title="`${s.title}\n${s.id}`">{{ s.short }}</span>
           <button
@@ -178,7 +178,7 @@ function take() {
 .search input { flex: 1; min-width: 0; padding: 0; background: none; border: 0; outline: none; }
 .search .tk-icon-button { flex: none; min-width: 24px; height: 24px; }
 .by-key[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-accent); }
-.hint { margin: 6px 2px 0; color: var(--tk-text-muted); font-size: 12px; }
+.hint { margin: 6px 2px 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 ul { list-style: none; margin: 0; padding: 0; }
 li { padding: 3px 12px; }
 li + li { border-top: 1px solid var(--tk-border); }
@@ -186,15 +186,15 @@ li + li { border-top: 1px solid var(--tk-border); }
 /* In a narrow panel the keys go under the name instead of squeezing it. */
 .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-height: 30px; }
 .title { flex: 1 1 130px; min-width: 0; }
-.binding { flex: none; min-width: min(110px, 100%); height: 26px; padding: 0 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 11.5px; }
+.binding { flex: none; min-width: min(110px, 100%); height: 26px; padding: 0 8px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); }
 .binding:hover { border-color: var(--tk-text-muted); }
 .binding.none { color: var(--tk-text-muted); }
 .binding.custom { border-color: var(--tk-accent); }
 .binding.recording { border-color: var(--tk-accent); box-shadow: 0 0 0 1px var(--tk-accent); color: var(--tk-accent); }
-.note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; font-size: 12px; }
+.note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0 6px; font-size: calc(12px * var(--tk-text-scale)); }
 .warn { color: var(--tk-warn); }
 /* A heading with nothing left under it (the Settings search hides rows) goes too. */
 .area:not(:has(li:not([hidden]))) { display: none; }
-h3 { margin: 0; padding: 18px 2px 6px; font-size: 13px; font-weight: 600; }
+h3 { margin: 0; padding: 18px 2px 6px; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
 .empty { margin: 0; padding: 12px 2px; color: var(--tk-text-muted); }
 </style>

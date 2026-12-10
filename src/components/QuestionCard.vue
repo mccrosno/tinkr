@@ -60,7 +60,7 @@ function onEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="card" class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
+  <div ref="card" class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" data-tk-kind="question" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
     <div class="head">
       <span>Claude asks <strong>{{ title }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
@@ -119,22 +119,22 @@ function onEnter(e: KeyboardEvent) {
 
 <style scoped>
 .card { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
-.card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: 13px; color: var(--tk-text-muted); gap: 4px; }
+.card:not(.pending) { border-color: var(--tk-border); padding: 5px 10px; font-size: calc(13px * var(--tk-text-scale)); color: var(--tk-text-muted); gap: 4px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .back { height: 20px; min-width: 20px; }
 .head span:first-child { flex: 1; }
-.outcome, .progress { font-size: 12px; }
+.outcome, .progress { font-size: calc(12px * var(--tk-text-scale)); }
 .progress { color: var(--tk-text-muted); }
 .card.denied .outcome { color: var(--tk-danger); }
 .card.allowed .outcome { color: var(--tk-ok); }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 legend { padding: 0; margin-bottom: 4px; }
-.chip { display: inline-block; padding: 0 6px; margin-right: 2px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-size: 11.5px; color: var(--tk-text-muted); }
+.chip { display: inline-block; padding: 0 6px; margin-right: 2px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .option { display: flex; align-items: baseline; gap: 8px; padding: 4px 6px; border-radius: var(--tk-radius-sm); cursor: pointer; }
 .option:hover { background: var(--tk-surface-2); }
 .option input { accent-color: var(--tk-accent); }
 .label { display: block; }
-.note { display: block; margin: 0; font-size: 12.5px; color: var(--tk-text-muted); }
+.note { display: block; margin: 0; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .preview { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
 .other { width: 100%; padding: 4px 8px; background: transparent; color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .other.used, .other:focus { border-color: var(--tk-accent); outline: none; }

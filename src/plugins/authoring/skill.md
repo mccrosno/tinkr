@@ -108,7 +108,10 @@ guide.
 ## Actions (buttons and menu items)
 
 `slot` is `titlebar`, `statusbar` (bottom of the rail), `chat-toolbar` (in the message
-box) or `selection` (the menu on selected code, whose `run` gets the selection).
+box) or `selection` (the menu on selected code, whose `run` gets the selection). Since
+2.5.0 also the right-click menus `files.menu`, `editor.tab.menu`, `chat.message.menu` and
+`chat.list.menu`, whose `run` gets a target. For chat events, messages, new slots, the
+editor and terminal additions and new theme tokens, read the guide's "(2.5.0)" sections.
 
 ```js
 api.actions.register({

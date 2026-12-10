@@ -113,14 +113,14 @@ const marks = { failed: 'Failed', pending: 'Running', passed: 'Passed', skipped:
 </template>
 
 <style scoped>
-.pr { flex: none; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--tk-border); font-size: 12px; }
+.pr { flex: none; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); }
 .line { display: flex; align-items: center; min-height: 26px; padding-right: 8px; }
 .head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; background: none; text-align: left; white-space: nowrap; }
 .head:hover:not(:disabled) { background: var(--tk-surface-2); }
 .create { color: var(--tk-text-muted); }
 .number { flex: none; color: var(--tk-text-muted); }
 .title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: 11.5px; }
+.sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-text-muted); }
 .dot.failed { background: var(--tk-danger); }
 .dot.pending { background: var(--tk-warn); }
@@ -133,7 +133,7 @@ const marks = { failed: 'Failed', pending: 'Running', passed: 'Passed', skipped:
 .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.text { border: 0; padding: 0; background: none; text-align: left; }
 button.text:disabled { color: inherit; }
-.who { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: 11.5px; }
+.who { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .body { display: block; max-height: 80px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .item .tk-icon-button { flex: none; min-width: 22px; height: 22px; }
 </style>

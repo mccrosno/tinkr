@@ -19,7 +19,7 @@ const elapsed = computed(() => formatDuration(now.value - props.since))
 
 <template>
   <div class="working" :class="{ waiting: activity.waiting }" data-testid="working" data-tk-part="chat.working" :data-tk-state="activity.waiting ? 'waiting' : undefined">
-    <span class="dots" aria-hidden="true"><i /><i /><i /></span>
+    <span class="dots" data-tk-part="chat.working.dots" aria-hidden="true"><i /><i /><i /></span>
     <!-- Only the label is announced; a ticking time would be read out every second. -->
     <span role="status">{{ activity.label }}</span>
     <span class="elapsed" data-testid="working-elapsed" aria-hidden="true">{{ elapsed }}</span>
@@ -33,18 +33,18 @@ const elapsed = computed(() => formatDuration(now.value - props.since))
 </template>
 
 <style scoped>
-.working { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--tk-text-muted); }
+.working { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: calc(13px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .dots { display: inline-flex; gap: 4px; }
-.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--tk-accent); animation: bounce 1.2s ease-in-out infinite; }
-.dots i:nth-child(2) { animation-delay: 0.15s; }
-.dots i:nth-child(3) { animation-delay: 0.3s; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--tk-accent); animation: bounce calc(1.2s * var(--tk-motion-loop)) ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: calc(0.15s * var(--tk-motion-loop)); }
+.dots i:nth-child(3) { animation-delay: calc(0.3s * var(--tk-motion-loop)); }
 @keyframes bounce {
   0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
   30% { opacity: 1; transform: translateY(-3px); }
 }
 /* Waiting on the user: Claude isn't working, so nothing moves. */
 .waiting .dots i { animation: none; opacity: 0.6; background: var(--tk-warn); }
-.detail { flex-basis: 100%; min-width: 0; margin-left: 30px; font-size: 12.5px; }
+.detail { flex-basis: 100%; min-width: 0; margin-left: 30px; font-size: calc(12.5px * var(--tk-text-scale)); }
 .detail p { margin: 2px 0; }
 .thinking-line { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .elapsed { font-variant-numeric: tabular-nums; opacity: 0.75; }

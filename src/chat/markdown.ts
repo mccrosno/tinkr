@@ -28,7 +28,7 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
     md.renderer.rules[kind] = (...args) => {
       const language = args[0][args[1]]!.info.trim().split(/\s+/)[0]!.toLowerCase()
       const preview = language === 'md' || language === 'markdown'
-      return `<div class="code-block"${preview ? ' data-markdown' : ''}>${BUTTON}${preview ? PREVIEW : ''}${render(...args)}</div>`
+      return `<div class="code-block" data-tk-part="chat.code"${preview ? ' data-markdown' : ''}>${BUTTON}${preview ? PREVIEW : ''}${render(...args)}</div>`
     }
   }
   // A heading can be pressed to sort its column (tables.ts), with the keyboard too.

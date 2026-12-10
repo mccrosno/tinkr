@@ -67,14 +67,14 @@ const command = (r: TaskRow) => !isAgentTask(r.task)
 </template>
 
 <style scoped>
-.tasks-block { align-self: stretch; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); font-size: 12.5px; }
+.tasks-block { align-self: stretch; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); font-size: calc(12.5px * var(--tk-text-scale)); }
 .tasks-block.bare { border: 0; padding: 0; }
 .tasks-block.folded { flex-direction: row; justify-content: space-between; }
 button { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .row { display: flex; align-items: flex-start; gap: 8px; padding: 3px 6px; min-width: 0; }
 .dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--tk-text-muted); }
-.dot.square { border-radius: 2px; }
-.dot.running { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.dot.square { border-radius: min(2px, var(--tk-radius-sm)); }
+.dot.running { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .dot.waiting { background: var(--tk-status-waiting); }
 .dot.completed { background: var(--tk-ok); }
 .dot.failed { background: var(--tk-danger); }
@@ -82,12 +82,13 @@ button { border: 0; background: none; padding: 0; color: inherit; font: inherit;
 .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .name, .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-chip { flex: none; }
-.doing, .time, .foot, .fold { color: var(--tk-text-muted); font-size: 12px; }
+.doing, .time, .foot, .fold { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .row[data-state='failed'] .doing { color: var(--tk-danger); }
 .row[data-state='waiting'] .doing { color: var(--tk-status-waiting); }
 .time { flex: none; }
 .fold { padding: 3px 6px; }
 .foot { display: flex; justify-content: space-between; gap: 8px; padding: 3px 6px; }
-.answer, .open-tasks { flex: none; color: var(--tk-accent); font-size: 12px; }
+.answer, .open-tasks { flex: none; color: var(--tk-accent); font-size: calc(12px * var(--tk-text-scale)); }
 @keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .dot.running { animation: none; } }
 </style>

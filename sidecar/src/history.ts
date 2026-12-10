@@ -216,18 +216,24 @@ export async function beforeCompaction(sessionId: string, entries: SessionStoreE
 
 /** A chat's transcript file, parsed; null if it can't be found. */
 export async function readTranscript(sessionId: string): Promise<SessionStoreEntry[] | null> {
+  const text = await readTranscriptText(sessionId)
+  if (text === null) return null
+  return text.split('\n').flatMap((line) => {
+    try {
+      return line.trim() ? [JSON.parse(line) as SessionStoreEntry] : []
+    } catch {
+      return [] // a line cut off when the app or the CLI was killed
+    }
+  })
+}
+
+/** The same file as it is, for a reader that only wants a line or two of it. */
+export async function readTranscriptText(sessionId: string): Promise<string | null> {
   if (!/^[\w-]+$/.test(sessionId)) return null // it becomes a file name
   const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')
   for (const folder of await readdir(projects).catch(() => [])) {
     const text = await readFile(join(projects, folder, `${sessionId}.jsonl`), 'utf8').catch(() => null)
-    if (text === null) continue
-    return text.split('\n').flatMap((line) => {
-      try {
-        return line.trim() ? [JSON.parse(line) as SessionStoreEntry] : []
-      } catch {
-        return [] // a line cut off when the app or the CLI was killed
-      }
-    })
+    if (text !== null) return text
   }
   return null
 }

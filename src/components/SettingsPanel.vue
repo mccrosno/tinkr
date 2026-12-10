@@ -187,12 +187,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 </script>
 
 <template>
-  <section class="settings" data-testid="settings">
+  <section class="settings" data-tk-part="settings" data-testid="settings">
     <div class="bar" :class="{ searching }">
       <button v-if="searching" type="button" class="tk-icon-button" title="Close search (Esc)" aria-label="Close search" @click="closeSearch"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
       <input v-if="searching" ref="searchBox" v-model="query" type="search" class="tk-input" placeholder="Search settings" aria-label="Search settings" @keydown.esc="closeSearch" />
       <template v-else>
-        <select class="jump" aria-label="Go to section" :value="view.page === 'plugins' ? '' : entry" @change="choose(select($event).value)">
+        <select class="jump" data-tk-part="settings.nav" aria-label="Go to section" :value="view.page === 'plugins' ? '' : entry" @change="choose(select($event).value)">
           <option v-for="n in SECTIONS" :key="n" :value="n">{{ n }}</option>
           <option value="">Plugin settings</option>
         </select>
@@ -201,7 +201,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
     </div>
     <div class="side">
       <input v-model="query" type="search" class="tk-input search" placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" />
-      <nav aria-label="Settings sections">
+      <nav aria-label="Settings sections" data-tk-part="settings.nav">
         <button v-for="n in SECTIONS" :key="n" type="button" :data-go="n" :aria-pressed="view.page === 'tinkr' && !query.trim() && entry === n" @click="goTo(n)">{{ n }}</button>
         <button type="button" class="plugins" data-page="plugins" :aria-pressed="view.page === 'plugins'" @click="choose('')">Plugin settings</button>
       </nav>
@@ -223,7 +223,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <div class="column">
         <p v-if="nothingFound && !inAppearance" class="hint">No setting matches “{{ query }}”.</p>
         <p v-if="inAppearance" class="hint">Themes and see-through are in <button type="button" class="link" @click="plugins.executeCommand('view.appearance')">Appearance</button>.</p>
-        <section data-section="General">
+        <section data-section="General" data-tk-part="settings.section">
         <h2>General</h2>
         <div class="group">
           <SettingRow
@@ -260,38 +260,38 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="Account">
+        <section data-section="Account" data-tk-part="settings.section">
         <h2>Account</h2>
         <AccountSettings />
         <AgentAccounts />
 
         </section>
 
-        <section data-section="Agents">
+        <section data-section="Agents" data-tk-part="settings.section">
         <h2>Agents</h2>
         <AgentSettings />
 
         </section>
 
-        <section data-section="Data">
+        <section data-section="Data" data-tk-part="settings.section">
         <h2>Data connections</h2>
         <DataSettings />
 
         </section>
 
-        <section data-section="Cards">
+        <section data-section="Cards" data-tk-part="settings.section">
         <h2>Card templates</h2>
         <CardSettings />
 
         </section>
 
-        <section data-section="Memory">
+        <section data-section="Memory" data-tk-part="settings.section">
         <h2>Memory</h2>
         <MemorySettings :shown="view.page === 'tinkr' && (currentSection === 'Memory' || !!query.trim())" />
 
         </section>
 
-        <section data-section="Chat">
+        <section data-section="Chat" data-tk-part="settings.section">
         <h2>Chat</h2>
         <div class="group">
           <SettingRow
@@ -437,7 +437,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="Editor">
+        <section data-section="Editor" data-tk-part="settings.section">
         <h2>Editor</h2>
         <div class="group">
           <SettingRow
@@ -482,7 +482,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="Terminal">
+        <section data-section="Terminal" data-tk-part="settings.section">
         <h2>Terminal</h2>
         <div class="group">
           <SettingRow v-slot="{ bind }" label="Font size" description="In pixels." :changed="!prefs.terminalFontSize.isDefault()" @reset="prefs.terminalFontSize.reset()">
@@ -498,7 +498,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="Browser">
+        <section data-section="Browser" data-tk-part="settings.section">
         <h2>Browser</h2>
         <div class="group">
           <SettingRow
@@ -529,7 +529,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
         </section>
 
-        <section data-section="Chats">
+        <section data-section="Chats" data-tk-part="settings.section">
         <h2>Chats</h2>
         <div class="group">
           <PanelRows :rows="PANEL_ROWS.Chats!" />
@@ -548,25 +548,25 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         </div>
         </section>
 
-        <section v-for="name in ROW_PAGES" :key="name" :data-section="name">
+        <section v-for="name in ROW_PAGES" :key="name" :data-section="name" data-tk-part="settings.section">
         <h2>{{ name }}</h2>
         <div class="group"><PanelRows :rows="PANEL_ROWS[name]!" /></div>
         </section>
 
-        <section data-section="Sound">
+        <section data-section="Sound" data-tk-part="settings.section">
         <h2>Sound</h2>
         <SoundSettings />
         <NotificationSettings />
 
         </section>
 
-        <section data-section="Shortcuts">
+        <section data-section="Shortcuts" data-tk-part="settings.section">
         <h2>Keyboard shortcuts</h2>
         <ShortcutSettings />
 
         </section>
 
-        <section data-section="Files">
+        <section data-section="Files" data-tk-part="settings.section">
         <h2>Files</h2>
         <div v-if="settings.file" class="group">
           <SettingRow
@@ -581,7 +581,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="About">
+        <section data-section="About" data-tk-part="settings.section">
         <h2>About</h2>
         <div class="group">
           <SettingRow label="Version" :description="versionDescription" tip="Tinkr doesn't update itself; newer versions are on GitHub.">
@@ -597,7 +597,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 </template>
 
 <style scoped>
-.settings { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; container-type: inline-size; position: relative; }
+.settings { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); container-type: inline-size; position: relative; }
 /* Narrow: one row above the settings. Wide: a list down the side. */
 .bar { display: flex; align-items: center; gap: 4px; padding: 5px 6px 9px; border-bottom: 1px solid var(--tk-border); }
 .bar .tk-input { flex: 1; width: 0; }
@@ -629,8 +629,8 @@ nav .plugins { overflow: visible; }
 }
 /* The search hides rows, which set their own `display`. */
 .tinkr :deep([hidden]) { display: none !important; }
-h2 { margin: 0; padding: 16px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
+h2 { margin: 0; padding: 16px 2px 6px; font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
 .group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
-.hint { color: var(--tk-text-muted); font-size: 12px; }
+.hint { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .error { margin: 0; padding: 6px 12px; background: var(--tk-danger-bg); color: var(--tk-danger); }
 </style>

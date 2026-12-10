@@ -232,16 +232,16 @@ const modelName = (t: TaskInfo) => {
 </template>
 
 <style scoped>
-.tasks { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.tasks { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); }
 .bar, .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; }
 .bar { flex-wrap: nowrap; padding-bottom: 12px; border-bottom: 1px solid var(--tk-border); }
-.bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
 .bar .dot { margin: 0; }
-.dot.running, .dot.paused { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.dot.running, .dot.paused { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .dot.completed { background: var(--tk-ok); }
 .dot.failed { background: var(--tk-danger); }
 .stop:hover:not(:disabled) { color: var(--tk-danger); }
-.quiet { padding: 2px 4px; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
+.quiet { padding: 2px 4px; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); cursor: pointer; }
 .quiet:hover { color: var(--tk-text); }
 .foot { border-top: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
@@ -252,11 +252,11 @@ li:hover { background: var(--tk-surface-2); }
 .tasks { container-type: inline-size; }
 @container (max-width: 260px) { ul { --indent: 15px; } }
 li .row { flex: 1; }
-.dot.square { border-radius: 2px; }
+.dot.square { border-radius: min(2px, var(--tk-radius-sm)); }
 li .row .dot { position: relative; z-index: 2; }
 .waiting .dot { background: var(--tk-status-waiting); }
 .time { display: flex; flex-direction: column; align-items: flex-end; }
-.inside { flex: none; display: flex; align-items: center; gap: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: 999px; color: var(--tk-text-muted); font-size: 11px; }
+.inside { flex: none; display: flex; align-items: center; gap: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: min(999px, var(--tk-radius-control)); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 .small { width: 6px; height: 6px; border-radius: 50%; background: var(--tk-text-muted); }
 .small.running { background: var(--tk-accent); }
 .small.waiting { background: var(--tk-status-waiting); }
@@ -266,17 +266,17 @@ li .row .dot { position: relative; z-index: 2; }
 .caret.shut { rotate: -90deg; }
 .result { padding: 8px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); }
 .group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.group-title { margin: 0; padding: 0 6px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; font-weight: 600; }
+.group-title { margin: 0; padding: 0 6px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); font-weight: 600; }
 .row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
 .dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--tk-text-muted); }
-.running .dot, .paused .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.running .dot, .paused .dot { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .completed .dot { background: var(--tk-ok); }
 .failed .dot { background: var(--tk-danger); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .title, .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line .tk-chip { flex: none; }
-.doing, .time, .meta { color: var(--tk-text-muted); font-size: 12px; }
+.doing, .time, .meta { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .time { flex: none; margin-top: 2px; }
 .meta { margin: 0; }
 .detail { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
@@ -285,6 +285,7 @@ li .row .dot { position: relative; z-index: 2; }
 .state.completed { color: var(--tk-ok); }
 .state.failed, .error { color: var(--tk-danger); }
 .error { margin: 0; }
-.command { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.command { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--tk-text-scale)); }
 @keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .dot.running, .dot.paused, .running .dot, .paused .dot { animation: none; } }
 </style>

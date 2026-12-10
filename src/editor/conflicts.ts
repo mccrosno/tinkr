@@ -55,6 +55,6 @@ export function conflictChoices(actions: ConflictActions): Extension {
   })
   return [
     field,
-    EditorView.baseTheme({ '.cm-tk-conflict': { display: 'flex', flexWrap: 'wrap', gap: '5px', padding: '4px 6px' }, '.cm-tk-conflict .tk-button': { fontSize: '12px', minHeight: '22px', padding: '0 10px' } }),
+    EditorView.baseTheme({ '.cm-tk-conflict': { display: 'flex', flexWrap: 'wrap', gap: '5px', padding: '4px 6px' }, '.cm-tk-conflict .tk-button': { fontSize: 'calc(12px * var(--tk-text-scale))', minHeight: '22px', padding: '0 10px' } }),
   ]
 }

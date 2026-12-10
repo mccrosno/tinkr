@@ -28,7 +28,7 @@ const hint = computed(() => (props.panel === 'editor' || props.panel === 'termin
 
 <style scoped>
 .title { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-tab-close { display: flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--tk-text-muted); cursor: pointer; }
+.tk-tab-close { display: flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: min(5px, var(--tk-radius-control)); background: none; color: var(--tk-text-muted); cursor: pointer; }
 .tk-tab-close:hover { background: var(--tk-border); color: var(--tk-text); }
 svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 </style>

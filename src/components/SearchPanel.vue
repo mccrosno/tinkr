@@ -340,7 +340,7 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
 </template>
 
 <style scoped>
-.search-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; container-type: inline-size; }
+.search-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(12.5px * var(--tk-text-scale)); container-type: inline-size; }
 .top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; padding: 8px 6px 4px 2px; }
 .expand { flex: none; width: 18px; height: var(--tk-control-height); padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
 .fields, .filters { display: flex; flex-direction: column; gap: 4px; }
@@ -351,7 +351,7 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
 .box input { flex: 1 1 60px; width: 0; min-width: 0; padding: 3px 4px 3px 10px; border: 0; outline: none; background: none; color: var(--tk-text); }
 .box input::placeholder { color: var(--tk-text-muted); }
 .toggles { display: flex; margin-left: auto; }
-.toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border: 1px solid transparent; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; }
+.toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 3px; border: 1px solid transparent; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .toggle.wholeWord { text-decoration: underline; }
 .toggle:hover { color: var(--tk-text); }
 .toggle[aria-pressed='true'] { border-color: var(--tk-accent); background: var(--tk-surface-2); color: var(--tk-text); }
@@ -373,8 +373,8 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
 .open { align-items: center; padding: var(--tk-row-padding) 8px var(--tk-row-padding) 18px; }
 .chevron { flex: none; width: 8px; color: var(--tk-text-muted); }
 .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 11.5px; }
-.badge { flex: none; color: var(--tk-text-muted); font-size: 11px; }
+.folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
+.badge { flex: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 .line { flex: none; min-width: 3ch; text-align: right; color: var(--tk-text-muted); font-family: var(--tk-font-mono); }
 /* The match must stay in sight however narrow the card: the text before it gives way
    first, losing its left end, then the text after it. */
@@ -383,9 +383,9 @@ const folderOf = (relative: string) => relative.slice(0, Math.max(0, relative.la
 .before > span { flex: none; }
 mark, del, ins { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .after { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-mark { background: var(--tk-selection); color: inherit; border-radius: 2px; }
-del { background: var(--tk-diff-removed-strong); border-radius: 2px; }
-ins { background: var(--tk-diff-added-strong); border-radius: 2px; text-decoration: none; }
+mark { background: var(--tk-selection); color: inherit; border-radius: min(2px, var(--tk-radius-sm)); }
+del { background: var(--tk-diff-removed-strong); border-radius: min(2px, var(--tk-radius-sm)); }
+ins { background: var(--tk-diff-added-strong); border-radius: min(2px, var(--tk-radius-sm)); text-decoration: none; }
 /* Room is kept for the button, so rows don't move when the pointer arrives. */
 .act { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text); opacity: 0; }
 .act:hover:not(:disabled) { background: var(--tk-surface); }

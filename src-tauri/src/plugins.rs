@@ -216,6 +216,13 @@ fn content_type(path: &Path) -> &'static str {
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("html") => "text/html; charset=utf-8",
+        // Fonts a theme ships and names in its CSS. A `match` arm picks the value for one
+        // pattern ("woff" here), and every value is a `&'static str`: text built into the
+        // program, so returning it copies nothing and borrows nothing from `path`.
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
         _ => "application/octet-stream",
     }
 }
@@ -271,6 +278,12 @@ mod tests {
         assert_eq!(find("/both/1/index.js"), Some(plugins.join("both").join("index.js")));
         assert_eq!(find("/../1/x.js"), None);
         let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn serves_fonts_with_their_types() {
+        assert_eq!(content_type(Path::new("fonts/a.WOFF2")), "font/woff2");
+        assert_eq!(content_type(Path::new("a.ttf")), "font/ttf");
     }
 
     #[test]

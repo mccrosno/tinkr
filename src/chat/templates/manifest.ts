@@ -107,7 +107,9 @@ export function writtenValue(param: TemplateParam, text: string): ParamValue {
         ? 'a number'
         : param.type === 'select'
           ? param.options.map((o) => (typeof o === 'string' ? o : o.value)).join(', ')
-          : 'text'
+          : param.type === 'color'
+            ? 'a color like #3366cc'
+            : 'text'
   throw new Error(`"${param.key}: ${text}" should be ${wants}.`)
 }
 

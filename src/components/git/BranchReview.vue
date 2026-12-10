@@ -85,9 +85,9 @@ const title = (f: ReviewedFile) => (f.from ? `${f.from} → ${f.path}` : f.path)
 
 <style scoped>
 .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 6px; }
-.what { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
-.send { min-height: 0; height: 26px; padding: 0 10px; font-size: 12px; }
-.note { flex: none; padding: 0 10px 4px; color: var(--tk-text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.what { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--tk-text-scale)); font-weight: 600; }
+.send { min-height: 0; height: 26px; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
+.note { flex: none; padding: 0 10px 4px; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .files { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .files > .tk-empty { flex: 1 0 auto; }
 .file { flex: none; display: flex; align-items: center; min-height: 26px; padding-right: 10px; }
@@ -95,19 +95,19 @@ const title = (f: ReviewedFile) => (f.from ? `${f.from} → ${f.path}` : f.path)
 .row { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; padding: 3px 6px 3px 12px; border: 0; background: none; text-align: left; white-space: nowrap; }
 .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .name.gone { text-decoration: line-through; }
-.folder { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: 11.5px; }
+.folder { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .act { flex: none; min-width: 22px; height: 22px; visibility: hidden; }
 .file:hover .act, .file:focus-within .act { visibility: visible; }
-.stat { flex: none; margin: 0 4px; font: 11px var(--tk-font-mono); color: var(--tk-text-muted); }
+.stat { flex: none; margin: 0 4px; font: calc(11px * var(--tk-text-scale)) var(--tk-font-mono); color: var(--tk-text-muted); }
 .add { color: var(--tk-ok); }
 .del { color: var(--tk-danger); }
-.letter { flex: none; width: 18px; text-align: center; font: 700 11px var(--tk-font-mono); }
+.letter { flex: none; width: 18px; text-align: center; font: 700 calc(11px * var(--tk-text-scale)) var(--tk-font-mono); }
 .letter.M { color: var(--tk-warn); }
 .letter.R, .letter.A, .letter.U { color: var(--tk-ok); }
 .letter.D { color: var(--tk-danger); }
-.old { flex: none; max-height: 220px; margin: 2px 8px 6px; padding: 6px 8px; overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font: 11.5px var(--tk-font-mono); color: var(--tk-text-muted); }
-.comment { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 1px 10px 1px 24px; font-size: 12px; }
+.old { flex: none; max-height: 220px; margin: 2px 8px 6px; padding: 6px 8px; overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font: calc(11.5px * var(--tk-text-scale)) var(--tk-font-mono); color: var(--tk-text-muted); }
+.comment { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 1px 10px 1px 24px; font-size: calc(12px * var(--tk-text-scale)); }
 .comment button { border: 0; padding: 1px 0; background: none; text-align: left; }
-.where { flex: none; color: var(--tk-accent); font: 11px var(--tk-font-mono); }
+.where { flex: none; color: var(--tk-accent); font: calc(11px * var(--tk-text-scale)) var(--tk-font-mono); }
 .said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

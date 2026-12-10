@@ -104,12 +104,12 @@ async function toTerminal(command: string) {
 
 <style scoped>
 .tiers { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 6px; border-top: 1px solid var(--tk-border); }
-.tiers .about { flex-basis: 100%; color: var(--tk-text-muted); font-size: 12.5px; }
-.tiers label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.tiers .about { flex-basis: 100%; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
+.tiers label { display: flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--tk-text-scale)); }
 .hint { margin: 8px 0; color: var(--tk-text-muted); }
 .agent { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .step { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .what { flex: none; width: 84px; color: var(--tk-text-muted); }
-code { flex: 1 1 160px; min-width: 0; padding: 4px 6px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+code { flex: 1 1 160px; min-width: 0; padding: 4px 6px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; user-select: all; }
 </style>

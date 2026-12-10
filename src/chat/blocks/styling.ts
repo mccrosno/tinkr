@@ -313,7 +313,7 @@ function compileRule(rule: StyleRule, scope: string): string[] {
         break
       case 'enter': {
         const seconds = value === 'slow' ? 1.1 : value === 'fast' ? 0.25 : 0.55
-        add([''], `animation: tk-card-enter ${seconds}s ease-out backwards`)
+        add([''], `animation: tk-card-enter calc(${seconds}s * var(--tk-motion)) ease-out backwards`)
         break
       }
       case 'gap':
@@ -353,13 +353,13 @@ function compileRule(rule: StyleRule, scope: string): string[] {
       case 'pulse': {
         only(key, 'card', 'box', 'series')
         const seconds = value === 'slow' ? 2.4 : value === 'fast' ? 0.8 : 1.4
-        add([''], `animation: tk-card-pulse ${seconds}s ease-in-out infinite; transform-box: fill-box; transform-origin: center`)
+        add([''], `animation: tk-card-pulse calc(${seconds}s * var(--tk-motion-loop)) ease-in-out infinite; transform-box: fill-box; transform-origin: center`)
         break
       }
       case 'animate': {
         only(key, 'line', 'series')
         const seconds = value === 'slow' ? 1.6 : value === 'fast' ? 0.4 : 0.8
-        add(dashed, `stroke-dasharray: 6 4; animation: tk-card-flow ${seconds}s linear infinite`)
+        add(dashed, `stroke-dasharray: 6 4; animation: tk-card-flow calc(${seconds}s * var(--tk-motion-loop)) linear infinite`)
         break
       }
       case 'points':

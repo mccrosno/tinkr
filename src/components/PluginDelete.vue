@@ -54,6 +54,6 @@ async function remove() {
 
 <style scoped>
 .confirm { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); }
-.confirm p { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
-.failed { color: var(--tk-danger); font-size: 12px; }
+.confirm p { margin: 0; overflow-wrap: anywhere; font-size: calc(12px * var(--tk-text-scale)); }
+.failed { color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

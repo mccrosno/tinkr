@@ -64,16 +64,16 @@ function abort() {
 
 <style scoped>
 .conflicts { flex: none; display: flex; flex-direction: column; }
-.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); font-size: 12px; }
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); font-size: calc(12px * var(--tk-text-scale)); }
 .banner.danger { border-color: var(--tk-danger); }
 .what { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .what > span { color: var(--tk-text-muted); }
 .file { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 28px; padding: 0 8px 0 12px; }
 .file:hover { background: var(--tk-surface-2); }
 .open { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; text-align: left; }
-.state { flex: none; color: var(--tk-warn); font-size: 11.5px; }
+.state { flex: none; color: var(--tk-warn); font-size: calc(11.5px * var(--tk-text-scale)); }
 .acts { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
 .acts .tk-icon-button { min-width: 24px; height: 24px; }
-.ask { padding: 2px 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 11.5px; white-space: nowrap; }
+.ask { padding: 2px 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); white-space: nowrap; }
 .ask:hover { background: var(--tk-bg); color: var(--tk-text); }
 </style>

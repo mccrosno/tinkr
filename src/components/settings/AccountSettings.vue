@@ -128,6 +128,6 @@ p { margin: 0; color: var(--tk-text-muted); }
 .actions input { flex: 1 1 160px; min-width: 0; }
 .confirm { display: flex; flex-direction: column; gap: 8px; }
 .spacer { flex: 1; }
-.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .quiet:hover { color: var(--tk-text); }
 </style>

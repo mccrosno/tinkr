@@ -255,17 +255,17 @@ watch(
 <style scoped>
 .group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .auto { margin-bottom: 12px; }
-.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tk-text-muted); }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .rest { min-width: 0; overflow-wrap: anywhere; }
-.hint { margin: 8px 0; color: var(--tk-text-muted); font-size: 12px; }
+.hint { margin: 8px 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .filter { width: 100%; min-width: 0; margin-top: 4px; }
 .error { margin: 8px 0; padding: 6px 10px; border-radius: var(--tk-radius-sm); background: var(--tk-danger-bg); color: var(--tk-danger); }
 .scope { margin-top: 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 10px; }
 .heading { flex: 1 1 140px; min-width: 0; }
-h3 { margin: 0; font-size: 13px; }
-small { display: block; color: var(--tk-text-muted); font-size: 12px; }
-.none { margin: 0; padding: 8px 10px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: 12px; }
+h3 { margin: 0; font-size: calc(13px * var(--tk-text-scale)); }
+small { display: block; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.none { margin: 0; padding: 8px 10px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 article { border-top: 1px solid var(--tk-border); }
 .head { display: flex; gap: 6px; width: 100%; padding: var(--tk-row-padding) 10px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .head:hover { background: var(--tk-surface-2); }
@@ -274,9 +274,9 @@ article { border-top: 1px solid var(--tk-border); }
 .title { display: block; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .detail { padding: 4px 10px 10px 26px; }
-pre { max-height: 320px; overflow: auto; margin: 0 0 8px; padding: 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { max-height: 320px; overflow: auto; margin: 0 0 8px; padding: 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 form { display: flex; flex-direction: column; gap: 8px; }
-form label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
+form label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 form .tk-input { width: 100%; min-width: 0; }
 /* A tall box can't be a pill: the corners would cut into the text. */
-textarea.tk-input { resize: vertical; padding: 8px 10px; border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: 12px; }</style>
+textarea.tk-input { resize: vertical; padding: 8px 10px; border-radius: var(--tk-radius-sm); font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }</style>

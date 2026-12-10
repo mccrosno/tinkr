@@ -110,7 +110,7 @@ async function remove(c: Connection) {
 
     <Teleport to="body">
       <div v-if="draft" class="veil" data-tk-floating @keydown.escape.stop="draft = null">
-        <form ref="box" class="box" role="dialog" aria-modal="true" aria-label="Database connection" @submit.prevent="submit">
+        <form ref="box" class="box" data-tk-part="dialog" role="dialog" aria-modal="true" aria-label="Database connection" @submit.prevent="submit">
           <b>{{ editing === null ? 'Add a connection' : 'Edit connection' }}</b>
           <div class="kinds" role="group" aria-label="Kind of database">
             <button v-for="(label, kind) in KIND_LABELS" :key="kind" type="button" class="tk-chip" :aria-pressed="draft.kind === kind" @click="draft.kind = kind; message = null">
@@ -152,22 +152,22 @@ async function remove(c: Connection) {
 
 <style scoped>
 .data-connections { min-width: 0; overflow-wrap: anywhere; }
-.hint { margin: 8px 0; color: var(--tk-text-muted); font-size: 12px; }
+.hint { margin: 8px 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; margin-bottom: 8px; }
 .row { display: flex; align-items: center; gap: 4px; padding: var(--tk-row-padding) 10px; }
 .row + .row { border-top: 1px solid var(--tk-border); }
 .summary { flex: 1; min-width: 0; }
 .name { display: block; }
-small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
+small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .add { display: inline-flex; align-items: center; gap: 6px; }
 .veil { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--tk-alert-backdrop); }
-.box { display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 12px; background: var(--tk-alert-bg); color: var(--tk-alert-text); border: 1px solid var(--tk-alert-border); border-radius: var(--tk-alert-radius); box-shadow: var(--tk-shadow); font-size: 13px; }
+.box { display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 12px; background: var(--tk-alert-bg); color: var(--tk-alert-text); border: 1px solid var(--tk-alert-border); border-radius: var(--tk-alert-radius); box-shadow: var(--tk-shadow); font-size: calc(13px * var(--tk-text-scale)); }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
+label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 label .tk-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .file { display: flex; align-items: center; gap: 4px; }
 .fixed { color: var(--tk-text); }
-.warning { margin: 0; font-size: 12px; color: var(--tk-text); }
+.warning { margin: 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text); }
 .box .hint { margin: 0; }
 .failed { color: var(--tk-danger); }
 .foot { display: flex; justify-content: flex-end; gap: 8px; }

@@ -42,6 +42,7 @@ import type {
   TaskCheck,
   TaskInfo,
   TodoItem,
+  TokenCount,
   TurnOutcome,
   UsageReport,
 } from '../agent/types'
@@ -216,6 +217,8 @@ export interface QueuedMessage {
   id: number
   /** A helper's reply on its way to the chat that started it. */
   fromHelper?: boolean
+  /** Sent through the message box (or in its place), not by another chat or a schedule. */
+  byUser?: boolean
   text: string
   refs: CodeRef[]
   files: DraftAttachment[]
@@ -285,7 +288,7 @@ export type PluginRequestHandler = (ask: PluginAsk, caller: Caller | null) => Pr
  * run at once; the chat store shows one (`current`) and keeps the others that are still
  * running, or that finished while out of sight, in `parked`.
  */
-interface Conversation {
+export interface Conversation {
   /** Tinkr's own id for the chat, for plugins: stable while the app runs. */
   key: string
   messages: ChatMessage[]
@@ -316,6 +319,8 @@ interface Conversation {
   compacting: boolean
   /** How full the context window was after the last turn (0 to 100); null if not known. */
   contextPercent: number | null
+  /** What it has used while Tinkr has had it open, for `api.usage.chat`. */
+  used: { turns: number; costUsd: number | null; chatTotalUsd: number | null; tokens: TokenCount | null; compactions: number }
   /**
    * Messages typed while a turn ran. Each is handed to the turn, which reads it at its
    * next step; one that can't be is sent after the turn.
@@ -365,6 +370,21 @@ interface Conversation {
   heldFileEvents: FileEvent[]
 }
 
+/** What `onSent` reports: nothing of what was said. */
+export interface SentMessage {
+  chatId: string
+  agent: AgentId
+  sessionId: string | null
+  onScreen: boolean
+}
+
+const addTokens = (a: TokenCount | null, b: TokenCount): TokenCount => ({
+  input: (a?.input ?? 0) + b.input,
+  output: (a?.output ?? 0) + b.output,
+  cacheRead: (a?.cacheRead ?? 0) + b.cacheRead,
+  cacheWrite: (a?.cacheWrite ?? 0) + b.cacheWrite,
+})
+
 let nextChat = 1
 
 /** A worktree made for a chat started from the card: where it is and its branch. */
@@ -406,6 +426,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   compacting: false,
   pendingCommand: null,
   contextPercent: null,
+  used: { turns: 0, costUsd: null, chatTotalUsd: null, tokens: null, compactions: 0 },
   queue: [],
   startedTurnId: null,
   sendNext: null,
@@ -464,6 +485,22 @@ export const useChat = defineStore('chat', () => {
   /** Turns that already finished; a turn can finish before `send()` returns its id. */
   const finishedTurns = new Set<string>()
   const fileListeners = new Set<(e: FileEvent) => void>()
+  /** For plugins: a message of the user's was sent, and a chat's usage figures changed. */
+  const sentListeners = new Set<(sent: SentMessage) => void>()
+  const usageListeners = new Set<(chatId: string) => void>()
+  function tellAll<T>(listeners: Set<(value: T) => void>, value: T) {
+    for (const l of listeners) {
+      try {
+        l(value)
+      } catch {
+        /* a listener's bug must not break the chat */
+      }
+    }
+  }
+  const subscribeTo = <T>(listeners: Set<T>, listener: T) => {
+    listeners.add(listener)
+    return () => void listeners.delete(listener)
+  }
   let pluginRequestHandler: PluginRequestHandler | null = null
   /** The model each running turn uses (from `turnStarted`), for its summary line. */
   const turnModels = new Map<string, string>()
@@ -680,6 +717,8 @@ export const useChat = defineStore('chat', () => {
   const turnStartedAt = computed(() => current.value.turnStartedAt)
   /** Claude's to-do list for the running turn. */
   const todos = computed(() => current.value.todos)
+  /** What the whole chat on screen has cost, earlier turns too; null until a turn of it ends. */
+  const chatCostUsd = computed(() => current.value.used.chatTotalUsd)
   const canSend = computed(() => !blocker.value && !busy.value && !openingChat.value)
   /**
    * The reply text still arriving: the newest message, if it's Claude's text in the
@@ -1078,7 +1117,9 @@ export const useChat = defineStore('chat', () => {
       case 'compacted':
         if (conv) {
           conv.compacting = false
+          conv.used.compactions++
           push(conv, { role: 'notice', turnId: e.turnId, text: formatCompaction(e) })
+          tellAll(usageListeners, conv.key)
         }
         break
       case 'task':
@@ -1159,6 +1200,11 @@ export const useChat = defineStore('chat', () => {
         }
         if (conv.activeTurnId === e.turnId) conv.activeTurnId = null
         if (e.contextPercent !== undefined) conv.contextPercent = e.contextPercent
+        conv.used.turns++
+        if (e.turnCostUsd !== undefined) conv.used.costUsd = (conv.used.costUsd ?? 0) + e.turnCostUsd
+        // `costUsd` is Claude Code's running total for the whole chat. A crashed turn reports 0.
+        if (e.costUsd) conv.used.chatTotalUsd = e.costUsd
+        if (e.tokens) conv.used.tokens = addTokens(conv.used.tokens, e.tokens)
         conv.backgroundTasks = 0
         conv.compacting = false
         conv.thinking = ''
@@ -1167,7 +1213,7 @@ export const useChat = defineStore('chat', () => {
         // The turn's summary line goes under its last text (a new empty one if it had none).
         const lastText = conv.messages.findLast((x) => x.role === 'assistant' && x.turnId === e.turnId)
         const target = lastText && conv.messages[conv.messages.length - 1] === lastText ? lastText : push(conv, { role: 'assistant', text: '', turnId: e.turnId })
-        target.done = { outcome: e.outcome, durationMs: e.durationMs, costUsd: e.costUsd, model: turnModels.get(e.turnId) }
+        target.done = { outcome: e.outcome, durationMs: e.durationMs, costUsd: e.turnCostUsd, model: turnModels.get(e.turnId) }
         turnModels.delete(e.turnId)
         if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId, ...(e.signInNeeded ? { signIn: true } : {}) })
         addLog(`turn ${e.turnId} ${e.outcome} in ${e.durationMs} ms`)
@@ -1183,6 +1229,7 @@ export const useChat = defineStore('chat', () => {
           dropFollowUps(conv.messages.flatMap((m) => m.spawn?.then ?? []))
         }
         finishSpawned(conv, e.turnId, e.outcome)
+        tellAll(usageListeners, conv.key)
         releaseQueue(conv)
         // "Send now" interrupted it for one message. Otherwise, a command the agent was
         // allowed to run goes first, then messages the turn never read; after a stop or an
@@ -1762,9 +1809,9 @@ export const useChat = defineStore('chat', () => {
   /**
    * Send a message (with any code references and files in the composer). While a turn is
    * running it's queued and handed to the turn, which reads it at its next step. Returns
-   * false if nothing was sent or queued.
+   * false if nothing was sent or queued. `byUser` is false for a plugin's message.
    */
-  async function send(text: string) {
+  async function send(text: string, { byUser = true } = {}) {
     const conv = current.value
     const trimmed = text.trim()
     const refs = draftRefs.value
@@ -1777,7 +1824,7 @@ export const useChat = defineStore('chat', () => {
     draftRefs.value = []
     draftAttachments.value = []
     attachError.value = ''
-    const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files }
+    const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files, byUser }
     if (conv.activeTurnId) {
       conv.queue.push(item)
       handOver(conv)
@@ -1826,7 +1873,7 @@ export const useChat = defineStore('chat', () => {
   })
 
   /** Show a message of the user's in its chat. */
-  function showSent(conv: Conversation, { text, refs, files }: QueuedMessage, messageId?: string) {
+  function showSent(conv: Conversation, { text, refs, files, byUser }: QueuedMessage, messageId?: string) {
     push(conv, {
       role: 'user',
       messageId,
@@ -1836,6 +1883,7 @@ export const useChat = defineStore('chat', () => {
         ? files.map((f) => ({ name: f.name, mediaType: f.mediaType, data: isImage(f.mediaType) ? f.data : undefined }))
         : undefined,
     })
+    if (byUser) tellAll(sentListeners, { chatId: conv.key, agent: agentOf(conv), sessionId: conv.sessionId, onScreen: conv === current.value })
   }
 
   /** Show a message in its chat and start the turn for it. */
@@ -2502,6 +2550,42 @@ export const useChat = defineStore('chat', () => {
     return () => eventListeners.delete(listener)
   }
 
+  const onSent = (listener: (sent: SentMessage) => void) => subscribeTo(sentListeners, listener)
+  const onUsage = (listener: (chatId: string) => void) => subscribeTo(usageListeners, listener)
+
+  /** The open chats (on screen first), with what the plugin API says about each. */
+  const openChats = () =>
+    everyConversation().map((conv) => ({
+      conv,
+      agent: agentOf(conv),
+      title: () => titleOf(conv),
+      onScreen: conv === current.value,
+    }))
+  /** An open chat by its id (default: the one on screen); undefined if it isn't open. */
+  const openChatBy = (key?: string) => conversationBy(key)
+
+  /** An open chat's context, cost and tokens (default: the one on screen). */
+  function chatUsage(key?: string) {
+    const conv = conversationBy(key)
+    if (!conv) return null
+    return {
+      chatId: conv.key,
+      sessionId: conv.sessionId,
+      contextPercent: conv.contextPercent,
+      costUsd: conv.used.costUsd,
+      turns: conv.used.turns,
+      tokens: conv.used.tokens && { ...conv.used.tokens },
+      compactions: conv.used.compactions,
+      compacting: conv.compacting,
+      compactsAt: agentOf(conv) === 'claude' ? prefs.autoCompactWindow.get() || null : null,
+    }
+  }
+
+  /** The tool calls of a turn still running, and one of them by its id. */
+  const runningTools = (turnId: string) =>
+    conversationOf(turnId)?.messages.flatMap((m) => (m.turnId === turnId && m.tool?.status === 'running' ? [m.tool] : [])) ?? []
+  const runningTool = (turnId: string, toolUseId: string) => runningTools(turnId).find((t) => t.id === toolUseId)
+
   function onFileEvent(listener: (e: FileEvent) => void) {
     fileListeners.add(listener)
     return () => fileListeners.delete(listener)
@@ -2558,6 +2642,7 @@ export const useChat = defineStore('chat', () => {
   const anyRunning = computed(() => [current.value, ...parked.value].some((c) => c.activeTurnId !== null))
 
   return {
+    onSent, onUsage, openChats, openChatBy, chatUsage, runningTools, runningTool,
     agentProvider, anyRunning,
     grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
@@ -2570,6 +2655,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
-    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

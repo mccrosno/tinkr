@@ -70,7 +70,7 @@ function tip(s: McpServerInfo) {
 
 <style scoped>
 .mcp-anchor { display: flex; justify-content: flex-end; max-width: 720px; margin: 0 auto; }
-.dot-button { display: inline-flex; align-items: center; gap: 4px; margin: 3px 4px -9px 0; padding: 0 4px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 11px; line-height: 16px; cursor: pointer; }
+.dot-button { display: inline-flex; align-items: center; gap: 4px; margin: 3px 4px -9px 0; padding: 0 4px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); line-height: calc(16px * var(--tk-text-scale)); cursor: pointer; }
 .dot-button:hover { background: var(--tk-surface-2); color: var(--tk-text); }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-text-muted); }
 .dot.connected { background: var(--tk-ok); }
@@ -81,14 +81,15 @@ function tip(s: McpServerInfo) {
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); cursor: pointer; }
 .icon:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
-.icon.spinning :deep(svg) { animation: spin 1s linear infinite; }
+.icon.spinning :deep(svg) { animation: spin calc(1s * var(--tk-motion-loop)) linear infinite; }
 @keyframes spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .icon.spinning :deep(svg) { animation: none; } }
 p { margin: 0; }
 .muted { color: var(--tk-text-muted); }
-.small { font-size: 11.5px; }
-.bad { color: var(--tk-danger); font-size: 12.5px; }
+.small { font-size: calc(11.5px * var(--tk-text-scale)); }
+.bad { color: var(--tk-danger); font-size: calc(12.5px * var(--tk-text-scale)); }
 .list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 0; font-size: 12.5px; }
+.list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 0; font-size: calc(12.5px * var(--tk-text-scale)); }
 .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.state { flex: none; color: var(--tk-text-muted); font-size: 11.5px; }
+.state { flex: none; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 </style>

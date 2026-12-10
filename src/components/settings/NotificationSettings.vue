@@ -27,7 +27,7 @@ const rows = Object.entries(BUILT_IN_EVENTS).map(([id, e]) => ({ id, label: e.ti
 </template>
 
 <style scoped>
-h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+h3 { margin: 18px 0 8px; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
 .group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .events { margin-top: 10px; }
 </style>

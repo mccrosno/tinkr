@@ -28,12 +28,12 @@ const openFile = () => (props.refData.element || props.refData.card ? undefined 
 </template>
 
 <style scoped>
-.chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 4px 1px 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 4px 1px 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); font-size: calc(12px * var(--tk-text-scale)); }
 .purpose { color: var(--tk-text-muted); }
 .chip.change .purpose { color: var(--tk-accent); }
-.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; padding: 0; background: none; font-family: var(--tk-font-mono); font-size: 11.5px; }
+.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; padding: 0; background: none; font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); }
 .label:hover { text-decoration: underline; }
-.remove { border: 0; padding: 0 3px; background: none; color: var(--tk-text-muted); font-size: 14px; line-height: 1; }
+.remove { border: 0; padding: 0 3px; background: none; color: var(--tk-text-muted); font-size: calc(14px * var(--tk-text-scale)); line-height: 1; }
 .remove:hover { color: var(--tk-text); }
 /* What a card tells is words, not a file to open. */
 .card .label { min-width: 0; font-family: var(--tk-font); cursor: default; }

@@ -68,18 +68,18 @@ function newTerminal() {
 
 <style scoped>
 .terminal-panel { display: flex; flex-direction: column; min-height: 0; }
-.bar { display: flex; align-items: stretch; gap: 2px; min-height: 34px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: 12.5px; }
+.bar { display: flex; align-items: stretch; gap: 2px; min-height: 34px; padding: 0 6px; border-bottom: 1px solid var(--tk-border); font-size: calc(12.5px * var(--tk-text-scale)); }
 .tabs { display: flex; min-width: 0; overflow-x: auto; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; color: var(--tk-text-muted); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tab[aria-selected='true'] { color: var(--tk-text); border-bottom-color: var(--tk-accent); }
-.badge { font-size: 11px; padding: 0 5px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); }
+.badge { font-size: calc(11px * var(--tk-text-scale)); padding: 0 5px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); }
 .badge.bad { color: var(--tk-danger); background: var(--tk-danger-bg); }
-.close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--tk-text-muted); opacity: 0; }
+.close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: min(4px, var(--tk-radius-control)); background: none; color: var(--tk-text-muted); opacity: 0; }
 .tab[aria-selected='true'] .close, .tab:hover .close, .close:focus-visible { opacity: 1; }
 .close:hover { background: var(--tk-surface-2); color: var(--tk-text); }
 .bar > .tk-icon-button { align-self: center; }
 .spacer { flex: 1; }
 .views { flex: 1; min-height: 0; }
-.error { margin: 0; padding: 10px 12px; color: var(--tk-danger); font-size: 13px; }
+.error { margin: 0; padding: 10px 12px; color: var(--tk-danger); font-size: calc(13px * var(--tk-text-scale)); }
 .tk-empty svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--tk-text-muted); }
 </style>

@@ -33,3 +33,43 @@ export function splitReply(md: MarkdownIt, text: string, isBlock: (name: string)
   flush(tokens.length)
   return parts
 }
+
+export type BlockPart = Extract<ReplyPart, { kind: 'block' }>
+
+export type ReplyRow =
+  | { kind: 'html'; key: number; html: string }
+  | { kind: 'block'; key: number; block: BlockPart }
+  /** Framed cards with only blank lines between them: one gallery, even while there is one. */
+  | { kind: 'cards'; key: number; cards: BlockPart[] }
+
+/**
+ * Cards next to each other share a gallery, as the cards tools make do (../gallery.ts).
+ * `key` is where the row starts, so a gallery isn't rebuilt as cards join it.
+ */
+export function groupBlocks(parts: ReplyPart[], framed: (name: string) => boolean): ReplyRow[] {
+  const rows: ReplyRow[] = []
+  parts.forEach((part, key) => {
+    if (part.kind === 'html') return void rows.push({ kind: 'html', key, html: part.html })
+    if (!framed(part.name)) return void rows.push({ kind: 'block', key, block: part })
+    const last = rows.at(-1)
+    if (last?.kind === 'cards') last.cards.push(part)
+    else rows.push({ kind: 'cards', key, cards: [part] })
+  })
+  return rows
+}
+
+/** The framed cards a reply starts with (only blank lines before each), and what is left of it. */
+export function leadingBlocks(md: MarkdownIt, text: string, framed: (name: string) => boolean): { blocks: BlockPart[]; rest: string } {
+  const lines = text.split('\n')
+  const parts = splitReply(md, text, framed)
+  const blocks: BlockPart[] = []
+  let end = 0
+  for (const token of md.parse(text, {})) {
+    const part = parts[blocks.length]
+    if (part?.kind !== 'block' || token.type !== 'fence' || token.level !== 0 || !token.map) break
+    if (lines.slice(end, token.map[0]).some((l) => l.trim())) break
+    blocks.push(part)
+    end = token.map[1]
+  }
+  return { blocks, rest: blocks.length ? lines.slice(end).join('\n').trim() : text }
+}

@@ -21,6 +21,32 @@ export interface CodeRef {
   element?: PickedElement
   /** The id of the element's picture among the composer's attachments, removed with it. */
   attachment?: number
+  /** Set for something a reply card tells the agent: then `text` is what is told. */
+  card?: { title: string; failed?: boolean }
+}
+
+/** The most a card may tell at once. */
+export const MAX_CARD_NOTE = 1000
+
+/**
+ * What a card tells the agent, as a reference. `key` says which card (and which kind of
+ * note), so that a newer note from it takes the place of the older one.
+ */
+export function cardRef(key: string, title: string, text: string, failed = false): CodeRef {
+  const flat = (s: string, max: number) => {
+    const one = s.replace(/\s+/g, ' ').trim()
+    return one.length > max ? `${one.slice(0, max - 1)}…` : one
+  }
+  const name = flat(title, 100) || 'card'
+  return {
+    path: `card:${key}`,
+    relPath: name,
+    fromLine: 0,
+    toLine: 0,
+    text: flat(text, MAX_CARD_NOTE),
+    purpose: 'question',
+    card: { title: name, failed },
+  }
 }
 
 /** A picked element as a reference. `path` only tells two apart. */
@@ -35,7 +61,9 @@ export const elementRef = (element: PickedElement): CodeRef => ({
 })
 
 /** "src/a.ts:3-7", or "src/a.ts:3" for one line. */
-export function refLabel(r: Pick<CodeRef, 'relPath' | 'fromLine' | 'toLine' | 'element'>) {
+export function refLabel(r: Pick<CodeRef, 'relPath' | 'fromLine' | 'toLine' | 'element' | 'card' | 'text'>) {
+  // The chip shows what is sent, so nothing slips into a message unseen.
+  if (r.card) return `${r.card.title}: ${r.text}`
   if (r.element) return pickLabel(r.element)
   return r.fromLine === r.toLine ? `${r.relPath}:${r.fromLine}` : `${r.relPath}:${r.fromLine}-${r.toLine}`
 }
@@ -52,6 +80,7 @@ export function formatPrompt(text: string, refs: CodeRef[]): string {
   if (!refs.length) return body
   const blocks = refs.map(
     (r) =>
+      r.card ? `<card title="${attr(r.card.title)}"${r.card.failed ? ' failed="true"' : ''}>\n${attr(r.text)}\n</card>` :
       r.element ? pickBlock(r.element) :
       `<selection file="${attr(r.relPath)}" lines="${r.fromLine}-${r.toLine}" purpose="${r.purpose}">\n${r.text}\n</selection>`,
   )
@@ -59,6 +88,7 @@ export function formatPrompt(text: string, refs: CodeRef[]): string {
 }
 
 function defaultRequest(refs: CodeRef[]) {
+  if (refs.every((r) => r.card)) return refs.some((r) => r.card!.failed) ? 'Fix the card that failed.' : 'Look at what I picked in the card.'
   if (refs.every((r) => r.element)) return 'Look at the element I picked on the page.'
   return refs.some((r) => r.purpose === 'change') ? 'Improve the selected code.' : 'Explain the selected code.'
 }
@@ -86,7 +116,12 @@ export function parsePrompt(prompt: string, joinRoot?: (relPath: string) => stri
     refs.push(elementRef(parseBlock(url, body)))
     return ''
   })
-  let text = without.trim()
+  let n = 0
+  const cards = without.replace(/<card title="([^"]*)"( failed="true")?>\n([\s\S]*?)\n<\/card>\s*/g, (_all, title: string, failed: string | undefined, body: string) => {
+    refs.push(cardRef(`history:${n++}`, unattr(title), unattr(body), !!failed))
+    return ''
+  })
+  let text = cards.trim()
   // A reference sent without a question got a stock request; don't show that as typed text.
   if (refs.length && text === defaultRequest(refs)) text = ''
   return { text, refs }

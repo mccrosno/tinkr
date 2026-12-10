@@ -15,12 +15,12 @@ function remove() {
 }
 const editor = useEditor()
 
-const purposeLabel = () => (props.refData.element ? 'Element' : props.refData.purpose === 'change' ? 'Change' : 'Ask')
-const openFile = () => (props.refData.element ? undefined : editor.open(props.refData.path))
+const purposeLabel = () => (props.refData.card ? (props.refData.card.failed ? 'Failed' : 'Card') : props.refData.element ? 'Element' : props.refData.purpose === 'change' ? 'Change' : 'Ask')
+const openFile = () => (props.refData.element || props.refData.card ? undefined : editor.open(props.refData.path))
 </script>
 
 <template>
-  <span class="chip" :class="refData.purpose" :title="refData.text">
+  <span class="chip" :class="[refData.purpose, { card: refData.card, failed: refData.card?.failed }]" :title="refData.text">
     <span class="purpose">{{ purposeLabel() }}</span>
     <button type="button" class="label" @click="openFile">{{ refLabel(refData) }}</button>
     <button v-if="removable" type="button" class="remove" :aria-label="`Remove ${refLabel(refData)}`" @click="remove">×</button>
@@ -35,4 +35,9 @@ const openFile = () => (props.refData.element ? undefined : editor.open(props.re
 .label:hover { text-decoration: underline; }
 .remove { border: 0; padding: 0 3px; background: none; color: var(--tk-text-muted); font-size: 14px; line-height: 1; }
 .remove:hover { color: var(--tk-text); }
+/* What a card tells is words, not a file to open. */
+.card .label { min-width: 0; font-family: var(--tk-font); cursor: default; }
+.card .label:hover { text-decoration: none; }
+.failed { border-color: var(--tk-danger); }
+.failed .purpose { color: var(--tk-danger); }
 </style>

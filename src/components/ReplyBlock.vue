@@ -1,28 +1,61 @@
 <script setup lang="ts">
 // One drawn block of a reply: the card around it (unless the block has no frame) and the
 // element its renderer draws into. A block that can't be drawn shows why, above its source.
+// The same card is what a Card panel shows (`pinned`) for a card the user pinned.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { blockContext } from '../chat/blocks/context'
+import { noteCardError } from '../chat/blocks/errorNotes'
 import { blockFor } from '../chat/blocks/registry'
+import { runBox } from '../chat/blocks/runBox'
+import { replyLink } from '../chat/links'
+import { NeedsApproval, sourceTitle } from '../data/gated'
+import { gatedFrom } from '../../shared/data/sources'
+import { cardRef } from '../chat/refs'
+import { blockKey } from '../chat/blocks/state'
+import { copyCsv, saveCsv, savePicture } from '../app/cardActions'
+import { openInEditor, openOutsideFile } from '../app/openFile'
+import { pinCard } from '../app/pinnedCards'
+import { useChat } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
+import { useWorkspace } from '../stores/workspace'
 import AppIcon from './AppIcon.vue'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
-const props = defineProps<{ name: string; title: string; source: string; closed: boolean; streaming?: boolean }>()
+const props = defineProps<{
+  name: string
+  title: string
+  source: string
+  closed: boolean
+  streaming?: boolean
+  /** In a Card panel: the folder its data is read in, and no card around it. */
+  pinned?: { folder: string | null }
+  /** Counts up to draw again, when the file it reads has changed. */
+  version?: number
+}>()
 
 const block = computed(() => blockFor(props.name))
-const framed = computed(() => block.value?.def.frame !== 'none')
+const framed = computed(() => block.value?.def.frame !== 'none' && !props.pinned)
 const heading = computed(() => props.title || block.value?.def.title || '')
 /** Still being written: nothing to draw yet. */
 const waiting = computed(() => !props.closed && !!props.streaming)
+/** The data file named on the card's own lines. */
+const dataFile = computed(() => /^\s*from\s*:\s*([^\s].*\.(csv|tsv|json|jsonl|ndjson))\s*$/im.exec(props.source)?.[1]?.trim() ?? '')
 
+const card = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 const error = ref('')
 const showSource = ref(false)
+/** The table the block says it shows, for the menu's CSV items. */
+const data = ref<{ columns: string[]; rows: unknown[][] } | null>(null)
 let cleanups: (() => void)[] = []
 
+/** Counts drawings, so a slow one can't write over a newer one. */
+let draws = 0
+
 function clear() {
+  draws++
   for (const cleanup of cleanups.splice(0)) {
     try {
       cleanup()
@@ -42,22 +75,50 @@ function report(e: unknown) {
 function draw() {
   clear()
   error.value = ''
+  data.value = null
   const el = host.value
   if (!el || !block.value || waiting.value) return
-  const context = blockContext(props.name, heading.value, props.source, (cleanup) => cleanups.push(cleanup))
+  const drawing = ++draws
+  const fail = (e: unknown) => {
+    // A load that finished after the block was redrawn or removed has nothing to say.
+    if (drawing !== draws) return
+    // Not a mistake: a query waiting for the user to run it.
+    if (e instanceof NeedsApproval) return void el.replaceChildren(runBox(e, redraw, (cleanup) => cleanups.push(cleanup)))
+    el.replaceChildren()
+    error.value = e instanceof Error ? e.message : String(e)
+    report(e)
+    if (!props.pinned) noteCardError(props.name, heading.value, props.source, error.value)
+  }
+  const context = blockContext(props.name, heading.value, props.source, {
+    onCleanup: (cleanup) => cleanups.push(cleanup),
+    fail,
+    offerData: (table) => {
+      if (drawing === draws) data.value = table
+    },
+    folder: props.pinned ? () => props.pinned!.folder : undefined,
+  })
   try {
     const cleanup = block.value.def.render(el, context)
     if (typeof cleanup === 'function') cleanups.push(cleanup)
   } catch (e) {
-    el.replaceChildren()
-    error.value = e instanceof Error ? e.message : String(e)
-    report(e)
+    fail(e)
   }
 }
 
+/** `draw`, as a name `draw`'s own handlers can use. */
+function redraw() {
+  draw()
+}
+
+/** What a database card runs on, for its header. */
+const runsOn = computed(() => {
+  const from = gatedFrom(props.source)
+  return from ? sourceTitle(from) : ''
+})
+
 onMounted(draw)
 // Not on every change of the reply: only when this block's own text or renderer changes.
-watch(() => [props.name, props.source, waiting.value, block.value?.def], draw, { flush: 'post' })
+watch(() => [props.name, props.source, waiting.value, block.value?.def, props.version, props.pinned?.folder], draw, { flush: 'post' })
 onBeforeUnmount(clear)
 
 const copied = ref(false)
@@ -69,16 +130,58 @@ async function copy() {
   timer = setTimeout(() => (copied.value = false), COPIED_MS)
 }
 onBeforeUnmount(() => clearTimeout(timer))
+
+const menu = ref<{ x: number; y: number; anchor: HTMLElement } | null>(null)
+function openMenu(event: MouseEvent) {
+  const anchor = event.currentTarget as HTMLElement
+  const rect = anchor.getBoundingClientRect()
+  menu.value = menu.value ? null : { x: rect.right - 200, y: rect.bottom + 4, anchor }
+}
+
+const items = computed<MenuItem[]>(() => {
+  const name = heading.value || props.name
+  const root = props.pinned ? props.pinned.folder : useWorkspace().root
+  const list: MenuItem[] = [{ label: showSource.value ? 'Hide source' : 'Show source', action: 'source', run: () => (showSource.value = !showSource.value) }]
+  if (dataFile.value && root) list.push({ label: 'Open data file', action: 'open-data', run: () => openData(root) })
+  list.push({
+    label: 'Tell the agent about this',
+    action: 'tell',
+    run: () => useChat().addRef(cardRef(blockKey(props.name, props.source), name, `I mean this ${props.name} card${dataFile.value ? ` (from ${dataFile.value})` : ''}.`)),
+  })
+  list.push({ label: 'Save as picture', action: 'picture', separator: true, run: () => void savePicture(card.value!, name) })
+  if (data.value) {
+    list.push({ label: 'Copy data as CSV', action: 'copy-csv', run: () => void copyCsv(data.value!) })
+    list.push({ label: 'Save data as CSV…', action: 'save-csv', run: () => void saveCsv(data.value!, name) })
+  }
+  return list
+})
+
+// The path is the reply's writing, so it is opened by the rules for a link in a reply.
+function openData(root: string) {
+  const link = replyLink(dataFile.value, root)
+  if (link.kind === 'file') void openInEditor(link.path, null)
+  else if (link.kind === 'outside') void openOutsideFile(link.path, null)
+}
+
+const pin = () => pinCard({ name: props.name, title: heading.value || props.name, source: props.source })
+defineExpose({ items })
 </script>
 
 <template>
-  <section class="reply-block" :class="{ framed }" data-tk-part="chat.block" :data-tk-kind="name" :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined">
+  <section ref="card" class="reply-block" :class="{ framed }" data-tk-part="chat.block" :data-tk-kind="name" :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined">
     <header v-if="framed">
       <span class="title">{{ heading || name }}</span>
       <span class="spacer" />
-      <button type="button" class="tk-button small" :aria-pressed="showSource" @click="showSource = !showSource">Source</button>
-      <button type="button" class="tk-button small" :aria-label="copied ? 'Copied' : 'Copy the source'" title="Copy the source" @click="copy">
+      <span v-if="runsOn" class="runs-on">{{ runsOn }}</span>
+      <slot name="nav" />
+      <button type="button" class="tk-icon-button small" title="Pin to a panel" aria-label="Pin to a panel" :disabled="waiting || !!error" @click="pin">
+        <AppIcon :icon="{ path: UI_ICONS.pin }" :size="14" />
+      </button>
+      <button type="button" class="tk-icon-button small" :aria-label="copied ? 'Copied' : 'Copy the source'" title="Copy the source" @click="copy">
         <AppIcon :icon="{ path: copied ? UI_ICONS.check : UI_ICONS.copy }" :size="14" />
+      </button>
+      <button type="button" class="tk-icon-button small" title="More" aria-label="More" aria-haspopup="menu" :aria-expanded="!!menu" @click="openMenu">
+        <AppIcon :icon="{ path: UI_ICONS.more }" :size="14" />
       </button>
     </header>
     <div class="body">
@@ -87,16 +190,18 @@ onBeforeUnmount(() => clearTimeout(timer))
       <div v-show="!waiting && !error" ref="host" class="tkb" />
       <pre v-if="showSource || error"><code>{{ source }}</code></pre>
     </div>
+    <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="items" @close="menu = null" />
   </section>
 </template>
 
 <style scoped>
 .reply-block { margin: 0.8em 0; min-width: 0; }
 .framed { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
-header { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px; border-bottom: 1px solid var(--tk-border); font-size: 12px; color: var(--tk-text-muted); }
+header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: 12px; color: var(--tk-text-muted); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); font-weight: 600; }
 .spacer { flex: 1; }
-.small { flex: none; min-height: 0; padding: 1px 8px; font-size: 11px; }
+.runs-on { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
+.small { min-width: 22px; height: 22px; }
 .framed .body { padding: 12px; min-width: 0; }
 .note { font-size: 12px; color: var(--tk-text-muted); }
 .error { color: var(--tk-danger); margin-bottom: 8px; }

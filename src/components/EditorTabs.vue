@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { UI_ICONS } from '../builtins/icons'
 import { closeFile as close } from '../editor/closeFile'
+import { markdownPreview, toggleMarkdownPreview } from '../editor/markdownPreview'
 import { useEditor } from '../stores/editor'
 import { useKeybindings } from '../stores/keybindings'
 import AppIcon from './AppIcon.vue'
@@ -36,6 +37,18 @@ defineEmits<{ hide: [] }>()
       <AppIcon :icon="{ path: UI_ICONS.plus }" />
     </button>
     <span class="fill" />
+    <button
+      v-if="markdownPreview().available"
+      class="tk-icon-button preview"
+      :title="markdownPreview().blocked || keys.hint(markdownPreview().showing ? 'Show the text' : 'Preview', 'editor.markdownPreview')"
+      :aria-label="markdownPreview().showing ? 'Show the text' : 'Preview'"
+      :aria-pressed="markdownPreview().showing"
+      :aria-disabled="!!markdownPreview().blocked"
+      data-tk-part="editor.preview.button"
+      @click="toggleMarkdownPreview()"
+    >
+      <AppIcon :icon="{ path: markdownPreview().showing ? UI_ICONS.code : UI_ICONS.preview }" />
+    </button>
     <button class="tk-icon-button hide" :title="keys.hint('Hide the editor', 'editor.toggle')" aria-label="Hide the editor" @click="$emit('hide')">
       <AppIcon :icon="{ path: UI_ICONS.chevronRight }" />
     </button>
@@ -55,6 +68,8 @@ defineEmits<{ hide: [] }>()
 .tab:hover .dirty, .slot:focus-within .dirty { visibility: hidden; }
 .close:hover { background: var(--tk-border); color: var(--tk-text); }
 .fill { flex: 1; }
-.new, .hide { align-self: center; margin: 0 2px; }
+.new, .hide, .preview { align-self: center; margin: 0 2px; }
+.preview { position: sticky; right: 32px; background: var(--tk-bg); }
+.preview[aria-pressed='true'] { background: var(--tk-surface-2); }
 .hide { position: sticky; right: 0; background: var(--tk-bg); }
 </style>

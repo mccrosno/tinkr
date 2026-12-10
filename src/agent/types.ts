@@ -156,6 +156,8 @@ export interface AgentProvider {
   loadChat(sessionId: string, cwd?: string): Promise<{ items: HistoryItem[]; agent?: AgentId }>
   /** The data of a card `loadChat` left for later (`later` on it); null if it's gone. */
   loadCard(sessionId: string, cardId: string): Promise<string | null>
+  /** One read-only query on a SQLite file (a database connection of the user's). */
+  querySqlite(file: string, sql: string, maxRows: number): Promise<{ columns: string[]; rows: (string | number | null)[][] }>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
   /** Fork or rewind a chat to just before one of the user's messages. */

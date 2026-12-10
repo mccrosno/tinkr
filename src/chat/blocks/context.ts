@@ -1,27 +1,108 @@
 // What a block's renderer is given besides its element: its text, a way to draw Markdown
 // and pictures safely, and somewhere to keep what the user changed.
 
+import { parseFence } from '../../../shared/data/query'
 import { pictureSites } from '../../app/pictureSites'
+import { NeedsApproval } from '../../data/gated'
+import { loadData } from '../../data/load'
+import { runBox } from './runBox'
 import { useChat } from '../../stores/chat'
 import { imageItem, useViewer, webImageItem } from '../../stores/viewer'
 import { useWorkspace } from '../../stores/workspace'
 import { openInEditor, openOutsideFile } from '../../app/openFile'
 import { replyLink } from '../links'
+import { cardRef } from '../refs'
 import type { DiffContext } from './diff'
+import { noteCardError } from './errorNotes'
+import { blockFor } from './registry'
 import { tauriFs } from '../../workspace/fs'
 import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
 import { isLastReply, onlyWaiting } from './next'
 import type { BuiltInContext } from './nextCard'
+import { hoverCardFor } from './hover'
 import { loadPicture } from './picture'
 import { isAllowedSite } from './sites'
 import { shownPicture } from './shown'
-import { blockState } from './state'
+import { blockKey, blockState } from './state'
 
-export function blockContext(name: string, title: string, source: string, onCleanup: (cleanup: () => void) => void): BuiltInContext & DiffContext {
+/** What the card around a block gives its context. */
+export interface BlockHost {
+  onCleanup(cleanup: () => void): void
+  fail(error: unknown): void
+  offerData(table: { columns: string[]; rows: unknown[][] }): void
+  /** The folder `from:` is read in, when it isn't the open one (a pinned card). */
+  folder?: () => string | null
+  /** Drawn inside another card, so it can't hold cards of its own. */
+  inside?: boolean
+}
+
+export function blockContext(name: string, title: string, source: string, host: BlockHost): BuiltInContext & DiffContext {
+  const { onCleanup, fail, offerData } = host
+  const folder = () => (host.folder ? host.folder() : useWorkspace().root)
   return {
     source,
     title,
+    fail,
+    offerData,
+    hoverCard: hoverCardFor(onCleanup),
+    onThemeChange(listener) {
+      // A theme is set on <html>: its variables in `style`, its kind in `data-tk-scheme`.
+      const seen = new MutationObserver(() => listener())
+      seen.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-tk-scheme'] })
+      onCleanup(() => seen.disconnect())
+    },
+    tell(text) {
+      const chat = useChat()
+      const note = cardRef(blockKey(name, source), title || name, text)
+      if (note.text) return chat.addRef(note)
+      const at = chat.draftRefs.findIndex((r) => r.path === note.path)
+      if (at >= 0) chat.removeRef(at)
+    },
+    card(el, inner, innerSource, innerTitle = '') {
+      const cleanups: (() => void)[] = []
+      const stop = () => {
+        for (const cleanup of cleanups.splice(0)) cleanup()
+        el.replaceChildren()
+      }
+      const failed = (error: unknown) => {
+        if (error instanceof NeedsApproval) {
+          el.replaceChildren(runBox(error, () => (stop(), draw()), (cleanup) => cleanups.push(cleanup)))
+          return
+        }
+        const message = error instanceof Error ? error.message : String(error)
+        el.replaceChildren(Object.assign(document.createElement('div'), { className: 'tkb-section-error', textContent: `Couldn't draw this ${inner}: ${message}` }))
+        // A pinned card isn't part of the chat on screen.
+        if (!host.folder) noteCardError(name, title, source, `${innerTitle || inner}: ${message}`)
+      }
+      const entry = blockFor(inner)
+      if (host.inside || inner === 'next' || !entry) {
+        failed(entry ? `A ${inner} can't be inside another card.` : `There is no "${inner}" card.`)
+        return stop
+      }
+      const draw = () => {
+        const nested = blockContext(inner, innerTitle || title, innerSource, {
+          onCleanup: (cleanup) => cleanups.push(cleanup),
+          fail: failed,
+          offerData: () => {},
+          folder: host.folder,
+          inside: true,
+        })
+        try {
+          const cleanup = entry.def.render(el, nested)
+          if (typeof cleanup === 'function') cleanups.push(cleanup)
+        } catch (e) {
+          failed(e)
+        }
+      }
+      draw()
+      onCleanup(stop)
+      return stop
+    },
+    async data(options, from = source) {
+      const { query, options: own } = parseFence(from, options)
+      return { ...(await loadData(query, folder())), options: own }
+    },
     state: blockState(name, source),
     markdown(el, text) {
       // Safe as HTML: this renderer escapes any in the text.
@@ -56,17 +137,22 @@ export function blockContext(name: string, title: string, source: string, onClea
       onCleanup(() => window.removeEventListener('keydown', listen, true))
     },
     picture(el, address, alt = '') {
-      const files = {
-        root: useWorkspace().root,
-        read: tauriFs.readBytes,
-        shown: (wanted: string) => shownPicture(useChat().messages, wanted),
-        allowed: (host: string) => isAllowedSite(host, pictureSites.get()),
-        remember: (host: string) => pictureSites.allow(host),
-        // A web picture is only drawn after the user pressed to load it (or allowed its site), so zooming it loads nothing new.
-        enlarge: (src: string, title: string) =>
-          useViewer().open(/^https?:/i.test(src) ? webImageItem({ src, title: title || 'Picture' }, 'tinkr') : imageItem({ src, title: title || 'Picture' }, 'tinkr')),
-      }
-      loadPicture(el, address, alt, files, onCleanup)
+      drawPicture(el, address, alt, onCleanup)
     },
   }
+}
+
+/** A picture by the rules for replies: also used for pictures in a previewed Markdown file. */
+export function drawPicture(el: HTMLElement, address: string, alt: string, onCleanup: (cleanup: () => void) => void) {
+  const files = {
+    root: useWorkspace().root,
+    read: tauriFs.readBytes,
+    shown: (wanted: string) => shownPicture(useChat().messages, wanted),
+    allowed: (host: string) => isAllowedSite(host, pictureSites.get()),
+    remember: (host: string) => pictureSites.allow(host),
+    // A web picture is only drawn after the user pressed to load it (or allowed its site), so zooming it loads nothing new.
+    enlarge: (src: string, title: string) =>
+      useViewer().open(/^https?:/i.test(src) ? webImageItem({ src, title: title || 'Picture' }, 'tinkr') : imageItem({ src, title: title || 'Picture' }, 'tinkr')),
+  }
+  loadPicture(el, address, alt, files, onCleanup)
 }

@@ -270,8 +270,8 @@ api.fileIcons.register({
 ## Drawing things inside Claude's replies
 
 A fenced code block in a reply whose language is a **block name** is drawn instead of
-shown as code. Tinkr has `stats`, `chart`, `flow`, `checklist`, `steps`, `calc`, `media`,
-`math` and `next` (choices for the user's next message). A plugin adds its own, or replaces one of these by registering the same name,
+shown as code. Tinkr has `stats`, `chart`, `table`, `dashboard`, `flow`, `checklist`, `steps`, `calc`, `diff`,
+`media`, `math` and `next` (choices for the user's next message). A plugin adds its own, or replaces one of these by registering the same name,
 with `api.chat.registerBlock` (needs the `ui` permission and `"minTinkr": "1.1.0"`):
 
 ```js
@@ -296,10 +296,34 @@ api.chat.registerBlock({
 - `block.reply(text)` sends a message as the user's next one (false if the chat can't
   take one now), and `block.canReply(cb)` tells you when that makes sense (since 1.6.0, so
   `"minTinkr": "1.6.0"`). Don't send on your own: only from something the user pressed.
+- `await block.data(options)` reads the block's `from:` file or typed `rows:` and runs its
+  steps (`where`, `derive`, `group`, `value`, `sort`, `limit`, `columns`), as a chart does,
+  without needing `fs`. It resolves to `{ columns, rows, sourceRows, file, readAt, options }`,
+  where `options` holds your own lines, named in the argument. Pass a rejection to
+  `block.fail(error)`, since throwing after an `await` isn't caught. Since 2.3.0.
+- `block.hoverCard.show({ title, rows: [{ label, value, color }] }, { x, y })` and
+  `block.hoverCard.hide()` are the small card Tinkr's charts use. Since 2.3.0, so
+  `"minTinkr": "2.3.0"` for these two points.
 - Use tokens for colors (`var(--tk-accent)`, `var(--tk-chart-1)` to `8`), so every theme
   applies. To only restyle the built-in blocks, style `[data-tk-part~="chat.block"]` (each
   has `data-tk-kind`) with `api.styles.add`; no `registerBlock` needed.
 - Throwing from `render` shows your message and the source.
+- `help` is the long form of `claude`: how to write the block, up to 4000 characters, read
+  only when the agent asks (`card_help`). Needs `agent:tools`. Since 2.3.0.
+- `block.tell(text)` puts a chip in the message box that goes with the user's next message
+  (an empty text takes it back); only for something the user did. `block.offerData({ columns,
+  rows })` gives the card's menu its CSV items. `block.card(el, name, source, title)` draws
+  another block inside yours, and `block.onThemeChange(fn)` says when to redraw a canvas.
+  Since 2.3.0.
+- `api.chat.registerDataSource({ name: 'tickets', load: async (rest) => ({ columns, rows }) })`
+  lets a data card say `from: tickets:open` (`ui` permission, since 2.3.0). It is only called
+  after the user presses Run. `rest` is the agent's writing: look it up, never run it. See
+  `examples/plugins/release-data`.
+- `api.chat.registerChartType({ name: 'radar', options: ['max'], draw(el, chart) {} })`
+  adds a `type:` to `chart` blocks (`ui` permission, since 2.3.0). `chart.data` is the
+  table, `chart.series()` gives labels and series as the line chart reads them,
+  `chart.hoverCard` shows values and `chart.note(text)` adds a line under the chart.
+  Claude isn't told about the type by this alone.
 
 ## Drawing over Tinkr and finding things on screen
 

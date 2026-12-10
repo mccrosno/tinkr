@@ -10,8 +10,9 @@ import { gateDataTool, visible, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,QUERY_DATA_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
 import { chatsToStart } from '../../shared/startChat'
+import { gatedFrom, gatedSource } from '../../shared/data/sources'
 import { RISKY_PROJECT_OPS, type ProjectOp } from '../../shared/chatProject'
 import { RISKY_SCHEDULE_OPS, type ScheduleOp } from '../../shared/scheduleTool'
 import { CHANGE_TOOLS } from './pluginTools'
@@ -26,6 +27,7 @@ export class ToolApprovals {
   private calls = new Map<string, { turnId: string; check: PluginToolCheck }>()
   private asks = new Map<string, { turnId: string; ask: DataAsk }>()
   private tasks = new Map<string, { turnId: string; id: string }>()
+  private queries = new Map<string, { turnId: string; query: string }>()
   /** Calls to plugin tools running now, to cancel when their turn is stopped. */
   private running = new Map<string, string>()
 
@@ -70,6 +72,20 @@ export class ToolApprovals {
     return held.id
   }
 
+  /** A `query_data` call on a database or a plugin's source, as the user was shown it. */
+  query(turnId: string, query: string) {
+    const approval = randomUUID()
+    this.queries.set(approval, { turnId, query })
+    return approval
+  }
+
+  takeQuery(turnId: string, approval: string) {
+    const held = this.queries.get(approval)
+    if (!held || held.turnId !== turnId) return undefined
+    this.queries.delete(approval)
+    return held.query
+  }
+
   /** Use up the approval of a browser call, for the tool it was given for. */
   takePage(turnId: string, approval: string, tool: BrowserToolName) {
     const page = this.pages.get(approval)
@@ -93,6 +109,7 @@ export class ToolApprovals {
     for (const [approval, page] of this.pages) if (page.turnId === turnId) this.pages.delete(approval)
     for (const [approval, held] of this.asks) if (held.turnId === turnId) this.asks.delete(approval)
     for (const [approval, held] of this.tasks) if (held.turnId === turnId) this.tasks.delete(approval)
+    for (const [approval, held] of this.queries) if (held.turnId === turnId) this.queries.delete(approval)
     const running = [...this.running].filter(([, turn]) => turn === turnId).map(([callId]) => callId)
     for (const callId of running) this.running.delete(callId)
     return running
@@ -320,12 +337,36 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
   return { input: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }
 }
 
+/**
+ * query_data. A file or typed rows are free. A database or a plugin's source runs
+ * something and sends the answer to the model, so it is asked about every time, in every
+ * mode (bypass included), and never while planning.
+ */
+async function gateQuery(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const query = typeof input.query === 'string' ? input.query : ''
+  const from = gatedFrom(query)
+  if (!from) return { input: { query } }
+  if (gate.planning) return { refused: 'This chat is in plan mode: databases are not queried until the user approves your plan.' }
+  const source = gatedSource(from)!
+  const name = visible(source.kind === 'db' ? source.rest : from)
+  const answer = await gate.askUser({
+    toolName: QUERY_DATA_TOOL,
+    summary: name,
+    detail: visible(query),
+    appChange: { verb: `query ${name}`, once: true, askInAuto: true, kept: true, note: "Results are sent to this chat's model." },
+  })
+  if (answer === 'cancelled') return { stopped: true }
+  if (answer !== 'allow' && answer !== 'allowForChat') return { refused: DECLINED }
+  return { input: { query, approval: gate.approvals.query(gate.turnId, query) } }
+}
+
 /** `toolName` is the full name, "mcp__tinkr__<tool>". */
 export async function gateTinkrTool(toolName: string, input: Record<string, unknown>, asked: ToolGate): Promise<Gated> {
   // Judged by their own table, which knows about bypass: some are asked about even then.
   if (DATA_TOOLS.has(toolName)) return gateDataTool(toolName, input, asked)
   // Before bypass answers for the user: another chat's task is asked about even then.
   if (toolName === READ_TASK_TOOL) return gateReadTask(input, asked)
+  if (toolName === QUERY_DATA_TOOL) return gateQuery(input, asked)
   // "Allow once", so nothing is remembered from an answer the user didn't give.
   const gate: ToolGate = asked.bypass && !keepsAsking(toolName, input) ? { ...asked, askUser: async () => 'allow' } : asked
   const policy = decide(toolName, input, gate.project, gate.pluginsDir, gate.planning)

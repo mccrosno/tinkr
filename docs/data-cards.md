@@ -1,8 +1,8 @@
-# Data cards (planned for 2.3.0)
+# Data cards (2.3.0)
 
-Written 2026-12-09 against `main` at `4269efc` (Tinkr 2.2.5). Nothing here is built yet. It comes from reading the source, not from running the app.
+Written 2026-12-09 against `main` at `4269efc` (Tinkr 2.2.5), from reading the source. Sections 3 and 4 describe that state.
 
-When part of this is built, move its decisions into `SPEC.md` ("Reply blocks"), which stays the source of truth, and trim it from here.
+**Built since** (branch `data-cards-2.3`): everything in section 5 except the optional Markdown editor. What was built and decided is in `SPEC.md` "Data cards", which wins where the two differ (`registerDataSource` is under `api.chat`). This document is kept as the brief. Not yet tried in the running app.
 
 ## 1. The goal
 
@@ -88,43 +88,12 @@ Fewer tokens are used, large files work, and the numbers on screen come from the
 
 ## 5. What to build
 
-### 5.1 Data engine
+### 5.1 Data engine: built
 
-Pure TypeScript with no dependencies, in `shared/data/`, so it can be tested without the app.
-
-A **table** is a list of named columns, each with a type (text, number, date, yes/no), and rows. Missing values are allowed.
-
-**Sources:**
-
-- a CSV, TSV, JSON (array of objects) or JSON Lines file in the chat's folder;
-- rows typed into the fence;
-- a database connection (5.7);
-- a source a plugin registered (5.8).
-
-**Steps**, applied in this order whatever order they are written in:
-
-| Line | Meaning |
-|---|---|
-| `where:` | Keep rows that match. May appear more than once. |
-| `derive:` | Add a calculated column, `name = expression`. |
-| `group:` | Group by one or more columns or expressions. |
-| `value:` | Totals per group: `count`, `sum`, `avg`, `min`, `max`, `median`, percentiles, `distinct`. |
-| `sort:` | A column, optionally `desc`. |
-| `limit:` | Keep the first N rows. |
-| `columns:` | Which columns to keep, and their order. |
-
-Expressions extend the parser in `formula.ts`, which today knows numbers and arithmetic. It needs text values, column names, comparisons, `and`/`or`/`not`, `if()`, and date and text functions. It must stay a parser: **nothing from a fence is ever run as code.**
-
-**Limits to set and test:** file size, row count, columns, groups, expression depth. A card that hits one says so and never shows a silently cut result. Large files should be parsed off the main thread so the window doesn't stall.
-
-**Paths:** only files inside the chat's folder, with links followed before the check (`followLinks` and `isInside` in `sidecar/src/tools.ts` show the rule). A chat without a folder can use typed rows only.
-
-**Where loading happens:** one loader in the app, used by cards, pinned cards and the agent tool, so there is a single place for the path and permission checks.
+Two sources are still to come: a database connection (5.7) and one a plugin registers (5.8).
 
 ### 5.2 Agent tools and errors
 
-- `query_data`: takes the same source and steps as a card and returns the column names, types, row count and the first rows of the result, capped. The agent can look at a file, check a number, and only then write the card. It should work for every agent, through the same route as the other Tinkr tools (`tinkrGate.ts`, `acp/tinkrServer.ts`).
-- Reading a project file with it needs the same permission as reading the file. What it returns counts as file content for the outside-content flag (`outsideContent.ts`).
 - `card_help`: returns the full format of a card by name (5.8).
 - **Card errors reach the agent** through the same channel as 5.6, so it can fix a broken card on the next turn.
 
@@ -140,7 +109,7 @@ Proposed: keep drawing our own SVG, not add a chart library (see section 8).
 
 ### 5.4 Tables, stats and the other cards
 
-- A `table` card over a source: filter box, sort, group, totals row, and paging instead of thousands of DOM rows.
+- The `table` card filters, sorts, totals and pages. Grouping from its controls is left.
 - `stats` values can be calculated from a source, with a sparkline, a change against a comparison, and a state color.
 - `calc`: dropdowns and toggles, `if()`, outputs that use other outputs, and a chart driven by the inputs.
 - `flow`: shapes, edge labels, left-to-right layout, groups.
@@ -205,7 +174,6 @@ Whether SQLite loading runs in the app or the sidecar needs a decision when this
 
 Added to the block context and API (needs `"minTinkr": "2.3.0"`):
 
-- `block.data()`: runs the fence's source and steps through the same engine and checks, and resolves to a table. It should work without the plugin having `fs`, since it can only read what a built-in card could.
 - `block.tell(text)` (5.6).
 - `block.theme` or an `onThemeChange` for canvas drawing, which can't use CSS variables directly.
 - `help` on the card definition: a long description with examples, returned by `card_help` only when the agent asks. The 600-character `claude` line stays as the summary. Needs `agent:tools`, like `claude`.
@@ -219,75 +187,22 @@ Added to the block context and API (needs `"minTinkr": "2.3.0"`):
 - Move card state out of `localStorage` into files per chat in the config folder, so it isn't limited to 200 and chat export (`src/app/exportZip.ts`) can include it. A new chat has no session id until its first reply, which the storage has to handle.
 - Exported chats include each file-backed card's result as CSV, since the file itself isn't in the zip.
 
-### 5.10 Markdown preview
+### 5.10 Markdown preview: built
 
-Not a data card, but part of the same release. Markdown should be readable as a document, not only as source, in two places. The model is VS Code, whose picker at the top right of a `.md` file offers Text Editor, Markdown Preview and Markdown Editor.
+A Markdown editor (editing the formatted text directly) was optional and is left out.
 
-**In the editor.** A Markdown file can be switched between its text and a preview.
+### 5.11 Cards in galleries: mostly built
 
-- Preview is required. A Markdown editor (editing the formatted text directly) is optional and can be left out.
-- One small icon button with a tooltip (in `EditorTabs.vue`'s row, only for Markdown files), plus a command so it can have a shortcut. No text button.
-- The choice is kept per tab. A setting for the default way to open `.md` files, like VS Code's "Set Default", is worth adding.
-- The preview follows the text as it is now, unsaved changes and Claude's edits included, and keeps the scroll position when it updates.
-- A file under review must still show its changes: opening it for review switches to the text view.
+Left: a reply card next to a tool's card (a chart after a screenshot) should share its gallery. This is harder, because one is inside message text and the other is its own message.
 
-**In the chat.** A code block tagged `md` or `markdown` gets a preview button beside its copy button, which switches that block between source and preview. It applies to the agent's replies and the user's own messages. The Copy button always copies the source.
+### 5.12 Hover effects: built for the cards there are
 
-- The agent should wrap a Markdown document that contains code fences in four backticks, or the inner fence ends the outer block early. Say so in the agent instructions.
-- The button appears once the block is closed, not while it is still streaming.
-
-**Drawing it.** Reuse the renderer in `src/chat/markdown.ts` (`replyMarkdown`), which escapes raw HTML and fetches nothing just by showing text. A file preview also needs:
-
-- relative links that open the file they point to, resolved from the previewed file's folder;
-- pictures from inside the open folder shown, resolved the same way, and web pictures loaded only when pressed (the rule `block.picture` already follows);
-- table, code copy and math behaving as they do in replies.
-
-This doesn't depend on the data engine, so it can be built at any time.
-
-### 5.11 Cards in galleries
-
-Reply cards should share a gallery the same way other cards do. **They can't today:** `src/chat/gallery.ts` only groups the cards tools produce (screenshots, recordings, pictures, pages), while a reply card is part of a message's text.
-
-- **Rule:** the one galleries already use. Cards with nothing but blank lines between them share a gallery; a sentence between them keeps them apart. Tell agents this in `sidecar/src/replyBlocks.ts`.
-- Only framed cards join. `next`, `media` and `math` have no frame and stay where they are.
-- Group the parts from `splitReply` (a small pure function with tests), and draw them with Back, Next and a count, like `GalleryCard.vue`. Arrow keys must not take over a slider or text field inside a card.
-- **Keep every card mounted,** stacked in one grid cell with only the current one visible. The gallery then takes the tallest card's height and doesn't jump while paging, charts measure their width correctly, and ticks and sliders aren't redrawn.
-- While a reply streams, behave like the other galleries: follow the newest card until the user pages back.
-- A reply card next to a tool's card (a chart after a screenshot) should be able to share its gallery too. This is harder, because one is inside message text and the other is its own message.
-
-A gallery shows one card at a time. Several cards visible side by side is what the dashboard card's `columns:` is for (5.5).
-
-### 5.12 Hover effects
-
-Cards should respond to the pointer. The Flight Deck plugin is the model (`deck.js` and `style.js` in `flight-deck/`, in the `tinkr-plugins` repo):
-
-- over a line or area chart, a vertical crosshair, a dot on the nearest point, and a small card beside the pointer listing the values there. The whole plot is the target, not just the dots;
-- the card flips to the other side near an edge (`showTip`);
-- rows highlight with `--tk-surface-2`;
-- the hover card uses `--tk-popup`, `--tk-border`, `--tk-shadow` and 11px text.
-
-Today a chart only brightens the bar under the pointer and shows the browser-style `title` tooltip.
-
-| Card | On hover |
-|---|---|
-| Line and area charts | Crosshair, dots, hover card with every series at that x |
-| Bar charts, histogram, heatmap | Highlight the mark, dim the rest, hover card |
-| Scatter | Highlight the nearest point, hover card with its row |
-| Donut | Highlight the slice and its legend row together |
-| Legends | Highlight that series and dim the others |
-| Flow | Highlight a box with its arrows and neighbors |
-| Stats, steps, checklist, tables | Row or tile highlight; the value under a sparkline |
-
-- Make one shared hover card for all cards, and offer it to plugin cards through the block context.
-- Anything shown on hover should also be reachable with the keyboard.
-- Honor reduced motion.
-
-Hover effects for the existing cards don't depend on the data engine.
+New chart types get their hover behavior when they are built, as do sparklines in `stats`.
 
 ## 6. Suggested order
 
-1. Data engine with tests (5.1).
-2. Loader, `from:` in `chart`, a first `table` card, and `query_data` (5.2). This is the first thing worth trying in the running app.
+1. ~~Data engine with tests (5.1).~~
+2. ~~Loader, `from:` in `chart`, a first `table` card, and `query_data`.~~ This is the first thing worth trying in the running app.
 3. Mockups of the new card controls, dashboard, pinned panel and message-box chips, agreed before building them.
 4. New chart types, tables and stats (5.3, 5.4).
 5. Plugin API (5.8) and one example plugin that uses it.
@@ -295,8 +210,6 @@ Hover effects for the existing cards don't depend on the data engine.
 7. Dashboards and pinning (5.5).
 8. Database sources (5.7), last because they need the most care.
 9. `calc` and `flow` improvements, documentation and the 2.3.0 release.
-
-Markdown preview (5.10), card galleries (5.11) and hover effects on the existing cards (5.12) stand apart from this order. They are smaller and can be done first or in between. New chart types get their hover behavior when they are built.
 
 ## 7. Rules for the work
 
@@ -332,7 +245,7 @@ The author calls this imperative. It applies to everything above: cards, galleri
 - Card text is written by a model: put it in the page as text, never as HTML, and never fetch an address found in it.
 - Keep `sidecar/src/replyBlocks.ts` in step with the parsers. Its prompt is part of every chat, so keep it short and put detail behind `card_help`.
 - Check that the ACP agents get the new formats and tools too.
-- Bump `PROTOCOL_VERSION` (32 today) when messages between the app and sidecar change.
+- Bump `PROTOCOL_VERSION` (33 today) when messages between the app and sidecar change.
 - Update the plugin authoring guide (`src/plugins/authoring/`), `docs/plugins.md` and `SPEC.md` with each part.
 
 ## 8. Proposed, not yet confirmed

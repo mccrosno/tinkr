@@ -91,7 +91,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -437,6 +437,19 @@ export type PartName =
   | 'capture.view'
   | 'chat.artifact'
   | 'chat.block'
+  | 'chat.block.query'
+  | 'chat.block.source'
+  | 'chat.block.table'
+  | 'chat.block.table.group'
+  | 'chat.block.chart'
+  | 'chat.block.stat'
+  | 'chat.block.dashboard'
+  | 'chat.block.input'
+  | 'chat.block.output'
+  | 'chat.block.node'
+  | 'chat.block.group'
+  | 'chat.gallery'
+  | 'hovercard'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
   | 'chat.local'
@@ -481,6 +494,8 @@ export type PartName =
   | 'search.match'
   | 'editor'
   | 'editor.tabs'
+  | 'editor.preview'
+  | 'editor.preview.button'
   | 'terminal'
   | 'menu'
   | 'palette'
@@ -1755,9 +1770,74 @@ export interface ReplyBlockContext {
    * called at once, then on each change. Since 1.6.0.
    */
   canReply(onChange: (can: boolean) => void): void
+  /**
+   * Read the block's data and run its steps: `from:` (a CSV, TSV, JSON or JSON Lines file
+   * in the chat's folder) or `rows:` (typed CSV), then `where`, `derive`, `group`, `value`,
+   * `sort`, `limit` and `columns`, as in a chart. `options` are the names of the block's own
+   * lines. Rejects with a message to show. Needs no "fs" permission. Since 2.3.0.
+   */
+  data(options?: string[], source?: string): Promise<BlockData>
+  /** Show that the block can't be drawn, with the source, as when `render` throws. Since 2.3.0. */
+  fail(error: unknown): void
+  /**
+   * Tell the agent something about this block (a row the user picked, say). It appears as a
+   * chip in the message box and goes with the user's next message, unless they remove it.
+   * Only call it for something the user did. A newer note replaces the older. Since 2.3.0.
+   */
+  tell(text: string): void
+  /**
+   * Hear when the theme changes, to redraw what doesn't follow CSS variables by itself
+   * (a canvas). Stops with the block. Since 2.3.0.
+   */
+  onThemeChange(listener: () => void): void
+  /**
+   * Draw another card inside this one, as a dashboard does: the block registered as `name`
+   * (a built-in or a plugin's) with `source` as its text. Returns how to remove it; it is
+   * removed with this block anyway. One level only, and not `next`. Since 2.3.0.
+   */
+  card(el: HTMLElement, name: string, source: string, title?: string): () => void
+  /**
+   * Say what table the block shows, so its menu offers "Copy data as CSV" and "Save data as
+   * CSV". Call it again when the table changes. Since 2.3.0.
+   */
+  offerData(table: { columns: string[]; rows: unknown[][] }): void
+  /**
+   * The small card beside the pointer that Tinkr's charts show values in. `at` is in window
+   * pixels (`event.clientX`, `clientY`); it flips near an edge. Text is shown as text, and
+   * it goes away with the block. Show it for keyboard focus too. Since 2.3.0.
+   */
+  hoverCard: { show(at: { x: number; y: number }, content: HoverContent): void; hide(): void }
+}
+
+/** What `block.hoverCard` shows. Since 2.3.0. */
+export interface HoverContent {
+  title?: string
+  /** `color` is a CSS color for a swatch, such as "var(--tk-chart-1)". */
+  rows: { label: string; value?: string; color?: string }[]
+}
+
+/** A table from `block.data()`. Since 2.3.0. */
+export interface BlockData {
+  columns: { name: string; type: 'text' | 'number' | 'date' | 'bool' }[]
+  /** One array per row, in the columns' order. `null` is a missing value. */
+  rows: (string | number | boolean | Date | null)[][]
+  /** Rows in the source, before the steps. */
+  sourceRows: number
+  /** The file read (or the database or plugin source), or null for typed rows. */
+  file: string | null
+  readAt: Date
+  /** Set for a database or a plugin's source: how long the run the user started took. */
+  ran?: { ms: number }
+  /** The block's own lines, by the names given to `data`. */
+  options: Record<string, string>
 }
 
 export interface ReplyBlockDefinition {
+  /**
+   * How to write this block, in full: what the agent reads when it asks (`card_help`).
+   * At most 4000 characters. Needs "agent:tools", as `claude` does. Since 2.3.0.
+   */
+  help?: string
   /**
    * The fence's language: a reply's ```` ```name Title ```` block is drawn by this.
    * Lowercase letters, digits and "-". Registering a name Tinkr has ("chart") replaces
@@ -1766,7 +1846,7 @@ export interface ReplyBlockDefinition {
   name: string
   /** The card's heading when the reply gives none. */
   title?: string
-  /** "card" (the default) has a heading and a Source button; "none" is part of the text. */
+  /** "card" (the default) has a heading with Source and Copy buttons; "none" is part of the text. */
   frame?: 'card' | 'none'
   /**
    * One or two sentences telling Claude when to use the block and what goes in it, added
@@ -1782,9 +1862,66 @@ export interface ReplyBlockDefinition {
   render(el: HTMLElement, block: ReplyBlockContext): void | (() => void)
 }
 
+/** What a chart type is given to draw. Since 2.3.0. */
+export interface ChartInput {
+  /** The `chart` block's text. It's Claude's writing: never put it in the page as HTML. */
+  readonly source: string
+  /**
+   * The table to chart: the block's data after its steps, or, for a chart typed without
+   * `from:` or `rows:`, a column "x" of labels and one column per series. `options` holds
+   * the chart's own lines (`x`, `y`, `color`, `unit`… and the type's `options`).
+   */
+  readonly data: BlockData
+  /**
+   * The table as labels and series, chosen by `x:`, `y:` and `color:` as Tinkr's line and
+   * bar charts do. `null` is a gap. Throws a message to show if the data doesn't fit.
+   */
+  series(): { labels: string[]; series: { name: string; values: (number | null)[] }[] }
+  /** A line under the chart, for anything left out or changed. Call it while drawing. */
+  note(text: string): void
+  /** As `ReplyBlockContext.hoverCard`. */
+  hoverCard: ReplyBlockContext['hoverCard']
+}
+
+/** What `type:` in a `chart` block can name. Since 2.3.0. */
+export interface ChartTypeDefinition {
+  /**
+   * What `type:` says: lowercase letters, digits and "-", one or two words. Registering a
+   * name Tinkr has ("scatter") replaces its drawing until the plugin is unloaded.
+   */
+  name: string
+  /** Names of lines the type takes besides the chart's own (lowercase letters only). */
+  options?: string[]
+  /**
+   * Draw into `el`, which is empty. Throwing shows the message and the block's source.
+   * Return a function to tidy up. Use the tokens (`var(--tk-chart-1)`…) for colors.
+   */
+  draw(el: HTMLElement, chart: ChartInput): void | (() => void)
+}
+
 /** Needs the "ui" permission. Since 1.1.0. */
 export interface ChatApi {
   registerBlock(block: ReplyBlockDefinition): Disposable
+  /**
+   * Add a type to `chart` blocks. Claude isn't told about it by this: say so in a block's
+   * `claude` line or ask the user to. Since 2.3.0.
+   */
+  registerChartType(type: ChartTypeDefinition): Disposable
+  /** Rows a data card can read as `from: <name>:…`. Since 2.3.0. */
+  registerDataSource(source: DataSourceDefinition): Disposable
+}
+
+/** A source of rows for data cards, named in `from: <name>:…`. Since 2.3.0. */
+export interface DataSourceDefinition {
+  /** Two or more lowercase letters, digits and "-", starting with a letter; not "db". */
+  name: string
+  /**
+   * Answer with a table. `rest` is what follows the colon (and the `query:` text, on the
+   * lines after it, if the card has one): the agent wrote it, so treat it as a request,
+   * not as something to run. Only called after the user pressed Run on a card, or said yes
+   * to the agent's question; the answer is kept until Tinkr closes.
+   */
+  load(rest: string): Promise<{ columns: string[]; rows: unknown[][] }>
 }
 
 /** What the Browser panel is showing. */

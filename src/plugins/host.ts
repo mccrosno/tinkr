@@ -10,6 +10,8 @@ import { projectSummaries } from '../app/chatProjects'
 import { taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
+import { registerChartType } from '../chat/blocks/chartTypes'
+import { addSource } from '../data/gated'
 import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
 import { useAppearance } from '../stores/appearance'
@@ -35,7 +37,8 @@ import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../wor
 import { createAlerts } from './alerts'
 import { isAgentId } from '@shared/agents'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
+  ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
@@ -495,11 +498,17 @@ export function createApi(
     chat: needs('ui', 'chat', {
       registerBlock(def: ReplyBlockDefinition) {
         // Telling Claude something is a power over it, like offering it a tool.
-        if (def.claude && !plugin.builtIn && !granted.has('agent:tools')) {
-          throw new Error(`api.chat.registerBlock with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        if ((def.claude || def.help) && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerBlock with "claude" or "help" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
         }
         return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
       },
+      registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
+      registerDataSource: (def: DataSourceDefinition) =>
+        register(() => {
+          if (typeof def?.load !== 'function') throw new Error('api.chat.registerDataSource takes { name, load(rest) }')
+          return { dispose: addSource(def.name, { plugin: plugin.name, load: (rest) => def.load(rest) }) }
+        }),
     }),
 
     app: createAppApi(scope),

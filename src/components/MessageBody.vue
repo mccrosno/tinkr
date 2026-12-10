@@ -4,29 +4,39 @@
 // name is drawn (ReplyBlock.vue) instead of shown as code. Web links open in the Browser
 // panel or the system browser (Ctrl or middle click) and links to the folder's files open in
 // the editor; every code block has a button that copies it, and a table's headings sort it.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
 import { blockFor } from '../chat/blocks/registry'
-import { splitReply } from '../chat/blocks/split'
+import { groupBlocks, splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { highlightRevision } from '../chat/highlight'
 import { replyLink } from '../chat/links'
-import { replyMarkdown, userMarkdown } from '../chat/markdown'
+import { documentMarkdown, replyMarkdown, userMarkdown } from '../chat/markdown'
+import { drawPicture } from '../chat/blocks/context'
+import { fromFolder } from '../chat/documentLinks'
 import { sortByHeading } from '../chat/tables'
 import { openInEditor, openOutsideFile } from '../app/openFile'
 import { showInFileManager } from '../app/fileManager'
 import { openWebLink } from '../app/openLink'
 import { useNotifications } from '../stores/notifications'
 import { useWorkspace } from '../stores/workspace'
+import CardGallery from './CardGallery.vue'
 import ReplyBlock from './ReplyBlock.vue'
 
-/** `own`: the user's message, drawn as Markdown too, but with their line breaks and no reply blocks. */
-const props = defineProps<{ text: string; streaming?: boolean; own?: boolean }>()
+/**
+ * `own`: the user's message, drawn as Markdown too, but with their line breaks and no reply
+ * blocks. `base`: a Markdown file being previewed, in this folder: no reply blocks, links
+ * and pictures start from there.
+ */
+const props = defineProps<{ text: string; streaming?: boolean; own?: boolean; base?: string }>()
 const parts = computed(() => {
   // Draw again when a language for code colors has loaded.
   void highlightRevision.value
-  return splitReply(props.own ? userMarkdown : replyMarkdown, props.text, (name) => !props.own && !!blockFor(name))
+  const md = props.base !== undefined ? documentMarkdown : props.own ? userMarkdown : replyMarkdown
+  return splitReply(md, props.text, (name) => !props.own && props.base === undefined && !!blockFor(name))
 })
+
+const rows = computed(() => groupBlocks(parts.value, (name) => blockFor(name)?.def.frame !== 'none'))
 
 const root = ref<HTMLElement>()
 /** Which code block was just copied, counting from the top. */
@@ -41,12 +51,59 @@ function mark() {
     button.ariaLabel = button.title = done ? 'Copied' : 'Copy code'
   })
 }
+
+/** The Markdown blocks being read as documents, counting from the top. */
+const previewed = new Set<number>()
+const markdownBlocks = () => [...(root.value?.querySelectorAll<HTMLElement>('.code-block[data-markdown]') ?? [])].filter((b) => !b.closest('.md-preview'))
+
+function showPreviews() {
+  markdownBlocks().forEach((block, i) => {
+    const on = previewed.has(i)
+    const button = block.querySelector<HTMLButtonElement>(':scope > .code-preview')!
+    button.setAttribute('aria-pressed', String(on))
+    button.ariaLabel = button.title = on ? 'Show the source' : 'Preview this Markdown'
+    block.querySelector<HTMLElement>(':scope > pre')!.hidden = on
+    const shown = block.querySelector(':scope > .md-preview')
+    if (!on) return shown?.remove()
+    if (shown) return
+    const preview = document.createElement('div')
+    preview.className = 'md-preview'
+    // Safe as HTML: this renderer escapes any in the text. Card fences in it stay code.
+    preview.innerHTML = replyMarkdown.render(block.querySelector(':scope > pre code')?.textContent ?? '')
+    block.append(preview)
+  })
+}
+function togglePreview(button: HTMLElement) {
+  const i = markdownBlocks().indexOf(button.parentElement!)
+  if (i < 0) return
+  if (!previewed.delete(i)) previewed.add(i)
+  showPreviews()
+}
+
+let pictures: (() => void)[] = []
+const dropPictures = () => pictures.splice(0).forEach((cleanup) => cleanup())
+/** Fill the places a previewed file has for its pictures. */
+function showPictures() {
+  if (props.base === undefined) return
+  dropPictures()
+  for (const place of root.value?.querySelectorAll<HTMLElement>('.md-picture') ?? []) {
+    drawPicture(place, fromFolder(props.base, place.dataset.src ?? ''), place.dataset.alt ?? '', (cleanup) => pictures.push(cleanup))
+  }
+}
+
 // While a reply streams in, its HTML is replaced again and again: mark the new buttons.
-watch(parts, mark, { flush: 'post' })
+watch(parts, () => {
+  mark()
+  showPreviews()
+}, { flush: 'post' })
+// Only when the document's HTML really changed: drawing the same places twice would drop pictures still shown.
+watch(() => parts.value.map((p) => (p.kind === 'html' ? p.html : '')).join(''), showPictures, { flush: 'post' })
+onMounted(showPictures)
+onBeforeUnmount(dropPictures)
 
 async function copyBlock(button: HTMLButtonElement) {
   const index = buttons().indexOf(button)
-  const code = button.parentElement?.querySelector('code')?.textContent
+  const code = button.parentElement?.querySelector(':scope > pre code')?.textContent
   // Markdown ends a block with a line break, which pasting into a terminal would run.
   if (code === undefined || code === null || !(await copyText(code.replace(/\n$/, '')))) return
   copied = index
@@ -60,7 +117,7 @@ async function copyBlock(button: HTMLButtonElement) {
 onBeforeUnmount(() => clearTimeout(timer))
 
 async function followLink(href: string, outside = false) {
-  const link = replyLink(href, useWorkspace().root)
+  const link = replyLink(props.base === undefined ? href : fromFolder(props.base, href), useWorkspace().root)
   const say = (text: string) => useNotifications().show({ level: 'warn', text })
   if (link.kind === 'web') return openWebLink(link.url, { outside }).catch(() => say(`Couldn't open ${link.url}`))
   if (link.kind === 'outside') return openOutsideFile(link.path, link.line)
@@ -94,6 +151,8 @@ function onClick(e: MouseEvent) {
   const heading = headingAt(e)
   // A link in a heading is followed, not sorted by.
   if (heading && !linkAt(e)) sortByHeading(heading)
+  const preview = (e.target as Element).closest<HTMLElement>('.code-preview')
+  if (preview) return togglePreview(preview)
   const button = buttonAt(e)
   // `detail` 0: pressed with the keyboard, so no pointer events came before it.
   if (button && e.detail === 0) void copyBlock(button)
@@ -116,17 +175,18 @@ function onAuxClick(e: MouseEvent) {
 
 <template>
   <div ref="root" class="md" :class="{ streaming }" :data-cursor="streaming ? prefs.replyCursor.get() : undefined" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown">
-    <template v-for="(part, i) in parts" :key="i">
+    <template v-for="row in rows" :key="row.key">
       <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
-      <div v-if="part.kind === 'html'" class="md-part" v-html="part.html" />
-      <ReplyBlock v-else :name="part.name" :title="part.title" :source="part.source" :closed="part.closed" :streaming="streaming" />
+      <div v-if="row.kind === 'html'" class="md-part" v-html="row.html" />
+      <CardGallery v-else-if="row.kind === 'cards'" :cards="row.cards" :streaming="streaming" />
+      <ReplyBlock v-else v-bind="row.block" :streaming="streaming" />
     </template>
   </div>
 </template>
 
 <style scoped>
-.md > .md-part:first-child :deep(> :first-child), .md > .reply-block:first-child { margin-top: 0; }
-.md > .md-part:last-child :deep(> :last-child), .md > .reply-block:last-child { margin-bottom: 0; }
+.md > .md-part:first-child :deep(> :first-child), .md > .reply-block:first-child, .md > .card-gallery:first-child { margin-top: 0; }
+.md > .md-part:last-child :deep(> :last-child), .md > .reply-block:last-child, .md > .card-gallery:last-child { margin-bottom: 0; }
 .md :deep(p), .md :deep(ul), .md :deep(ol), .md :deep(.code-block) { margin: 0.6em 0; }
 .md :deep(pre) { margin: 0; background: var(--tk-code-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); padding: 10px 12px; overflow-x: auto; }
 .md :deep(.code-block) { position: relative; }
@@ -136,6 +196,20 @@ function onAuxClick(e: MouseEvent) {
 .md :deep(.code-copy:focus-visible),
 .md :deep(.code-copy[data-copied]) { opacity: 1; }
 .md :deep(.code-copy:hover) { color: var(--tk-text); }
+/* The preview button sits beside the copy button and looks like it. */
+.md :deep(.code-preview) { position: absolute; z-index: 1; top: 6px; right: 38px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-popup); color: var(--tk-text-muted); opacity: 0; cursor: pointer; }
+.md :deep(.code-block:hover > .code-preview),
+.md :deep(.code-preview:focus-visible),
+.md :deep(.code-preview[aria-pressed='true']) { opacity: 1; }
+.md :deep(.code-preview:hover) { color: var(--tk-text); }
+.md :deep(.code-preview svg) { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.md :deep(.code-preview svg.code), .md :deep(.code-preview[aria-pressed='true'] svg.preview) { display: none; }
+.md :deep(.code-preview[aria-pressed='true'] svg.code) { display: block; }
+.md :deep(.md-preview) { min-width: 0; padding: 4px 14px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
+.md :deep(.md-preview > .code-block:first-child), .md :deep(.md-preview > :first-child) { margin-top: 0.6em; }
+/* Not while it is still being written. */
+.streaming > .md-part:last-child :deep(> .code-block:last-child > .code-preview) { display: none; }
+.md :deep(.md-picture img) { max-width: 100%; vertical-align: middle; }
 .md :deep(.code-copy svg) { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .md :deep(.code-copy .check), .md :deep(.code-copy[data-copied] .copy) { display: none; }
 .md :deep(.code-copy[data-copied] .check) { display: block; }

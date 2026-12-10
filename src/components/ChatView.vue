@@ -20,7 +20,11 @@ import { placedPictures } from '../chat/blocks/shown'
 import ArtifactCard from './ArtifactCard.vue'
 import GalleryCard from './GalleryCard.vue'
 import type { Shown } from '../app/galleryView'
-import { groupGalleries, type GalleryRow } from '../chat/gallery'
+import { groupGalleries, joinReplyCards, type GalleryRow } from '../chat/gallery'
+import { blockFor } from '../chat/blocks/registry'
+import { leadingBlocks } from '../chat/blocks/split'
+import { replyMarkdown } from '../chat/markdown'
+import MixedGallery from './MixedGallery.vue'
 import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import CopyButton from './CopyButton.vue'
@@ -315,8 +319,11 @@ const shownMessages = computed(() => {
   return placed.size ? chat.messages.filter((m) => !placed.has(m.id)) : chat.messages
 })
 // Cards that belong together are one gallery, and the tool lines left side by side fold.
+// Cards a reply starts with join the gallery of the screenshot (or picture) just before it.
+const joined = computed(() => joinReplyCards(groupGalleries(shownMessages.value), (text) => leadingBlocks(replyMarkdown, text, (name) => !!blockFor(name) && blockFor(name)!.def.frame !== 'none')))
+const replyText = (m: ChatMessage) => joined.value.rest.get(m.id) ?? m.text
 const rows = computed(() => {
-  const items = groupGalleries(shownMessages.value)
+  const items = joined.value.rows
   if (!prefs.progressDetail.get()) return items
   const folded = groupRuns<GalleryRow>(items, (r) => r.kind === 'message' && r.message.role === 'tool' && !!r.message.tool, (r) => (r.kind === 'message' ? r.message.id : r.id))
   return folded.map((row) => (row.kind === 'message' ? row.message : { kind: 'tools' as const, id: row.id, tools: row.tools.map((r) => (r as Extract<GalleryRow, { kind: 'message' }>).message) }))
@@ -395,7 +402,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             <ToolLine v-else-if="groupState(row.tools) === 'running'" :message="row.tools.findLast((t) => t.tool?.status === 'running')!" />
           </div>
           <article v-else-if="row.kind === 'gallery'" class="msg artifact" data-tk-part="chat.message" data-tk-role="artifact" :data-tk-key="row.id">
-            <GalleryCard :cards="cardsOf(row.cards)" :live="chat.busy" />
+            <MixedGallery v-if="joined.replies.has(row.id)" :cards="cardsOf(row.cards)" :replies="joined.replies.get(row.id)!" :live="chat.busy" />
+            <GalleryCard v-else :cards="cardsOf(row.cards)" :live="chat.busy" />
           </article>
           <template v-else>
           <article
@@ -449,7 +457,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             </div>
           </template>
           <template v-else-if="m.role === 'assistant'">
-            <MessageBody v-if="m.text" :text="m.text" :streaming="m.id === chat.streamingId" />
+            <MessageBody v-if="replyText(m)" :text="replyText(m)" :streaming="m.id === chat.streamingId" />
             <div v-if="m.done || replies.has(m.id)" class="meta">
               <CopyButton v-if="replies.has(m.id)" :text="replies.get(m.id)!" label="Copy reply" />
               <span v-if="m.done">{{ formatMeta(m.done) }}</span>

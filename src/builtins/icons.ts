@@ -66,6 +66,7 @@ export const UI_ICONS = {
   chevronLeft: 'M15 6l-6 6 6 6',
   pause: 'M9 6v12M15 6v12',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+  preview: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
   image: 'M5 5h14v14H5zM5 16l4-4 4 4 3-3 3 3M9 9h.01',
   document: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',

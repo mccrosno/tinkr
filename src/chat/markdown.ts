@@ -12,8 +12,10 @@ import { mathPlugin } from './math'
 
 // The button is part of the rendered HTML (a component can't go inside `v-html`); it
 // holds both icons, and CSS shows one.
-const icon = (name: 'copy' | 'check') => `<svg class="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${UI_ICONS[name]}"/></svg>`
+const icon = (name: 'copy' | 'check' | 'preview' | 'code') => `<svg class="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${UI_ICONS[name]}"/></svg>`
 const BUTTON = `<button type="button" class="code-copy" aria-label="Copy code" title="Copy code">${icon('copy')}${icon('check')}</button>`
+// A Markdown block can be read as a document. Pressed, it shows the "source" icon.
+const PREVIEW = `<button type="button" class="code-preview" aria-label="Preview this Markdown" title="Preview this Markdown" aria-pressed="false">${icon('preview')}${icon('code')}</button>`
 
 function makeMarkdown(breaks: boolean): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks, highlight: highlightHtml })
@@ -23,7 +25,11 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
   // Both kinds of code block: fenced (```) and indented.
   for (const kind of ['fence', 'code_block'] as const) {
     const render = md.renderer.rules[kind]!
-    md.renderer.rules[kind] = (...args) => `<div class="code-block">${BUTTON}${render(...args)}</div>`
+    md.renderer.rules[kind] = (...args) => {
+      const language = args[0][args[1]]!.info.trim().split(/\s+/)[0]!.toLowerCase()
+      const preview = language === 'md' || language === 'markdown'
+      return `<div class="code-block"${preview ? ' data-markdown' : ''}>${BUTTON}${preview ? PREVIEW : ''}${render(...args)}</div>`
+    }
   }
   // A heading can be pressed to sort its column (tables.ts), with the keyboard too.
   md.renderer.rules.th_open = (tokens, i, options, _env, self) => {
@@ -36,3 +42,16 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
 export const replyMarkdown = makeMarkdown(false)
 /** The user's own messages: each line break they typed stays one. */
 export const userMarkdown = makeMarkdown(true)
+
+/**
+ * A Markdown file shown as a document. Pictures become placeholders that MessageBody fills
+ * by the same rule as pictures in cards: a file in the folder is shown, a web one waits to
+ * be pressed.
+ */
+export const documentMarkdown = makeMarkdown(false)
+documentMarkdown.renderer.rules.image = (tokens, i, options, env, self) => {
+  const token = tokens[i]!
+  const escape = documentMarkdown.utils.escapeHtml
+  const alt = self.renderInlineAsText(token.children ?? [], options, env)
+  return `<span class="md-picture" data-src="${escape(token.attrGet('src') ?? '')}" data-alt="${escape(alt)}"></span>`
+}

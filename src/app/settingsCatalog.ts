@@ -19,7 +19,7 @@ import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { PANEL_ROWS } from './panelSettings'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { ACCEPT_CHANGES, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, MARKDOWN_VIEWS, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
@@ -253,6 +253,7 @@ function fixedSettings(): CatalogSetting[] {
     number(prefs.editorFontSize, 'Editor font size'),
     choice(prefs.indentSize, 'Editor indent', INDENT_SIZES),
     flag(prefs.wordWrap, 'Wrap long lines in the editor'),
+    choice(prefs.markdownView, 'How Markdown files open in the editor: as text or as a preview', MARKDOWN_VIEWS),
     number(prefs.terminalFontSize, 'Terminal font size'),
     number(prefs.terminalScrollback, 'Terminal scrollback lines'),
     flag(prefs.cursorBlink, 'Blinking terminal cursor'),

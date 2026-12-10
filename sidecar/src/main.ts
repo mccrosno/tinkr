@@ -1,6 +1,8 @@
 // Tinkr agent sidecar: reads requests from stdin and writes events to stdout,
 // one JSON object per line (see shared/protocol.ts). Human-readable logs go to stderr.
 
+import './sqliteEntry'
+import { runSqlite } from './sqlite'
 import { savedTasks } from './savedTasks'
 import { homedir } from 'node:os'
 import { isAgentId, type AgentId } from '../../shared/agents'
@@ -120,6 +122,10 @@ async function handle(line: string) {
         const other = await others.chats.read(req.sessionId)
         const items = other ? other.items : await loadChat(req.sessionId, chatFolder(req.cwd), req.cwd)
         emit({ type: 'chatHistory', requestId: req.requestId, items, ...(other ? { agent: other.agent } : {}) })
+      })
+    case 'sqliteQuery':
+      return answer(req.requestId, async () => {
+        emit({ type: 'sqliteResult', requestId: req.requestId, ...(await runSqlite(req)) })
       })
     case 'loadCard':
       return answer(req.requestId, async () => {

@@ -19,7 +19,8 @@ import { ContextUsage } from './contextUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
-import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
+import { gatedFrom } from '../../shared/data/sources'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
 import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant } from './grants'
@@ -743,6 +744,7 @@ ${ev.delta.text}` : ev.delta.text
             { take: (approval) => this.takeApproval(turnId, approval) },
             { take: (approval, tool) => this.takePage(turnId, approval, tool) },
             { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
+            { take: (approval) => this.app.approvals.takeQuery(turnId, approval) },
           )
         : []),
       ...(dataContext ? dataTools(dataContext, data!.shared) : []),
@@ -804,7 +806,7 @@ ${ev.delta.text}` : ev.delta.text
         session: sessionId,
         project,
         pluginsDir,
-        planning: planning() || (toolName === CALL_PLUGIN_TOOL && claudePlanning),
+        planning: planning() || ((toolName === CALL_PLUGIN_TOOL || toolName === QUERY_DATA_TOOL) && claudePlanning),
         bypass: bypassing(),
         auto: this.modes.get(turnId) === 'auto',
         data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true, ...(chatProject ? { chatProject } : {}) },
@@ -849,6 +851,7 @@ ${ev.delta.text}` : ev.delta.text
       if (toolName === QUESTION_TOOL) return askQuestions(input, signal)
       // Before anything that could allow it unchecked, bypass included.
       if (DATA_TOOLS.has(toolName)) return askTinkr(toolName, input, signal)
+      if (toolName === QUERY_DATA_TOOL) return askTinkr(toolName, input, signal)
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
@@ -1001,10 +1004,15 @@ ${ev.delta.text}` : ev.delta.text
 
     // Tinkr's tools that only look never need an answer, whatever the mode (auto mode
     // would otherwise have its classifier judge them).
-    const allowPluginTool: HookCallback = async (input) =>
-      input.hook_event_name === 'PreToolUse' && PLUGIN_TOOLS.has(input.tool_name)
-        ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
-        : {}
+    // Except `query_data` on a database or a plugin's source, which goes to the permission
+    // check: that is where the user is asked and the call gets the approval it needs.
+    const allowPluginTool: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse' || !PLUGIN_TOOLS.has(input.tool_name)) return {}
+      const query = input.tool_name === QUERY_DATA_TOOL ? (input.tool_input as { query?: unknown } | null)?.query : undefined
+      const asked = typeof query === 'string' && gatedFrom(query) !== null
+      if (asked) claudePlanning = input.permission_mode === 'plan'
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: asked ? 'ask' : 'allow' } }
+    }
 
     const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }) as const
     const offered = (toolName: string) => {

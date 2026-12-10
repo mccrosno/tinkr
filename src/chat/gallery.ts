@@ -62,3 +62,36 @@ export function groupGalleries(messages: ChatMessage[]): GalleryRow[] {
     return inGallery.has(message) ? [] : [{ kind: 'message', message }]
   })
 }
+
+/**
+ * Cards a reply starts with join the gallery of the cards a tool made just before it, as
+ * "cards with nothing between them" says. `take` splits a reply's leading cards off it.
+ * Returns the rows, the reply cards of each gallery (by its id) and what is left of the
+ * replies that gave theirs away (by message id).
+ */
+export function joinReplyCards<B>(rows: GalleryRow[], take: (text: string) => { blocks: B[]; rest: string }) {
+  const replies = new Map<number, B[]>()
+  const rest = new Map<number, string>()
+  const out = [...rows]
+  /** Where the last tool card or gallery is, with only tool lines since. */
+  let last = -1
+  rows.forEach((row, i) => {
+    if (row.kind === 'gallery' || isCard(row.message)) {
+      last = i
+      return
+    }
+    const m = row.message
+    if (m.role === 'assistant' && m.text.trim() && last >= 0) {
+      const taken = take(m.text)
+      if (taken.blocks.length) {
+        const before = out[last]!
+        const gallery: Extract<GalleryRow, { kind: 'gallery' }> = before.kind === 'gallery' ? before : { kind: 'gallery', id: before.message.id, cards: [before.message] }
+        out[last] = gallery
+        replies.set(gallery.id, taken.blocks)
+        rest.set(m.id, taken.rest)
+      }
+      last = -1
+    } else if (!passes(m)) last = -1
+  })
+  return { rows: out, replies, rest }
+}

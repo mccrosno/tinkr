@@ -1,59 +1,89 @@
-// The `flow` block: boxes in rows with arrows between them.
+// The `flow` block: boxes with arrows between them. The format and the layout are in
+// flowModel.ts.
 
-import type { Flow } from './parse'
 import { atWidth, clipText, el, svg } from './dom'
+import { layoutFlow, type Flow, type PlacedBox } from './flowModel'
+import type { HoverCard } from './hover'
 
-const BOX_HEIGHT = 34
-const ROW = 66
-const GAP = 12
-/** Room at the right for arrows that skip rows or go back up. */
-const SIDE = 22
+/** Pointing at a box picks out it, its arrows and the boxes they lead to or come from. */
+function pickOut(root: Element, flow: Flow, name: string | null) {
+  const near = new Set([name, ...flow.links.flatMap((l) => (l.from === name ? [l.to] : l.to === name ? [l.from] : []))])
+  root.querySelectorAll<SVGElement>('[data-node]').forEach((box) => box.classList.toggle('tkb-dim', name !== null && !near.has(box.dataset.node!)))
+  root.querySelectorAll<SVGElement>('[data-from]').forEach((edge) => {
+    const mine = edge.dataset.from === name || edge.dataset.to === name
+    edge.classList.toggle('tkb-dim', name !== null && !mine)
+    edge.classList.toggle('tkb-on', mine)
+  })
+}
 
-function draw(flow: Flow, width: number) {
-  const across = Math.max(...flow.rows.map((r) => r.length))
-  const place = new Map<string, { x: number; y: number; row: number }>()
-  const rowOf = new Map(flow.rows.flatMap((names, row) => names.map((n) => [n, row] as const)))
-  const far = flow.links.some((l) => rowOf.get(l.to)! !== rowOf.get(l.from)! + 1)
-  const side = far ? SIDE * 2 : 0
-  const total = Math.max(width, across * (80 + GAP) + side)
-  const inner = total - side
-  const box = Math.min(190, inner / across - GAP)
-  flow.rows.forEach((names, row) => names.forEach((name, i) => place.set(name, { x: (inner * (i + 0.5)) / names.length, y: row * ROW + 1, row })))
-
-  const height = (flow.rows.length - 1) * ROW + BOX_HEIGHT + 2
-  const root = svg('svg', { width: total, height, role: 'img', 'aria-label': 'flow diagram' })
-  for (const { from, to } of flow.links) {
-    const a = place.get(from)!
-    const b = place.get(to)!
-    let path: string
-    if (b.row === a.row + 1) {
-      const mid = b.y - (ROW - BOX_HEIGHT) / 2
-      path = `M${a.x} ${a.y + BOX_HEIGHT}V${mid}H${b.x}V${b.y}M${b.x - 4} ${b.y - 6}L${b.x} ${b.y}L${b.x + 4} ${b.y - 6}`
-    } else {
-      // Out of the right side of one box, along the margin, into the right side of the other.
-      const edge = inner + SIDE
-      const [ay, by] = [a.y + BOX_HEIGHT / 2, b.y + BOX_HEIGHT / 2 + (a.row === b.row ? 6 : 0)]
-      const end = b.x + box / 2
-      path = `M${a.x + box / 2} ${ay}H${edge}V${by}H${end}M${end + 6} ${by - 4}L${end} ${by}L${end + 6} ${by + 4}`
-    }
-    root.append(svg('path', { class: 'tkb-edge', d: path }, svg('title', {}, `${from} → ${to}`)))
+function outline({ shape, x, y, width, height }: PlacedBox) {
+  if (shape === 'decision') {
+    return svg('polygon', { points: `${x},${y - height / 2} ${x + width / 2},${y} ${x},${y + height / 2} ${x - width / 2},${y}` })
   }
-  for (const [name, { x, y }] of place) {
-    root.append(
-      svg(
-        'g',
-        { class: 'tkb-node' },
-        svg('title', {}, name),
-        svg('rect', { x: x - box / 2, y, width: box, height: BOX_HEIGHT }),
-        svg('text', { x, y: y + 21, 'text-anchor': 'middle' }, clipText(name, box - 10)),
-      ),
+  return svg('rect', { x: x - width / 2, y: y - height / 2, width, height })
+}
+
+/** The box and where it leads, for a screen reader, which can't follow the arrows. */
+function described(flow: Flow, box: PlacedBox) {
+  const next = flow.links.filter((l) => l.from === box.name).map((l) => (l.label ? `${l.to} (${l.label})` : l.to))
+  const kind = box.shape === 'box' ? '' : `, ${box.shape}`
+  return `${box.name}${kind}${next.length ? `. Leads to ${next.join(', ')}` : ''}`
+}
+
+function draw(flow: Flow, width: number, tips?: HoverCard) {
+  const layout = layoutFlow(flow, width)
+  const root = svg('svg', { width: layout.width, height: layout.height, role: 'group', 'aria-label': 'flow diagram' })
+  for (const edge of layout.edges) root.append(svg('path', { class: 'tkb-edge', d: edge.path, 'data-from': edge.from, 'data-to': edge.to }))
+  // Frames come after the lines, so none strikes through a group's title.
+  for (const frame of layout.frames) {
+    const group = svg(
+      'g',
+      { class: 'tkb-group' },
+      svg('rect', { x: frame.x, y: frame.y, width: frame.width, height: frame.height }),
+      svg('text', { x: frame.x + 8, y: frame.y + 13 }, clipText(frame.title, frame.width - 12)),
     )
+    group.dataset.tkPart = 'chat.block.group'
+    root.append(group)
+  }
+  // Labels go over every line, so none is struck through by a later one.
+  for (const { from, to, label } of layout.edges) {
+    if (!label) continue
+    root.append(svg('text', { class: 'tkb-edge-label', x: label.x, y: label.y, 'text-anchor': label.anchor, 'data-from': from, 'data-to': to }, clipText(label.text, label.room)))
+  }
+  for (const box of layout.boxes) {
+    const { name, shape, x, y } = box
+    // A diamond has less room for words than a box as wide.
+    const label = clipText(name, shape === 'decision' ? box.width * 0.7 : box.width - 10)
+    const node = svg(
+      'g',
+      { class: `tkb-node tkb-${shape}`, tabindex: 0, 'data-node': name, 'data-tk-kind': shape, 'aria-label': described(flow, box) },
+      outline(box),
+      svg('text', { x, y: y + 4, 'text-anchor': 'middle' }, label),
+    )
+    node.dataset.tkPart = 'chat.block.node'
+    // The hover card is only for a name that had to be cut short.
+    const on = (point?: { x: number; y: number }) => {
+      pickOut(root, flow, name)
+      if (label !== name) tips?.show(point ?? { x: node.getBoundingClientRect().right, y: node.getBoundingClientRect().top }, { rows: [{ label: name }] })
+    }
+    const off = () => {
+      pickOut(root, flow, null)
+      tips?.hide()
+    }
+    node.addEventListener('pointerenter', (e) => on({ x: e.clientX, y: e.clientY }))
+    node.addEventListener('focus', () => on())
+    node.addEventListener('pointerleave', off)
+    node.addEventListener('blur', off)
+    root.append(node)
   }
   return root
 }
 
-export function drawFlow(host: HTMLElement, flow: Flow) {
+export function drawFlow(host: HTMLElement, flow: Flow, tips?: HoverCard) {
   const area = el('div', { class: 'tkb-plot' })
   host.append(area)
-  return atWidth(area, (width) => [draw(flow, width)])
+  return atWidth(area, (width) => {
+    tips?.hide()
+    return [draw(flow, width, tips)]
+  })
 }

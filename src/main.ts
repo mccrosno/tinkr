@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
+import { setRunners } from './data/gated'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
@@ -101,7 +102,10 @@ chat.setPluginRequestHandler(async (ask, caller) => {
 startEventSounds()
 // And a desktop notification for the same, while Tinkr isn't in front.
 startDesktopNotifications()
-chat.connect(new ClaudeSidecarProvider())
+const provider = new ClaudeSidecarProvider()
+chat.connect(provider)
+// SQLite database connections are read by the sidecar.
+setRunners({ sqlite: (file, sql, maxRows) => provider.querySqlite(file, sql, maxRows) })
 // Wired before the last folder is reopened, and not by a plugin: plugins load later.
 keepChatInFolder()
 void ws.init(async () => {

@@ -6,6 +6,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate'
 import type { AgentId } from '@shared/agents'
 import type { Artifact, ChatSummary, HistoryItem } from '@shared/protocol'
 import type { ChatProject, Members } from '../chat/projects'
+import type { ExportCard } from './exportCards'
 
 export interface ExportSource {
   /** Every saved chat, of every folder. */
@@ -20,6 +21,8 @@ export interface ExportSource {
   /** A project's memories, each as its Markdown file. */
   projectMemories(projectId: string): Promise<{ id: string; text: string }[]>
   now(): Date
+  /** What the cards in a reply add: their state, and the data of those that read files. */
+  cards?(text: string, folder: string | null): Promise<ExportCard[]>
 }
 
 export interface Export {
@@ -35,7 +38,7 @@ const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex',
 const EXTENSIONS: Record<string, string> = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg',
   'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
-  'video/mp4': 'mp4', 'video/webm': 'webm', 'application/pdf': 'pdf', 'text/plain': 'txt',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv',
 }
 
 /** A title as one file or folder name that every system takes, and that can't climb out of a folder. */
@@ -147,11 +150,19 @@ async function chatFiles(chat: ChatSummary, source: ExportSource): Promise<ChatF
         json.push({ kind: 'user', text: item.text, attachments })
         break
       }
-      case 'assistant':
+      case 'assistant': {
         say(who)
         block(item.text)
-        json.push(item)
+        const cards = (await source.cards?.(item.text, chat.folder)) ?? []
+        const kept = cards.map((c) => {
+          const title = c.title || c.name
+          const path = c.csv === null ? null : attach(`${title}.csv`, 'text/csv', strToU8(c.csv))
+          if (path) block(`[Data of "${title}" when exported](${link(path)})`)
+          return { name: c.name, title: c.title, state: c.state, data: path }
+        })
+        json.push(kept.length ? { ...item, cards: kept } : item)
         break
+      }
       case 'tool': {
         say(who)
         // Tool calls in a row are one list.

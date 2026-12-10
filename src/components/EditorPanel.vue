@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // The Editor panel: open files as tabs, and the editor itself (with Claude's changes
 // shown as diffs for review).
+import { markdownPreview } from '../editor/markdownPreview'
 import { useEditor } from '../stores/editor'
 import EditorPane from './EditorPane.vue'
 import EditorTabs from './EditorTabs.vue'
+import MarkdownPreview from './MarkdownPreview.vue'
 
 const editor = useEditor()
 </script>
@@ -12,7 +14,9 @@ const editor = useEditor()
   <section class="editor-panel" data-testid="editor-panel" data-tk-part="editor">
     <EditorTabs @hide="editor.panelOpen = false" />
     <p v-if="editor.lastError" class="error" role="alert">{{ editor.lastError }}</p>
-    <EditorPane class="editor" />
+    <!-- The text view stays mounted behind the preview, with its undo history and place. -->
+    <EditorPane v-show="!markdownPreview().showing" class="editor" />
+    <MarkdownPreview v-if="markdownPreview().showing" class="editor" />
   </section>
 </template>
 

@@ -61,7 +61,9 @@ import { setMembers, withNested } from '../chat/projects'
 import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { prefs } from '../app/preferences'
 import { pickedModel } from '../chat/models'
-import { blockNotes } from '../chat/blocks/registry'
+import { blockFor, blockNotes } from '../chat/blocks/registry'
+import { cardsIn } from '../app/exportCards'
+import { replyMarkdown } from '../chat/markdown'
 import { LIMITS, formatSize, isImage, isMedia, mediaBase64, readAttachment, type DraftAttachment } from '../chat/attachments'
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
@@ -243,6 +245,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__list_plugins: 'Looking at the plugins',
   mcp__tinkr__list_settings: 'Looking at the settings',
   mcp__tinkr__tinkr_help: 'Looking up Tinkr help',
+  mcp__tinkr__query_data: 'Reading data',
   mcp__tinkr__memory_search: 'Searching memory',
   mcp__tinkr__memory_read: 'Reading a memory',
   mcp__tinkr__memory_save: 'Saving a memory',
@@ -1511,6 +1514,7 @@ export const useChat = defineStore('chat', () => {
         const dir = projectFilesDir(id)
         return dir ? fsReadFile(joinPath(dir, name)).catch(() => null) : null
       },
+      cards: (text, folder) => cardsIn(replyMarkdown, text, (name) => !!blockFor(name), folder),
       async projectMemories(id) {
         const entries = await useMemory().listChatProjectMemories(id)
         return Promise.all(entries.map(async (e) => ({ id: e.id, text: new TextDecoder().decode(await fsReadFile(e.path)) })))

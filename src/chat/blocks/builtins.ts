@@ -49,7 +49,7 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'flow',
-    render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard),
+    render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard, block.state),
   },
   {
     name: 'checklist',

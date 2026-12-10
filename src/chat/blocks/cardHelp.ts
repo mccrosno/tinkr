@@ -64,7 +64,7 @@ value: count()
 === table All of them
 sort: opened desc
 
-Lines before the first "===" apply to every section: the data lines, "columns:" (1-3) and "filter:" (up to 4 columns, which narrow every section). Typed rows or a query go last, before the first section. "=== name Title" starts a section; name is any card but dashboard and next, 12 at most. "wide: yes" spans the width (tables do by default). A section with its own "from:" or "rows:" doesn't use the shared data or filters.`,
+Lines before the first "===" apply to every section: the data lines, "columns:" (1-3) and "filter:" (up to 4 columns, which narrow every section). Typed rows or a query go last, before the first section. "=== name Title" starts a section; name is any card but dashboard and next, 12 at most. Sections are packed with no gaps: stats stack beside a chart, and a card alone in its row takes the width. In a section, "size: small|medium|wide" or "span: 1-3" sets its room; "order: fixed" above the sections keeps them exactly as written. A section with its own "from:" or "rows:" doesn't use the shared data or filters.`,
   flow: `"A -> B" lines (chains allowed). Label an arrow "A ->|yes| B" (no space between -> and |).
 On lines of their own, if wanted: "direction: right", "start: Name", "end: Name", "decision: Name" (diamond), "group: Title | Name | Name" (a frame; a box is in one group at most). At most 40 boxes and 8 groups.`,
   calc: `Inputs:

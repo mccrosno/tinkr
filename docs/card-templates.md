@@ -301,13 +301,29 @@ From `src/chat/blocks/flowModel.ts`:
    share a source or a target.
 4. A label never covers a box, another label or a different line. If there is no room, it
    moves to hover.
-5. A label repeated three or more times becomes a line style with a legend.
+5. A label repeated three or more times becomes a line style with a legend. A decision's
+   answers are the exception: "yes" and "no" stay as words beside the diamond.
 6. Color is never the only difference between two kinds of line.
 7. Names wrap to two lines before they are cut, and text is never under 11px.
 8. If the diagram cannot meet these at the card's width, change direction, or show the links
    as a list, then scroll. Never shrink or overlap.
 9. Pointing at a box traces its connections (this exists today).
 10. The user can drag a box, and reset the layout. Positions are kept in card state.
+
+### Looking right, not only correct
+
+Added 2026-12-10, after the first build met the rules above and still drew a game loop badly,
+with one return line running the height of the chart.
+
+- **One spine.** A diagram with a loop or a skip draws its longest way through as a straight
+  line, with side branches to the right. A plain tree stays symmetrical.
+- **Long lines become markers.** A line that would pass more than three ranks is replaced by a
+  small marker naming where it goes (`↻ Round start`). Pointing at it lights up the target.
+- **A decision's side branch leaves from the diamond's side** and turns once.
+
+These follow common flowchart practice (on-page connectors for long jumps, a straight main
+path with exceptions to one side) and studies finding that crossings, then bends, cost the
+most readability.
 
 ### How
 

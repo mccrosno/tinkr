@@ -17,6 +17,13 @@ const short = (n: number) => (Math.abs(n) >= 10_000 ? new Intl.NumberFormat('en-
 
 type At = { x: number; y: number }
 
+/** The difference between two values with its sign, or '' when either is missing. */
+export function changed(now: number | null | undefined, before: number | null | undefined, unit: string) {
+  if (now === null || now === undefined || before === null || before === undefined) return ''
+  const by = now - before
+  return `${by > 0 ? '+' : by < 0 ? '−' : '±'}${inUnit(formatNumber(Math.abs(by)), unit)}`
+}
+
 /** Dim every mark that isn't the wanted one; `null` shows all again. */
 function emphasize(root: Element, key: 'i' | 's', wanted: number | null) {
   for (const mark of root.querySelectorAll<SVGElement | HTMLElement>(`[data-${key}]`)) {
@@ -186,9 +193,10 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
   })
 
   const total = look.height ?? (panelled ? 96 * panels.length : 200)
-  const each = panelled ? Math.max(64, Math.round(total / panels.length)) : total
+  const base = panelled ? Math.max(64, Math.round(total / panels.length)) : total
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
+    const each = base + Math.floor(grow / panels.length)
     const titled = panels.some((p) => p.title)
     const head = titled ? 16 : 0
     const tops = panels.map((_, p) => 8 + head + p * (each + head + 16))
@@ -311,10 +319,18 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
             : []),
         )
         emphasize(root, 'i', i)
+        // Along a line, how far each value moved from the point to its left.
+        const before = type === 'line' || type === 'area' ? order[order.indexOf(i) - 1] : undefined
         const rows: { label: string; value: string; color?: string }[] = chart.series.map((series, s) => {
           const v = series.values[i]
-          return { label: series.name, value: v === null || v === undefined ? '–' : inUnit(formatNumber(v), units(series.name)), color: color(chart, s) }
+          const value = v === null || v === undefined ? '–' : inUnit(formatNumber(v), units(series.name))
+          const moved = changed(v, before === undefined ? null : series.values[before], units(series.name))
+          return { label: series.name, value: moved && chart.series.length > 1 ? `${value} (${moved})` : value, color: color(chart, s) }
         })
+        if (before !== undefined && chart.series.length === 1) {
+          const moved = changed(chart.series[0]!.values[i], chart.series[0]!.values[before], units(chart.series[0]!.name))
+          if (moved) rows.push({ label: 'change', value: moved })
+        }
         if (stacked && chart.series.length > 1) rows.push({ label: 'Total', value: inUnit(formatNumber(chart.series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)), units(chart.series[0]!.name)) })
         tips?.show(point, { title: chart.labels[i], rows })
       },
@@ -327,10 +343,14 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
   host.append(area)
   // Narrower than this per point, and the chart scrolls sideways instead.
   const least = along ? 200 : 60 + count * (stacked || panelled ? 1 : chart.series.length) * 6
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, least))]
-  })
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      return [plot(Math.max(width, least), grow)]
+    },
+    true,
+  )
 }
 
 /** Bars lying down, for long names: one row of bars per label, read from the top. */
@@ -507,13 +527,14 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
     say(`"${note.x}" isn't on the x axis, so its note isn't drawn.`)
     return []
   })
-  const tall = look.height ?? 220
+  const base = look.height ?? 220
   const yTitle = look.yTitle || data.yName
   const xTitle = look.xTitle || data.xName
   const about = (p: Scatter['points'][number]) => data.about.map((i) => xText2(p.row[i]!)).filter(Boolean).join(' · ') || data.series[p.series]!
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
     const top = yTitle ? 24 : 8
+    const tall = base + grow
     const bottom = top + tall
     const left = tickWidth(scale, yUnit)
     const axis = xScale(xs, data.xDate, Math.floor((width - left) / 70))
@@ -565,10 +586,14 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
   const area = el('div', { class: 'tkb-plot' })
   if (data.series.length > 1) host.append(legend(data.series, colorOf, area))
   host.append(area)
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, 200))]
-  })
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      return [plot(Math.max(width, 200), grow)]
+    },
+    true,
+  )
 }
 
 /** A cell of the row a point came from, for the hover card. */
@@ -585,12 +610,13 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
     say(`"${note.x}" isn't on the x axis, so its note isn't drawn.`)
     return []
   })
-  const tall = look.height ?? 200
+  const base = look.height ?? 200
   const yTitle = look.yTitle || 'count'
   const range = (i: number) => `${formatNumber(data.edges[i]!)} to ${inUnit(formatNumber(data.edges[i + 1]!), unit)}`
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
     const top = 24
+    const tall = base + grow
     const bottom = top + tall
     const left = tickWidth(scale, '')
     const band = (width - left - 8) / count
@@ -634,10 +660,14 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
 
   const area = el('div', { class: 'tkb-plot' })
   host.append(area)
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, 60 + count * 6))]
-  })
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      return [plot(Math.max(width, 60 + count * 6), grow)]
+    },
+    true,
+  )
 }
 
 export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (text: string) => void, tips?: HoverCard) {

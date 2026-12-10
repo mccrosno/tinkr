@@ -16,7 +16,24 @@
 
 .tkb-node rect { fill: var(--tk-surface-2); stroke: var(--tk-border); rx: var(--tk-radius-sm); }
 .tkb .tkb-node text { fill: var(--tk-text); font-size: 12px; }
+.tkb-node tspan { pointer-events: none; }
 .tkb-edge { fill: none; stroke: var(--tk-text-muted); }
+/* The main path reads first. */
+.tkb-edge.tkb-main { stroke: var(--tk-text); stroke-width: 1.5; }
+.tkb-node.tkb-jump { cursor: pointer; }
+.tkb-node.tkb-jump rect { fill: none; stroke-dasharray: 3 3; rx: 11px; }
+.tkb .tkb-node.tkb-jump text { fill: var(--tk-text-muted); font-size: 11px; }
+.tkb-edge-reach { fill: none; stroke: transparent; stroke-width: 9; pointer-events: stroke; }
+.tkb-node { cursor: grab; touch-action: none; }
+.tkb svg.tkb-line-key { display: inline-block; margin-right: 5px; vertical-align: middle; }
+.tkb-line-key path { fill: none; stroke: var(--tk-text-muted); }
+.tkb-flow-reset { margin-top: 6px; min-height: 24px; padding: 0 10px; font-size: 12px; }
+.tkb-flow-reset[hidden] { display: none; }
+.tkb ul.tkb-flow-list, .tkb ul.tkb-flow-list ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.tkb ul.tkb-flow-list > li { padding: 5px 0; }
+.tkb ul.tkb-flow-list > li + li { border-top: 1px solid var(--tk-border); }
+.tkb ul.tkb-flow-list ul { padding-left: 10px; color: var(--tk-text-muted); }
+.tkb-flow-list small { margin-left: 6px; font-size: 11px; color: var(--tk-text-muted); }
 .tkb-node polygon { fill: var(--tk-surface-2); stroke: var(--tk-border); }
 .tkb-node.tkb-start rect, .tkb-node.tkb-end rect { rx: 17px; }
 .tkb-node:focus-visible polygon, .tkb-node:hover polygon { stroke: var(--tk-accent); }
@@ -228,11 +245,9 @@
 .tkb-dash-filters label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
 .tkb-dash-filters select { max-width: 160px; min-height: 26px; font-size: 12px; }
 .tkb-dash-filters .tk-button { min-height: 26px; margin-left: auto; padding: 0 12px; font-size: 12px; }
-.tkb-dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--tk-border); }
-.tkb-dash-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
-.tkb-dash-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.tkb-dash-section { min-width: 0; padding: 12px; background: var(--tk-surface); }
-.tkb-dash-section.wide { grid-column: 1 / -1; }
+/* Rows are packed in dashboardLayout.ts; the gaps between cells show as lines. */
+.tkb-dash-grid { display: grid; gap: 1px; background: var(--tk-border); }
+.tkb-dash-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tkb-dash-section { flex: 1 0 auto; min-width: 0; padding: 12px; background: var(--tk-surface); }
 .tkb-dash-section h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 .tkb-section-error { font-size: 12px; color: var(--tk-danger); overflow-wrap: anywhere; }
-@container (max-width: 460px) { .tkb-dash-grid.tkb-dash-grid { grid-template-columns: minmax(0, 1fr); } }

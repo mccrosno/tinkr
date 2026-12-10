@@ -20,15 +20,28 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Attrs =
   return node
 }
 
-/** Draw into `host` at its width, and again whenever that changes. Returns the cleanup. */
-export function atWidth(host: HTMLElement, draw: (width: number) => Node[]) {
+/** Sent to a drawing whose `data-grow` changed: how many pixels taller to draw it. */
+export const GROW = 'tk-grow'
+
+/**
+ * Draw into `host` at its width, and again whenever that changes. Returns the cleanup. With
+ * `grows`, a dashboard may also ask for it taller, and `draw` is given by how much.
+ */
+export function atWidth(host: HTMLElement, draw: (width: number, grow: number) => Node[], grows = false) {
   let drawn = 0
+  let grown = 0
   const run = () => {
     // Hidden panels have no width; draw at a guess, then properly once it's on screen.
     const width = Math.floor(host.clientWidth) || drawn || 600
-    if (width === drawn) return
+    const grow = Number(host.dataset.grow) || 0
+    if (width === drawn && grow === grown) return
     drawn = width
-    host.replaceChildren(...draw(width))
+    grown = grow
+    host.replaceChildren(...draw(width, grow))
+  }
+  if (grows) {
+    host.dataset.grows = ''
+    host.addEventListener(GROW, run)
   }
   run()
   const observer = new ResizeObserver(run)

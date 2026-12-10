@@ -5,7 +5,7 @@ import { resultOf } from './savedTasks'
 import { type UUID } from 'node:crypto'
 import { subagentModelFor, subagentPrompt, type SubagentModel } from '../../shared/subagentModel'
 import { homedir } from 'node:os'
-import { dirname, resolve } from 'node:path'
+import { isAbsolute, dirname, resolve } from 'node:path'
 import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SharedAccess, SidecarEvent, TurnOutcome } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
@@ -29,7 +29,7 @@ import { configDir } from './configDir'
 import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
 import type { DataContext } from './dataTypes'
 import { chatProjectIndex, memoryIndex } from './memory/store'
-import { checkChatProject, chatProjectPrompt, isProjectFile } from './chatProject'
+import { checkChatProject, chatProjectPrompt, isProjectFile, placeInFolder } from './chatProject'
 import type { ChatProjectContext } from '../../shared/chatProject'
 import { createdTaskId, LIST_TOOLS, resultText, TaskList, taskToCreate, todosOf } from './todos'
 import { OutsideFlag, chatReadOutside, messageReadsOutside, toolReadsOutside } from './outsideContent'
@@ -195,6 +195,17 @@ interface PendingPermission {
 
 /** Claude's tools that only read, and the input each names its file or folder with. */
 const READ_PATHS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', Glob: 'path', Grep: 'path', LS: 'path' }
+
+/**
+ * Whether a reading tool stays inside the chat project's folder and away from its guarded
+ * files. A search must also not climb out through its file pattern.
+ */
+export function readsOnlyThere(toolName: string, input: Record<string, unknown>, path: string, folder: string): boolean {
+  const search = toolName === 'Glob' || toolName === 'Grep' || toolName === 'LS'
+  if (placeInFolder(path, folder, search) !== 'ordinary') return false
+  const pattern = toolName === 'Glob' ? input.pattern : toolName === 'Grep' ? input.glob : undefined
+  return pattern === undefined || (typeof pattern === 'string' && !isAbsolute(pattern) && !pattern.includes('..') && !pattern.startsWith('~'))
+}
 
 /** A grant's key for a folder outside the project. */
 const OUTSIDE = 'outside:'
@@ -740,7 +751,7 @@ ${ev.delta.text}` : ev.delta.text
       ...(pluginsDir
         ? pluginTools(
             (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
-            { roots: { project, pluginsDir }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
+            { roots: { project, pluginsDir, ...(chatProject?.home ? { chatFolder: chatProject.home, chatFolderWritable: () => this.modes.get(turnId) !== 'plan' } : {}) }, show: (artifact) => this.showArtifact(turnId, sessionId(), artifact) },
             { take: (approval) => this.takeApproval(turnId, approval) },
             { take: (approval, tool) => this.takePage(turnId, approval, tool) },
             { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
@@ -816,6 +827,27 @@ ${ev.delta.text}` : ev.delta.text
       return { behavior: 'allow', updatedInput: gated.input }
     }
 
+    // An edit in the chat project's folder, in a mode that asks. "For this chat" covers its
+    // ordinary files; a guarded one is asked about every time.
+    const askFolderEdit = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal, place: 'ordinary' | 'guarded'): Promise<PermissionResult> => {
+      const home = chatProject!.home!
+      const grant = { kind: 'tinkr', key: `edits:chat-folder:${home}`, label: "Change files in this project's folder" } as const
+      if (place === 'ordinary' && this.grants.has(sessionId() ?? '', grant)) return { behavior: 'allow', updatedInput: input }
+      const path = resolve(cwd, editTarget(toolName, input)!)
+      const { decision: answer } = await this.askUser(turnId, signal, {
+        toolName,
+        summary: path,
+        detail: permissionDetail(toolName, input),
+        ...(place === 'ordinary'
+          ? { grant: { label: grant.label, note: "Files in the chat project's folder, apart from settings and instruction files." } }
+          : { outsideEdit: { path, folder: null } }),
+      })
+      if (answer === 'cancelled') return stopped
+      if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+      if (answer === 'allowForChat' && place === 'ordinary') this.grants.add(sessionId() ?? '', grant)
+      return { behavior: 'allow', updatedInput: input }
+    }
+
     // An edit outside the project and plugins folders. "For this chat" covers one folder,
     // and never the places `isSensitivePath` names.
     const askOutside = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
@@ -858,7 +890,13 @@ ${ev.delta.text}` : ev.delta.text
       if ('task' in policy || 'browser' in policy || 'pluginCall' in policy || policy.appChange) return askTinkr(toolName, input, signal)
       // The user's "Bypass permissions": everything Tinkr wouldn't refuse goes ahead.
       if (bypassing()) return { behavior: 'allow', updatedInput: input }
-      if (policy.outside) return askOutside(toolName, input, signal)
+      if (policy.outside) {
+        // The chat project's own folder is treated like a second folder of the chat's own.
+        const target = editTarget(toolName, input)
+        const place = chatProject?.home && target ? placeInFolder(resolve(cwd, target), chatProject.home) : null
+        if (place) return askFolderEdit(toolName, input, signal, place)
+        return askOutside(toolName, input, signal)
+      }
       const { pluginEdit, projectEdit } = policy
       // What "for this chat" covers for an edit: one plugin, or the project's files.
       // Tinkr remembers it itself: Claude Code's own suggestion would change the mode.
@@ -871,6 +909,10 @@ ${ev.delta.text}` : ev.delta.text
       if (grant && this.grants.has(session, grant)) return { behavior: 'allow', updatedInput: input }
       // "Files in any folder" covers reading them, and changing the project's own.
       const read = Object.hasOwn(READ_PATHS, toolName) ? input[READ_PATHS[toolName]!] : undefined
+      // Reading in the chat project's folder is free.
+      if (chatProject?.home && typeof read === 'string' && readsOnlyThere(toolName, input, resolve(cwd, read), chatProject.home)) {
+        return { behavior: 'allow', updatedInput: input }
+      }
       const touched = typeof read === 'string' ? read : projectEdit ? editTarget(toolName, input) : null
       // Looked at only when it could matter, so other cards go up at once.
       const readOutside = typeof read === 'string' && !(project && isInside(resolve(cwd, read), project))
@@ -938,15 +980,23 @@ ${ev.delta.text}` : ev.delta.text
       const target = editTarget(input.tool_name, input.tool_input)
       if (!target) return {}
       const path = resolve(cwd, target)
+      // Where it is as to the chat project's folder, when it's outside the others.
+      const place = policy.kind === 'ask' && policy.outside && chatProject?.home ? placeInFolder(path, chatProject.home) : null
       // Send the file's current text as the review baseline. (If the edit is then
       // denied, the file ends up unchanged and the UI has nothing to review.)
-      if ((project && isInside(path, project)) || (pluginsDir && isInside(path, pluginsDir))) {
+      if ((project && isInside(path, project)) || (pluginsDir && isInside(path, pluginsDir)) || place) {
         const before = await readBaseline(path)
         // undefined = it can't be diffed, so it isn't reviewed
         if (before !== undefined) {
           this.editsInFlight.set(input.tool_use_id, path)
           this.emit({ type: 'fileWillChange', turnId, toolUseId: input.tool_use_id, path, before })
         }
+      }
+      // An ordinary file of the chat project's folder goes ahead in auto mode (Tinkr and
+      // Claude Code must both say it is auto mode now). Otherwise it's asked about.
+      if (place) {
+        const unasked = place === 'ordinary' && this.modes.get(turnId) === 'auto' && input.permission_mode === 'auto'
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } }
       }
       // Outside the project and plugins folders, insist on the permission check in every
       // mode: neither auto mode nor allow rules cover it.

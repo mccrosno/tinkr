@@ -894,6 +894,8 @@ export interface ProjectSummary {
   name: string
   /** Folders whose new chats join it. */
   folders: string[]
+  /** The project's own folder (its documents and gallery), or null. */
+  home: string | null
   /** Session ids of its chats. */
   chats: string[]
 }

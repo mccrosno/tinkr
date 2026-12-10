@@ -3,7 +3,7 @@ import { checkExport, runExport, type ExportToolDeps } from '../src/app/exportTo
 import { chatMenu, projectMenu } from '../src/chat/rowMenu'
 import type { ChatProject } from '../src/chat/projects'
 
-const project: ChatProject = { id: 'game-1', name: 'Game', about: '', folders: [], files: [], closed: false, created: 1 }
+const project: ChatProject = { id: 'game-1', name: 'Game', about: '', folders: [], files: [], home: '', closed: false, created: 1 }
 
 /** `there`: paths that exist; a value of true is a folder. */
 function deps(there: Record<string, boolean> = {}, over: Partial<ExportToolDeps> = {}) {

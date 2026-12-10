@@ -15,6 +15,8 @@ export interface ChatProjectContext {
   chats: string[]
   /** Files the user added to the project, as absolute paths. */
   files: string[]
+  /** The project's own folder, if it has one: its shared documents and gallery. */
+  home?: string
 }
 
 export const CHAT_PROJECT_LIMITS = { name: 60, about: 4000, chats: 500, files: 200, projects: 50 }
@@ -27,9 +29,9 @@ export type ProjectOp = (typeof PROJECT_OPS)[number]
 
 /**
  * Asked about every time, in every mode: they widen what chats may read (a folder, a file,
- * or a chat's membership) or can't be undone (delete). The rest can be allowed "for this chat".
+ * or a chat's membership) or can't be undone (delete, remove_file). The rest can be allowed "for this chat".
  */
-export const RISKY_PROJECT_OPS: readonly ProjectOp[] = ['delete', 'add_folder', 'add_file', 'move_chat']
+export const RISKY_PROJECT_OPS: readonly ProjectOp[] = ['delete', 'add_folder', 'add_file', 'remove_file', 'move_chat']
 
 /** One change to a chat project, as the agent asks for it. */
 export interface ProjectChange {

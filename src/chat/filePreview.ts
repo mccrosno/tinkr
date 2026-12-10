@@ -9,7 +9,7 @@ export type Shown = Exclude<Artifact, { kind: 'memory' }>
 /** What the viewer shows that a chat's cards can't be. `path` is where the file is. */
 export type FileView =
   | { id: string; kind: 'text'; title: string; text: string; markdown: boolean; cut: boolean; path: string }
-  | { id: string; kind: 'file'; title: string; openable: boolean; path: string }
+  | { id: string; kind: 'file'; title: string; openable: boolean; path: string; /** The project folder it's in. */ folder?: string }
 
 export type Previewable = Shown | FileView
 
@@ -26,6 +26,12 @@ const MEDIA: Record<string, [kind: 'image' | 'audio' | 'video', type: string]> =
  * scripts, shortcuts, documents with macros). The app checks again before opening.
  */
 export const OPENABLE = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf']
+
+/**
+ * Of those, the ones opened from a project folder, where chats can write: not the old
+ * formats, which can be written as plain text. The app checks again.
+ */
+export const OPENABLE_IN_FOLDER = OPENABLE.filter((e) => !['doc', 'xls', 'ppt', 'rtf'].includes(e))
 
 /** The most of a text file that is drawn. */
 export const TEXT_SHOWN = 200_000

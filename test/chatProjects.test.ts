@@ -3,7 +3,7 @@ import { attachFolder, cleanMembers, cleanProjects, freeName, newProjectId, proj
 import { chatMenu } from '../src/chat/rowMenu'
 import { isChatProjectId } from '../shared/chatProject'
 
-const project = (id: string, folders: string[] = []): ChatProject => ({ id, name: id, about: '', folders, files: [], closed: false, created: 0 })
+const project = (id: string, folders: string[] = []): ChatProject => ({ id, name: id, about: '', folders, files: [], home: '', closed: false, created: 0 })
 
 describe('chat projects', () => {
   test('drops what is unusable from what was saved', () => {

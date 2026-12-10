@@ -175,7 +175,7 @@ export class AcpRunner {
       const tools = [
         ...pluginTools(
           (ask, timeoutMs) => this.app.ask(turnId, ask, timeoutMs),
-          { roots: { project: folder, pluginsDir }, show, sending: (data) => turn?.sending(data) },
+          { roots: { project: folder, pluginsDir, ...(chatProject?.home ? { chatFolder: chatProject.home, chatFolderWritable: () => mode !== 'plan' } : {}) }, show, sending: (data) => turn?.sending(data) },
           { take: (approval) => this.app.approvals.takeCall(turnId, approval) },
           { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
           { take: (approval) => this.app.approvals.takeTask(turnId, approval) },

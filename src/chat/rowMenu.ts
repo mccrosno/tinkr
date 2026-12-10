@@ -41,7 +41,7 @@ export function projectMenu(run: { rename(): void; exportZip(): void; remove(): 
 export function deleteProjectQuestion(name: string) {
   return {
     title: `Delete the project “${name}”?`,
-    text: "Its memories and added files (including kept pictures) are deleted for good. Its chats are kept and go back to the ordinary list, and your folders aren't touched.",
+    text: "Its memories are deleted for good, and so are added files that aren't in a project folder. Its chats are kept and go back to the ordinary list. Its project folder and your other folders aren't touched.",
   }
 }
 

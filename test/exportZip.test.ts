@@ -16,7 +16,7 @@ const items: HistoryItem[] = [
   { kind: 'artifact', artifact: { id: 'c3', kind: 'image', title: 'Lost', mediaType: 'image/png', data: '', later: {} as never } },
 ]
 
-const project: ChatProject = { id: 'game-1', name: 'Game: One', about: 'A game.', folders: ['C:\\game'], files: ['design.md', 'gone.md'], closed: false, created: 1 }
+const project: ChatProject = { id: 'game-1', name: 'Game: One', about: 'A game.', folders: ['C:\\game'], files: ['design.md', 'gone.md'], home: '', closed: false, created: 1 }
 
 function source(over: Partial<ExportSource> = {}): ExportSource {
   return {

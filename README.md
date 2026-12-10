@@ -29,6 +29,8 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 - Charts and tables can be drawn straight from a CSV or JSON file in your project, filtered and grouped by Tinkr rather than retyped by the agent. Cards sent together make a gallery.
 - Dashboards with shared filters, cards you can pin to a panel or save as a picture or CSV, and queries on SQLite, SQL Server or PostgreSQL that run only when you say so.
+- More cards for comparing options, graphs, forms, timelines, trees, boards you can rearrange and maps (which load only when you allow it). Skins and style lines change how a card looks.
+- Card templates: ask an agent for a card of your own. It runs walled off from your files and the web, once you allow it.
 - Preview Markdown as a document, in the editor or in a reply's code block.
 - Rewind a Claude chat to any message, and optionally put back the files Claude edited since (shell commands' changes aren't undone). `/mcp` shows whether Claude Code's MCP servers are connected.
 - Group chats into projects, each with an overview: your notes for every chat in it, memory the chats share, and a folder of living documents that its chats can keep up to date. The gallery holds only what you keep.

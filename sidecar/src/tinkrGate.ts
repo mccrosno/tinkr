@@ -187,7 +187,8 @@ export interface ToolGate {
 /**
  * Asked about even in bypass: Tinkr's own guarded settings, which decide what later chats
  * and plugins may do, so a change would outlast the chat the user turned bypass on for.
- * And a script for a web page, which can do anything there as the signed-in user. And a
+ * And a script for a web page, which can do anything there as the signed-in user (until
+ * scripts on that site are allowed for the chat). And a
  * slash command, which acts as the user's own typing. And deleting a chat, which can't be undone.
  */
 const keepsAsking = (toolName: string, input: Record<string, unknown>) =>

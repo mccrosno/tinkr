@@ -304,8 +304,8 @@ From `src/chat/blocks/flowModel.ts`:
 5. A label repeated three or more times becomes a line style with a legend.
 6. Color is never the only difference between two kinds of line.
 7. Names wrap to two lines before they are cut, and text is never under 11px.
-8. If the diagram cannot meet these at the card's width, change direction, then scroll.
-   Never shrink or overlap.
+8. If the diagram cannot meet these at the card's width, change direction, or show the links
+   as a list, then scroll. Never shrink or overlap.
 9. Pointing at a box traces its connections (this exists today).
 10. The user can drag a box, and reset the layout. Positions are kept in card state.
 
@@ -345,6 +345,8 @@ below are first drafts.
   always visible on the map; a User-Agent naming Tinkr (never the user); tiles cached as the
   server says, or for 7 days; and no downloading ahead or offline copies. Access can be
   withdrawn without notice, so the tile address is a setting. Tinkr draws the map itself.
+  Tinkr must fetch the tiles itself: in a mockup, images asked for by the page with no
+  referrer were refused (403).
 - Every card works from the keyboard, including moving items on a `board`.
 - `compare`, `timeline`, `tree` and `board` take data lines too.
 
@@ -371,6 +373,47 @@ Rules:
 
 The packing is a pure function, tested for empty cells at several widths.
 
+### Hovering
+
+The author likes how the Flight Deck plugin does it, and asked for that here.
+
+- **Along a series**, a vertical line and a dot snap to the nearest point, and a card beside the
+  pointer gives a title, then labelled values. Offer the related ones too (the change from the
+  point before, say), not only the value pointed at. 2.3.0's line charts already draw the line
+  and dot (`src/chat/blocks/chart.ts`); new cards and templates do the same.
+- **The hover card mirrors to the other side of the pointer** where it would pass the edge of
+  its card. Today it flips only at the edge of the window (`placeCard` in
+  `src/chat/blocks/hover.ts`).
+- It floats above every panel, the Browser panel included, so a card too narrow to hold it
+  never cuts it off.
+- The keyboard gets the same: a focused chart steps through its points with the arrow keys.
+
+### Tree lines
+
+`tree` draws its connectors as the nested chats in the chat list do
+(`src/components/TreeLines.vue`): a rail runs down from the parent's dot and curves into each
+child's dot, in `--tk-tree-line` at `--tk-tree-width`. Every row has a dot, whose filling or
+colour can show a state, always with words or a title to match. The indent shrinks in a narrow
+pane, as the chat list's does.
+
+### Narrow panes
+
+**Every card works down to about 250px**, built-in, plugin and template alike. A panel can be
+that narrow, and wider panes are no guarantee for an old chat.
+
+- Nothing sticks out of its card, and nothing needs sideways scrolling that could have been
+  rearranged.
+- **A drawing that would only shrink changes its layout instead.** In the mockups the engine map
+  became a list of items and their links, the timeline turned vertical, and the graph stood
+  upright.
+- Columns stack: a board's lanes, a comparison's options, a form's labels and inputs, a
+  dashboard's panels.
+- Rows of buttons wrap. Menus and prompts stay inside the card.
+- What is dropped for room (a tree row's status word) stays available on hover.
+- A card responds to **its own** width (container queries or a `ResizeObserver`), never the
+  window's. A template learns its width the same way, inside the frame.
+- Test each card at 250px, 400px and full width: nothing outside the card, no text under 9px.
+
 ## 9. Shared values (later)
 
 Cards inside one dashboard share named values: a click or slider sets one, and others read it
@@ -394,8 +437,8 @@ real webview on each platform:
 This is a large release. Each step works without the later ones, so it can ship at any point.
 
 1. The two sandbox checks.
-2. Diagram layout and dashboard packing, with their tests. Both stand alone and improve
-   today's cards at once.
+2. Diagram layout, dashboard packing, hovering and narrow panes for today's cards, with their
+   tests. These stand alone and improve what exists at once.
 3. Skins, style lines, `css:`, the new data lines and the settings menu.
 4. Templates: loading, approval, the frame, `tk`, params, the gallery, `card_help`.
 5. The three mockups (dice tray, descent map, engine map) rebuilt as templates, as the test
@@ -415,6 +458,9 @@ By the author on 2026-12-10:
 - Diagram layout is written for Tinkr, with no library, so it stays easy to extend.
 - Templates may play sound, like any other HTML page.
 - `map` uses something free.
+- Hovering follows Flight Deck, and `tree` follows the chat list's nested lines.
+- Every card is responsive, down to very narrow panes.
+- Everything for 2.3.1 ships in the one release.
 
 Still open:
 

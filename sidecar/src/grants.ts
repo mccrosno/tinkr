@@ -117,6 +117,9 @@ export function editsCandidate(folder: string | null, files: string[], env: Path
 /** "Files in any folder": every file but the sensitive ones (`coveredAnywhere`). Never commands. */
 export const anywhereGrant = { kind: 'tinkr', key: 'edits:anywhere', label: 'Use files in any folder (not settings or sensitive ones)' } as const
 
+/** "For this chat" for writing card templates, and running what this chat wrote. */
+export const cardsGrant = { kind: 'tinkr', key: 'edits:cards', label: 'Write card templates and run them' } as const
+
 /** "For this chat" for one plugin's files, the same for every agent. */
 export const pluginGrant = (plugin: string | null | undefined) =>
   ({ kind: 'tinkr', key: `edits:plugin:${plugin ?? ''}`, label: plugin ? `Change the plugin ${plugin}` : "Change files in Tinkr's plugins folder" }) as const

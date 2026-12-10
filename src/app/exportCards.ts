@@ -23,7 +23,7 @@ export interface ExportCard {
 /** The lines that say what data there is, without the card's own looks. */
 function dataLines(source: string): string | null {
   if (gatedFrom(source)) return null
-  const lines = source.split('\n').filter((l) => /^\s*(from|where|derive|group|value|sort|limit|columns)\s*:/i.test(l))
+  const lines = source.split('\n').filter((l) => /^\s*(from|add|join|replace|where|derive|group|value|pivot|sort|running|rank|change|limit|columns|rename|format)\s*:/i.test(l))
   return lines.some((l) => /^\s*from\s*:/i.test(l)) ? lines.join('\n') : null
 }
 

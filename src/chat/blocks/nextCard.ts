@@ -2,6 +2,7 @@
 // and Send. Styled like the question card, and only what is ticked is sent.
 
 import type { ReplyBlockContext } from '../../plugins/api'
+import type { StyleRule } from './styling'
 import { el } from './dom'
 import { parseNextBlock, type NextOption } from './parse'
 
@@ -9,6 +10,19 @@ import { parseNextBlock, type NextOption } from './parse'
 export interface BuiltInContext extends ReplyBlockContext {
   /** Hear Ctrl+Enter while the message box is empty. Return true if it was used. */
   onSendKey?(press: () => boolean): void
+  /** The card's style lines, for what it draws itself rather than by CSS. */
+  looks?: StyleRule[]
+  /** Drawn as a section of another card. */
+  inside?: boolean
+  /** For a card template, which draws in a frame: what the card's header and menu chose. */
+  frame?: FrameHost
+}
+
+/** What a template's frame is told by the card around it. */
+export interface FrameHost {
+  get(): { skin: string; css: string; params: Record<string, unknown>; muted: boolean }
+  /** Hear when the looks menu changes any of that. Returns how to stop. */
+  onChange(listener: () => void): () => void
 }
 
 let cards = 0

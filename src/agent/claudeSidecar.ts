@@ -40,6 +40,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'compacting':
     case 'compacted':
     case 'mcpServers':
+    case 'cardAllowed':
     case 'fileWillChange':
     case 'fileChanged':
     case 'permissionRequest':

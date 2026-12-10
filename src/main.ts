@@ -38,6 +38,13 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
 import './styles/blocks.css'
+import './styles/cards/compare.css'
+import './styles/cards/form.css'
+import './styles/cards/timeline.css'
+import './styles/cards/tree.css'
+import './styles/cards/board.css'
+import './styles/cards/graph.css'
+import './styles/cards/map.css'
 import 'katex/dist/katex.min.css'
 
 const app = createApp(App)

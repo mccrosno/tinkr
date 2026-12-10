@@ -1,0 +1,65 @@
+/* The `tree` card (chat/blocks/treeCard.ts). Its lines are drawn as the chat list's are
+   (components/TreeLines.vue): from a row's dot down, curving into the dot of each row under it. */
+.tkb-tree-box { container: tkb-tree / inline-size; min-width: 0; }
+.tkb-tree {
+  /* --tree-x is where the first dot's middle is, and --dot-y how far down a row. */
+  --indent: 22px;
+  --tree-x: 9px;
+  --dot-y: 13px;
+  --line: var(--tk-tree-width);
+  isolation: isolate;
+  font-size: 13px;
+  line-height: 18px;
+}
+.tkb-tree-row { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 4px 4px 4px calc(var(--tree-x) - 5px + var(--depth) * var(--indent)); cursor: default; }
+.tkb-tree-row[aria-expanded] { cursor: pointer; }
+.tkb-tree-row:hover { background: var(--tk-surface-2); }
+.tkb-tree-row:focus-visible { outline: 2px solid var(--tk-accent); outline-offset: -2px; }
+
+/* Drawn over the row's highlight, so a line is never cut by it. */
+.tkb-tree-rail, .tkb-tree-stem, .tkb-tree-elbow { position: absolute; z-index: 1; left: calc(var(--tree-x) + var(--at) * var(--indent) - var(--line) / 2); pointer-events: none; }
+.tkb-tree-rail, .tkb-tree-stem { width: var(--line); bottom: 0; background: var(--tk-tree-line); }
+.tkb-tree-rail { top: 0; }
+.tkb-tree-stem { top: calc(var(--dot-y) + 5px); }
+.tkb-tree-elbow { top: 0; width: calc(var(--indent) - 5px + var(--line) / 2); height: calc(var(--dot-y) + var(--line) / 2); border-left: var(--line) solid var(--tk-tree-line); border-bottom: var(--line) solid var(--tk-tree-line); border-bottom-left-radius: min(10px, calc(var(--indent) - 5px)); box-sizing: border-box; }
+
+/* A ring says nothing in particular; a state fills it, and its words are beside it. */
+.tkb-tree-dot { position: relative; z-index: 2; flex: none; box-sizing: border-box; width: 10px; height: 10px; margin-top: 4px; border: var(--tk-tree-width) solid var(--tk-tree-line); border-radius: 50%; }
+.tkb-tree-dot[data-state='done'] { border: 0; background: var(--tk-ok); }
+.tkb-tree-dot[data-state='active'] { border: 0; background: var(--tk-accent); }
+.tkb-tree-dot[data-state='warn'] { border: 0; background: var(--tk-warn); }
+.tkb-tree-dot[data-state='danger'] { border: 0; background: var(--tk-danger); }
+.tkb-tree-dot[data-state='planned'] { border: 2px dashed var(--tk-text-muted); }
+
+.tkb-tree-words { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow-wrap: anywhere; }
+.tkb-tree-name { min-width: 0; color: var(--tk-text); }
+.tkb-tree-row[aria-expanded] .tkb-tree-name { font-weight: 600; }
+.tkb-tree-note { min-width: 0; font-size: 11.5px; color: var(--tk-text-muted); }
+.tkb-tree-note[data-state='warn'] { color: var(--tk-warn); }
+.tkb-tree-note[data-state='danger'] { color: var(--tk-danger); }
+
+/* How much a shut row holds, picked out when something in it wants a look. */
+.tkb-tree-inside { flex: none; padding: 0 7px; border: 1px solid var(--tk-border); border-radius: 999px; font-size: 11px; line-height: 16px; color: var(--tk-text-muted); }
+.tkb-tree-inside[data-state='active'] { border-color: var(--tk-accent); color: var(--tk-accent); font-weight: 600; }
+.tkb-tree-inside[data-state='warn'] { border-color: var(--tk-warn); color: var(--tk-warn); font-weight: 600; }
+.tkb-tree-inside[data-state='danger'] { border-color: var(--tk-danger); color: var(--tk-danger); font-weight: 600; }
+
+.tkb-tree-caret, .tkb-tree-gap { flex: none; width: 16px; height: 18px; }
+.tkb-tree-caret { display: flex; align-items: center; justify-content: center; }
+.tkb-tree-caret::before { content: ''; width: 5px; height: 5px; margin-top: -3px; border: solid var(--tk-text-muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.tkb-tree-row[aria-expanded='false'] .tkb-tree-caret::before { margin: 0 0 0 -3px; rotate: -45deg; }
+.tkb-tree-row:hover .tkb-tree-caret::before { border-color: var(--tk-text); }
+
+/* Narrower: less indent; then the note is left to the row's tooltip. */
+@container tkb-tree (max-width: 439px) {
+  .tkb-tree { --indent: 15px; }
+  .tkb-tree-row { gap: 6px; }
+  .tkb-tree-inside { padding: 0 5px; }
+}
+@container tkb-tree (max-width: 339px) {
+  .tkb-tree-note { display: none; }
+}
+@container tkb-tree (max-width: 279px) {
+  .tkb-tree { --indent: 11px; }
+  .tkb-tree-caret, .tkb-tree-gap { width: 12px; }
+}

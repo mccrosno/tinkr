@@ -11,6 +11,8 @@ import { setPluginConfigRoot } from '../plugins/pluginFiles'
 import type { ThemeFolder } from '../theme/userThemes'
 import { joinPath, relativeTo, samePath, tauriFs } from '../workspace/fs'
 import { oldCardState } from '../chat/blocks/state'
+import { openTemplates, reloadTemplates } from '../chat/templates/templates'
+import { CARDS_FOLDER } from '../../shared/cardTemplates'
 import { cardStateFile, pinnedCardsFile } from './cardFiles'
 import { connectionsFile } from '../data/connections'
 import { openLayoutFile } from './layoutFile'
@@ -41,6 +43,7 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   const settingsFile = joinPath(dir, 'settings.json')
   const layoutsFile = joinPath(dir, 'layouts.json')
   const themesDir = joinPath(dir, 'themes')
+  const cardsDir = joinPath(dir, CARDS_FOLDER)
 
   await settings.load(tauriFs, settingsFile)
   await cardStateFile.open(tauriFs, joinPath(dir, 'card-state.json'), oldCardState)
@@ -69,10 +72,18 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   }
 
   try {
+    await mkdir(cardsDir, { recursive: true })
+    await openTemplates(tauriFs, cardsDir, joinPath)
+  } catch (e) {
+    warn(`your card templates are off: ${String(e)}`)
+  }
+
+  try {
     await tauriFs.watch(dir, (paths) => {
       const settingsChanged = paths.some((p) => samePath(p, settingsFile))
       const themeFiles = paths.filter((p) => samePath(p, themesDir) || relativeTo(themesDir, p) !== p)
       if (settingsChanged) void settings.reload()
+      if (paths.some((p) => samePath(p, cardsDir) || relativeTo(cardsDir, p) !== p)) void reloadTemplates()
       if (themeFiles.length) appearance.userThemes?.changed()
       const mine = [...(settingsChanged ? [settingsFile] : []), ...themeFiles]
       if (mine.length) onFilesChanged(mine)

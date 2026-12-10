@@ -2,11 +2,12 @@
 
 import { readData, type DataFormat } from '../../shared/data/read'
 import { runQuery, type Query } from '../../shared/data/query'
+import type { Table } from '../../shared/data/table'
 
-self.onmessage = (e: MessageEvent<{ text: string; format: DataFormat; query: Query }>) => {
-  const { text, format, query } = e.data
+self.onmessage = (e: MessageEvent<{ text: string; format: DataFormat; query: Query; others: Record<string, Table> }>) => {
+  const { text, format, query, others } = e.data
   try {
-    self.postMessage({ result: runQuery(readData(text, format), query) })
+    self.postMessage({ result: runQuery(readData(text, format), query, others) })
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) })
   }

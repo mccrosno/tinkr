@@ -1,9 +1,11 @@
 // The steps of a data card: where the rows come from and what to do with them. The steps
 // always run in the same order, whatever order they're written in:
-// where, derive, group and value, sort, limit, columns.
+// add, join, replace, where, derive, group and value, pivot, sort, running, rank and change,
+// limit, columns, rename, format. None of them writes to the source.
 
 import { compile } from './expression'
 import { readDelimited } from './read'
+import { addRows, addRunning, formatColumns, joinTable, pivotTable, renameColumns, replaceValues, type Join, type Pair, type Running } from './steps'
 import { unquote } from './sources'
 import { checkSize, columnIndex, compareValues, DataError, DATA_LIMITS, noColumn, typeOfValues, type Table, type Value } from './table'
 
@@ -26,9 +28,16 @@ export interface Query {
   sort: { column: string; descending: boolean }[]
   limit: number | null
   columns: string[]
+  add?: Pair[][]
+  join?: Join[]
+  replace?: { column: string; pairs: Pair[] }[]
+  pivot?: string
+  running?: Running[]
+  rename?: Pair[]
+  format?: Pair[]
 }
 
-const STEPS = ['from', 'rows', 'query', 'where', 'derive', 'group', 'value', 'sort', 'limit', 'columns']
+export const STEPS = ['from', 'rows', 'query', 'add', 'join', 'replace', 'where', 'derive', 'group', 'value', 'pivot', 'sort', 'running', 'rank', 'change', 'limit', 'columns', 'rename', 'format']
 
 /** Split at commas that aren't inside brackets or quotes. */
 export function splitList(text: string): string[] {
@@ -57,6 +66,20 @@ export function splitList(text: string): string[] {
 function named(item: string): Named {
   const m = /^(.*\S)\s+as\s+("[^"]*"|'[^']*'|`[^`]*`|\[[^\]]*\]|[^\s"'`()]+)$/i.exec(item)
   return m ? { expression: m[1]!, name: unquote(m[2]!) } : { expression: item, name: unquote(item) }
+}
+
+/** `name = value` items. A comma only ends one when another `name =` follows it, so values may have commas. */
+function pairs(step: string, text: string): Pair[] {
+  const items: string[] = []
+  for (const part of splitList(text)) {
+    if (part.includes('=') || !items.length) items.push(part)
+    else items[items.length - 1] += `,${part}`
+  }
+  return items.map((item) => {
+    const m = /^([^=]+?)\s*=\s*(.*)$/.exec(item)
+    if (!m) throw new DataError(`"${step}:" is "name = value", not "${item}".`)
+    return { from: unquote(m[1]!.trim()), to: unquote(m[2]!.trim()) }
+  })
 }
 
 export interface Fence {
@@ -116,7 +139,30 @@ export function parseFence(source: string, options: string[] = []): Fence {
       const n = Number(rest)
       if (!Number.isInteger(n) || n < 1) throw new DataError(`"limit:" takes a whole number above zero, not "${rest}".`)
       query.limit = n
-    } else query.columns.push(...splitList(rest).map(unquote))
+    } else if (key === 'columns') query.columns.push(...splitList(rest).map(unquote))
+    else if (key === 'add') (query.add ??= []).push(pairs('add', rest))
+    else if (key === 'join') {
+      const j = /^(.+?)\s+on\s+([^=]+?)(?:\s*=\s*(.+))?$/i.exec(rest)
+      if (!j) throw new DataError('"join:" is "file.csv on column", or "file.csv on column = their column".')
+      const left = unquote(j[2]!.trim())
+      ;(query.join ??= []).push({ file: unquote(j[1]!), left, right: j[3] ? unquote(j[3].trim()) : left })
+    } else if (key === 'replace') {
+      const r = /^([^:=]+):\s*(.+)$/.exec(rest)
+      if (!r) throw new DataError('"replace:" is "column: old = new, old = new".')
+      ;(query.replace ??= []).push({ column: unquote(r[1]!.trim()), pairs: pairs('replace', r[2]!) })
+    } else if (key === 'pivot') query.pivot = unquote(rest)
+    else if (key === 'rename') (query.rename ??= []).push(...pairs('rename', rest))
+    else if (key === 'format') (query.format ??= []).push(...pairs('format', rest))
+    else {
+      const kind = key as Running['kind']
+      for (const item of splitList(rest)) {
+        const as = /^(.*?)\s+as\s+(.+)$/i.exec(item)
+        const order = /^(.*?)\s+(asc|desc)$/i.exec(as ? as[1]! : item)
+        const column = unquote(order ? order[1]! : as ? as[1]! : item)
+        const name = as ? unquote(as[2]!) : kind === 'rank' ? 'rank' : kind === 'running' ? `running ${column}` : `change in ${column}`
+        ;(query.running ??= []).push({ kind, column, name, ascending: order?.[2]!.toLowerCase() === 'asc' })
+      }
+    }
   }
   if (query.from !== null && query.rows !== null) throw new DataError('Use "from:" or "rows:", not both.')
   if (query.from === null && query.rows === null) throw new DataError('Say where the data is: "from: file.csv", or "rows:" followed by CSV.')
@@ -134,9 +180,17 @@ export interface Result extends Table {
   sourceRows: number
 }
 
-export function runQuery(source: Table, query: Query): Result {
-  let columns = [...source.columns]
-  let rows = source.rows
+/** `others` holds the tables of the `join:` files, by the name written. */
+export function runQuery(source: Table, query: Query, others: Record<string, Table> = {}): Result {
+  let table = addRows(source, query.add ?? [])
+  for (const join of query.join ?? []) {
+    const other = Object.hasOwn(others, join.file) ? others[join.file] : undefined
+    if (!other) throw new DataError(`"${join.file}" wasn't read.`)
+    table = joinTable(table, other, join)
+  }
+  table = replaceValues(table, query.replace ?? [])
+  let columns = [...table.columns]
+  let rows = table.rows
 
   if (query.where.length) {
     const tests = query.where.map((w) => compile(w, columns))
@@ -161,8 +215,9 @@ export function runQuery(source: Table, query: Query): Result {
     checkSize(columns.length, rows.length)
   }
 
-  if (query.group.length || query.value.length) {
-    const keys = query.group.map((g) => compile(g.expression, columns))
+  if (query.group.length || query.value.length || query.pivot) {
+    const grouping = query.pivot ? [...query.group, { expression: `[${query.pivot}]`, name: query.pivot }] : query.group
+    const keys = grouping.map((g) => compile(g.expression, columns))
     const totals = (query.value.length ? query.value : [{ expression: 'count()', name: 'count' }]).map((v) => ({ name: v.name, work: compile(v.expression, columns, { totals: true }) }))
     const groups = new Map<string, { key: Value[]; rows: Value[][] }>()
     for (const row of rows) {
@@ -181,10 +236,11 @@ export function runQuery(source: Table, query: Query): Result {
     // In the groups' own order, so months come out as months.
     made.sort((a, b) => a.key.reduce<number>((d, v, i) => d || compareValues(v, b.key[i]!), 0))
     rows = made.map((g) => [...g.key, ...totals.map((t) => t.work.group(g.rows))])
-    const names = [...query.group.map((g) => g.name), ...totals.map((t) => t.name)]
+    const names = [...grouping.map((g) => g.name), ...totals.map((t) => t.name)]
     const twice = names.find((n, i) => names.indexOf(n) !== i)
     if (twice) throw new DataError(`Two result columns are called "${twice}". Name one with "as".`)
     columns = names.map((name, i) => ({ name, type: typeOfValues(rows.map((r) => r[i]!)) }))
+    if (query.pivot) ({ columns, rows } = pivotTable({ columns, rows }, keys.length))
   }
 
   const indexOf = (name: string) => {
@@ -192,7 +248,7 @@ export function runQuery(source: Table, query: Query): Result {
     if (i < 0) throw noColumn(name, columns)
     return i
   }
-  if (query.sort.length) {
+  const sort = () => {
     const by = query.sort.map((s) => ({ at: indexOf(s.column), down: s.descending }))
     rows = [...rows].sort((a, b) => {
       for (const { at, down } of by) {
@@ -204,11 +260,19 @@ export function runQuery(source: Table, query: Query): Result {
       return 0
     })
   }
+  // Running totals read the rows in the sorted order. A sort by one of the new columns can
+  // only happen after it is made.
+  const running = query.running ?? []
+  const later = query.sort.some((s) => columnIndex(columns, s.column) < 0)
+  if (query.sort.length && !later) sort()
+  for (const step of running) ({ columns, rows } = addRunning({ columns, rows }, step))
+  if (later) sort()
   if (query.limit !== null) rows = rows.slice(0, query.limit)
   if (query.columns.length) {
     const keep = query.columns.map(indexOf)
     columns = keep.map((i) => columns[i]!)
     rows = rows.map((row) => keep.map((i) => row[i]!))
   }
+  columns = formatColumns(renameColumns(columns, query.rename ?? []), query.format ?? [])
   return { columns, rows, sourceRows: source.rows.length }
 }

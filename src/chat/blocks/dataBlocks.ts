@@ -3,6 +3,11 @@
 
 import { parseFence } from '../../../shared/data/query'
 import { formatValue } from '../../../shared/data/table'
+import { compile } from '../../../shared/data/expression'
+import { cardIcon } from './cardIcons'
+import type { BuiltInContext } from './nextCard'
+import { countUp } from './dom'
+import { looksFor, rowMark } from './styling'
 import { UI_ICONS } from '../../builtins/icons'
 import { fetchSource, onFetched, sourceKey } from '../../data/gated'
 import type { BlockData, ReplyBlockContext } from '../../plugins/api'
@@ -82,6 +87,17 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
     const state: TableState = { filter: '', sort: null, page: 0, group: typeof kept === 'string' ? keptAt : asked, open: new Map() }
     const picked = new Set<BlockData['rows'][number]>()
     const align = (i: number) => (data.columns[i]!.type === 'number' ? 'tkb-right' : undefined)
+    const rules = (block as BuiltInContext).looks
+    /** The conditions of `style rows where …`, ready to try on each row. */
+    const marks = (rules ?? []).flatMap((rule) => (rule.target === 'rows' ? [{ mark: rowMark(rule.where!), test: compile(rule.where!, data.columns) }] : []))
+    const met = (row: BlockData['rows'][number]) => marks.filter(({ test }) => {
+      const v = test.row(row)
+      return v !== null && v !== false && v !== 0 && v !== ''
+    })
+    /** For `bar`: the largest size in each column that has bars. */
+    const largest = data.columns.map((c, i) =>
+      c.type === 'number' && 'bar' in looksFor(rules, 'column', c.name) ? data.rows.reduce((most, row) => Math.max(most, Math.abs(Number(row[i] ?? 0))), 0) : 0,
+    )
     const head = el('thead')
     const body = el('tbody')
     const foot = el('tfoot')
@@ -128,7 +144,9 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
       const cells = [...(spare() ? [-1] : []), ...visible()].map((i, n) => {
         const own = [...(n === 0 && group >= 0 ? [group] : []), ...(i >= 0 ? [i] : [])]
         const sorted = state.sort && own.includes(state.sort.column) ? (state.sort.descending ? 'descending' : 'ascending') : 'none'
-        return el('th', { class: i >= 0 ? align(i) : undefined, 'aria-sort': sorted }, ...own.flatMap((c, k) => [...(k ? [' / '] : []), sortButton(c)]))
+        const name = own.length ? data.columns[own.at(-1)!]!.name : undefined
+        const icon = name === undefined ? undefined : looksFor(rules, 'column', name).icon
+        return el('th', { class: i >= 0 ? align(i) : undefined, 'aria-sort': sorted, 'data-column': name }, ...(icon ? [cardIcon(icon, 12)] : []), ...own.flatMap((c, k) => [...(k ? [' / '] : []), sortButton(c)]))
       })
       head.replaceChildren(el('tr', {}, ...cells))
     }
@@ -152,7 +170,7 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
         el('td', {}, toggle),
         ...visible()
           .filter((i) => i !== first)
-          .map((i) => el('td', { class: align(i) }, group.totals[i] === null ? '' : formatValue(group.totals[i]!))),
+          .map((i) => el('td', { class: align(i), 'data-column': data.columns[i]!.name }, group.totals[i] === null ? '' : formatValue(group.totals[i]!, data.columns[i]!.format))),
       )
       row.dataset.tkPart = 'chat.block.table.group'
       if (group.open) row.dataset.tkState = 'open'
@@ -162,9 +180,16 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
     const dataRow = (row: BlockData['rows'][number]) => {
       const cells = visible().map((i) => {
         const v = row[i]!
-        return el('td', { class: align(i), title: typeof v === 'string' && v.length > 60 ? v : undefined }, formatValue(v))
+        const cell = el('td', { class: align(i), 'data-column': data.columns[i]!.name, title: typeof v === 'string' && v.length > 60 ? v : undefined }, formatValue(v, data.columns[i]!.format))
+        if (largest[i] && typeof v === 'number') {
+          cell.dataset.tkShare = ''
+          cell.style.setProperty('--tk-share', `${Math.round((Math.abs(v) / largest[i]!) * 100)}%`)
+        }
+        return cell
       })
       const tr = el('tr', { class: 'tkb-row', tabindex: -1, 'aria-selected': String(picked.has(row)) }, ...(spare() ? [el('td')] : []), ...cells)
+      const meets = met(row)
+      if (meets.length) tr.dataset.tkMatch = meets.map((m) => m.mark).join(' ')
       const toggle = () => {
         if (!picked.delete(row)) picked.add(row)
         tr.setAttribute('aria-selected', String(picked.has(row)))
@@ -197,7 +222,7 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
       const firstRow = body.querySelector<HTMLElement>('.tkb-row')
       if (firstRow) firstRow.tabIndex = 0
       if (view.totals) {
-        const cells = visible().map((i, n) => el('td', { class: align(i) }, view.totals![i] === null ? (n === 0 && !spare() ? 'Total' : '') : formatValue(view.totals![i]!)))
+        const cells = visible().map((i, n) => el('td', { class: align(i), 'data-column': data.columns[i]!.name }, view.totals![i] === null ? (n === 0 && !spare() ? 'Total' : '') : formatValue(view.totals![i]!, data.columns[i]!.format)))
         foot.replaceChildren(el('tr', {}, ...(spare() ? [el('td', {}, 'Total')] : []), ...cells))
       }
       const rows = `${view.matching.toLocaleString('en-US')} ${view.matching === 1 ? 'row' : 'rows'}`
@@ -329,6 +354,7 @@ export function drawDataStats(host: HTMLElement, block: ReplyBlockContext) {
       if (tile.state) box.dataset.tkState = tile.state
       if (tile.change) box.append(el('div', { class: `tkb-change${tile.change.tone ? ` tkb-${tile.change.tone}` : ''}` }, tile.change.text))
       if (tile.limit) box.append(el('div', { class: `tkb-change tkb-${tile.limit.state}` }, tile.limit.text))
+      if ('count' in looksFor((block as BuiltInContext).looks, 'card')) countUp(box.querySelector('strong')!)
       const spark = sparkline(tile, labels, block)
       if (spark) box.append(spark)
       return box

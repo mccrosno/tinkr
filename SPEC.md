@@ -423,6 +423,40 @@ The brief is `docs/data-cards.md`; this section says what was built and decided.
 - **`card_help`** (every agent) holds each card's full format, so the prompt stays short (`cardHelp.ts`).
 - **Checked** with unit tests, the typecheck, a Rust test of the path rules, SQLite against a real file, and the real components in headless Edge with Tauri faked. **Not tried** in the running app or with a real agent turn. `sqlcmd` and `psql` have **not** been run against a server: their output is parsed from what their documentation says.
 
+### Card looks and more data steps (2.4.0)
+Section 5 of `docs/card-templates.md`.
+
+- **Lines:** `skin:`, `style <target>: <settings>` and an indented `css:` section, taken out before a card reads its text (`styling.ts`). Targets: card, box, line, series, column, rows (by condition) and legend.
+- **A card's CSS stays in the card.** Every selector is put under the card, the element around it has `contain: layout paint`, and rules that could load something are left out (Tinkr's window has no content policy, so this is the only guard). Reduced motion wins from a CSS layer.
+- **Skins:** grimoire, neon, paper, terminal, and plugins' (`api.chat.registerSkin`; colors are checked, CSS is held like a card's).
+- **Looks menu:** one button in the card header with the skin, a slider for each amount in the card's lines, and Reset. Kept with the card; it restyles without redrawing.
+- **Data steps:** `add`, `join` (another file, read by the same rules), `replace`, `pivot`, `running`, `rank`, `change`, `rename`, `format` (`shared/data/steps.ts`).
+- **Left out:** setting a box's width or height (the layout decides), and rewording labels by style (write them, or `rename:`).
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app.
+
+### Card templates (2.4.0)
+Sections 3, 4 and 6 of `docs/card-templates.md`. A template is `cards/<name>/card.json` and `card.html` in the config folder, used in a reply by its name with `key: value` lines (`src/chat/templates/`).
+
+- **Sandbox:** built exactly as a `show` page is (`sandboxDocument`): `sandbox="allow-scripts"`, no network, inside a frame of Tinkr's. Everything the page sends is checked for sender, shape and size (`frame.ts`). There is no way for it to send a message.
+- **`tk`:** params, data, `on('change')`, state (kept per card, forgotten when the manifest's `version` changes), `tell`, hover, `offerData`, `random`, and `diagram.layout` (the `flow` card's layout, answered by message). Theme tokens, the card's skin and its `css:` are put in the page. Style lines are refused.
+- **Running:** a template from the folder draws an Allow box until the user allows that exact content (a SHA-256 of both files, kept in settings.json, which agents can't edit). A plugin's templates (`api.chat.registerCardTemplate`) are covered by the plugin's approval. Frames start near the screen, are told when hidden, and at most 12 run.
+- **Writing:** the two files are asked about in every mode but Bypass, with "for this chat". That grant also allows what the chat writes to run: the sidecar sends the fingerprint after each covered write (`cardAllowed`, protocol 35). Other agents have no such grant yet, so their templates are allowed from the card.
+- **Agent:** `card_help templates` is the guide, `reload_card` loads one and returns script errors (asking first if it isn't allowed), and the instructions name the templates there are and nothing more.
+- **Settings, Cards:** preview, export as a zip, stop allowing, delete.
+- **From rebuilding the three mockups as templates:** the page gets Tinkr's `.tk-button`; it scrolls only past the manifest's maximum height (a bar while growing left a scaling drawing one bar short); the browser's "ResizeObserver loop" note isn't reported as a script error; and a setting may use a data line's name unless the template takes data.
+- **Left out:** saving a template card as a picture (Tinkr can't read inside the frame), reaching the web (step 7), and a template's own settings menu inside a dashboard section.
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app: loading from the folder, the permission cards, `reload_card`, the Settings page and sound.
+
+### New cards (2.4.0)
+Section 8 of `docs/card-templates.md`: `compare`, `graph`, `form`, `timeline`, `tree`, `board` and `map`, one module each in `src/chat/blocks/` with its styles in `src/styles/cards/`.
+
+- **Talking back:** a pick in `compare` and a move on a `board` make a chip for the next message. `form` shows the message it will send, and can't be inside another card.
+- **Narrow:** options and lanes stack, `timeline` becomes a list, `graph` is laid out again for the width, and `map` shows its places with a button for the map.
+- **`graph`:** its own layout (`graphLayout.ts`), at most 30 nodes and 50 links. Where a line can't avoid a node it lists the links instead.
+- **`map`:** nothing loads until the user presses Load map or Always. Tiles are fetched by `src-tauri/src/map_tiles.rs`: https on port 443 only, no local or private addresses (checked after lookup and on redirects, which stay on the site), pictures only, 1 MB a tile, limits on rate and time, a User-Agent naming Tinkr, and a disk cache for what the server says or 7 days. The tile address is a setting an agent can't change.
+- **Left out:** removing a chip doesn't unmark a `compare` pick; `style box` colors don't reach `compare` options or `tree` rows; `map` doesn't wrap past 180 degrees and has no way to clear its cache.
+- **Checked** with unit tests, the typecheck and each card in a browser, wide and at 260px. **Not tried** in a built app: dragging, hovering and keys with real input, and loading map tiles at all.
+
 ## Browser panel (decided 2026-12-04, 1.1.0)
 A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
 

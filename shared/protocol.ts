@@ -12,7 +12,7 @@ import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 34
+export const PROTOCOL_VERSION = 35
 
 /** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
 export const MAX_BLOCK_NOTES = 40
@@ -31,6 +31,8 @@ export interface BlockNote {
   name: string
   plugin: string
   use: string
+  /** A card template: only its name goes in the instructions. */
+  template?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -599,6 +601,8 @@ export type BrowserAsk =
  */
 export type PluginAsk =
   | { action: 'reload'; name: string }
+  /** Load a card template and report what's wrong with it (`reload_card`). */
+  | { action: 'reloadCard'; name: string }
   | { action: 'status'; name: string }
   | { action: 'inspect'; name?: string; part?: string; panel?: string }
   | { action: 'listPlugins' }
@@ -859,6 +863,8 @@ export type SidecarEvent =
    * binary) are skipped.
    */
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
+  /** A chat allowed to change card templates wrote one: the content it left may run. */
+  | { type: 'cardAllowed'; turnId: string; name: string; fingerprint: string }
   /** The tool that announced `fileWillChange` has finished (the file may or may not have changed). */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
   /**

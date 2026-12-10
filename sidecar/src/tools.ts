@@ -12,6 +12,7 @@ import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
+import { CARD_FILES, CARDS_FOLDER } from '../../shared/cardTemplates'
 import { RISKY_PROJECT_OPS, type ProjectOp } from '../../shared/chatProject'
 import { RISKY_SCHEDULE_OPS, type ScheduleOp } from '../../shared/scheduleTool'
 import { chatsToStart, followUpTitles } from '../../shared/startChat'
@@ -280,7 +281,7 @@ export type PolicyDecision =
   /** read_task, which the gate asks about unless the task is the chat's own. */
   | { kind: 'ask'; task: true; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** A shared-memory or past-chat call that the data gate judges (dataGate.ts). */
-  | { kind: 'ask'; data: true; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
+  | { kind: 'ask'; data: true; cardEdit?: never; browser?: never; pluginCall?: never; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /** Ask about a call to a plugin's tool. */
   | { kind: 'ask'; pluginCall: true; pluginEdit?: never; projectEdit?: never; outside?: never; appChange?: never }
   /**
@@ -289,7 +290,28 @@ export type PolicyDecision =
    * `appChange` for a change to a setting or to whether a plugin is on (see
    * `describeChange`).
    */
-  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true; outside?: true; appChange?: true }
+  | { kind: 'ask'; pluginEdit?: PluginEdit; projectEdit?: true; outside?: true; appChange?: true; cardEdit?: string }
+
+/** Where card templates are kept, beside the plugins folder. */
+const cardsFolder = (pluginsDir: string) => join(dirname(pluginsDir), CARDS_FOLDER)
+
+/** The template a path is one of the two files of (`cards/<name>/card.json`), or null. */
+export function cardOf(path: string, pluginsDir: string): string | null {
+  const parts = relative(cardsFolder(pluginsDir), resolve(path)).split(sep)
+  const [name, file] = parts
+  return parts.length === 2 && /^[a-z][a-z0-9-]{0,39}$/.test(name!) && Object.values<string>(CARD_FILES).includes(file!) ? name! : null
+}
+
+/** Whether a template's file is really where it says: not a link leading somewhere else. */
+export async function isCardFile(path: string, pluginsDir: string): Promise<boolean> {
+  const name = cardOf(path, pluginsDir)
+  if (!name) return false
+  try {
+    return (await realLocation(path)) === join(await realLocation(cardsFolder(pluginsDir)), name, basename(resolve(path)))
+  } catch {
+    return false // if in doubt, ask as for any file outside
+  }
+}
 
 /** Tinkr's own settings file, beside the plugins folder. It records which plugins the user turned on. */
 const settingsFile = (pluginsDir: string) => join(dirname(pluginsDir), 'settings.json')
@@ -413,6 +435,8 @@ export function decide(toolName: string, input: unknown, project: string | undef
       return { kind: 'deny', message: 'Only the user adds or changes database connections, in Settings > Data.' }
     }
     if (planning) return { kind: 'deny', message: "This chat is in plan mode: don't change any files until the user approves your plan." }
+    const card = pluginsDir ? cardOf(path, pluginsDir) : null
+    if (card) return { kind: 'ask', cardEdit: card }
     if (pluginsDir && isInside(path, pluginsDir)) return { kind: 'ask', pluginEdit: pluginOf(path, pluginsDir) }
     if (project && isInside(path, project)) return { kind: 'ask', projectEdit: true }
     return { kind: 'ask', outside: true }

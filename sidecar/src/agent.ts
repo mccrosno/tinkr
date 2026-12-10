@@ -3,9 +3,11 @@
 import { STEP_LIMITS, stepInput } from './steps'
 import { resultOf } from './savedTasks'
 import { type UUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { CARD_FILES, CARDS_FOLDER, templateFingerprint } from '../../shared/cardTemplates'
 import { subagentModelFor, subagentPrompt, type SubagentModel } from '../../shared/subagentModel'
 import { homedir } from 'node:os'
-import { isAbsolute, dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SharedAccess, SidecarEvent, TurnOutcome, TodoItem } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
@@ -21,9 +23,9 @@ import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
 import { gatedFrom } from '../../shared/data/sources'
-import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
+import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isCardFile, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
-import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant } from './grants'
+import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant, cardsGrant } from './grants'
 import { AppRequests, gateTinkrTool } from './tinkrGate'
 import { configDir } from './configDir'
 import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
@@ -890,8 +892,35 @@ ${ev.delta.text}` : ev.delta.text
       return { behavior: 'allow', updatedInput: input }
     }
 
+    // A card template's file. "For this chat" covers writing templates and running them:
+    // what a covered write leaves behind is reported to the app as allowed (`afterEdit`).
+    const cardWrites = new Map<string, string>()
+    const askCard = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal, toolUseId: string, name: string): Promise<PermissionResult> => {
+      const path = resolve(cwd, editTarget(toolName, input) ?? '')
+      if (!(await isCardFile(path, pluginsDir!))) return bypassing() ? { behavior: 'allow', updatedInput: input } : askOutside(toolName, input, signal)
+      if (this.grants.has(sessionId() ?? '', cardsGrant)) {
+        cardWrites.set(toolUseId, name)
+        return { behavior: 'allow', updatedInput: input }
+      }
+      if (bypassing()) return { behavior: 'allow', updatedInput: input }
+      const { decision: answer } = await this.askUser(turnId, signal, {
+        toolName,
+        summary: `${CARDS_FOLDER}/${name}/${basename(path)}`,
+        detail: permissionDetail(toolName, input),
+        grant: { label: cardsGrant.label, note: 'Card templates this chat writes will run without asking, in a sandbox with no way to your files or the web.' },
+      })
+      if (answer === 'cancelled') return stopped
+      if (answer === 'deny') return { behavior: 'deny', message: 'The user declined this in Tinkr.' }
+      const id = sessionId()
+      if (answer === 'allowForChat' && id) {
+        this.grants.add(id, cardsGrant)
+        cardWrites.set(toolUseId, name)
+      }
+      return { behavior: 'allow', updatedInput: input }
+    }
+
     // Claude Code asks for permission: allow or deny by Tinkr's rules, or ask the user.
-    const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions, agentID }) => {
+    const canUseTool: CanUseTool = async (toolName, input, { signal, suggestions, agentID, toolUseID }) => {
       if (agentID) this.askers.set(signal, agentID)
       if (toolName === PLAN_TOOL) return reviewPlan(input, signal)
       if (toolName === QUESTION_TOOL) return askQuestions(input, signal)
@@ -902,6 +931,7 @@ ${ev.delta.text}` : ev.delta.text
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
       if ('task' in policy || 'browser' in policy || 'pluginCall' in policy || policy.appChange) return askTinkr(toolName, input, signal)
+      if (policy.cardEdit) return askCard(toolName, input, signal, toolUseID, policy.cardEdit)
       // The user's "Bypass permissions": everything Tinkr wouldn't refuse goes ahead.
       if (bypassing()) return { behavior: 'allow', updatedInput: input }
       if (policy.outside) {
@@ -1130,6 +1160,15 @@ ${ev.delta.text}` : ev.delta.text
       if (input.hook_event_name !== 'PostToolUse') return {}
       const target = editTarget(input.tool_name, input.tool_input)
       if (target) await noteEdit(config, input.session_id, resolve(input.cwd || cwd, target)).catch(() => {})
+      const card = cardWrites.get(input.tool_use_id)
+      if (card && pluginsDir) {
+        cardWrites.delete(input.tool_use_id)
+        const folder = join(dirname(pluginsDir), CARDS_FOLDER, card)
+        // Nothing to allow until both files are there.
+        await Promise.all([readFile(join(folder, CARD_FILES.manifest), 'utf8'), readFile(join(folder, CARD_FILES.html), 'utf8')])
+          .then(async ([manifest, html]) => this.emit({ type: 'cardAllowed', turnId, name: card, fingerprint: await templateFingerprint(manifest, html) }))
+          .catch(() => {})
+      }
       return {}
     }
 

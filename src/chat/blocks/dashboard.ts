@@ -4,7 +4,8 @@
 
 import { DataError, formatValue, type Table, type Value } from '../../../shared/data/table'
 import type { ReplyBlockContext } from '../../plugins/api'
-import { el } from './dom'
+import { packSections, columnsAt, growth, type CardSize } from './dashboardLayout'
+import { el, GROW } from './dom'
 
 export const MAX_SECTIONS = 12
 export const MAX_FILTERS = 4
@@ -15,11 +16,16 @@ export interface Section {
   name: string
   title: string
   lines: string[]
-  wide: boolean
+  /** How much room it asks for: a figure or two, a chart, or the whole width. */
+  size: CardSize
+  /** Columns it takes, when set by hand. */
+  span?: number
 }
 
 export interface Dashboard {
   columns: number
+  /** Keep the sections exactly in the order written, even if that leaves less to fill with. */
+  fixed: boolean
   filters: string[]
   /** Data lines every section gets (`from:`, `where:`, `derive:`). */
   shared: string[]
@@ -28,11 +34,14 @@ export interface Dashboard {
   sections: Section[]
 }
 
+/** A section's padding above and below, as in blocks.css. */
+const SECTION_PAD = 24
+
 /** The lines that take everything after them. */
 const TAIL = /^\s*(rows|query)\s*:/i
 
 export function parseDashboard(source: string): Dashboard {
-  const dash: Dashboard = { columns: 2, filters: [], shared: [], tail: null, sections: [] }
+  const dash: Dashboard = { columns: 2, fixed: false, filters: [], shared: [], tail: null, sections: [] }
   let section: Section | null = null
   for (const raw of source.split('\n')) {
     const line = raw.trim()
@@ -40,15 +49,15 @@ export function parseDashboard(source: string): Dashboard {
     if (head) {
       const name = head[1]!.toLowerCase()
       if (name === 'dashboard' || name === 'next') throw new DataError(`A ${name} can't be a section of a dashboard.`)
-      section = { name, title: head[2]!.trim(), lines: [], wide: name === 'table' }
+      section = { name, title: head[2]!.trim(), lines: [], size: SIZES[name] ?? 'medium' }
       dash.sections.push(section)
       continue
     }
     if (section) {
-      const wide = /^wide\s*:\s*(yes|no)$/i.exec(line)
-      // Not `wide:` inside typed rows or a query, where the line is theirs.
-      if (wide && !section.lines.some((l) => TAIL.test(l))) section.wide = wide[1]!.toLowerCase() === 'yes'
-      else section.lines.push(raw)
+      const own = /^(wide|size|span)\s*:\s*(\S+)$/i.exec(line)
+      // Not inside typed rows or a query, where the line is theirs.
+      if (!own || section.lines.some((l) => TAIL.test(l))) section.lines.push(raw)
+      else place(section, own[1]!.toLowerCase(), own[2]!.toLowerCase(), raw)
       continue
     }
     if (dash.tail) {
@@ -59,6 +68,11 @@ export function parseDashboard(source: string): Dashboard {
     // A query takes the lines after it, as rows do, up to the first section.
     if (/^query\s*:/i.test(line)) {
       dash.tail = [line]
+      continue
+    }
+    const order = /^order\s*:\s*(fixed|packed)$/i.exec(line)
+    if (order) {
+      dash.fixed = order[1]!.toLowerCase() === 'fixed'
       continue
     }
     const own = /^(columns|filter|rows)\s*:\s*(.*)$/i.exec(line)
@@ -77,9 +91,19 @@ export function parseDashboard(source: string): Dashboard {
   return dash
 }
 
+const SIZES: Record<string, CardSize> = { stats: 'small', table: 'wide', diff: 'wide', media: 'wide' }
+
+/** A section's `wide:`, `size:` or `span:` line. A value that isn't one is the card's own line. */
+function place(section: Section, key: string, value: string, raw: string) {
+  if (key === 'wide' && (value === 'yes' || value === 'no')) section.size = value === 'yes' ? 'wide' : 'medium'
+  else if (key === 'size' && (value === 'small' || value === 'medium' || value === 'wide')) section.size = value
+  else if (key === 'span' && /^[123]$/.test(value)) section.span = Number(value)
+  else section.lines.push(raw)
+}
+
 /** The shared lines as a data source of their own, for the filters' choices. */
 export const sharedSource = (dash: Dashboard, wheres: string[] = []) =>
-  [...dash.shared.filter((l) => /^(from|where|derive)\s*:/i.test(l)), ...wheres, ...(dash.tail ?? [])].join('\n')
+  [...dash.shared.filter((l) => /^(from|add|join|replace|where|derive)\s*:/i.test(l)), ...wheres, ...(dash.tail ?? [])].join('\n')
 
 /** What one section's card is given: its own lines, the filters, then what is shared. */
 export function sectionSource(dash: Dashboard, section: Section, wheres: string[] = []): string {
@@ -125,7 +149,7 @@ export function drawDashboard(root: HTMLElement, block: ReplyBlockContext) {
   const dash = parseDashboard(block.source)
   root.dataset.tkPart = 'chat.block.dashboard'
   const bar = el('div', { class: 'tkb-dash-filters' })
-  const grid = el('div', { class: `tkb-dash-grid cols-${dash.columns}` })
+  const grid = el('div', { class: 'tkb-dash-grid' })
   root.append(el('div', { class: 'tkb-dash' }, ...(dash.filters.length ? [bar] : []), grid))
 
   /** Chosen value of each filter, as text; '' is all. */
@@ -134,16 +158,78 @@ export function drawDashboard(root: HTMLElement, block: ReplyBlockContext) {
   let wheres: string[] = []
   let stops: (() => void)[] = []
 
+  let boxes: HTMLElement[] = []
+  let columns = 0
+
+  /** Put the sections into rows for this many columns. The cards themselves stay as they are. */
+  function arrange() {
+    const rows = packSections(dash.sections, columns, dash.fixed)
+    grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`
+    grid.replaceChildren(
+      ...rows.flatMap((row) =>
+        row.map((cell) => {
+          const holder = el('div', { class: 'tkb-dash-cell' }, ...cell.sections.map((i) => boxes[i]!))
+          holder.style.gridColumn = `span ${cell.span}`
+          return holder
+        }),
+      ),
+    )
+  }
+
+  /** Charts shorter than what's beside them are drawn taller, to leave no blank space. */
+  function level() {
+    const cells = [...grid.children] as HTMLElement[]
+    const rows = new Map<number, HTMLElement[]>()
+    for (const cell of cells) rows.set(cell.offsetTop, [...(rows.get(cell.offsetTop) ?? []), cell])
+    for (const row of rows.values()) {
+      const plots = row.map((cell) => [...cell.querySelectorAll<HTMLElement>('.tkb-plot[data-grows]')])
+      // Each cell's height with nothing added to its charts.
+      const natural = row.map((cell, i) => {
+        // From the top of each section's first piece to the bottom of its last, margins between included.
+        const content = [...cell.children].reduce((sum, box) => sum + box.lastElementChild!.getBoundingClientRect().bottom - box.firstElementChild!.getBoundingClientRect().top + SECTION_PAD, 0)
+        return content - plots[i]!.reduce((sum, plot) => sum + Number(plot.dataset.grow ?? 0), 0)
+      })
+      growth(natural, plots.map((p) => p.length > 0)).forEach((extra, i) => {
+        const plot = plots[i]!.at(-1)
+        if (!plot || Math.abs(Number(plot.dataset.grow ?? 0) - extra) < 4) return
+        plot.dataset.grow = String(extra)
+        plot.dispatchEvent(new Event(GROW))
+      })
+    }
+  }
+
+  let levelling = 0
+  const heights = new ResizeObserver(() => {
+    cancelAnimationFrame(levelling)
+    levelling = requestAnimationFrame(level)
+  })
+  const widths = new ResizeObserver(() => {
+    const now = columnsAt(grid.clientWidth, dash.columns)
+    if (now === columns) return
+    columns = now
+    arrange()
+  })
+  const stop = () => {
+    widths.disconnect()
+    heights.disconnect()
+    cancelAnimationFrame(levelling)
+    for (const end of stops.splice(0)) end()
+  }
+
   function sections() {
     for (const stop of stops.splice(0)) stop()
-    grid.replaceChildren(
-      ...dash.sections.map((section) => {
-        const body = el('div', {})
-        const box = el('div', { class: `tkb-dash-section${section.wide ? ' wide' : ''}` }, ...(section.title ? [el('h4', {}, section.title)] : []), body)
-        stops.push(block.card(body, section.name, sectionSource(dash, section, wheres), section.title))
-        return box
-      }),
-    )
+    heights.disconnect()
+    boxes = dash.sections.map((section) => {
+      const body = el('div', {})
+      const box = el('div', { class: 'tkb-dash-section' }, ...(section.title ? [el('h4', {}, section.title)] : []), body)
+      stops.push(block.card(body, section.name, sectionSource(dash, section, wheres), section.title))
+      // Cards fill in as their data arrives, so heights are looked at again then.
+      heights.observe(body)
+      return box
+    })
+    columns = columnsAt(grid.clientWidth, dash.columns)
+    arrange()
+    widths.observe(grid)
   }
 
   /** The rows the sections are drawn from, for the card's CSV items. */
@@ -155,7 +241,8 @@ export function drawDashboard(root: HTMLElement, block: ReplyBlockContext) {
 
   if (!dash.filters.length) {
     offer()
-    return sections()
+    sections()
+    return stop
   }
 
   void block
@@ -190,4 +277,5 @@ export function drawDashboard(root: HTMLElement, block: ReplyBlockContext) {
       apply(false)
     })
     .catch((e) => block.fail(e))
+  return stop
 }

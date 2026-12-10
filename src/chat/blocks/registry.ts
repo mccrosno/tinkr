@@ -68,6 +68,8 @@ export function blockNotes(): BlockNote[] {
     .sort()
     .flatMap((name) => {
       const { plugin, builtIn, def } = byName.get(name)!.at(-1)!
+      // Of a card template the agent is told the name only (card_help has the rest).
+      if ('template' in def) return [{ name, plugin, use: '', template: true as const }]
       const use = def.claude?.replace(/\s+/g, ' ').trim()
       return builtIn || !use ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
     })

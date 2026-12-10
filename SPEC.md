@@ -250,6 +250,7 @@ Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel
 - The whole rail can be collapsed from a button on the rail, the title bar button, or Ctrl+Shift+B. The dock takes the freed width; panels don't move or close. The choice is saved in `settings.json`.
 - While it's collapsed, the agent status dot and any `statusbar` actions move to the title bar. Panels are still reachable through the command palette and their shortcuts.
 - Ctrl+B keeps showing or hiding Chats and Files.
+- Show only the background (`view.background`, Ctrl+Alt+H): the rail and the dock are made see-through, leaving the title bar, the theme's background and whatever plugins draw. The layout isn't touched and the state isn't saved. A key, a click on the empty area or a title bar button brings the panels back; the key does nothing else, so no shortcut acts on a hidden panel.
 
 ### Chat
 - The message box is one rounded card: attach (icon), compact model and effort pickers, a round Send / Stop button. The model picker has two steps (see "Model versions notes").

@@ -119,8 +119,28 @@ describe('Claude', () => {
     expect(describeBrowserCall('browser_type', 'https://bank.example/', { ref: 1, text: 'x' }, '[1] text field "Amount"')).toMatchObject({ line: expect.stringContaining('Type "x" into [1] text field "Amount"'), appChange: { note: expect.stringContaining('acts as you') } })
   })
 
-  test('JavaScript is asked every time, bypass or not, and shows the code', async () => {
-    expect(describeBrowserCall('browser_js', LOCAL, { code: 'document.title' })).toMatchObject({ grant: null, appChange: { once: true }, line: expect.stringContaining('document.title') })
+  test('JavaScript "for this chat" covers any script on one site, and nothing else', async () => {
+    const t = claude()
+    await t.call('browser_js', 'allowForChat', { code: '1' })
+    expect((await t.call('browser_js', undefined, { code: '2' })).behavior).toBe('allow')
+    expect(t.cards()).toHaveLength(1)
+    t.app.page = 'https://bank.example/'
+    expect((await t.call('browser_js', 'deny', { code: '2' })).behavior).toBe('deny')
+    t.app.page = LOCAL
+    expect((await t.call('browser_click', 'deny', { ref: 1 })).behavior).toBe('deny')
+    expect(t.cards()).toHaveLength(3)
+  })
+
+  test('allowing clicking or reading does not allow JavaScript', async () => {
+    const t = claude()
+    await t.call('browser_click', 'allowForChat', { ref: 3 })
+    await t.call('browser_read', 'allowForChat')
+    expect((await t.call('browser_js', 'deny', { code: '1' })).behavior).toBe('deny')
+    expect(t.cards()).toHaveLength(3)
+  })
+
+  test('JavaScript is asked about, bypass or not, until allowed, and shows the code', async () => {
+    expect(describeBrowserCall('browser_js', LOCAL, { code: 'document.title' })).toMatchObject({ grant: 'browser_js:http://localhost:3000', appChange: { once: false }, line: expect.stringContaining('document.title') })
     for (const mode of ['default', 'bypass'] as const) {
       const t = claude(mode)
       await t.call('browser_js', 'allow', { code: '1' })
@@ -243,7 +263,7 @@ describe('the other agents', () => {
 
   test('are offered the same tools, and Tinkr asks before each runs', async () => {
     const t = await acp([{ name: 'browser_open', args: { url: LOCAL } }, { name: 'browser_read' }], ['allow', 'deny'])
-    expect(t.listed).toEqual(['tinkr_help', 'card_help', 'query_data', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
+    expect(t.listed).toEqual(['tinkr_help', 'card_help', 'query_data', 'reload_card', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
     expect(t.cards).toHaveLength(2)
     expect(t.cards[0]).toMatchObject({ toolName: 'mcp__tinkr__browser_open', summary: LOCAL, appChange: { verb: 'open a page on this computer', kept: true } })
     expect(t.results[0]).toEqual({ content: [{ type: 'text', text: 'did browserOpen' }] })

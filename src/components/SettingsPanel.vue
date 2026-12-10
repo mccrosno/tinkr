@@ -29,6 +29,7 @@ import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
 import MemorySettings from './settings/MemorySettings.vue'
+import CardSettings from './settings/CardSettings.vue'
 import DataSettings from './settings/DataSettings.vue'
 import PluginSettings from './settings/PluginSettings.vue'
 import SettingRow from './settings/SettingRow.vue'
@@ -36,6 +37,7 @@ import ShortcutSettings from './settings/ShortcutSettings.vue'
 import NotificationSettings from './settings/NotificationSettings.vue'
 import PanelRows from './settings/PanelRows.vue'
 import PictureSitesSettings from './settings/PictureSitesSettings.vue'
+import MapTilesSettings from './settings/MapTilesSettings.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 
 const browser = useBrowser()
@@ -47,7 +49,7 @@ const rail = useRail()
 const settings = useSettings()
 const view = useSettingsView()
 
-const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Data', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
+const SECTIONS = ['General', 'Account', 'Agents', 'Memory', 'Data', 'Cards', 'Panels', 'Sound', 'Shortcuts', 'Files', 'About'] as const
 /** The pages written out below; the others are rows alone. */
 const WRITTEN = ['Chat', 'Editor', 'Terminal', 'Browser', 'Chats']
 const ROW_PAGES = PANEL_PAGES.map((p) => p.name).filter((n) => !WRITTEN.includes(n))
@@ -277,6 +279,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
+        <section data-section="Cards">
+        <h2>Card templates</h2>
+        <CardSettings />
+
+        </section>
+
         <section data-section="Memory">
         <h2>Memory</h2>
         <MemorySettings :shown="view.page === 'tinkr' && (currentSection === 'Memory' || !!query.trim())" />
@@ -425,6 +433,7 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
         </div>
         <PictureSitesSettings />
+        <MapTilesSettings />
 
         </section>
 

@@ -5,6 +5,7 @@
 
 import { queryDataTool } from '../app/queryDataTool'
 import { cardHelp } from '../chat/blocks/cardHelp'
+import { reportTemplate } from '../chat/templates/reload'
 import { browserPage, runBrowserTool } from '../app/browserTool'
 import { takeRecording, type RecordOptions } from '../app/recording'
 import { takeScreenshot } from '../app/screenshot'
@@ -186,6 +187,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'browserScroll':
     case 'browserJs':
       return runBrowserTool(ask)
+    case 'reloadCard':
+      return reportTemplate(ask.name)
     case 'cardHelp':
       return cardHelp(ask.name)
     case 'queryData':

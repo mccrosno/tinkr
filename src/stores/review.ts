@@ -13,7 +13,8 @@ import { Chunk } from '@codemirror/merge'
 import type { FileEvent } from './chat'
 import { usePlugins } from './plugins'
 import { useWorkspace } from './workspace'
-import { relativeTo, samePath } from '../workspace/fs'
+import { chatProjects } from '../app/chatProjects'
+import { baseName, relativeTo, samePath } from '../workspace/fs'
 
 export interface ReviewFile {
   /** Absolute path. */
@@ -75,7 +76,11 @@ export const useReview = defineStore('review', () => {
     const inProject = relativeTo(useWorkspace().root, path)
     if (inProject !== path) return inProject
     const inPlugins = relativeTo(usePlugins().dir, path)
-    return inPlugins !== path ? `plugins/${inPlugins}` : path
+    if (inPlugins !== path) return `plugins/${inPlugins}`
+    for (const { home } of chatProjects.all()) {
+      if (home && relativeTo(home, path) !== path) return `${baseName(home)}/${relativeTo(home, path)}`
+    }
+    return path
   }
 
   /** Add, update or drop a file's entry for its current text. */

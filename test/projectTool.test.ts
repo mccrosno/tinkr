@@ -10,7 +10,7 @@ const files = new Map<string, { size: number; dir?: boolean }>()
 const written: string[] = []
 const moved: [string, string | null][] = []
 
-const make = (id: string, over: Partial<ChatProject> = {}): ChatProject => ({ id, name: id, about: '', folders: [], files: [], closed: false, created: 0, ...over })
+const make = (id: string, over: Partial<ChatProject> = {}): ChatProject => ({ id, name: id, about: '', folders: [], files: [], home: '', closed: false, created: 0, ...over })
 
 const store: ProjectStoreLike = {
   all: () => projects,

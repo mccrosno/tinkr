@@ -21,6 +21,7 @@ export function openMenu(anchor: HTMLElement, choices: Choice[]) {
   })
   const menu = el('div', { class: 'tk-menu tkb-menu', role: 'menu' }, ...buttons)
   menu.dataset.tkPart = 'menu'
+  menu.dataset.tkFloating = ''
 
   const outside = (e: Event) => {
     if (!menu.contains(e.target as Node) && e.target !== anchor) close()

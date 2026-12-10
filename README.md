@@ -29,9 +29,11 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 - Charts and tables can be drawn straight from a CSV or JSON file in your project, filtered and grouped by Tinkr rather than retyped by the agent. Cards sent together make a gallery.
 - Dashboards with shared filters, cards you can pin to a panel or save as a picture or CSV, and queries on SQLite, SQL Server or PostgreSQL that run only when you say so.
+- More cards for comparing options, graphs, forms, timelines, trees, boards you can rearrange and maps (which load only when you allow it). Skins and style lines change how a card looks.
+- Card templates: ask an agent for a card of your own. It runs walled off from your files and the web, once you allow it.
 - Preview Markdown as a document, in the editor or in a reply's code block.
 - Rewind a Claude chat to any message, and optionally put back the files Claude edited since (shell commands' changes aren't undone). `/mcp` shows whether Claude Code's MCP servers are connected.
-- Group chats into projects, each with an overview: your notes for every chat in it, a gallery, and memory the chats share.
+- Group chats into projects, each with an overview: your notes for every chat in it, memory the chats share, and a folder of living documents that its chats can keep up to date. The gallery holds only what you keep.
 - Start a chat in its own git worktree, and remove the worktree safely when you're done.
 - Scheduled chats: have Tinkr start a chat every weekday morning, weekly or every few hours, while it's open.
 
@@ -48,7 +50,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
-- Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files.
+- Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files. A folder, chat project or chat can have its own theme.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.
 - Pictures, recordings, pages and sounds shown together make one gallery to page through, with thumbnails in the large view. Several sounds are a playlist.
@@ -126,6 +128,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 | Ctrl+O | Open a folder |
 | Ctrl+Alt+N | New file |
 | Ctrl+B | Show or hide Chats and Files |
+| Ctrl+Alt+H | Show only the background; any key or click brings the panels back |
 | Ctrl+Shift+E | Show or hide the editor |
 | Ctrl+` | Show or hide the terminal |
 | Ctrl+Alt+B | Show or hide the browser |

@@ -1,6 +1,9 @@
-// Claude's own to-do list (the TodoWrite tool) as the chat shows it: checked, since the
-// input comes from the model. Pure, tested in test/todos.test.ts.
+// Claude's own to-do list as the chat shows it: checked, since it comes from the model.
+// Tested in test/todos.test.ts.
 
+import { readdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { TodoItem } from '../../shared/protocol'
 
 /** The tools that keep Claude's to-do list: shown as the checklist, not as lines of tool calls. */
@@ -45,12 +48,50 @@ export function taskToCreate(input: unknown): { text: string; doing: string } | 
 /** The number Claude Code gave a new task, from the result of its TaskCreate ("Task #3 created successfully: ..."). */
 export const createdTaskId = (result: string): string | null => /Task #(\d+)/.exec(result)?.[1] ?? null
 
+/** Where Claude Code keeps each chat's tasks. */
+const tasksDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'tasks')
+
+/**
+ * The tasks Claude Code has saved for a chat (one `<number>.json` each), from the first of
+ * `sessions` that has any. Null if none does: the files aren't a documented format, so the
+ * list built from the calls still stands without them.
+ */
+export function savedTasks(sessions: readonly (string | null)[], root = tasksDir()): [string, TodoItem][] | null {
+  for (const session of sessions) {
+    if (!session || !/^[\w-]+$/.test(session)) continue
+    const found: [string, TodoItem][] = []
+    try {
+      for (const name of readdirSync(join(root, session))) {
+        const id = /^(\d+)\.json$/.exec(name)?.[1]
+        if (!id) continue
+        try {
+          const saved = JSON.parse(readFileSync(join(root, session, name), 'utf8')) as { status?: unknown }
+          const task = taskToCreate(saved)
+          const status = typeof saved.status === 'string' && STATUSES.has(saved.status) ? (saved.status as TodoItem['status']) : null
+          if (task && status) found.push([id, { ...task, status }])
+        } catch {
+          // Being written, or not a task.
+        }
+      }
+    } catch {
+      continue
+    }
+    if (found.length) return found
+  }
+  return null
+}
+
+/** Finished first, then what's being worked on, then what's left. */
+const RANK: Record<TodoItem['status'], number> = { completed: 0, in_progress: 1, pending: 2 }
+
 /**
  * Claude's task list as Claude Code's task tools build it up one call at a time (TaskCreate
  * adds one, TaskUpdate changes one), kept per chat so the app can be sent the whole list.
  */
 export class TaskList {
   private tasks = new Map<string, Map<string, TodoItem>>()
+  /** Tasks finished in earlier turns, which the saved files still hold. */
+  private hidden = new Map<string, Set<string>>()
 
   private of(chat: string) {
     let list = this.tasks.get(chat)
@@ -59,7 +100,17 @@ export class TaskList {
   }
 
   items(chat: string): TodoItem[] {
-    return [...this.of(chat).values()].slice(0, MAX_ITEMS)
+    return [...this.of(chat)]
+      .sort(([a, x], [b, y]) => RANK[x.status] - RANK[y.status] || Number(a) - Number(b))
+      .map(([, task]) => ({ ...task }))
+      .slice(0, MAX_ITEMS)
+  }
+
+  /** Take the saved tasks as the truth. */
+  sync(chat: string, saved: readonly [string, TodoItem][]): TodoItem[] {
+    const old = this.hidden.get(chat)
+    this.tasks.set(chat, new Map(saved.filter(([id, t]) => t.status !== 'completed' || !old?.has(id))))
+    return this.items(chat)
   }
 
   add(chat: string, id: string, task: { text: string; doing: string }): TodoItem[] {
@@ -86,6 +137,12 @@ export class TaskList {
   /** A new turn: what was finished in earlier ones is no longer news. */
   dropCompleted(chat: string) {
     const list = this.of(chat)
-    for (const [id, t] of list) if (t.status === 'completed') list.delete(id)
+    const old = this.hidden.get(chat) ?? new Set<string>()
+    for (const [id, t] of list) {
+      if (t.status !== 'completed') continue
+      list.delete(id)
+      old.add(id)
+    }
+    this.hidden.set(chat, old)
   }
 }

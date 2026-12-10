@@ -22,6 +22,7 @@ import { watchSafeModeShortcut } from './plugins/safeMode'
 import { TINKR_VERSION } from './plugins/version'
 import { startDesktopNotifications } from './app/desktopNotify'
 import { startEventSounds } from './sound/events'
+import { recordFor } from './app/worktreeRecords'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
 import { useEditor } from './stores/editor'
@@ -37,6 +38,13 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
 import './styles/blocks.css'
+import './styles/cards/compare.css'
+import './styles/cards/form.css'
+import './styles/cards/timeline.css'
+import './styles/cards/tree.css'
+import './styles/cards/board.css'
+import './styles/cards/graph.css'
+import './styles/cards/map.css'
 import 'katex/dist/katex.min.css'
 
 const app = createApp(App)
@@ -140,5 +148,15 @@ void settingsReady().then(async () => {
 })
 // Scheduled chats: once settings.json is read (they live there) and the config folder is known.
 void settingsReady().then(() => useSchedules().start())
+// A folder, chat project or chat can have its own theme, so the theme follows the chat on screen.
+const chatOnScreen = useChat()
+watch(
+  () => {
+    const { id, sessionId, projectId, folder } = chatOnScreen.currentChat()
+    return { chatKey: id, sessionId, projectId, folder, sourceFolder: recordFor(folder)?.source }
+  },
+  (place) => (useAppearance().place = place),
+  { immediate: true },
+)
 // The theme: once settings.json is read and the plugins' themes are registered.
 void pluginsReady().then(() => useAppearance().start())

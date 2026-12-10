@@ -250,6 +250,7 @@ Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel
 - The whole rail can be collapsed from a button on the rail, the title bar button, or Ctrl+Shift+B. The dock takes the freed width; panels don't move or close. The choice is saved in `settings.json`.
 - While it's collapsed, the agent status dot and any `statusbar` actions move to the title bar. Panels are still reachable through the command palette and their shortcuts.
 - Ctrl+B keeps showing or hiding Chats and Files.
+- Show only the background (`view.background`, Ctrl+Alt+H): the rail and the dock are made see-through, leaving the title bar, the theme's background and whatever plugins draw. The layout isn't touched and the state isn't saved. A key, a click on the empty area or a title bar button brings the panels back; the key does nothing else, so no shortcut acts on a hidden panel.
 
 ### Chat
 - The message box is one rounded card: attach (icon), compact model and effort pickers, a round Send / Stop button. The model picker has two steps (see "Model versions notes").
@@ -422,6 +423,40 @@ The brief is `docs/data-cards.md`; this section says what was built and decided.
 - **`card_help`** (every agent) holds each card's full format, so the prompt stays short (`cardHelp.ts`).
 - **Checked** with unit tests, the typecheck, a Rust test of the path rules, SQLite against a real file, and the real components in headless Edge with Tauri faked. **Not tried** in the running app or with a real agent turn. `sqlcmd` and `psql` have **not** been run against a server: their output is parsed from what their documentation says.
 
+### Card looks and more data steps (2.4.0)
+Section 5 of `docs/card-templates.md`.
+
+- **Lines:** `skin:`, `style <target>: <settings>` and an indented `css:` section, taken out before a card reads its text (`styling.ts`). Targets: card, box, line, series, column, rows (by condition) and legend.
+- **A card's CSS stays in the card.** Every selector is put under the card, the element around it has `contain: layout paint`, and rules that could load something are left out (Tinkr's window has no content policy, so this is the only guard). Reduced motion wins from a CSS layer.
+- **Skins:** grimoire, neon, paper, terminal, and plugins' (`api.chat.registerSkin`; colors are checked, CSS is held like a card's).
+- **Looks menu:** one button in the card header with the skin, a slider for each amount in the card's lines, and Reset. Kept with the card; it restyles without redrawing.
+- **Data steps:** `add`, `join` (another file, read by the same rules), `replace`, `pivot`, `running`, `rank`, `change`, `rename`, `format` (`shared/data/steps.ts`).
+- **Left out:** setting a box's width or height (the layout decides), and rewording labels by style (write them, or `rename:`).
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app.
+
+### Card templates (2.4.0)
+Sections 3, 4 and 6 of `docs/card-templates.md`. A template is `cards/<name>/card.json` and `card.html` in the config folder, used in a reply by its name with `key: value` lines (`src/chat/templates/`).
+
+- **Sandbox:** built exactly as a `show` page is (`sandboxDocument`): `sandbox="allow-scripts"`, no network, inside a frame of Tinkr's. Everything the page sends is checked for sender, shape and size (`frame.ts`). There is no way for it to send a message.
+- **`tk`:** params, data, `on('change')`, state (kept per card, forgotten when the manifest's `version` changes), `tell`, hover, `offerData`, `random`, and `diagram.layout` (the `flow` card's layout, answered by message). Theme tokens, the card's skin and its `css:` are put in the page. Style lines are refused.
+- **Running:** a template from the folder draws an Allow box until the user allows that exact content (a SHA-256 of both files, kept in settings.json, which agents can't edit). A plugin's templates (`api.chat.registerCardTemplate`) are covered by the plugin's approval. Frames start near the screen, are told when hidden, and at most 12 run.
+- **Writing:** the two files are asked about in every mode but Bypass, with "for this chat". That grant also allows what the chat writes to run: the sidecar sends the fingerprint after each covered write (`cardAllowed`, protocol 35). Other agents have no such grant yet, so their templates are allowed from the card.
+- **Agent:** `card_help templates` is the guide, `reload_card` loads one and returns script errors (asking first if it isn't allowed), and the instructions name the templates there are and nothing more.
+- **Settings, Cards:** preview, export as a zip, stop allowing, delete.
+- **From rebuilding the three mockups as templates:** the page gets Tinkr's `.tk-button`; it scrolls only past the manifest's maximum height (a bar while growing left a scaling drawing one bar short); the browser's "ResizeObserver loop" note isn't reported as a script error; and a setting may use a data line's name unless the template takes data.
+- **Left out:** saving a template card as a picture (Tinkr can't read inside the frame), reaching the web (step 7), and a template's own settings menu inside a dashboard section.
+- **Checked** with unit tests, the typecheck and the real card component in a browser. **Not tried** in a built app: loading from the folder, the permission cards, `reload_card`, the Settings page and sound.
+
+### New cards (2.4.0)
+Section 8 of `docs/card-templates.md`: `compare`, `graph`, `form`, `timeline`, `tree`, `board` and `map`, one module each in `src/chat/blocks/` with its styles in `src/styles/cards/`.
+
+- **Talking back:** a pick in `compare` and a move on a `board` make a chip for the next message. `form` shows the message it will send, and can't be inside another card.
+- **Narrow:** options and lanes stack, `timeline` becomes a list, `graph` is laid out again for the width, and `map` shows its places with a button for the map.
+- **`graph`:** its own layout (`graphLayout.ts`), at most 30 nodes and 50 links. Where a line can't avoid a node it lists the links instead.
+- **`map`:** nothing loads until the user presses Load map or Always. Tiles are fetched by `src-tauri/src/map_tiles.rs`: https on port 443 only, no local or private addresses (checked after lookup and on redirects, which stay on the site), pictures only, 1 MB a tile, limits on rate and time, a User-Agent naming Tinkr, and a disk cache for what the server says or 7 days. The tile address is a setting an agent can't change.
+- **Left out:** removing a chip doesn't unmark a `compare` pick; `style box` colors don't reach `compare` options or `tree` rows; `map` doesn't wrap past 180 degrees and has no way to clear its cache.
+- **Checked** with unit tests, the typecheck and each card in a browser, wide and at 260px. **Not tried** in a built app: dragging, hovering and keys with real input, and loading map tiles at all.
+
 ## Browser panel (decided 2026-12-04, 1.1.0)
 A built-in **Browser** panel for previewing local apps and for browsing. One page; tabs may come later.
 
@@ -547,12 +582,25 @@ A named group of chats with a shared overview. In the interface "project" means 
 
 - **Membership** (`src/chat/projects.ts`, `app/chatProjects.ts`): saved in settings.json as `chat.projects` and `chat.projectMembers`, kept out of `settingsCatalog.ts`. A chat is in one at most. A new chat joins by its folder (or the folder its worktree came from), a helper joins its parent's, and moving a chat takes what is nested under it. Agents move a chat between projects only with `change_project` (op `move_chat`), asked about every time; `move_chat` itself still refuses.
 - **Chat list:** a Projects section above the days, in "This folder" too, listing every project and its chats from any folder.
-- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Gallery, Project memory, Folders, plugins' sections. A chat started there runs in the open folder.
+- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Documents, Gallery, Project memory, Project folder, Folders, plugins' sections. A chat started there runs in the open folder.
 - **Shared** (sent with each message as `chatProject`, `shared/chatProject.ts`): the user's About text and added files' paths; the `chat-project` memory scope, under the same gate as the folder's; and `chats_search` / `chats_read` free between the project's chats, across folders.
-- **Gallery** (`app/projectGallery.ts`): the chats' artifact files and the user's added files in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
+- **Added files:** a project without a folder of its own keeps them in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
 - **Plugins:** `api.projects` (permission `projects`), `ChatContext.projectId`, the `project.menu` slot and the `project*` parts.
-- **Deleting a project** keeps its chats and attached folders and removes `chat-projects/<id>/` and `memory/chat-projects/<id>/`; if that fails the project stays.
+- **Documents and Gallery** (`app/projectGallery.ts`): the files of the project folder (and added files not yet moved there). Nothing a chat showed is listed unless someone put it there.
+- **Deleting a project** keeps its chats, its project folder and attached folders and removes `chat-projects/<id>/` and `memory/chat-projects/<id>/`; if that fails the project stays.
 - **Limits:** Chat-project memories aren't listed in Settings, Memory. Other agents keep an old About in their context after it changes.
+
+## Project folders (decided 2026-12-10)
+
+Why and what: `docs/project-folders.md`. A project may have a folder of its own (`ChatProject.home`), apart from `folders`.
+
+- **Only the user sets it**, in the overview. Refused (`shared/projectFolder.ts`, checked again against the real files by `usableFolder`): a drive's root, the home folder or above, and a dot-folder or anything in one. `change_project` has no operation for it. The window is given access with the Rust command `allow_folder`.
+- **Gallery is opt-in:** "Keep in project" on a card in a chat (`KeepMenu.vue`), or an agent asked to save there. Files are written with `createNew`, so nothing is replaced.
+- **Chats are told** its path and up to 50 document names, as information, not instructions (`chatProjectPrompt`).
+- **Claude** (`placeInFolder`, `agent.ts`): reading is free; an edit is asked in Manual, free in Auto, refused in Plan, free in Bypass, and reviewed as a diff. A guarded file (dot-files and dot-folders, CLAUDE.md, AGENTS.md, GEMINI.md, Windows short names and streams) is asked about even in Auto. A path counts only if as written and with links followed it is inside. Shell commands are judged as before.
+- **Other agents** are told the folder, and their edits there are outside edits, asked about as before.
+- **`screenshot`, `record` and `show`** accept paths in it.
+- `change_project` `add_file` copies into it and `remove_file` deletes from it; `remove_file` is now asked about every time.
 
 ## Asking about shared data (1.4.0)
 One gate for every agent (`sidecar/src/dataGate.ts`, reached through `tinkrGate.ts`; protocol 27 sends the switches as `shared`).
@@ -704,6 +752,7 @@ The way out when a plugin breaks the window.
   - **Built-in themes have settings** (since 2.0.0; `builtins/themeSettings.ts`): the "themes" built-in lists them as its plugin settings, keys `<theme id>.<name>`, reads them with `api.settings` and updates a theme with its handle's `set`. All have gap, corner rounding, button shape, spacing and side bar; some have an accent color and others of their own. A default changes nothing. They open from the card's ··· like a theme plugin's, and Claude reaches them with `list_settings` / `change_setting` and `plugin: "themes"`. So that System has them too, a theme's `kind` may be `"system"` (follow the OS), and the built-in registers System; safe mode still uses the fixed one.
   - **Plugins:** a row per plugin with a switch, other actions in a ··· menu, search and All/On/Off, and "Install from Git" opens the form. Theme plugins aren't listed here (below). **Themes (2026-12-03):** a plugin that adds a theme (registered, or listed in `themes` or `contributes.themes`) and has no panels or background tasks is a theme. It's picked in the Appearance panel like any theme, with no on/off switch: picking one that isn't loaded loads it (with the approval dialog if it's new). Its card's ··· menu has Settings, Reload, Open folder and Delete. A theme's settings open inside the Appearance panel, in place of the cards, with "← Appearance" back; the Settings panel's "Plugin settings" page leaves themes out, and `view.pluginSettings` with a theme's name opens Appearance. Theme plugins live in `~/.config/tinkr/themes/<name>/` (loose `.json` theme files beside them work as before; installing one from git puts it there). A folder of the same name in `plugins` wins, and a theme plugin still in `plugins` works. **Console:** text, errors and plugin filters. **Tasks:** Running and Finished.
   - **Empty states** for Files, Editor and Terminal. Recent folders spelled two ways are listed once (`config.rs`).
+- **Themes by place** (`theme/scoped.ts`, `app/scopedThemes.ts`): a folder, chat project or chat can have its own theme, on while a chat there is on screen. The chat's beats its project's, which beats its folder's, then `appearance.theme`. A folder covers the folders inside it (the nearest wins) and its worktrees. A theme that isn't loaded is passed over. Saved as `appearance.scopedThemes`; a chat that hasn't started keeps its pick in memory until it does. In Appearance, "Use for" says what picking a card sets, and "Themes by place" lists them all. "Theme: switch to the next one" changes whichever is in effect; agents' `change_setting` only changes the theme used everywhere, and says so when a place's theme is over it. See-through choices and Reduce effects stay global.
 - CSS variables as design tokens. A theme is JSON plus optional CSS: a `kind` (dark or light base set), token overrides, an optional background picture, how see-through the panels are over it (`translucency`) and the blur behind them. Plugins add themes from code (`api.themes.register`) or as JSON files listed in plugin.json (`themes`), with no code at all.
 - **The user's own themes** (added 2026-11-30): each `.json` file in `~/.config/tinkr/themes` is a theme in the same format, with pictures and CSS files named relative to that folder (not outside it). No plugin and no approval, since it runs no code. The folder is watched. "Copy this theme to a file" in Appearance writes the current theme there, switches to it and opens it in the editor. The built-in themes stay compiled in, so there's always a working one to go back to. The "themes" built-in registers them through `api.themes.register`; pictures become data URLs (capability `fs:allow-read-file`).
 - Background layer: image (PNG, JPG, WebP, GIF) and SVG (static or animated). Video and shaders are later plugins.
@@ -1379,7 +1428,14 @@ Before 2.2.3 some things only the user could do, with nothing saying agents shou
 
 The project overview's gallery was built (2.1.0) before chat galleries (2.2.1), and kept its own click handling: one picture or page at a time, sound and video jumped to their chat, and an added file that wasn't a png, jpg, gif or webp did nothing at all.
 
-- **One viewer:** a click opens `openGallery` (`app/galleryView.ts`) on that item, with Back, Next and thumbnails over everything the overview's gallery is showing. "Go to the chat" stays in an item's ··· menu.
+- **One viewer:** a click opens `openGallery` (`app/galleryView.ts`) on that item, with Back, Next and thumbnails over everything the overview's gallery is showing.
 - **Added files** (`chat/filePreview.ts`): png, jpg, gif, webp, svg, the common sound types, mp4, webm and html become the same cards a chat shows (pages in the same sandbox). Anything else that reads as UTF-8 text is shown as text, markdown drawn with raw HTML escaped and links going where web links go; the first 200,000 characters.
-- **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/`: nothing that runs, whatever the window asks.
+- **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/` or a project folder the window was given: nothing that runs, whatever the window asks.
 - Added files also have "Show in file manager" in their ··· menu.
+
+## Claude's task list (checklist fixes)
+
+- TaskCreate and TaskUpdate take effect when their results come back, so a task made and started in one message keeps both, and a failed update shows nothing.
+- After each, the sidecar reads what Claude Code saved (`~/.claude/tasks/<session>/<n>.json`, or under `CLAUDE_CONFIG_DIR`) and shows that, so tasks from before a restart are known. The format is not documented: without the files, the list built from the calls is used.
+- The card shows finished tasks, then the ones being worked on, then the rest.
+- Its count line folds the card to one line, which still names the task being worked on (`chat.todosFolded`, for every chat).

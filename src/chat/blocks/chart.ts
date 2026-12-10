@@ -17,6 +17,13 @@ const short = (n: number) => (Math.abs(n) >= 10_000 ? new Intl.NumberFormat('en-
 
 type At = { x: number; y: number }
 
+/** The difference between two values with its sign, or '' when either is missing. */
+export function changed(now: number | null | undefined, before: number | null | undefined, unit: string) {
+  if (now === null || now === undefined || before === null || before === undefined) return ''
+  const by = now - before
+  return `${by > 0 ? '+' : by < 0 ? '−' : '±'}${inUnit(formatNumber(Math.abs(by)), unit)}`
+}
+
 /** Dim every mark that isn't the wanted one; `null` shows all again. */
 function emphasize(root: Element, key: 'i' | 's', wanted: number | null) {
   for (const mark of root.querySelectorAll<SVGElement | HTMLElement>(`[data-${key}]`)) {
@@ -84,7 +91,7 @@ const figure = (width: number, height: number, summary: string) =>
 /** A line of names with their colors; pointing at one picks out its series in `area`. */
 function legend(names: string[], colorOf: (i: number) => string, area: HTMLElement) {
   const items = names.map((name, i) => {
-    const item = el('span', { tabindex: 0 }, el('i', { style: `background:${colorOf(i)}` }), name)
+    const item = el('span', { tabindex: 0, 'data-series': name }, el('i', { style: `background:${colorOf(i)}` }), name)
     for (const on of ['pointerenter', 'focus']) item.addEventListener(on, () => emphasize(area, 's', i))
     for (const off of ['pointerleave', 'blur']) item.addEventListener(off, () => emphasize(area, 's', null))
     return item
@@ -148,6 +155,19 @@ function barPath(from: number, wide: number, zero: number, top: number) {
   return `M${from} ${zero}V${top + r * up}Q${from} ${top} ${from + r} ${top}H${from + wide - r}Q${from + wide} ${top} ${from + wide} ${top + r * up}V${zero}Z`
 }
 
+/** Below this a chart changes its layout rather than only shrinking. */
+const NARROW = 360
+
+/**
+ * Whether upright bars should lie down instead: in a narrow card, where long names would
+ * mostly be left off the axis.
+ */
+export function liesDown(labels: string[], width: number) {
+  const longest = Math.max(...labels.map((l) => l.length))
+  const band = (width - 40) / labels.length
+  return width < NARROW && labels.length <= 16 && longest > 4 && Math.min(longest, 12) * 7 + 8 > band
+}
+
 /** Line, area, bar and stacked bar charts, in one plot or in panels that share x. */
 function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSettings, say: (text: string) => void, tips?: HoverCard) {
   const type = chart.type
@@ -186,9 +206,10 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
   })
 
   const total = look.height ?? (panelled ? 96 * panels.length : 200)
-  const each = panelled ? Math.max(64, Math.round(total / panels.length)) : total
+  const base = panelled ? Math.max(64, Math.round(total / panels.length)) : total
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
+    const each = base + Math.floor(grow / panels.length)
     const titled = panels.some((p) => p.title)
     const head = titled ? 16 : 0
     const tops = panels.map((_, p) => 8 + head + p * (each + head + 16))
@@ -226,10 +247,10 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
             if (stacked) {
               const [low, high] = stacks![s]![i]!
               const [a, b] = [y(low), y(high)]
-              if (a !== b) root.append(svg('rect', { class: 'tkb-mark', x: from, width: w, y: Math.min(a, b), height: Math.max(1, Math.abs(a - b) - 1), rx: 2, 'data-i': i, 'data-s': s, style: `fill:${paint}` }))
+              if (a !== b) root.append(svg('rect', { class: 'tkb-mark', x: from, width: w, y: Math.min(a, b), height: Math.max(1, Math.abs(a - b) - 1), rx: 2, 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
               return
             }
-            root.append(svg('path', { class: 'tkb-mark', d: barPath(from, w, baseline, y(v)), 'data-i': i, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('path', { class: 'tkb-mark', d: barPath(from, w, baseline, y(v)), 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           })
           return
         }
@@ -244,13 +265,13 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
           const line = run.map((i, k) => `${k ? 'L' : 'M'}${x(i)} ${top(i)}`).join('')
           if (type === 'area' && run.length > 1) {
             const under = [...run].reverse().map((i) => `L${x(i)} ${stacks ? y(stacks[s]![i]![0]) : baseline}`).join('')
-            root.append(svg('path', { class: stacked ? 'tkb-mark tkb-area' : 'tkb-mark tkb-area tkb-soft', d: `${line}${under}Z`, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('path', { class: stacked ? 'tkb-mark tkb-area' : 'tkb-mark tkb-area tkb-soft', d: `${line}${under}Z`, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           }
-          if (type === 'line' || !stacked) root.append(svg('path', { class: 'tkb-mark', d: line, fill: 'none', 'stroke-width': 2, 'data-s': s, style: `stroke:${paint}` }))
+          if (type === 'line' || !stacked) root.append(svg('path', { class: 'tkb-mark', d: line, fill: 'none', 'stroke-width': 2, 'data-s': s, 'data-series': series.name, style: `stroke:${paint}` }))
           // A point with gaps on both sides has no line, so it keeps its dot.
           for (const i of run) {
             if (series.values[i] === null || (!(type === 'line' && dots) && run.length > 1)) continue
-            root.append(svg('circle', { class: 'tkb-dot tkb-mark', cx: x(i), cy: top(i), r: 4, 'data-s': s, style: `fill:${paint}` }))
+            root.append(svg('circle', { class: 'tkb-dot tkb-mark', cx: x(i), cy: top(i), r: 4, 'data-s': s, 'data-series': series.name, style: `fill:${paint}` }))
           }
         }
       })
@@ -305,16 +326,24 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
                 panel.members.flatMap((s) => {
                   const v = chart.series[s]!.values[i]
                   if (v === null || v === undefined || (look.log && v <= 0)) return []
-                  return [svg('circle', { class: 'tkb-dot', cx: x(i), cy: ys[n]!(stacks ? stacks[s]![i]![1] : v), r: 5, style: `fill:${color(chart, s)}` })]
+                  return [svg('circle', { class: 'tkb-dot', cx: x(i), cy: ys[n]!(stacks ? stacks[s]![i]![1] : v), r: 5, 'data-series': chart.series[s]!.name, style: `fill:${color(chart, s)}` })]
                 }),
               )
             : []),
         )
         emphasize(root, 'i', i)
+        // Along a line, how far each value moved from the point to its left.
+        const before = type === 'line' || type === 'area' ? order[order.indexOf(i) - 1] : undefined
         const rows: { label: string; value: string; color?: string }[] = chart.series.map((series, s) => {
           const v = series.values[i]
-          return { label: series.name, value: v === null || v === undefined ? '–' : inUnit(formatNumber(v), units(series.name)), color: color(chart, s) }
+          const value = v === null || v === undefined ? '–' : inUnit(formatNumber(v), units(series.name))
+          const moved = changed(v, before === undefined ? null : series.values[before], units(series.name))
+          return { label: series.name, value: moved && chart.series.length > 1 ? `${value} (${moved})` : value, color: color(chart, s) }
         })
+        if (before !== undefined && chart.series.length === 1) {
+          const moved = changed(chart.series[0]!.values[i], chart.series[0]!.values[before], units(chart.series[0]!.name))
+          if (moved) rows.push({ label: 'change', value: moved })
+        }
         if (stacked && chart.series.length > 1) rows.push({ label: 'Total', value: inUnit(formatNumber(chart.series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)), units(chart.series[0]!.name)) })
         tips?.show(point, { title: chart.labels[i], rows })
       },
@@ -327,15 +356,20 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
   host.append(area)
   // Narrower than this per point, and the chart scrolls sideways instead.
   const least = along ? 200 : 60 + count * (stacked || panelled ? 1 : chart.series.length) * 6
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, least))]
-  })
+  const flat = type === 'bar' && !panelled ? horizontalPlot(chart, look, say, tips) : null
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      if (flat && liesDown(chart.labels, width)) return [flat(Math.max(width, 200))]
+      return [plot(Math.max(width, least), grow)]
+    },
+    true,
+  )
 }
 
 /** Bars lying down, for long names: one row of bars per label, read from the top. */
-function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
-  if (look.panels) throw new Error('"panels:" works with line, area and bar charts.')
+function horizontalPlot(chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
   const count = chart.labels.length
   const each = chart.series.length
   const units = perColumn(look.unit, chart.series.map((s) => s.name))
@@ -356,7 +390,10 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
 
   const plot = (width: number) => {
     const longest = Math.max(...chart.labels.map((l) => l.length))
-    const left = Math.min(width * 0.4, longest * 6.8 + 10)
+    // In a narrow card a long name goes on a line of its own, above its bars.
+    const above = width < NARROW && longest * 6.8 + 10 > width * 0.3 ? 15 : 0
+    const row = band + above
+    const left = above ? 0 : Math.min(width * 0.4, longest * 6.8 + 10)
     // Room for the number after the longest bar.
     const after = each === 1 ? Math.max(...values.map((v) => inUnit(formatNumber(v), unit).length), 1) * 7 + 8 : 8
     const right = width - after - (scale.low < 0 ? after : 0)
@@ -364,27 +401,30 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     const x = (v: number) => from + Math.min(1, Math.max(0, scale.at(v) ?? 0)) * (right - from)
     // Room above the bars for the names of lines across them.
     const top = look.lines.some((l) => l.label) ? 16 : 4
-    const bottom = top + band * count
+    const bottom = top + row * count
     const height = bottom + 20 + (look.xTitle ? 16 : 0)
     const root = figure(width, height, `horizontal bar chart of ${chart.series.map((s) => s.name).join(', ')}`)
-    for (const v of scale.ticks) root.append(svg('line', { class: v === 0 ? 'tkb-axis' : 'tkb-grid', x1: x(v), x2: x(v), y1: top, y2: bottom }))
-    marksAlong(root, scale.ticks.map((v) => ({ at: v, label: inUnit(short(v), unit) })), x, bottom + 14, from, width)
+    // With names above the bars a line down the chart would strike them, so there is none
+    // unless bars go both ways from zero.
+    for (const v of above ? (scale.low < 0 ? [0] : []) : scale.ticks) root.append(svg('line', { class: v === 0 ? 'tkb-axis' : 'tkb-grid', x1: x(v), x2: x(v), y1: top, y2: bottom }))
+    marksAlong(root, scale.ticks.map((v) => ({ at: v, label: inUnit(short(v), unit) })), x, bottom + 14, above ? 8 : from, width)
     const zero = x(look.log ? scale.low : 0)
     chart.labels.forEach((label, i) => {
-      const y = top + band * i + (band - bar * each) / 2
-      root.append(svg('text', { x: 0, y: top + band * i + band / 2 + 4 }, clipText(label, left - 8)))
+      const y = top + row * i + above + (band - bar * each) / 2
+      if (above) root.append(svg('text', { x: 0, y: top + row * i + 12 }, clipText(label, width)))
+      else root.append(svg('text', { x: 0, y: top + row * i + row / 2 + 4 }, clipText(label, left - 8)))
       chart.series.forEach((series, s) => {
         const v = series.values[i]
         if (v === null || v === undefined || (look.log && v <= 0)) return
         const end = x(v)
-        root.append(svg('rect', { class: 'tkb-mark', x: Math.min(zero, end), width: Math.max(1, Math.abs(end - zero)), y: y + bar * s, height: Math.max(1, bar - (each > 1 ? 1 : 0)), rx: 3, 'data-i': i, 'data-s': s, style: `fill:${color(chart, s)}` }))
+        root.append(svg('rect', { class: 'tkb-mark', x: Math.min(zero, end), width: Math.max(1, Math.abs(end - zero)), y: y + bar * s, height: Math.max(1, bar - (each > 1 ? 1 : 0)), rx: 3, 'data-i': i, 'data-s': s, 'data-series': series.name, style: `fill:${color(chart, s)}` }))
         if (each === 1) {
           const text = inUnit(formatNumber(v), unit)
           const note = noted.get(i)
           root.append(svg('text', { class: 'tkb-value', x: v < 0 ? end - 4 : end + 4, y: y + bar / 2 + 4, 'text-anchor': v < 0 ? 'end' : 'start' }, note ? `${text} · ${note}` : text))
         }
       })
-      if (each > 1 && noted.get(i)) root.append(svg('text', { class: 'tkb-annotation-label', x: width, y: top + band * i + band / 2 + 4, 'text-anchor': 'end' }, noted.get(i)!))
+      if (each > 1 && noted.get(i)) root.append(svg('text', { class: 'tkb-annotation-label', x: width, y: top + row * i + above + band / 2 + 4, 'text-anchor': 'end' }, noted.get(i)!))
     })
     for (const line of look.lines) {
       if (look.log && line.value <= 0) continue
@@ -394,8 +434,8 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     if (look.xTitle) root.append(svg('text', { class: 'tkb-title', x: from + (right - from) / 2, y: height - 4, 'text-anchor': 'middle' }, look.xTitle))
     readable(root, {
       count,
-      under: (_, py) => (py < top || py >= bottom ? -1 : Math.floor((py - top) / band)),
-      place: (i) => ({ x: left, y: top + band * i }),
+      under: (_, py) => (py < top || py >= bottom ? -1 : Math.floor((py - top) / row)),
+      place: (i) => ({ x: left, y: top + row * i }),
       clear() {
         emphasize(root, 'i', null)
         tips?.hide()
@@ -413,9 +453,14 @@ function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: str
     })
     return root
   }
+  return plot
+}
 
+function horizontal(host: HTMLElement, chart: Chart, look: Look, say: (text: string) => void, tips?: HoverCard) {
+  if (look.panels) throw new Error('"panels:" works with line, area and bar charts.')
+  const plot = horizontalPlot(chart, look, say, tips)
   const area = el('div', { class: 'tkb-plot tkb-tall' })
-  if (each > 1) host.append(legend(chart.series.map((s) => s.name), (i) => color(chart, i), area))
+  if (chart.series.length > 1) host.append(legend(chart.series.map((s) => s.name), (i) => color(chart, i), area))
   host.append(area)
   return atWidth(area, (width) => {
     tips?.hide()
@@ -441,7 +486,7 @@ function donut(chart: Chart, look: Look, say: (text: string) => void, tips?: Hov
     const paint = `var(--tk-chart-${i + 1})`
     const gap = percent < 100 ? Math.min(0.6, percent / 2) : 0
     const text = `${inUnit(formatNumber(v), unit)} (${formatNumber(percent)}%)`
-    const row = el('span', { tabindex: 0, 'data-i': i }, el('i', { style: `background:${paint}` }), `${chart.labels[i]} · ${text}`)
+    const row = el('span', { tabindex: 0, 'data-i': i, 'data-series': chart.labels[i]! }, el('i', { style: `background:${paint}` }), `${chart.labels[i]} · ${text}`)
     const read = (point: At) => {
       emphasize(wrap, 'i', i)
       tips?.show(point, { title: chart.labels[i], rows: [{ label: name, value: text, color: paint }] })
@@ -451,7 +496,7 @@ function donut(chart: Chart, look: Look, say: (text: string) => void, tips?: Hov
       tips?.hide()
     }
     if (v > 0) {
-      const slice = svg('circle', { class: 'tkb-mark', cx: 21, cy: 21, r: radius, fill: 'none', 'stroke-width': 8, 'stroke-dasharray': `${percent - gap} ${100 - percent + gap}`, 'stroke-dashoffset': 25 - before, 'data-i': i, style: `stroke:${paint}` })
+      const slice = svg('circle', { class: 'tkb-mark', cx: 21, cy: 21, r: radius, fill: 'none', 'stroke-width': 8, 'stroke-dasharray': `${percent - gap} ${100 - percent + gap}`, 'stroke-dashoffset': 25 - before, 'data-i': i, 'data-series': chart.labels[i]!, style: `stroke:${paint}` })
       slice.addEventListener('pointermove', (e) => read({ x: e.clientX, y: e.clientY }))
       slice.addEventListener('pointerleave', clear)
       root.append(slice)
@@ -507,13 +552,14 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
     say(`"${note.x}" isn't on the x axis, so its note isn't drawn.`)
     return []
   })
-  const tall = look.height ?? 220
+  const base = look.height ?? 220
   const yTitle = look.yTitle || data.yName
   const xTitle = look.xTitle || data.xName
   const about = (p: Scatter['points'][number]) => data.about.map((i) => xText2(p.row[i]!)).filter(Boolean).join(' · ') || data.series[p.series]!
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
     const top = yTitle ? 24 : 8
+    const tall = base + grow
     const bottom = top + tall
     const left = tickWidth(scale, yUnit)
     const axis = xScale(xs, data.xDate, Math.floor((width - left) / 70))
@@ -523,7 +569,7 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
     const root = figure(width, height, `scatter chart of ${yTitle || data.series.join(', ')} by ${xTitle}, ${points.length} points`)
     gridLines(root, scale, y, left, width, yUnit)
     if (yTitle) root.append(svg('text', { class: 'tkb-title', x: 0, y: 12 }, yTitle))
-    for (const p of points) root.append(svg('circle', { class: 'tkb-point tkb-mark', cx: x(p.x), cy: y(p.y), r: 4, 'data-s': p.series, style: `fill:${colorOf(p.series)}` }))
+    for (const p of points) root.append(svg('circle', { class: 'tkb-point tkb-mark', cx: x(p.x), cy: y(p.y), r: 4, 'data-s': p.series, 'data-series': data.series[p.series]!, style: `fill:${colorOf(p.series)}` }))
     for (const line of look.lines) if (!look.log || line.value > 0) referenceLine(root, line.label, y(line.value), left, width)
     for (const note of notes) annotation(root, note.label, x(note.value), top, bottom, width)
     marksAlong(root, axis.marks.map((m) => ({ at: m.at, label: inUnit(m.label, xUnit) })), x, bottom + 17, left, width)
@@ -565,10 +611,14 @@ export function drawScatter(host: HTMLElement, data: Scatter, look: Look, say: (
   const area = el('div', { class: 'tkb-plot' })
   if (data.series.length > 1) host.append(legend(data.series, colorOf, area))
   host.append(area)
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, 200))]
-  })
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      return [plot(Math.max(width, 200), grow)]
+    },
+    true,
+  )
 }
 
 /** A cell of the row a point came from, for the hover card. */
@@ -585,12 +635,13 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
     say(`"${note.x}" isn't on the x axis, so its note isn't drawn.`)
     return []
   })
-  const tall = look.height ?? 200
+  const base = look.height ?? 200
   const yTitle = look.yTitle || 'count'
   const range = (i: number) => `${formatNumber(data.edges[i]!)} to ${inUnit(formatNumber(data.edges[i + 1]!), unit)}`
 
-  const plot = (width: number) => {
+  const plot = (width: number, grow: number) => {
     const top = 24
+    const tall = base + grow
     const bottom = top + tall
     const left = tickWidth(scale, '')
     const band = (width - left - 8) / count
@@ -603,7 +654,7 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
     data.counts.forEach((n, i) => {
       if (!n) return
       const at = y(n)
-      root.append(svg('rect', { class: 'tkb-mark', x: left + band * i + 1, width: Math.max(1, band - 2), y: at, height: Math.max(1, bottom - at), rx: 2, 'data-i': i, style: 'fill:var(--tk-accent)' }))
+      root.append(svg('rect', { class: 'tkb-mark', x: left + band * i + 1, width: Math.max(1, band - 2), y: at, height: Math.max(1, bottom - at), rx: 2, 'data-i': i, 'data-series': data.name, style: 'fill:var(--tk-accent)' }))
     })
     for (const line of look.lines) if (!look.log || line.value > 0) referenceLine(root, line.label, y(line.value), left, width)
     for (const note of notes) annotation(root, note.label, x(note.value), top, bottom, width)
@@ -634,10 +685,14 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
 
   const area = el('div', { class: 'tkb-plot' })
   host.append(area)
-  return atWidth(area, (width) => {
-    tips?.hide()
-    return [plot(Math.max(width, 60 + count * 6))]
-  })
+  return atWidth(
+    area,
+    (width, grow) => {
+      tips?.hide()
+      return [plot(Math.max(width, 60 + count * 6), grow)]
+    },
+    true,
+  )
 }
 
 export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (text: string) => void, tips?: HoverCard) {
@@ -724,6 +779,7 @@ export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (
   )
   return atWidth(area, (width) => {
     tips?.hide()
-    return [plot(Math.max(width, 80 + nx * 14))]
+    // Cells may narrow to 10px before the chart scrolls.
+    return [plot(Math.max(width, Math.min(80 + nx * 14, 60 + nx * 10)))]
   })
 }

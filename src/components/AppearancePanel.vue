@@ -28,6 +28,9 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PluginDelete from './PluginDelete.vue'
 import PluginFromGit from './PluginFromGit.vue'
 import PluginSettingsForm from './settings/PluginSettingsForm.vue'
+import ThemeRules from './ThemeRules.vue'
+import ThemeScope from './ThemeScope.vue'
+import type { ThemeScope as Scope } from '../theme/scoped'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
@@ -36,6 +39,10 @@ const editor = useEditor()
 const layout = useLayout()
 const plugins = usePlugins()
 const copying = ref(false)
+/** What picking a card sets: the theme used everywhere (""), or one place's own. */
+const scope = ref<Scope | ''>('')
+/** The card marked: that scope's theme, or what's on screen if it has none of its own. */
+const chosen = computed(() => (scope.value ? (appearance.ruleFor(scope.value)?.id ?? appearance.theme.id) : appearance.selectedId))
 const problem = ref('')
 
 /** Preview colors when a theme doesn't set them: Tinkr's own (keep in step with tokens.css). */
@@ -86,7 +93,7 @@ async function makeCopy() {
     const kind = t.kind ?? systemKind()
     const file = await copyTheme(folder, t, kind, baseTokens(tokensCss, kind), fetchPicture)
     await appearance.userThemes?.load()
-    appearance.select(USER_PREFIX + file.replace(/\.json$/, ''))
+    appearance.selectShown(USER_PREFIX + file.replace(/\.json$/, ''))
     if (await editor.open(joinPath(folder.dir, file))) layout.show('editor')
   } catch (e) {
     problem.value = `Couldn't copy the theme: ${String(e)}`
@@ -134,12 +141,13 @@ const titleOf = (p: PluginRecord) => p.manifest.displayName ?? p.name
 
 /** Picking a theme whose plugin isn't loaded loads it (asking first if need be), then picks it. */
 async function pick(card: { theme: ResolvedTheme | null; plugin?: PluginRecord }) {
-  if (card.theme) return appearance.select(card.theme.id)
+  const use = (id: string) => appearance.setFor(scope.value || null, id)
+  if (card.theme) return use(card.theme.id)
   const name = card.plugin?.name
   if (!name) return
   await pluginLoader()?.turnOn(name)
   const added = appearance.themes.find((t) => t.plugin === name)
-  if (added) appearance.select(added.id)
+  if (added) use(added.id)
 }
 
 const broken = computed(() => themePlugins.value.filter((p) => p.state === 'error' || p.state === 'blocked'))
@@ -224,12 +232,13 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
     <!-- Hidden rather than removed, so the cards keep their place while settings show. -->
     <div v-show="!editing" class="scroll">
       <h2>Theme</h2>
+      <ThemeScope v-model="scope" />
       <ul class="themes" role="radiogroup" aria-label="Theme">
         <li v-for="c in cards" :key="c.key" :data-plugin="c.plugin?.name">
           <button
             class="card"
             role="radio"
-            :aria-checked="c.theme?.id === appearance.theme.id"
+            :aria-checked="c.theme?.id === chosen"
             :data-theme="c.theme?.id"
             :title="c.theme ? source(c.theme) : c.plugin?.manifest.description"
             :disabled="!c.theme && c.plugin?.state === 'loading'"
@@ -264,6 +273,8 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
       </div>
       <PluginDelete v-if="deletingName" :key="deletingName" :name="deletingName" @close="deletingName = null" />
       <PluginFromGit v-if="current" :key="current.name" :name="current.name" />
+
+      <ThemeRules />
 
       <h2>See-through</h2>
       <TransparencySettings />

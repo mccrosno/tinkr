@@ -125,7 +125,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
 
 <template>
   <Teleport to="body">
-    <div ref="root" class="branch-menu tk-menu" :style="{ left: `${x}px`, top: `${y}px` }" role="dialog" aria-label="Branches" data-tk-part="git.branches" @keydown.esc="plan ? back() : emit('close')">
+    <div ref="root" class="branch-menu tk-menu" :style="{ left: `${x}px`, top: `${y}px` }" role="dialog" aria-label="Branches" data-tk-part="git.branches" data-tk-floating @keydown.esc="plan ? back() : emit('close')">
       <div v-if="plan" class="confirm">
         <div class="tk-menu-title">{{ plan.how === 'merge' ? 'Merge' : 'Rebase' }}</div>
         <p v-if="plan.how === 'merge'">Bring the commits of <b>{{ plan.branch }}</b> into <b>{{ current }}</b>.</p>

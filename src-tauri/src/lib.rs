@@ -1,6 +1,7 @@
 mod browser;
 mod capture;
 mod config;
+mod map_tiles;
 mod plugins;
 mod pointer;
 mod programs;
@@ -37,6 +38,15 @@ fn prefer_working_webkit_renderer() {
         // can be reading the environment at the same time (Rust 2024 marks this unsafe).
         unsafe { std::env::set_var(VAR, "1") };
     }
+}
+
+/// Puts sandbox.js in every frame of Tinkr's window, which only a plugin can do for a
+/// window made from tauri.conf.json. The Browser panel isn't Tauri's, so websites there
+/// aren't affected.
+fn sandbox_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("tinkr-sandbox")
+        .js_init_script_on_all_frames(include_str!("sandbox.js"))
+        .build()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -77,6 +87,7 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
+        .plugin(sandbox_plugin())
         .plugin(tauri_plugin_opener::init())
         // File access for the webview, limited to folders opened with `open_project`
         // (see capabilities/default.json for which fs commands are allowed). The
@@ -113,6 +124,7 @@ pub fn run() {
             config::open_project,
             config::close_project,
             config::allow_file,
+            config::allow_folder,
             config::path_info,
             config::read_data_file,
             config::new_export,
@@ -121,6 +133,7 @@ pub fn run() {
             config::start_window_drag,
             config::capture_window,
             config::capture_frame,
+            map_tiles::map_tile,
             capture::capture_native,
             capture::capture_start,
             capture::capture_ack,

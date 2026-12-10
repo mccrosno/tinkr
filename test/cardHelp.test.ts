@@ -27,12 +27,12 @@ describe('card_help', () => {
   })
 
   test("a plugin's help is shown as its own words, and an unknown name is an error", () => {
-    const added = registerBlock('maps', false, { name: 'map', help: 'Give "place:".', render() {} })
-    expect(cardHelp().text).toContain('Added by plugins: map.')
-    expect(cardHelp('map').text).toContain('Written by the plugin maps')
-    expect(cardHelp('map').text).toContain('Give "place:".')
+    const added = registerBlock('maps', false, { name: 'atlas', help: 'Give "place:".', render() {} })
+    expect(cardHelp().text).toContain('Added by plugins: atlas.')
+    expect(cardHelp('atlas').text).toContain('Written by the plugin maps')
+    expect(cardHelp('atlas').text).toContain('Give "place:".')
     added.dispose()
-    expect(cardHelp('map').isError).toBe(true)
+    expect(cardHelp('atlas').isError).toBe(true)
     expect(cardHelp('toString').isError).toBe(true)
   })
 })

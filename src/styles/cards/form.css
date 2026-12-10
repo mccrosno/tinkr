@@ -1,0 +1,34 @@
+/* The "form" card (chat/blocks/formCard.ts). Labels sit above their controls, and beside
+   them once the card itself is wide enough. */
+.tkb-form { container: tkb-form / inline-size; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.tkb .tkb-form p.tkb-form-intro { margin: 0; white-space: pre-wrap; }
+
+.tkb-form-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tkb-form-label { padding: 0; min-width: 0; }
+/* A legend ignores the grid its fieldset is, unless it is floated. */
+.tkb-form legend.tkb-form-label { float: left; width: 100%; }
+.tkb-form-control { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tkb-form-options { flex-wrap: wrap; gap: 4px 14px; }
+.tkb-form-option { display: flex; align-items: baseline; gap: 6px; min-width: 0; cursor: pointer; }
+.tkb-form-option input { flex: none; margin: 0; accent-color: var(--tk-accent); }
+.tkb-form-text { flex: 1; width: 100%; min-height: var(--tk-control-height); resize: vertical; }
+.tkb-form-select { flex: 0 1 260px; max-width: 100%; }
+.tkb-form-range { flex: 0 1 260px; min-width: 0; accent-color: var(--tk-accent); }
+.tkb-form-number { min-width: 40px; font-variant-numeric: tabular-nums; }
+.tkb-form input:disabled, .tkb-form select:disabled, .tkb-form textarea:disabled { cursor: default; opacity: 0.6; }
+
+@container tkb-form (min-width: 420px) {
+  .tkb-form-field { grid-template-columns: 160px minmax(0, 1fr); align-items: baseline; }
+  .tkb-form legend.tkb-form-label { float: left; width: auto; }
+  .tkb-form-field[data-tk-kind='slider'], .tkb-form-field[data-tk-kind='toggle'] { align-items: center; }
+}
+
+.tkb-form-preview { padding: 8px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); }
+.tkb-form-heading { margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+.tkb-form-message { max-height: 240px; overflow-y: auto; white-space: pre-wrap; }
+.tkb-form-empty { color: var(--tk-text-muted); }
+.tkb-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.tkb-form-actions:not(:has(> :not([hidden]))) { display: none; }
+.tkb-form-send[hidden], .tkb-form-note[hidden] { display: none; }
+.tkb-form-send kbd { margin-left: 8px; font: 11px var(--tk-font); opacity: 0.7; }
+.tkb-form-note { flex: 1 1 160px; font-size: 12px; color: var(--tk-text-muted); }

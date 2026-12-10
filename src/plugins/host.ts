@@ -11,6 +11,8 @@ import { taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
 import { registerChartType } from '../chat/blocks/chartTypes'
+import { registerSkin } from '../chat/blocks/skins'
+import { registerPluginTemplate } from '../chat/templates/templates'
 import { addSource } from '../data/gated'
 import { captureSupported, pickWindow } from '../capture/capture'
 import { pointerControl } from '../pointer'
@@ -37,7 +39,7 @@ import { joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../wor
 import { createAlerts } from './alerts'
 import { isAgentId } from '@shared/agents'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
   ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
@@ -504,6 +506,8 @@ export function createApi(
         return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
+      registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
+      registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
       registerDataSource: (def: DataSourceDefinition) =>
         register(() => {
           if (typeof def?.load !== 'function') throw new Error('api.chat.registerDataSource takes { name, load(rest) }')

@@ -140,6 +140,7 @@ function activate(api: TinkrApi) {
     },
   })
   command({ id: 'view.toggleRail', title: 'Show or hide the side bar', keybinding: 'Ctrl+Shift+B', run: () => rail.toggleCollapsed() })
+  command({ id: 'view.background', title: 'Show only the background', keybinding: 'Ctrl+Alt+H', run: () => (ui.backgroundOnly = !ui.backgroundOnly) })
   command({
     id: 'file.new',
     title: 'New file',

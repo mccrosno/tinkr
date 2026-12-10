@@ -75,11 +75,27 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 /// list as `OPENABLE` in src/chat/filePreview.ts.
 const DOCUMENTS: [&str; 11] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"];
 
-/// JS: `invoke('open_document', { path })`. Opens a file added to a chat project in the
-/// system's program for it. Only a document, and only from the projects' files folder.
+/// JS: `invoke('open_document', { path, folder })`. Opens a chat project's file in the
+/// system's program for it. Only a document, and only from the projects' files folder, or
+/// from `folder`, a project's own folder that the webview was already given.
 #[tauri::command]
-pub fn open_document(app: AppHandle, path: String) -> Result<(), String> {
-    check_document(Path::new(&path), &tinkr_dir(&app)?.join("chat-projects"))?;
+pub fn open_document(app: AppHandle, path: String, folder: Option<String>) -> Result<(), String> {
+    // Chats can write in a project folder, and these old formats can be written as plain text.
+    let in_folder = folder.is_some();
+    let old_format = Path::new(&path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["doc", "xls", "ppt", "rtf"].contains(&e.to_ascii_lowercase().as_str()));
+    if in_folder && old_format {
+        return Err("open that one from the file manager".into());
+    }
+    // `Option` is "a value or nothing"; `match` handles both.
+    let root = match folder {
+        Some(folder) if app.fs_scope().is_allowed(&folder) => PathBuf::from(folder),
+        Some(_) => return Err("that folder isn't open".into()),
+        None => tinkr_dir(&app)?.join("chat-projects"),
+    };
+    check_document(Path::new(&path), &root)?;
     // `None::<&str>`: no particular program, so the system picks.
     tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| e.to_string())
 }

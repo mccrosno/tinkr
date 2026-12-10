@@ -102,6 +102,8 @@ export type AgentEvent =
   | { type: 'mcpServers'; turnId: string; cwd: string | null; servers: McpServerInfo[] }
   /** An edit is about to change `path`; `before` is its text (null = new file). For review baselines. */
   | { type: 'fileWillChange'; turnId: string; toolUseId: string; path: string; before: string | null }
+  /** A chat allowed to change card templates wrote one: that content may run. */
+  | { type: 'cardAllowed'; turnId: string; name: string; fingerprint: string }
   /** That edit finished; the file on disk may have changed. */
   | { type: 'fileChanged'; turnId: string; toolUseId: string; path: string }
   | { type: 'permissionRequest'; turnId: string; requestId: string; toolName: string; summary: string; detail?: string; pluginEdit?: PluginEdit; appChange?: AppChange; outsideEdit?: OutsideEdit; plan?: string; questions?: Question[]; grant?: { label: string; note: string }; anyFolder?: boolean; agentId?: string }

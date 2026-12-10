@@ -16,7 +16,24 @@
 
 .tkb-node rect { fill: var(--tk-surface-2); stroke: var(--tk-border); rx: var(--tk-radius-sm); }
 .tkb .tkb-node text { fill: var(--tk-text); font-size: 12px; }
+.tkb-node tspan { pointer-events: none; }
 .tkb-edge { fill: none; stroke: var(--tk-text-muted); }
+/* The main path reads first. */
+.tkb-edge.tkb-main { stroke: var(--tk-text); stroke-width: 1.5; }
+.tkb-node.tkb-jump { cursor: pointer; }
+.tkb-node.tkb-jump rect { fill: none; stroke-dasharray: 3 3; rx: 11px; }
+.tkb .tkb-node.tkb-jump text { fill: var(--tk-text-muted); font-size: 11px; }
+.tkb-edge-reach { fill: none; stroke: transparent; stroke-width: 9; pointer-events: stroke; }
+.tkb-node { cursor: grab; touch-action: none; }
+.tkb svg.tkb-line-key { display: inline-block; margin-right: 5px; vertical-align: middle; }
+.tkb-line-key path { fill: none; stroke: var(--tk-text-muted); }
+.tkb-flow-reset { margin-top: 6px; min-height: 24px; padding: 0 10px; font-size: 12px; }
+.tkb-flow-reset[hidden] { display: none; }
+.tkb ul.tkb-flow-list, .tkb ul.tkb-flow-list ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.tkb ul.tkb-flow-list > li { padding: 5px 0; }
+.tkb ul.tkb-flow-list > li + li { border-top: 1px solid var(--tk-border); }
+.tkb ul.tkb-flow-list ul { padding-left: 10px; color: var(--tk-text-muted); }
+.tkb-flow-list small { margin-left: 6px; font-size: 11px; color: var(--tk-text-muted); }
 .tkb-node polygon { fill: var(--tk-surface-2); stroke: var(--tk-border); }
 .tkb-node.tkb-start rect, .tkb-node.tkb-end rect { rx: 17px; }
 .tkb-node:focus-visible polygon, .tkb-node:hover polygon { stroke: var(--tk-accent); }
@@ -51,6 +68,7 @@
 .tkb-next kbd { margin-left: 8px; font: 11px var(--tk-font); opacity: 0.7; }
 .tkb-check { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; cursor: pointer; }
 .tkb-check input { accent-color: var(--tk-accent); }
+.tkb-check span { min-width: 0; overflow-wrap: anywhere; }
 .tkb-check input:checked + span { text-decoration: line-through; color: var(--tk-text-muted); }
 
 .tkb-steps { margin: 0; padding: 0; list-style: none; }
@@ -58,7 +76,7 @@
 .tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-accent); }
 .tkb-number::after { content: ''; flex: 1; width: 1px; background: var(--tk-border); }
 .tkb-steps li:last-child .tkb-number::after { display: none; }
-.tkb-steps li > div { min-width: 0; padding-bottom: 12px; }
+.tkb-steps li > div { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 .tkb-steps li:last-child > div { padding-bottom: 0; }
 .tkb-steps small { margin-left: 8px; color: var(--tk-text-muted); }
 .tkb ol.tkb-steps li p { margin: 0; }
@@ -129,13 +147,18 @@
 .tkb-run span.failed { color: var(--tk-danger); }
 .tkb-filter { width: min(220px, 100%); margin-bottom: 8px; font-size: 12px; }
 /* Its own scroll, both ways: a wide table must not widen the chat. */
-.tkb-table { max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
+.tkb-table { container: tkb-table / inline-size; max-height: min(420px, 60vh); overflow: auto; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 /* `div.tkb-table` outweighs the styles of the reply's own Markdown tables (MessageBody.vue),
    which would shrink this one to its content and mark a sorted heading a second time. */
 .tkb div.tkb-table table { display: table; width: 100%; max-width: none; margin: 0; overflow: visible; border: 0; border-radius: 0; background: none; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tkb div.tkb-table th, .tkb div.tkb-table td { max-width: 320px; padding: var(--tk-row-padding, 4px) 10px; border: 0; border-bottom: 1px solid var(--tk-border); background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tkb div.tkb-table th { position: sticky; top: 0; z-index: 1; background: var(--tk-surface); color: var(--tk-text-muted); font-weight: 600; }
 .tkb div.tkb-table th[aria-sort]::after { content: none; }
+/* In a narrow card words wrap, so a few columns fit without scrolling sideways. Numbers,
+   having no spaces, stay whole. */
+@container tkb-table (max-width: 480px) {
+  .tkb div.tkb-table th, .tkb div.tkb-table td { padding-inline: 5px; white-space: normal; overflow-wrap: break-word; vertical-align: top; }
+}
 .tkb-table th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .tkb-table th button:hover { color: var(--tk-text); }
 .tkb-table th[aria-sort='ascending'] button::after { content: ' ▲'; font-size: 8px; }
@@ -228,11 +251,76 @@
 .tkb-dash-filters label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
 .tkb-dash-filters select { max-width: 160px; min-height: 26px; font-size: 12px; }
 .tkb-dash-filters .tk-button { min-height: 26px; margin-left: auto; padding: 0 12px; font-size: 12px; }
-.tkb-dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--tk-border); }
-.tkb-dash-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
-.tkb-dash-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.tkb-dash-section { min-width: 0; padding: 12px; background: var(--tk-surface); }
-.tkb-dash-section.wide { grid-column: 1 / -1; }
+/* Rows are packed in dashboardLayout.ts; the gaps between cells show as lines. */
+.tkb-dash-grid { display: grid; gap: 1px; background: var(--tk-border); }
+.tkb-dash-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tkb-dash-section { flex: 1 0 auto; min-width: 0; padding: 12px; background: var(--tk-surface); }
 .tkb-dash-section h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
 .tkb-section-error { font-size: 12px; color: var(--tk-danger); overflow-wrap: anywhere; }
-@container (max-width: 460px) { .tkb-dash-grid.tkb-dash-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Card templates: the frame, and the box that asks before one has ever run. */
+.tkb-template { min-width: 0; }
+.tkb-template iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+.tkb-template-note { margin-top: 6px; overflow-wrap: anywhere; }
+.tkb-template-ask { display: grid; gap: 8px; justify-items: start; }
+.tkb-template-ask strong { font-size: 13px; font-weight: 600; }
+.tkb-template-ask p { margin: 0; overflow-wrap: anywhere; }
+.tkb-template-ask pre { justify-self: stretch; min-width: 0; max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tkb-template-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.tkb-muted { font-size: 12px; color: var(--tk-text-muted); }
+
+/* Card styling (src/chat/blocks/styling.ts): the built-in skins, which only change the theme's
+   colors for one card, and what style lines animate with. */
+[data-tk-skin] {
+  color: var(--tk-text);
+  --tk-diff-added-bg: color-mix(in srgb, var(--tk-ok) 16%, transparent); --tk-diff-added-strong: color-mix(in srgb, var(--tk-ok) 34%, transparent);
+  --tk-diff-removed-bg: color-mix(in srgb, var(--tk-danger) 16%, transparent); --tk-diff-removed-strong: color-mix(in srgb, var(--tk-danger) 34%, transparent);
+}
+.reply-block.framed[data-tk-skin] { background: var(--tk-surface); border-color: var(--tk-border); }
+[data-tk-skin="grimoire"] {
+  --tk-surface-2: #2a2017; --tk-code-bg: #2a2017; --tk-popup: #2a2017; color-scheme: dark;
+  --tk-surface: #1c1510; --tk-border: #5c4425; --tk-text: #eadfc4; --tk-text-muted: #a8976f;
+  --tk-accent: #d2a44c; --tk-ok: #8fae62; --tk-warn: #d9822b; --tk-danger: #c4503f;
+  --tk-chart-1: #d2a44c; --tk-chart-2: #b0503c; --tk-chart-3: #7f9a6a; --tk-chart-4: #8d6fa8;
+  --tk-chart-5: #5f8fa0; --tk-chart-6: #c77f45; --tk-chart-7: #a8976f; --tk-chart-8: #b86a82;
+  --tk-font: Georgia, "Times New Roman", serif; font-family: var(--tk-font);
+}
+[data-tk-skin="neon"] {
+  --tk-surface-2: #17142a; --tk-code-bg: #17142a; --tk-popup: #17142a; color-scheme: dark;
+  --tk-surface: #0d0b18; --tk-border: #3b2f6b; --tk-text: #eaf6ff; --tk-text-muted: #93a0c8;
+  --tk-accent: #2ee6d6; --tk-ok: #52f08a; --tk-warn: #ffc247; --tk-danger: #ff4d7d;
+  --tk-chart-1: #2ee6d6; --tk-chart-2: #ff4fd8; --tk-chart-3: #ffe14f; --tk-chart-4: #7c6bff;
+  --tk-chart-5: #52f08a; --tk-chart-6: #ff8a3d; --tk-chart-7: #4fb8ff; --tk-chart-8: #ff4d7d;
+}
+[data-tk-skin="paper"] {
+  --tk-surface-2: #ebe4d0; --tk-code-bg: #ebe4d0; --tk-popup: #ebe4d0; color-scheme: light;
+  --tk-surface: #f6f1e4; --tk-border: #d3c8ad; --tk-text: #2b2a26; --tk-text-muted: #6d685a;
+  --tk-accent: #2f5d8a; --tk-ok: #3f7a4a; --tk-warn: #a86a12; --tk-danger: #a63a2e;
+  --tk-chart-1: #2f5d8a; --tk-chart-2: #a63a2e; --tk-chart-3: #3f7a4a; --tk-chart-4: #7a4f8c;
+  --tk-chart-5: #a86a12; --tk-chart-6: #2c7a78; --tk-chart-7: #8a4f2f; --tk-chart-8: #5b5f97;
+}
+[data-tk-skin="terminal"] {
+  --tk-surface-2: #0e1c12; --tk-code-bg: #0e1c12; --tk-popup: #0e1c12; color-scheme: dark;
+  --tk-surface: #07100a; --tk-border: #1f4a2a; --tk-text: #b8f5c2; --tk-text-muted: #6fa87a;
+  --tk-accent: #4cf07a; --tk-ok: #4cf07a; --tk-warn: #e8d24a; --tk-danger: #ff6a5a;
+  --tk-chart-1: #4cf07a; --tk-chart-2: #e8d24a; --tk-chart-3: #4ad8e8; --tk-chart-4: #ff6a5a;
+  --tk-chart-5: #b58cff; --tk-chart-6: #ff9f43; --tk-chart-7: #9fe870; --tk-chart-8: #ff77b7;
+  --tk-font: var(--tk-font-mono, ui-monospace, Consolas, monospace); font-family: var(--tk-font);
+}
+/* Mostly size: fading further would take the words with it. */
+@keyframes tk-card-pulse { 50% { opacity: 0.85; transform: scale(1.04); } }
+@keyframes tk-card-flow { to { stroke-dashoffset: -20; } }
+/* In a layer, so no card's own CSS can win over it, even with !important. */
+@layer tk-card-guard {
+  @media (prefers-reduced-motion: reduce) {
+    [data-tk-dressed], [data-tk-styled], [data-tk-styled] *, [data-tk-styled] *::before, [data-tk-styled] *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+@keyframes tk-card-enter { from { opacity: 0; translate: 0 6px; } }
+.tkb-icon { vertical-align: -2px; color: var(--tk-text-muted); }
+.tkb-table th > .tkb-icon, th > .tkb-icon { display: inline-block; width: 12px; margin-right: 5px; }
+.tkb-node .tkb-icon { color: var(--tk-text); }
+.tkb-node ellipse { fill: var(--tk-surface-2); stroke: var(--tk-border); }

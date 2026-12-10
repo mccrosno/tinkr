@@ -14,14 +14,14 @@ const OUTAGES = `opened,region,status,minutes
 const run = (steps: string, csv = OUTAGES) => {
   const { query } = parseFence(`${steps}\nrows:\n${csv}`)
   const result = runQuery(typedRows(query), query)
-  return { names: result.columns.map((c) => c.name), rows: result.rows.map((r) => r.map(formatValue)) }
+  return { names: result.columns.map((c) => c.name), rows: result.rows.map((r) => r.map((v) => formatValue(v))) }
 }
 
 describe('reading', () => {
   test('types are worked out per column', () => {
     const table = readDelimited('id,zip,total,ok,when,name\n1,007,"1,200",yes,2026-03-01,"a, ""b"""\n2,010,3.5,no,,N/A', ',')
     expect(table.columns.map((c) => c.type)).toEqual(['number', 'text', 'number', 'bool', 'date', 'text'])
-    expect(table.rows[0]!.map(formatValue)).toEqual(['1', '007', '1200', 'yes', '2026-03-01', 'a, "b"'])
+    expect(table.rows[0]!.map((v) => formatValue(v))).toEqual(['1', '007', '1200', 'yes', '2026-03-01', 'a, "b"'])
     expect(table.rows[1]!.slice(4)).toEqual([null, null])
   })
 

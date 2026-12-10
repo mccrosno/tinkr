@@ -82,7 +82,7 @@ export function shapeChart(source: string, data: BlockData): DataChart {
   const x = options.x ? indexOf(options.x) : Math.max(0, first)
   const named = options.y?.split(',').map((s) => s.trim()).filter(Boolean)
   let color = options.color ? indexOf(options.color) : -1
-  const labelOf = (v: (typeof rows)[number][number]) => formatValue(v) || '(none)'
+  const labelOf = (v: (typeof rows)[number][number], column = x) => formatValue(v, columns[column]!.format) || '(none)'
 
   // Grouped by two things: the other one makes the series, even if no x happens to have two
   // of it, so that a grouping is never lost from view.
@@ -122,7 +122,7 @@ export function shapeChart(source: string, data: BlockData): DataChart {
   for (const row of rows) {
     const i = at.get(labelOf(row[x]!))!
     for (const y of ys) {
-      const name = color >= 0 ? labelOf(row[color]!) : columns[y]!.name
+      const name = color >= 0 ? labelOf(row[color]!, color) : columns[y]!.name
       if (seen.has(`${name}\u0000${i}`)) throw new DataError(`"${labels[i]}" appears more than once. Add group: and value: to put its rows together.`)
       seen.add(`${name}\u0000${i}`)
       series(name)[i] = (row[y] as number | null) ?? null

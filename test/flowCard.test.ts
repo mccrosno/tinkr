@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { layoutFlow, parseFlow, type FlowLayout } from '../src/chat/blocks/flowModel'
+import { layoutFlow, type FlowLayout } from '../src/chat/blocks/flowLayout'
+import { parseFlow } from '../src/chat/blocks/flowModel'
 
 const MOCKUP = `direction: right
 Alert -> Fixable?

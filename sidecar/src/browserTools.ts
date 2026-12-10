@@ -55,7 +55,7 @@ const DESCRIPTIONS: Record<BrowserToolName, string> = {
   browser_scroll: `Scroll that page up or down, over the element numbered \`ref\` if given. ${UNTRUSTED}`,
   browser_js:
     'Run JavaScript on that page and get back the value of the last expression (JSON; a promise is awaited). The user reads the code ' +
-    `and is asked every time, so keep it short and prefer the other browser tools. ${UNTRUSTED}`,
+    `and is asked unless they allowed scripts on this site for the chat, so keep it short and prefer the other browser tools. ${UNTRUSTED}`,
 }
 
 const URL_HELP = 'The full address, starting http:// or https://'
@@ -145,8 +145,9 @@ export function describeBrowserCall(name: BrowserToolName, url: string, input: R
       return card('use the page in the Browser panel', note, `Allow clicking, typing and scrolling on ${origin} for the rest of the chat`, `${line}\n${url}`)
     }
     case 'browser_js':
-      // Never remembered: each piece of code is a different thing to agree to.
-      return card('run JavaScript on the page', `It can read and change anything on ${origin}. ${ACTS_AS_YOU} Read the code first.`, null, `${String(input.code)}\n\n${url}`)
+      // "For this chat" covers any script on this one site, and is its own permission:
+      // being allowed to click or read there doesn't allow it.
+      return card('run JavaScript on the page', `It can read and change anything on ${origin}. ${ACTS_AS_YOU} Read the code first.`, `Allow any JavaScript on ${origin} for the rest of the chat, without showing it to you first`, `${String(input.code)}\n\n${url}`)
   }
 }
 
@@ -194,7 +195,7 @@ export async function gateBrowser(name: BrowserToolName, input: Record<string, u
     if (answer === 'deny') return { refused: 'The user declined this in Tinkr.' }
     if (key && answer === 'allowForChat') {
       const what =
-        name === 'browser_open' ? 'Open pages of' : name === 'browser_read' ? 'Read pages of' : name === 'browser_console' ? 'Read the console of' : name === 'browser_screenshot' ? 'Take pictures of pages of' : 'Click and type on'
+        name === 'browser_open' ? 'Open pages of' : name === 'browser_read' ? 'Read pages of' : name === 'browser_console' ? 'Read the console of' : name === 'browser_screenshot' ? 'Take pictures of pages of' : name === 'browser_js' ? 'Run any JavaScript on' : 'Click and type on'
       gate.grants.add(session!, { kind: 'tinkr', key, label: `${what} ${originOf(url)}` })
     }
   }

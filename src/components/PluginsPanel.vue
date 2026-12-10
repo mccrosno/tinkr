@@ -153,7 +153,7 @@ function openPluginsFolder() {
 </script>
 
 <template>
-  <section class="plugins" data-testid="plugins-panel">
+  <section class="plugins" data-tk-part="plugins" data-testid="plugins-panel">
     <header class="bar">
       <div class="search">
         <input v-model="search" type="search" placeholder="Search plugins" aria-label="Search plugins" />
@@ -181,7 +181,7 @@ function openPluginsFolder() {
         <span>Ask Claude to write one, or install one from Git in the menu above.</span>
       </div>
       <ul v-else-if="filtered.length" class="list tk-group">
-        <li v-for="p in filtered" :key="p.name" :class="{ bad: p.state === 'error', off: isOff(p.state) }" :data-plugin="p.name">
+        <li v-for="p in filtered" :key="p.name" :class="{ bad: p.state === 'error', off: isOff(p.state) }" :data-plugin="p.name" data-tk-part="plugins.row" :data-tk-state="p.state === 'error' ? 'error' : isOff(p.state) ? 'off' : undefined">
           <div class="row">
             <!-- `.prevent`: the switch shows the plugin's state, which only changes if it really turns on or off. -->
             <input
@@ -249,7 +249,7 @@ function openPluginsFolder() {
           Built in ({{ builtIn.length }})
         </button>
         <ul v-if="showBuiltIn" class="builtin tk-group">
-          <li v-for="p in builtIn" :key="p.name" :data-builtin="p.name">
+          <li v-for="p in builtIn" :key="p.name" :data-builtin="p.name" data-tk-part="plugins.row">
             <span class="label" :title="titleOf(p)">{{ titleOf(p) }}</span>
             <span v-if="p.state !== 'active'" class="state">{{ STATE[p.state] }}</span>
             <button v-if="BUILT_IN_SECTIONS[p.name]" type="button" class="tk-icon-button more" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.key === `built-in:${p.name}`" :aria-label="`More for ${titleOf(p)}`" title="More" @click="toggleMenu(`built-in:${p.name}`, $event)">
@@ -264,7 +264,7 @@ function openPluginsFolder() {
 </template>
 
 <style scoped>
-.plugins { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; container-type: inline-size; }
+.plugins { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); container-type: inline-size; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--tk-border); }
 .search { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; min-height: var(--tk-control-height); padding: 0 4px 0 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface); }
 .search:focus-within { border-color: var(--tk-accent); }
@@ -277,7 +277,7 @@ function openPluginsFolder() {
 .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: 8px 10px 10px; }
 .scroll > * { flex: none; }
 .scroll > .tk-empty { flex: 1 0 auto; }
-.elsewhere { margin: 0 0 8px; color: var(--tk-text-muted); font-size: 12px; }
+.elsewhere { margin: 0 0 8px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .link { padding: 0; border: 0; background: none; font: inherit; color: var(--tk-accent); cursor: pointer; }
 .install-section { margin-bottom: 8px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -286,21 +286,21 @@ ul { list-style: none; margin: 0; padding: 0; }
 .row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .name { flex: 1; min-width: 0; overflow: hidden; padding: 3px 0; border: 0; background: none; color: var(--tk-text); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .off .name { color: var(--tk-text-muted); }
-.state { min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.state { min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
 .bad .state { color: var(--tk-danger); }
 .details { display: flex; flex-direction: column; gap: 3px; padding: 2px 4px 4px 42px; }
 .below { margin-top: 4px; padding: 0 4px 2px 42px; }
-.meta { color: var(--tk-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.meta { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.tasks .label { flex: 1 1 90px; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.tasks .label { flex: 1 1 90px; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
 .allowed { display: inline-flex; color: var(--tk-ok); }
 .problem { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.problem pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: 12px; }
+.problem pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); }
 .builtin-section { margin-top: 12px; }
-.fold { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; padding: 2px 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.fold { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; padding: 2px 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; }
 .fold:hover { color: var(--tk-text); }
 .builtin li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 6px 2px 10px; }
-.builtin .label { flex: 1; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.builtin .label { flex: 1; min-width: 0; overflow: hidden; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
 /* Narrow: the details lose their indent, and a row's ⋯ waits for the pointer or the keyboard. */
 @container (max-width: 220px) {
   .scroll { padding: 6px; }

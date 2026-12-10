@@ -173,10 +173,10 @@ async function drop(s: Stash) {
 
 <style scoped>
 .git-more { flex: none; display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--tk-border); container-type: inline-size; }
-.head { display: flex; align-items: center; gap: 4px; padding: 5px 8px 3px; border: 0; background: none; color: var(--tk-text-muted); font-size: 11px; font-weight: 600; text-align: left; }
+.head { display: flex; align-items: center; gap: 4px; padding: 5px 8px 3px; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; text-align: left; }
 .chevron { display: flex; }
 .chevron.shut { rotate: -90deg; }
-.count { margin-left: auto; margin-right: 2px; min-width: 18px; border-radius: 999px; background: var(--tk-surface-2); text-align: center; }
+.count { margin-left: auto; margin-right: 2px; min-width: 18px; border-radius: min(999px, var(--tk-radius-control)); background: var(--tk-surface-2); text-align: center; }
 .row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 10px 0 24px; border: 0; background: none; text-align: left; }
 .row:hover { background: var(--tk-surface-2); }
 .commit-row { display: flex; flex: none; align-items: center; height: 26px; padding-right: 6px; }
@@ -188,26 +188,26 @@ async function drop(s: Stash) {
 .graph path { fill: none; stroke-width: var(--tk-tree-width); }
 .graph .hollow { fill: var(--tk-surface); stroke-width: var(--tk-tree-width); }
 .said { flex: 1 1 auto; min-width: 20px; overflow: hidden; text-overflow: ellipsis; }
-.ref { flex: 0 1 auto; min-width: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border: 1.5px solid; border-radius: 999px; font-size: 10.5px; line-height: 14px; }
-.when { flex: none; color: var(--tk-text-muted); font-size: 11px; }
+.ref { flex: 0 1 auto; min-width: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border: 1.5px solid; border-radius: min(999px, var(--tk-radius-control)); font-size: calc(10.5px * var(--tk-text-scale)); line-height: calc(14px * var(--tk-text-scale)); }
+.when { flex: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 @container (max-width: 200px) { .ref, .when { display: none; } }
 .under { position: relative; }
 .carry { position: absolute; top: 0; bottom: 0; width: var(--tk-tree-width); margin-left: 12px; }
 .more { display: none; width: 24px; height: 22px; }
 .commit-row:hover .more, .commit-row:focus-within .more, .commit-row.open .more { display: inline-flex; }
-.files { display: flex; flex-direction: column; padding: 3px 10px 5px 0; font-size: 12px; }
+.files { display: flex; flex-direction: column; padding: 3px 10px 5px 0; font-size: calc(12px * var(--tk-text-scale)); }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.about { color: var(--tk-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.about { color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .acts { flex: none; display: none; gap: 3px; }
 .row:hover .acts, .row:focus-within .acts { display: flex; }
-.apply { min-height: 22px; padding: 0 8px; font-size: 11px; }
+.apply { min-height: 22px; padding: 0 8px; font-size: calc(11px * var(--tk-text-scale)); }
 .acts .tk-icon-button { min-width: 22px; height: 22px; }
-.card { display: flex; flex-direction: column; gap: 6px; margin: 4px 8px; padding: 7px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-size: 12px; }
+.card { display: flex; flex-direction: column; gap: 6px; margin: 4px 8px; padding: 7px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); font-size: calc(12px * var(--tk-text-scale)); }
 .card.danger { border-color: var(--tk-danger); }
 .card.confirm { flex-flow: row wrap; align-items: center; justify-content: flex-end; }
 .card.confirm > span { flex: 1 1 150px; }
-.undo { display: flex; align-items: center; gap: 8px; padding: 2px 8px 2px 24px; color: var(--tk-text-muted); font-size: 12px; }
-.undo .tk-button { min-height: 22px; padding: 0 10px; font-size: 11px; }
+.undo { display: flex; align-items: center; gap: 8px; padding: 2px 8px 2px 24px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.undo .tk-button { min-height: 22px; padding: 0 10px; font-size: calc(11px * var(--tk-text-scale)); }
 .path { color: var(--tk-text-muted); overflow-wrap: anywhere; }
 input { accent-color: var(--tk-accent); }
 .warn { color: var(--tk-danger); }

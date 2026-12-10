@@ -12,7 +12,7 @@ export interface Choice {
 /** Open under `anchor`. Returns the function that closes it. */
 export function openMenu(anchor: HTMLElement, choices: Choice[]) {
   const buttons = choices.map((choice) => {
-    const button = el('button', { type: 'button', class: 'tk-menu-item', role: 'menuitemradio', 'aria-checked': String(choice.checked) }, el('span', {}, choice.label), el('span', {}, choice.checked ? '✓' : ''))
+    const button = el('button', { type: 'button', class: 'tk-menu-item', 'data-tk-part': 'menu.item', role: 'menuitemradio', 'aria-checked': String(choice.checked) }, el('span', {}, choice.label), el('span', {}, choice.checked ? '✓' : ''))
     button.addEventListener('click', () => {
       close()
       choice.run()

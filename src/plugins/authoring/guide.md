@@ -886,6 +886,76 @@ that chat.
 user (`kind` is `'question'`, `'plan'` or `'permission'`), and `onDidFinishTurn` also gives
 `onScreen`. Use these to alert someone who is looking elsewhere.
 
+## Inside a chat (2.5.0)
+
+Set `"minTinkr": "2.5.0"`. Don't read transcripts or scrape the page for any of this.
+
+Without a permission: `api.app.onDidRunTool(({ name, status, chatId, onScreen }) => ...)`
+and `api.app.onDidSendMessage(...)`. Names only. `onDidSendMessage` is the user's messages,
+not ones a plugin sent with `agent.send`.
+
+With `"agent"`:
+
+- `agent.onDidRunTool` adds `summary` (the file or command the chat shows).
+- `agent.chats()`, `onDidChangeChats`, `openChat(sessionId)`.
+- `agent.messages(chatId?)`, `onDidChangeMessages(chatId => ...)`, `revealMessage(key)`.
+  Only open chats have messages. Questions, permission cards, slash command output and
+  started-chat cards are left out.
+- `agent.todos(chatId?)`, `onDidChangeTodos`.
+
+With `"usage"`: `usage.chat(chatId?)` (context percent, cost, tokens, compactions) and
+`usage.onDidChange`, so there is no need to poll. Counting starts when Tinkr opens the
+chat. Tokens are Claude's main loop only, without sub-agents.
+
+With `"ui"`: `ui.composer()` and `ui.onDidChangeComposer` give the message box's focus,
+length and caret place (window pixels). `.value` on the box doesn't work: it is not a
+textarea.
+
+## Menus, places, the editor and the terminal (2.5.0)
+
+- **Right-click menus:** action slots `files.menu`, `editor.tab.menu`,
+  `chat.message.menu` and `chat.list.menu`. `run(undefined, target)` and
+  `isVisible(target)` say what was clicked. The two chat ones need `"agent"`.
+- **Slots** for `ui.mount`: `chat.aboveComposer`, `chat.belowComposer`,
+  `chat.belowMessage` (`mount(el, { message: { key, role } })`), `chat.list.bottom` and
+  `titlebar.end` (one line high). Prefer a slot to an overlay that makes room for itself.
+- **Editor:** `editor.open(path, { line })`, `onDidChangeActive`, `cursor()` (the line the
+  cursor is on, for a command with a key); with `"fs"`
+  `selection()`, `onDidChangeSelection`, `text(path)`; with `"ui"`
+  `decorate(path, [{ line, gutter, gutterClassName, onGutterClick, className, title }])`
+  (`onGutterClick({ path, line })` runs when the margin symbol is clicked),
+  `registerMargin({ extensions, hint, onClick })` for clicks on any other line of the
+  margin, and
+  `registerViewer({ id, title, extensions, mount })`; the command `editor.fileView` switches
+  between that view and the text. Style by the parts `editor.view`, `editor.view.button`,
+  `editor.margin`, `editor.mark`, and `slot` with its `data-tk-place`.
+- **Marks move** with their lines as the file is edited. Never keep line numbers of your
+  own: `handle.get()` says where the marks are now and `handle.onDidMove` tells you when
+  they change. A breakpoint or bookmark plugin is `registerMargin` to toggle, one
+  `decorate` handle per file, and `api.data` to keep them. A file changed while it isn't
+  open can't be followed.
+- **Terminal:** `terminal.list()` and `onDidExit` with `"pty"`. `onDidOutput` needs
+  `"pty:read"`; the text still has color and cursor codes.
+- **Settings:** types `color`, `file` and `folder`, and
+  `settings.setOptions(key, options)` for a list found while running.
+- **Color picker** (`"ui"`): `ui.registerColorSwatches({ id, title, colors })` adds a
+  group of colors; `ui.registerColorMode({ id, title, mount(el, picker) })` adds a tab
+  with your own controls. `picker.value()`, `picker.set(hex, { dragging })` (saved unless
+  dragging) and `picker.onDidChange` for changes made elsewhere. Parts are `color` and
+  `color.*`. Don't inject into the picker's elements.
+- **Folders:** running `workspace.openFolder` or `chat.openIn` with a folder asks the
+  user first.
+
+## Theme additions (2.5.0)
+
+- Tokens `text-scale` (0.85 to 1.3) and `motion` (0 to 2, 0 stops animation). Text inside
+  chart and diagram drawings doesn't scale.
+- `kind: "system"` themes can give `light` and `dark` sides, each with `tokens` and
+  `background`.
+- `url("./fonts/x.woff2")` in theme CSS is a file in the plugin's folder, counted from its
+  root. Loose theme files in the themes folder don't have this.
+- Pages shown with `show` can use `var(--tk-...)`.
+
 ## Alerts: dialogs and toasts
 
 `api.alerts.fire(options)` shows a dialog, or with `toast: true` a small message. No

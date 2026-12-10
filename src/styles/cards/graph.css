@@ -12,11 +12,11 @@
 .tkb-graph-node:focus-visible rect, .tkb-graph-node:focus-visible polygon, .tkb-graph-node:focus-visible ellipse { stroke: var(--tk-accent); stroke-width: 2; }
 .tkb-graph-node ellipse { fill: var(--tk-surface-2); stroke: var(--tk-border); }
 .tkb-graph-node:hover ellipse { stroke: var(--tk-accent); }
-.tkb-graph-reset { margin-top: 6px; min-height: 24px; padding: 0 10px; font-size: 12px; }
+.tkb-graph-reset { margin-top: 6px; min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
 .tkb-graph-reset[hidden] { display: none; }
 .tkb ul.tkb-graph-list, .tkb ul.tkb-graph-list ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .tkb ul.tkb-graph-list > li { padding: 5px 0; }
 .tkb ul.tkb-graph-list > li + li { border-top: 1px solid var(--tk-border); }
 .tkb ul.tkb-graph-list ul { padding-left: 10px; color: var(--tk-text-muted); }
-.tkb-graph-list small { margin-left: 6px; font-size: 11px; color: var(--tk-text-muted); }
+.tkb-graph-list small { margin-left: 6px; font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 @media (prefers-reduced-motion: reduce) { .tkb .tkb-graph-label { transition: none; } }

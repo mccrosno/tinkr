@@ -28,6 +28,7 @@ import AppIcon from './AppIcon.vue'
 import TreeLines from './TreeLines.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ContextMenu from './ContextMenu.vue'
+import PluginSlot from './PluginSlot.vue'
 
 const chat = useChat()
 const keys = useKeybindings()
@@ -407,19 +408,23 @@ function openMenu(e: MouseEvent, c: ChatSummary) {
 const menuItems = computed(() => {
   const m = menu.value
   if (!m) return []
-  const folder = everything.value.find((c) => c.sessionId === m.id)?.folder ?? null
-  return chatMenu(
-    { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id) },
-    {
-      pin: () => togglePin(m.id),
-      rename: () => void startRename(m.id, m.title),
-      remove: () => remove(m.id, m.title),
-      exportZip: () => void chat.exportSavedChat(m.id),
-      removeWorktree: () => void askRemoveWorktree(folder!),
-      moveToProject: (project) => chat.moveToProject(m.id, project),
-    },
-    projects.value,
-  )
+  const found = everything.value.find((c) => c.sessionId === m.id)
+  const folder = found?.folder ?? null
+  return [
+    ...chatMenu(
+      { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id) },
+      {
+        pin: () => togglePin(m.id),
+        rename: () => void startRename(m.id, m.title),
+        remove: () => remove(m.id, m.title),
+        exportZip: () => void chat.exportSavedChat(m.id),
+        removeWorktree: () => void askRemoveWorktree(folder!),
+        moveToProject: (project) => chat.moveToProject(m.id, project),
+      },
+      projects.value,
+    ),
+    ...slotItems('chat.list.menu', { kind: 'chat', sessionId: m.id, title: m.title, folder, agent: found?.agent ?? 'claude' }),
+  ]
 })
 
 // Projects: made from the section's +, opened by their name, folded by their caret.
@@ -689,7 +694,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               @keydown.left="indent($event, c.sessionId, -1)"
               @keydown.right="indent($event, c.sessionId, 1)"
             >
-              <span class="tk-status-dot" :data-status="statusOf(c.sessionId)" />
+              <span class="tk-status-dot" :data-status="statusOf(c.sessionId)" data-tk-part="chat.list.chat.status" />
               <span class="words">
                 <span class="name">{{ c.title }}</span>
                 <span class="when">
@@ -723,6 +728,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
       {{ chat.allFolders ? 'No chats yet.' : ws.root ? 'No chats in this folder yet.' : 'No chats without a folder yet.' }}
     </p>
     <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
+    <PluginSlot name="chat.list.bottom" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
     <ConfirmDialog v-if="deleting" :title="deleting.title" :text="deleting.text" :choices="deleting.choices" ok-label="Delete" @ok="confirmDelete" @cancel="deleting = null" />
     <ContextMenu v-if="projectMenuAt" :x="projectMenuAt.x" :y="projectMenuAt.y" :anchor="projectMenuAt.anchor" :items="projectItems" @close="projectMenuAt = null" />
@@ -732,11 +738,11 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 </template>
 
 <style scoped>
-.chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: 13px; min-width: 0; container-type: inline-size; }
+.chats { height: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; font-size: calc(13px * var(--tk-text-scale)); min-width: 0; container-type: inline-size; }
 .top { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 8px; min-width: 0; }
 .new-chat { color: var(--tk-accent); }
 .scope { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: var(--tk-radius); background: var(--tk-surface); }
-.scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.scope button { flex: 1; min-width: 0; height: 24px; overflow: hidden; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
 .scope button[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 .scope-icon { display: none; }
 .scope-text { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -747,7 +753,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
 .filter input { flex: 1; min-width: 0; padding: 4px 8px; background: none; border: 0; outline: none; }
 .filter .tk-icon-button { min-width: 22px; height: 22px; }
 .list { flex: 1; overflow: auto; padding-bottom: 4px; }
-h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 12px 2px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 12px 2px; font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; color: var(--tk-text-muted); }
 ul { list-style: none; margin: 0; padding: 0; }
 li { position: relative; display: flex; align-items: center; padding-left: calc(12px + var(--depth, 0) * var(--indent)); }
 ul { --indent: 22px; --dot-y: 50%; --line: var(--tk-tree-width); }
@@ -756,7 +762,7 @@ li.active { background: var(--tk-selection); }
 .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: var(--tk-row-padding) 12px var(--tk-row-padding) 0; border: 0; border-radius: 0; background: none; text-align: left; }
 .open .tk-status-dot { position: relative; z-index: 2; }
 .words { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
-.inside { flex: none; display: flex; align-items: center; gap: 4px; margin-right: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: 999px; color: var(--tk-text-muted); font-size: 11px; }
+.inside { flex: none; display: flex; align-items: center; gap: 4px; margin-right: 4px; padding: 1px 7px; border: 1px solid var(--tk-border); border-radius: min(999px, var(--tk-radius-control)); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 .inside[data-status='waiting'] { border-color: var(--tk-status-waiting); color: var(--tk-status-waiting); font-weight: 600; }
 .inside[data-status='running'] { border-color: var(--tk-status-running); color: var(--tk-status-running); font-weight: 600; }
 .inside[data-status='unseen'] { border-color: var(--tk-status-unseen); color: var(--tk-status-unseen); }
@@ -764,7 +770,7 @@ li.active { background: var(--tk-selection); }
 .caret:hover { color: var(--tk-text); }
 .caret.shut { rotate: -90deg; }
 /* A project's mark sits where a chat's status dot does, so the tree lines meet it. */
-.project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; border-radius: 3px; background: var(--tk-accent); }
+.project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; border-radius: min(3px, var(--tk-radius-sm)); background: var(--tk-accent); }
 .project .name { font-weight: 600; }
 .status[data-status='idle'] { font-weight: inherit; }
 .add-project { min-width: 22px; height: 18px; }
@@ -775,9 +781,9 @@ li.active { background: var(--tk-selection); }
 .status[data-status='running'] { color: var(--tk-status-running); }
 .status[data-status='waiting'] { color: var(--tk-status-waiting); }
 .status[data-status='unseen'] { color: var(--tk-text); }
-.name { line-height: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { line-height: calc(18px * var(--tk-text-scale)); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* One line, so a row keeps its height: a long folder name is cut short, the time isn't. */
-.when { display: flex; gap: 4px; max-width: 100%; font-size: 11.5px; color: var(--tk-text-muted); white-space: nowrap; }
+.when { display: flex; gap: 4px; max-width: 100%; font-size: calc(11.5px * var(--tk-text-scale)); color: var(--tk-text-muted); white-space: nowrap; }
 .when .folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ago { flex: none; }
 /* Row buttons appear on hover or keyboard focus, so long titles get the full width
@@ -789,7 +795,7 @@ li:hover .open, li:focus-within .open, li.menu-open .open { padding-right: 4px; 
 .actions .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .rename { flex: 1; margin: 3px 8px; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
 li.dragged { opacity: 0.4; }
-.by-date { border: 0; background: none; padding: 0 2px; color: var(--tk-accent); font-size: 11px; cursor: pointer; }
+.by-date { border: 0; background: none; padding: 0 2px; color: var(--tk-accent); font-size: calc(11px * var(--tk-text-scale)); cursor: pointer; }
 .by-date:hover { text-decoration: underline; }
 .list.is-dragging, .list.is-dragging * { cursor: grabbing; user-select: none; }
 /* Where a dropped chat will land: a line above that row, or under the last one. */
@@ -799,7 +805,7 @@ li.drop-into { box-shadow: inset 0 0 0 2px var(--tk-accent); }
 section.drop-end ul { box-shadow: inset 0 -2px 0 var(--tk-accent); }
 /* With nothing pinned yet, the place to drop a chat to pin it floats over the top of the list, so nothing moves under the pointer. */
 section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
-.drop-hint { position: absolute; inset: 2px 8px auto; height: 32px; display: flex; align-items: center; justify-content: center; margin: 0; font-size: 12px; color: var(--tk-text-muted); background: var(--tk-surface); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); }
+.drop-hint { position: absolute; inset: 2px 8px auto; height: 32px; display: flex; align-items: center; justify-content: center; margin: 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); background: var(--tk-surface); border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); }
 .drop-hint.over { color: var(--tk-text); border-color: var(--tk-accent); }
 .error, .empty { padding: 8px 12px; color: var(--tk-text-muted); margin: 0; }
 .error { color: var(--tk-danger); }

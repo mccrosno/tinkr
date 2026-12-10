@@ -197,13 +197,13 @@ async function force() {
 </template>
 
 <style scoped>
-.git-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; min-width: 0; container-type: inline-size; }
+.git-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); min-width: 0; container-type: inline-size; }
 .compose { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 6px; }
 textarea { flex: 1 1 110px; min-width: 0; resize: none; field-sizing: content; max-height: 140px; padding: 4px 10px; border-radius: var(--tk-radius); background: var(--tk-bg); }
 textarea:focus { border-color: var(--tk-accent); outline: none; }
 .go { display: flex; align-items: center; margin-left: auto; }
 .main { display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }
-.main, .arrow { min-height: 0; height: 28px; padding: 0 12px; font-size: 12px; }
+.main, .arrow { min-height: 0; height: 28px; padding: 0 12px; font-size: calc(12px * var(--tk-text-scale)); }
 .main.split { border-radius: var(--tk-radius-control) 0 0 var(--tk-radius-control); }
 .arrow { display: flex; align-items: center; margin: 0 2px 0 1px; padding: 0 5px; border-radius: 0 var(--tk-radius-control) var(--tk-radius-control) 0; }
 .mark { display: none; }
@@ -215,32 +215,32 @@ textarea:focus { border-color: var(--tk-accent); outline: none; }
 /* Dimmed accent is hard to read on dark themes: a plain button until there is a message. */
 .main.primary:disabled { border-color: var(--tk-border); background: var(--tk-surface-2); color: var(--tk-text-muted); opacity: 1; }
 .main.split:disabled + .arrow { border-color: var(--tk-border); background: var(--tk-surface-2); color: var(--tk-text); }
-.said { flex: none; max-height: 90px; overflow: auto; padding: 0 10px 4px; color: var(--tk-text-muted); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.said { flex: none; max-height: 90px; overflow: auto; padding: 0 10px 4px; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .said.error { color: var(--tk-danger); }
 .files { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .head, .file { flex: none; display: flex; align-items: center; min-height: 26px; padding-right: 10px; }
-.head { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--tk-text-muted); }
+.head { margin-top: 4px; font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; color: var(--tk-text-muted); }
 .fold { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 8px; border: 0; background: none; color: inherit; font-weight: 600; text-align: left; }
 .chevron { display: flex; }
 .chevron.shut { rotate: -90deg; }
-.count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--tk-surface-2); text-align: center; font-size: 11px; }
+.count { min-width: 18px; padding: 0 5px; border-radius: min(999px, var(--tk-radius-control)); background: var(--tk-surface-2); text-align: center; font-size: calc(11px * var(--tk-text-scale)); }
 .file:hover, .head:hover { background: var(--tk-surface-2); }
 .file.open { background: var(--tk-selection); }
 .row { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; padding: 3px 6px 3px 24px; border: 0; background: none; text-align: left; white-space: nowrap; }
 .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .name.gone { text-decoration: line-through; }
-.folder { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: 11.5px; }
+.folder { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .acts { flex: none; display: none; margin-right: 4px; }
 .file:hover .acts, .head:hover .acts, .file:focus-within .acts, .head:focus-within .acts { display: flex; }
 .acts .tk-icon-button { min-width: 22px; height: 22px; border-radius: var(--tk-radius-sm); }
 .acts .tk-icon-button:hover:not(:disabled) { background: var(--tk-bg); }
 .files > section { flex: none; }
 .files > .tk-empty { flex: 1 0 auto; }
-.letter { flex: none; width: 18px; text-align: center; font: 700 11px var(--tk-font-mono); }
+.letter { flex: none; width: 18px; text-align: center; font: 700 calc(11px * var(--tk-text-scale)) var(--tk-font-mono); }
 .letter.M { color: var(--tk-warn); }
 .letter.R, .letter.A, .letter.U { color: var(--tk-ok); }
 .letter.D { color: var(--tk-danger); }
-.confirm { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 4px 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--tk-danger); border-radius: var(--tk-radius-sm); font-size: 12px; }
+.confirm { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 4px 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--tk-danger); border-radius: var(--tk-radius-sm); font-size: calc(12px * var(--tk-text-scale)); }
 .confirm > span:first-child { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
 @container (max-width: 180px) { .row { padding-left: 10px; } }
 </style>

@@ -54,8 +54,26 @@ import ComposerInput from './ComposerInput.vue'
 import ToolLine from './ToolLine.vue'
 import WorkingIndicator from './WorkingIndicator.vue'
 import { formatTurnTime } from '../chat/tasks'
+import { copyText } from '../chat/copy'
+import { leavesMenuAlone, messageMenu } from '../chat/messageMenu'
+import { useUiSlots } from '../stores/uiSlots'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const chat = useChat()
+const uiSlots = useUiSlots()
+/** Asked once for the whole list: with no plugin using it, messages get nothing extra. */
+const belowMessages = computed(() => uiSlots.used('chat.belowMessage'))
+
+/** A message's right-click menu: only there when a plugin has an item for it. */
+const rowMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
+function openMessageMenu(e: MouseEvent, m: ChatMessage) {
+  if (m.role !== 'user' && m.role !== 'assistant') return
+  if (leavesMenuAlone(e, window.getSelection()?.toString() ?? '')) return
+  const items = messageMenu({ kind: 'message', key: String(m.id), role: m.role, text: m.text, chatId: chat.currentChat().id }, (text) => void copyText(text))
+  if (!items) return
+  e.preventDefault()
+  rowMenu.value = { x: e.clientX, y: e.clientY, items }
+}
 const rewind = useRewind()
 const worktrees = useWorktrees()
 /** Opens the Account page and starts the sign-in there. */
@@ -416,6 +434,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           :data-tk-role="m.role"
           :data-tk-key="m.id"
           :data-tk-state="m.id === chat.streamingId ? 'streaming' : undefined"
+          @contextmenu="openMessageMenu($event, m)"
         >
           <template v-if="m.role === 'user' && parseHelperReplies(m.text).length">
             <details v-for="(reply, i) in parseHelperReplies(m.text)" :key="i" class="helper-reply" data-tk-part="chat.helperReply">
@@ -479,6 +498,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
             {{ m.text }}
             <div v-if="m.signIn"><button type="button" class="tk-button" data-testid="sign-in-again" @click="signInAgain">Sign in again…</button></div>
           </div>
+          <PluginSlot v-if="belowMessages && (m.role === 'user' || m.role === 'assistant')" name="chat.belowMessage" :message="{ key: String(m.id), role: m.role }" />
           </article>
           </template>
         </template>
@@ -544,57 +564,63 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
       <WorktreePicker />
       <McpStatus />
     </form>
+    <!-- Outside the form, so a plugin's button can't send the message. -->
+    <PluginSlot name="chat.belowComposer" />
+    <ContextMenu v-if="rowMenu" :x="rowMenu.x" :y="rowMenu.y" :items="rowMenu.items" @close="rowMenu = null" />
     <RewindCard v-if="rewind.asking" />
   </div>
 </template>
 
 <style scoped>
 .helper-reply { padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
-.helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: 12.5px; }
+.helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: 15px; opacity: 0.92; pointer-events: none; }
-.attach-error { margin: 0; color: var(--tk-danger); font-size: 12.5px; }
+.drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: calc(15px * var(--tk-text-scale)); opacity: 0.92; pointer-events: none; }
+.attach-error { margin: 0; color: var(--tk-danger); font-size: calc(12.5px * var(--tk-text-scale)); }
 .scroller { flex: 1; overflow-y: auto; }
 .column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
 .scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }
 .composer :deep(.composer-input) { font-size: var(--tk-chat-font-size); }
 .empty { text-align: center; margin-top: 18vh; color: var(--tk-text-muted); }
-.empty h1 { color: var(--tk-text); font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+.empty h1 { color: var(--tk-text); font-size: calc(22px * var(--tk-text-scale)); font-weight: 600; margin: 0 0 6px; }
 .msg.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .refs { display: flex; flex-wrap: wrap; gap: 4px; }
 .msg.tool, .msg.permission { margin-top: -6px; }
 .msg.artifact { max-width: 100%; }
 /* Tool group: a bordered list of tool calls. */
-.tool-group { margin-top: -6px; display: flex; flex-direction: column; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); font-size: 12.5px; color: var(--tk-text-muted); }
+.tool-group { margin-top: -6px; display: flex; flex-direction: column; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .tool-group .group-head { display: flex; align-items: center; gap: 8px; align-self: stretch; padding: var(--tk-row-padding) 10px; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; cursor: pointer; }
 .tool-group .group-head:hover { color: var(--tk-text); }
 .tool-group .chevron { width: 10px; flex: none; }
 .tool-group .status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-ok); }
-.tool-group .status.running { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.tool-group .status.running { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .tool-group .status.error { background: var(--tk-danger); }
 .tool-group .group-body { display: flex; flex-direction: column; border-top: 1px solid var(--tk-border); }
 .tool-group .group-body > * + * { border-top: 1px solid var(--tk-border); }
 .tool-group .group-body .tool, .tool-group > .tool { padding: var(--tk-row-padding) 10px; }
 .tool-group > .tool { border-top: 1px solid var(--tk-border); }
 @keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .tool-group .status.running { animation: none; } }
 .local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
-.local .command { font-family: var(--tk-font-mono); font-size: 12px; color: var(--tk-text-muted); margin-bottom: 2px; }
-.queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: 12.5px; color: var(--tk-text-muted); }
+.local .command { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); margin-bottom: 2px; }
+.queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .queued { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; min-width: 0; }
-.queued .label { flex: none; font-size: 11.5px; }
+.queued .label { flex: none; font-size: calc(11.5px * var(--tk-text-scale)); }
 .queued .text { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .queued-actions { display: flex; justify-content: flex-end; }
-.clear { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+.clear { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .clear:hover { color: var(--tk-text); }
 .action { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); cursor: pointer; }
 .action:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
 /* Under a message of the user's: there all along, so showing them moves nothing. */
 .msg.user .actions { display: flex; gap: 2px; margin-bottom: -10px; opacity: 0; }
 .msg.user:hover .actions, .msg.user .actions:focus-within { opacity: 1; }
+/* Clear of the buttons above, which reach into the gap below the message. */
+.msg.user .actions + .plugin-slot { margin-top: 14px; }
 .bubble { background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); padding: 8px 12px; overflow-wrap: anywhere; text-align: left; }
 .bubble :deep(ol), .bubble :deep(ul) { padding-left: 1.4em; }
 .msg.assistant { overflow-wrap: anywhere; }
-.meta { margin-top: 4px; font-size: 12px; color: var(--tk-text-muted); }
+.meta { margin-top: 4px; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 /* The icon, not its button, lines up with the reply's left edge. */
 .msg.assistant .meta { display: flex; align-items: center; gap: 4px; margin-left: -5px; }
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }

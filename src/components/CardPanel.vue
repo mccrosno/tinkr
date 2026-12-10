@@ -70,7 +70,7 @@ function openMenu(event: MouseEvent) {
 
 <style scoped>
 .card-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.bar { display: flex; flex: none; align-items: center; gap: 2px; min-width: 0; padding: 0 6px 0 12px; font-size: 12px; font-weight: 600; }
+.bar { display: flex; flex: none; align-items: center; gap: 2px; min-width: 0; padding: 0 6px 0 12px; font-size: calc(12px * var(--tk-text-scale)); font-weight: 600; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; user-select: text; }
 .body :deep(.reply-block) { margin: 0; }

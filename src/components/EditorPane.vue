@@ -7,7 +7,7 @@
 // sent to the chat with "Ask Claude" / "Request changes" (popup, shortcuts, right-click).
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { basicSetup } from 'codemirror'
-import { Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
 import { getOriginalDoc, goToNextChunk, unifiedMergeView, updateOriginalDoc } from '@codemirror/merge'
@@ -19,6 +19,9 @@ import { useBranchReview } from '../stores/branchReview'
 import CommentBox from './git/CommentBox.vue'
 import { useGit } from '../stores/git'
 import { chunkButton } from '../editor/chunkButtons'
+import { lineAfterEdit, lineAfterReload, pluginMarks } from '../editor/decorations'
+import { provideCursor, provideSelection, selectionMaybeChanged } from '../editor/selectionBridge'
+import { useEditorExtras, type DecorationSetEntry, type MarginEntry } from '../stores/editorExtras'
 import { loadLanguage } from '../editor/languages'
 import { editorPreferences, editorShortcuts } from '../editor/settings'
 import { tinkrTheme } from '../editor/theme'
@@ -30,7 +33,7 @@ import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
-import { baseName, relativeTo, samePath } from '../workspace/fs'
+import { isInside, baseName, relativeTo, samePath } from '../workspace/fs'
 import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import AppIcon from './AppIcon.vue'
@@ -57,6 +60,42 @@ const reviewDiff = new Compartment()
 /** The baseline each document's diff currently compares against (absent = no diff). */
 const shownBaselines = new Map<string, string | null>()
 const menu = ref<{ x: number; y: number } | null>(null)
+
+/** Plugins' marks on lines (`api.editor.decorate`). */
+const extras = useEditorExtras()
+const marks = new Compartment()
+/** What each document is marked with now, so only a change redoes it. */
+const shownMarks = new Map<string, DecorationSetEntry[]>()
+const shownMargins = new Map<string, MarginEntry[]>()
+/** Only files in the open folder have a margin to claim: not new files, or ones outside it. */
+const marginsOf = (path: string) => (ws.root && isInside(path, ws.root) ? extras.marginsFor(path) : [])
+function marksFor(path: string): Extension {
+  const sets = extras.decorationsFor(path)
+  const margins = marginsOf(path)
+  shownMarks.set(path, sets)
+  shownMargins.set(path, margins)
+  return pluginMarks(sets.flatMap((s) => s.list), path, margins)
+}
+/** Marks a document read again from disk, which is not the user editing it. */
+const fromDisk = Annotation.define<boolean>()
+
+/** The line the cursor is on, for plugins (`api.editor.cursor`). */
+const stopProvidingCursor = provideCursor(() =>
+  view && shownPath && !editor.active?.untitled ? { path: shownPath, line: view.state.doc.lineAt(view.state.selection.main.head).number } : null,
+)
+onBeforeUnmount(stopProvidingCursor)
+
+/** What is selected in the file in front, for plugins (`api.editor.selection`). */
+function selected() {
+  if (!view || !shownPath || editor.active?.untitled || view.state.selection.main.empty) return null
+  const { fromLine, toLine, text } = selectionRef(view.state, shownPath, shownPath, 'question')
+  return { path: shownPath, fromLine, toLine, text }
+}
+const stopProviding = provideSelection(selected)
+onBeforeUnmount(() => {
+  stopProviding()
+  selectionMaybeChanged()
+})
 
 /** The diff extension for a baseline. A created file (null) compares against empty text. */
 function diffFor(baseline: string | null | undefined): Extension {
@@ -112,6 +151,7 @@ function extensionsFor(at: { path: string }): Extension[] {
     reviewDiff.of(diffFor(underReview ? underReview.baseline : undefined)),
     gitDiff.of(comparison(at.path)),
     commentGutter.of(commentsFor(at.path)),
+    marks.of(marksFor(at.path)),
     conflictChoices({ sides: () => git.sides, ask: () => git.askClaude(relativeTo(ws.root, at.path)) }),
     tinkrTheme,
     askClaude({
@@ -121,7 +161,12 @@ function extensionsFor(at: { path: string }): Extension[] {
     }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) editor.updateText(at.path, u.state.doc.toString())
+      if (u.docChanged || u.selectionSet) selectionMaybeChanged()
       for (const tr of u.transactions) {
+        // Plugins' marks stay with their lines.
+        if (tr.docChanged && !tr.annotation(fromDisk) && shownMarks.get(at.path)?.length) {
+          extras.moveDecorations(at.path, (line) => lineAfterEdit(tr.startState.doc, tr.newDoc, tr.changes, line))
+        }
         // "Accept" on a chunk moves the diff's baseline forward: tell the review store.
         if (tr.effects.some((e) => e.is(updateOriginalDoc))) {
           const accepted = getOriginalDoc(u.state).toString()
@@ -159,6 +204,7 @@ const stopRenaming = editor.onRenamed((from, to) => {
   states.set(to, entry)
   entry.at.path = to
   if (shownPath === from) shownPath = to
+  reconfigure(to, marks.reconfigure(marksFor(to)))
   highlight(entry.at, baseName(to))
 })
 onBeforeUnmount(stopRenaming)
@@ -178,6 +224,8 @@ function show(tab: Tab | null) {
   if (shownPath && states.has(shownPath)) states.get(shownPath)!.state = view.state
   menu.value = null
   commenting.value = null
+  // Swapping documents isn't a transaction, so the selection is announced from here.
+  selectionMaybeChanged()
   if (!tab || tab.unsupported) {
     shownPath = null
     return
@@ -234,9 +282,26 @@ watch(
       if (!entry || entry.revision === tab.revision) continue
       entry.revision = tab.revision
       const current = shownPath === tab.path && view ? view.state : entry.state
-      const tr = current.update({ changes: { from: 0, to: current.doc.length, insert: tab.text } })
+      const tr = current.update({ changes: { from: 0, to: current.doc.length, insert: tab.text }, annotations: fromDisk.of(true) })
       if (shownPath === tab.path && view) view.dispatch(tr)
       else entry.state = tr.state
+      // The whole text was replaced: find the marked lines in it, and draw them again.
+      if (shownMarks.get(tab.path)?.length) {
+        extras.moveDecorations(tab.path, lineAfterReload(current.doc, tr.newDoc))
+        reconfigure(tab.path, marks.reconfigure(marksFor(tab.path)))
+      }
+    }
+  },
+)
+
+const differs = <T,>(now: T[], before: T[] = []) => now.length !== before.length || now.some((x, i) => x !== before[i])
+watch(
+  () => [extras.decorations, extras.margins],
+  () => {
+    for (const path of states.keys()) {
+      if (differs(extras.decorationsFor(path), shownMarks.get(path)) || differs(marginsOf(path), shownMargins.get(path))) {
+        reconfigure(path, marks.reconfigure(marksFor(path)))
+      }
     }
   },
 )
@@ -287,6 +352,8 @@ watch(
       if (!paths.includes(p)) {
         states.delete(p)
         shownBaselines.delete(p)
+        shownMarks.delete(p)
+        shownMargins.delete(p)
       }
     }
   },
@@ -393,7 +460,7 @@ function closeMenu() {
 .cm-host { flex: 1; min-height: 0; }
 /* The right-click menu already offers the selection actions; hide the popup under it. */
 .cm-host.menu-open :deep(.cm-tooltip:has(> .cm-ask-claude)) { display: none; }
-.banner, .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--tk-border); font-size: 13px; }
+.banner, .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--tk-border); font-size: calc(13px * var(--tk-text-scale)); }
 .banner { border-bottom-color: var(--tk-warn); }
 .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-accent); }

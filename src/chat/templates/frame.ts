@@ -4,7 +4,7 @@
 // The pure parts are tested in test/cardTemplates.test.ts.
 
 import type { HoverContent } from '../../plugins/api'
-import { sandboxDocument, type ScrollColors, scrollStyle } from '../../app/pageView'
+import { sandboxDocument, type ScrollColors, scrollStyle, tokenDeclarations } from '../../app/pageView'
 import { FLOW_LIMITS, rankFlow, type Flow, type FlowLink, type FlowShape } from '../blocks/flowModel'
 import type { ParamValues } from './manifest'
 
@@ -88,21 +88,17 @@ addEventListener('load',function(){measure();send('ready',{})})
 
 /** Text for inside a <style>: nothing in it may close the element. */
 const inStyle = (css: string) => css.replace(/<\//g, '<\\/')
-const tokenValue = (value: string) => value.replace(/[<>{};]/g, '')
 
 /** The theme as a style sheet, replaced when the theme or the card's skin changes. */
 export function themeCss(theme: Pick<FrameTheme, 'tokens' | 'scroll'>) {
-  const tokens = Object.entries(theme.tokens)
-    .filter(([name]) => /^--tk-[a-z0-9-]+$/i.test(name))
-    .map(([name, value]) => `${name}:${tokenValue(value)}`)
-    .join(';')
+  const tokens = tokenDeclarations(theme.tokens)
   const scheme = theme.scroll.scheme === 'light' ? 'light' : 'dark'
   return inStyle(`:root{color-scheme:${scheme};${tokens}}`)
 }
 
 // Tinkr's own button (base.css), so a template's `class="tk-button"` looks like the app's.
 const BASE =
-  `html{background:transparent;overflow-x:auto;overflow-y:hidden}body{margin:0;display:flow-root;color:var(--tk-text);font:13px/1.45 var(--tk-font)}` +
+  `html{background:transparent;overflow-x:auto;overflow-y:hidden}body{margin:0;display:flow-root;color:var(--tk-text);font:calc(13px * var(--tk-text-scale,1))/1.45 var(--tk-font)}` +
   `.tk-button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--tk-border);background:var(--tk-surface-2);border-radius:var(--tk-radius-control);min-height:var(--tk-control-height);padding:3px 14px}` +
   `.tk-button:hover:not(:disabled){border-color:var(--tk-text-muted)}.tk-button:disabled{opacity:.5;cursor:default}` +
   `.tk-button.primary{background:var(--tk-accent);border-color:var(--tk-accent);color:var(--tk-on-accent)}.tk-button.primary:hover:not(:disabled){background:var(--tk-accent-hover)}`

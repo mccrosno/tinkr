@@ -10,7 +10,7 @@ import { scopedThemes } from '../app/scopedThemes'
 import { DEFAULT_GAP } from '../layout/gap'
 import type { NavStyle } from '../layout/nav'
 import type { PanelColors } from '../layout/panelColors'
-import { SYSTEM_THEME, applyTheme, type ResolvedTheme } from '../theme/apply'
+import { SYSTEM_THEME, applyTheme, forScheme, type ResolvedTheme } from '../theme/apply'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
 import { ruleAt, scopedTheme, type ThemePlace, type ThemeScope } from '../theme/scoped'
 import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
@@ -35,14 +35,19 @@ export const useAppearance = defineStore('appearance', () => {
   const settings = useSettings()
   const styles = usePluginStyles()
 
+  /** Whether the computer is in light mode; null where there's no page to ask (tests). */
+  const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null
+  const osLight = ref(scheme?.matches ?? false)
+
   /**
    * Every theme to choose from: System first, then what plugins registered. The built-in
    * "themes" plugin registers System too, with the user's settings for it.
    */
-  const themes = computed<ResolvedTheme[]>(() => [
-    plugins.themes.find((t) => t.id === 'system') ?? SYSTEM_THEME,
-    ...plugins.themes.filter((t) => t.id !== 'system'),
-  ])
+  const themes = computed<ResolvedTheme[]>(() =>
+    [plugins.themes.find((t) => t.id === 'system') ?? SYSTEM_THEME, ...plugins.themes.filter((t) => t.id !== 'system')].map((t) =>
+      forScheme(t, osLight.value),
+    ),
+  )
   const selectedId = computed(() => settings.appValue<string>(KEY_THEME, 'system'))
   /** null = never decided (the blur check decides the first time a theme uses blur). */
   const reduceEffects = computed(() => settings.appValue<boolean | null>(KEY_REDUCE, null))
@@ -199,8 +204,12 @@ export const useAppearance = defineStore('appearance', () => {
     watch([theme, reduceEffects, () => JSON.stringify(transparency.value), () => plugins.safeMode], apply, { immediate: true })
     // Plugins' stylesheets and token overrides.
     watch(() => styles.version, applySoon)
-    // Re-apply when the OS switches light/dark (the System theme follows it; others read base colors).
-    matchMedia('(prefers-color-scheme: light)').addEventListener('change', apply)
+    // Re-apply when the OS switches light/dark (the System theme follows it, "system" themes
+    // swap their light and dark parts, and others read base colors).
+    scheme?.addEventListener('change', (e) => {
+      osLight.value = e.matches
+      apply()
+    })
     watch(theme, () => setTimeout(() => void probeIfNeeded(), 1500), { immediate: true })
   }
 

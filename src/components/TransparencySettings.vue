@@ -99,5 +99,5 @@ const of = (id: string) => appearance.transparency.panel[id] ?? appearance.trans
 details, .setting + .setting { border-top: 1px solid var(--tk-border); }
 summary { padding: 9px 12px; cursor: pointer; }
 details .setting { border-top: 1px solid var(--tk-border); padding-left: 24px; }
-output { min-width: 36px; color: var(--tk-text-muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+output { min-width: 36px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-align: right; font-variant-numeric: tabular-nums; }
 </style>

@@ -262,6 +262,13 @@ export interface SlashCommandInfo {
 }
 
 /** One line of Claude's own to-do list (its TodoWrite tool). `doing` is the form shown while it's in progress. */
+export interface TokenCount {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
 export interface TodoItem {
   text: string
   doing: string
@@ -899,6 +906,13 @@ export type SidecarEvent =
        * chat was compacted). Left out: this turn said nothing about it.
        */
       contextPercent?: number | null
+      /**
+       * Estimated cost of this turn alone. `costUsd` is the chat's running total when Claude
+       * Code saved one to resume from, so it can't be added up across turns.
+       */
+      turnCostUsd?: number
+      /** Tokens this turn used (Claude only; its own replies, not its sub-agents'). */
+      tokens?: TokenCount
     }
   /** Answers to the history requests (see `listChats` and friends). */
   | { type: 'subagentList'; requestId: string; tasks: SavedTask[] }

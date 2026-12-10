@@ -224,7 +224,7 @@ describe('plugins', () => {
     const slots = useUiSlots()
     expect(slots.entries.map((e) => e.slot)).toEqual(['chat.aboveComposer', 'chat.aboveComposer'])
     const el = { replaceChildren: () => void done.push('emptied') } as unknown as HTMLElement
-    for (const entry of slots.entries) entry.mount(el)()
+    for (const entry of slots.entries) entry.mount(el, {})()
     expect(done).toEqual(['cleaned', 'emptied', 'emptied'])
     expect(usePlugins().log.some((l) => l.plugin === 'pet' && l.text.includes('no room'))).toBe(true)
     disposeAll()

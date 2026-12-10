@@ -16,6 +16,7 @@ import { resolveIcon, type Icon } from '../plugins/icons'
 import { resolveFileIcons, type FileIcons } from '../workspace/fileIcons'
 import { useSettings } from './settings'
 import type { ResolvedTheme } from '../theme/apply'
+import { themeCssUrls } from '../theme/cssUrls'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
 export type { PluginState }
@@ -82,6 +83,8 @@ export interface ActionEntry {
   key: string
   plugin: string
   def: ActionDefinition
+  /** As registered: the permission check was for this one, whatever `def.slot` says later. */
+  slot: ActionSlot
   icon: Icon | null
 }
 
@@ -365,12 +368,12 @@ export const usePlugins = defineStore('plugins', () => {
 
   function registerAction(plugin: string, key: string, def: ActionDefinition, url: (path: string) => string = (p) => p): Disposable {
     if (actions.value.some((a) => a.key === key)) throw new Error(`an action with id "${key}" is already registered`)
-    actions.value.push({ key, plugin, def: markRaw(def), icon: iconFor(plugin, `action "${key}"`, def.icon, url) })
+    actions.value.push({ key, plugin, def: markRaw(def), slot: def.slot, icon: iconFor(plugin, `action "${key}"`, def.icon, url) })
     return { dispose: () => (actions.value = actions.value.filter((a) => a.key !== key)) }
   }
 
   function actionsIn(slot: ActionSlot) {
-    return actions.value.filter((a) => a.def.slot === slot).sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
+    return actions.value.filter((a) => a.slot === slot).sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
   }
 
   function registerPreset(plugin: string, id: string, name: string, layout: unknown): Disposable {
@@ -381,29 +384,38 @@ export const usePlugins = defineStore('plugins', () => {
   /** A definition as the theme Tinkr uses, with what can't be used left out or kept in range. */
   function resolveTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ResolvedTheme {
     if (def.kind !== 'dark' && def.kind !== 'light' && def.kind !== 'system') throw new Error(`theme "${id}": "kind" must be "dark", "light" or "system"`)
-    const bg = def.background
     const isUrl = (s: string) => /^(https?:|data:|blob:|tinkr-plugin:|\/)/.test(s)
-    const theme: ResolvedTheme = {
-      id,
-      plugin,
-      name: def.name || id,
-      kind: def.kind === 'system' ? null : def.kind,
-      // Theme files are written by hand: a value that isn't text is dropped.
-      tokens: Object.fromEntries(Object.entries(def.tokens ?? {}).filter(([, v]) => typeof v === 'string')),
-      background: bg?.image
+    // Theme files are written by hand: a value that isn't text is dropped.
+    const texts = (tokens: ThemeDefinition['tokens']) => Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => typeof v === 'string'))
+    const picture = (bg: ThemeDefinition['background']) =>
+      bg?.image
         ? {
             url: isUrl(bg.image) ? bg.image : url(bg.image),
             size: bg.size ?? 'cover',
             position: bg.position ?? 'center',
             opacity: Math.min(1, Math.max(0, bg.opacity ?? 1)),
           }
-        : null,
+        : null
+    // Only a "system" theme has two sides. A side's picture is laid over the theme's.
+    const variant = (side: ThemeDefinition['light']) =>
+      def.kind === 'system' && side
+        ? { tokens: texts(side.tokens), background: picture(side.background ? { ...def.background, ...side.background } : def.background) }
+        : undefined
+    const theme: ResolvedTheme = {
+      id,
+      plugin,
+      name: def.name || id,
+      kind: def.kind === 'system' ? null : def.kind,
+      tokens: texts(def.tokens),
+      background: picture(def.background),
+      light: variant(def.light),
+      dark: variant(def.dark),
       translucency: Math.min(MAX_TRANSLUCENCY, Math.max(0, def.translucency ?? 0)),
       backdrop: isBackdrop(def.backdrop) ? def.backdrop : null,
       windowTranslucency: amount(def.windowTranslucency),
       panelTranslucency: amounts(def.panelTranslucency),
       blur: Math.max(0, def.blur ?? 0),
-      css: def.css ?? '',
+      css: themeCssUrls(def.css ?? '', url),
     }
     return theme
   }

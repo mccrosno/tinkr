@@ -18,6 +18,7 @@ import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
+import { savedCost, TurnUsage } from './turnUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
@@ -228,6 +229,8 @@ export class Agent {
 
   /** The memory index each chat was started with, so its instructions don't change under it. */
   private indexes = new Map<string, string>()
+  /** Claude Code's running cost total for each chat, as last reported (see turnUsage.ts). */
+  private costs = new Map<string, number>()
   /** The same for a chat's chat project, with that project's id: a chat that moves to another gets its index. */
   private projectIndexes = new Map<string, { id: string; index: string }>()
   /** Turns being set up, which an abort must still reach: whether one came. */
@@ -261,6 +264,7 @@ export class Agent {
     const tasks = new TaskTracker()
     const end = new TurnEnd()
     const context = new ContextUsage()
+    const used = new TurnUsage()
     const messages = new InputStream<SDKUserMessage>()
     let anyText = false
     const steering = new Steering(messages, end, (messageId, state) => {
@@ -286,6 +290,7 @@ export class Agent {
         message: extra.message,
         ...(signInNeeded && outcome === 'error' ? { signInNeeded } : {}),
         contextPercent: context.percent,
+        ...used.report(),
       })
     }
 
@@ -315,6 +320,8 @@ export class Agent {
     // An abort can come while this is read, before there is a query to stop.
     this.starting.set(turnId, false)
     if (resumeSessionId && resumeAt && this.artifactsDir) await dropRewoundCards(resumeSessionId, resumeAt, this.artifactsDir).catch(() => {})
+    // The transcript is read only the first time: it can be tens of megabytes.
+    if (resumeSessionId) used.startFrom(this.costs.get(resumeSessionId) ?? (await savedCost(resumeSessionId)))
     const data: TurnData | undefined =
       shared.memory || shared.chatSearch
         ? // If it can't be worked out, the chat counts as having read outside content.
@@ -390,6 +397,8 @@ export class Agent {
         steering.take(m)
         noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
         context.take(m)
+        used.take(m)
+        if (m.type === 'result' && m.total_cost_usd > 0) this.costs.set(m.session_id, m.total_cost_usd)
         if (m.type === 'assistant' && m.error === 'authentication_failed') signInNeeded = true
         if (m.type === 'system' && m.subtype === 'init') {
           // A resumed chat can come back under a new id: its cards move with it.

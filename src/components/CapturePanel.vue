@@ -241,8 +241,8 @@ onBeforeUnmount(() => {
         </button>
       </header>
       <PopupBox v-if="menu" :x="menu.x" :y="menu.y" :anchor="moreButton" label="Window view" @close="menu = null">
-        <button class="tk-menu-item" role="menuitem" data-testid="capture-change" :disabled="picking" @click="choose(pick)">Change window</button>
-        <button class="tk-menu-item" role="menuitem" data-testid="capture-another" title="Open another Window view beside this one" @click="choose(() => openAnother(panel))">Add view</button>
+        <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" data-testid="capture-change" :disabled="picking" @click="choose(pick)">Change window</button>
+        <button class="tk-menu-item" data-tk-part="menu.item" role="menuitem" data-testid="capture-another" title="Open another Window view beside this one" @click="choose(() => openAnother(panel))">Add view</button>
       </PopupBox>
       <div
         ref="stage"
@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.capture { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.capture { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); }
 .bar { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 6px 8px; border-bottom: 1px solid var(--tk-border); }
 .live { flex: none; width: 7px; height: 7px; margin: 0 2px 0 4px; border-radius: 50%; background: var(--tk-ok); }
 .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); }
@@ -301,7 +301,7 @@ video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; max-widt
 @container (max-width: 260px) { .step { display: none; } }
 .idle { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: 16px; text-align: center; color: var(--tk-text-muted); }
 .idle p { margin: 0; max-width: 320px; }
-.note { font-size: 12px; }
-.error { color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
+.note { font-size: calc(12px * var(--tk-text-scale)); }
+.error { color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .status.error { color: var(--tk-danger); overflow-wrap: normal; }
 </style>

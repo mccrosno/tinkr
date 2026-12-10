@@ -336,6 +336,18 @@ describe('chat store', () => {
     expect(fake.sent[1].sessionId).toBe('s1')
   })
 
+  // Claude Code's `costUsd` runs on across the chat; the line under a reply is that reply's.
+  test('each reply shows its own cost, and the chat keeps the total', async () => {
+    for (const [turnId, costUsd, turnCostUsd] of [['turn1', 5, 0.5], ['turn2', 5.25, 0.25]] as const) {
+      await chat.send('hello')
+      fake.emit({ type: 'turnStarted', turnId, sessionId: 's1', model: 'm' })
+      fake.emit({ type: 'text', turnId, text: 'Hi' })
+      fake.emit({ type: 'turnFinished', turnId, sessionId: 's1', outcome: 'success', durationMs: 900, costUsd, turnCostUsd })
+    }
+    expect(chat.messages.flatMap((m) => (m.done ? [m.done.costUsd] : []))).toEqual([0.5, 0.25])
+    expect(chat.chatCostUsd).toBe(5.25)
+  })
+
   test('only the text still arriving shows the typing cursor', async () => {
     await chat.send('hello')
     fake.emit({ type: 'text', turnId: 'turn1', text: 'Let me look.' })

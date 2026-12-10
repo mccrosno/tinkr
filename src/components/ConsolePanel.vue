@@ -73,7 +73,7 @@ watch(
 </script>
 
 <template>
-  <section class="console" data-testid="console">
+  <section class="console" data-tk-part="console" data-testid="console">
     <header class="bar">
       <input v-model="textFilter" class="tk-input search" type="search" placeholder="Filter messages" aria-label="Filter messages" />
       <button v-if="pluginFilter" type="button" class="tk-chip only" :title="`Showing only ${pluginFilter}. Click to show all`" @click="pluginFilter = ''">
@@ -97,7 +97,7 @@ watch(
       </button>
     </header>
     <ol ref="list" class="lines">
-      <li v-for="l in shown" :key="l.id" :class="l.level" :data-plugin="l.plugin">
+      <li v-for="l in shown" :key="l.id" :class="l.level" :data-plugin="l.plugin" data-tk-part="console.row" :data-tk-state="l.level">
         <span v-if="prefs.consoleTimestamps.get()" class="time">{{ time(l.time) }}</span>
         <span class="plugin">{{ l.plugin }}</span>
         <pre class="text">{{ l.text }}</pre>
@@ -108,19 +108,19 @@ watch(
     <PopupBox v-if="menu" :x="menu.x" :y="menu.y" :anchor="moreButton" label="Console" @close="menu = null">
       <template v-if="uniquePlugins.length">
         <div class="tk-menu-title">Show</div>
-        <button v-for="p in ['', ...uniquePlugins]" :key="p" type="button" class="tk-menu-item" role="menuitemradio" :aria-checked="p === pluginFilter" @click="showPlugin(p)">
+        <button v-for="p in ['', ...uniquePlugins]" :key="p" type="button" class="tk-menu-item" data-tk-part="menu.item" role="menuitemradio" :aria-checked="p === pluginFilter" @click="showPlugin(p)">
           {{ p || 'All plugins' }}
           <AppIcon v-if="p === pluginFilter" :icon="{ path: UI_ICONS.check }" :size="13" />
         </button>
         <div class="tk-menu-sep" role="separator" />
       </template>
-      <button type="button" class="tk-menu-item" role="menuitem" :disabled="!plugins.log.length" @click="clear">Clear</button>
+      <button type="button" class="tk-menu-item" data-tk-part="menu.item" role="menuitem" :disabled="!plugins.log.length" @click="clear">Clear</button>
     </PopupBox>
   </section>
 </template>
 
 <style scoped>
-.console { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; container-type: inline-size; }
+.console { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; font-size: calc(12.5px * var(--tk-text-scale)); container-type: inline-size; }
 .bar { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 6px 8px; border-bottom: 1px solid var(--tk-border); }
 .search { flex: 1; width: 0; }
 .only { flex: 0 1 auto; min-width: 0; max-width: 40%; }
@@ -133,11 +133,11 @@ watch(
 li { display: flex; align-items: baseline; gap: 10px; padding: 2px 10px; }
 li.warn { background: color-mix(in srgb, var(--tk-warn) 10%, transparent); }
 li.error { background: var(--tk-danger-bg); }
-.time { flex: none; color: var(--tk-text-muted); font-size: 11px; }
-.plugin { flex: none; color: var(--tk-accent); font-size: 12px; }
+.time { flex: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
+.plugin { flex: none; color: var(--tk-accent); font-size: calc(12px * var(--tk-text-scale)); }
 .text { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 li.error .text { color: var(--tk-danger); }
-.fix { flex: none; padding: 0 4px; border: 0; background: none; color: var(--tk-text-muted); font: 12.5px var(--tk-font); }
+.fix { flex: none; padding: 0 4px; border: 0; background: none; color: var(--tk-text-muted); font: calc(12.5px * var(--tk-text-scale)) var(--tk-font); }
 .fix:hover { color: var(--tk-text); }
 .empty { color: var(--tk-text-muted); font-family: var(--tk-font); padding: 10px; }
 /* Narrow: the message gets its own line under the time and plugin. */

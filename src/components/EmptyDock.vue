@@ -27,7 +27,7 @@ const run = (command: string, ...args: unknown[]) => plugins.executeCommand(comm
 </script>
 
 <template>
-  <div class="empty-dock" data-testid="empty-dock">
+  <div class="empty-dock" data-tk-part="empty" data-testid="empty-dock">
     <div class="box">
       <AppLogo class="mark" :size="44" />
       <h1>Nothing open</h1>
@@ -60,12 +60,12 @@ const run = (command: string, ...args: unknown[]) => plugins.executeCommand(comm
 .empty-dock { position: absolute; inset: 0; z-index: 5; display: flex; overflow: auto; border-radius: var(--tk-radius-card); background: var(--tk-bg); }
 .box { margin: auto; width: 320px; max-width: 100%; padding: 24px; text-align: center; }
 .mark { opacity: 0.45; }
-h1 { margin: 12px 0 0; font-size: 16px; font-weight: 600; }
+h1 { margin: 12px 0 0; font-size: calc(16px * var(--tk-text-scale)); font-weight: 600; }
 p { margin: 0; color: var(--tk-text-muted); }
-.rows { display: flex; flex-direction: column; gap: 2px; margin-top: 20px; font-size: 13px; }
-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border: 0; border-radius: 7px; background: none; text-align: left; }
+.rows { display: flex; flex-direction: column; gap: 2px; margin-top: 20px; font-size: calc(13px * var(--tk-text-scale)); }
+button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border: 0; border-radius: min(7px, var(--tk-radius-control)); background: none; text-align: left; }
 button:hover:not(:disabled) { background: var(--tk-surface-2); }
-kbd, .when { flex: none; color: var(--tk-text-muted); font-size: 11px; }
+kbd, .when { flex: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
 .what { display: flex; flex-direction: column; min-width: 0; }
-.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12px; }
+.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

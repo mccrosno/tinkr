@@ -140,7 +140,7 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 
 ## Plugins and themes
 
-A plugin is a folder with a `plugin.json` and an ES module. It can add panels, commands, themes and tools for Claude, and restyle or draw over the window.
+A plugin is a folder with a `plugin.json` and an ES module. It can add panels, commands, themes and tools for Claude, mark lines and take margin clicks in the editor, show a file type its own way, add to menus and the color picker, follow what your chats are doing, and restyle or draw over the window. A theme can carry both a light and a dark side.
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running one it hasn't seen, so only turn on plugins you trust.
 

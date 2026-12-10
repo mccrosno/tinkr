@@ -70,7 +70,7 @@ function reset() {
   <PopupBox v-if="at" v-bind="at" class="layout-popup" label="Layout presets" :anchor="button" :style="{ width: `${WIDTH}px` }" @close="close">
     <div class="tk-menu-title">Layout</div>
     <div v-for="(p, i) in layout.presets" :key="p.id" class="item-row">
-      <button type="button" class="tk-menu-item item" role="menuitemradio" :aria-checked="p.id === layout.activeId" :data-preset="p.id" @click="pick(p.id)">
+      <button type="button" class="tk-menu-item item" data-tk-part="menu.item" role="menuitemradio" :aria-checked="p.id === layout.activeId" :data-preset="p.id" @click="pick(p.id)">
         <span class="check" aria-hidden="true">{{ p.id === layout.activeId ? '✓' : '' }}</span>
         <span class="label">{{ p.name }}</span>
         <kbd v-if="keys.label(`layout.preset${i + 1}`)">{{ keys.label(`layout.preset${i + 1}`) }}</kbd>
@@ -78,7 +78,7 @@ function reset() {
       <button v-if="!p.builtIn" type="button" class="delete" :aria-label="`Delete layout ${p.name}`" title="Delete this layout" @click="layout.remove(p.id)">×</button>
     </div>
     <div class="tk-menu-sep" role="separator" />
-    <button type="button" class="tk-menu-item item" role="menuitem" @click="reset">
+    <button type="button" class="tk-menu-item item" data-tk-part="menu.item" role="menuitem" @click="reset">
       <span class="check" />
       <span class="label">Reset “{{ layout.active.name }}”</span>
     </button>
@@ -86,7 +86,7 @@ function reset() {
       <input ref="nameInput" v-model="name" placeholder="Layout name" aria-label="Layout name" maxlength="40" />
       <button type="submit" class="tk-button primary" :disabled="!name.trim()">Save</button>
     </form>
-    <button v-else type="button" class="tk-menu-item item" role="menuitem" @click="startNaming">
+    <button v-else type="button" class="tk-menu-item item" data-tk-part="menu.item" role="menuitem" @click="startNaming">
       <span class="check" />
       <span class="label">Save layout as…</span>
     </button>
@@ -98,7 +98,7 @@ function reset() {
 .item { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; }
 .check { flex: none; width: 12px; color: var(--tk-accent); }
 .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.delete { flex: none; border: 0; background: none; color: var(--tk-text-muted); padding: 2px 7px; border-radius: var(--tk-radius-sm); font-size: 14px; }
+.delete { flex: none; border: 0; background: none; color: var(--tk-text-muted); padding: 2px 7px; border-radius: var(--tk-radius-sm); font-size: calc(14px * var(--tk-text-scale)); }
 .delete:hover { background: var(--tk-surface-2); }
 .naming { display: flex; gap: 6px; padding: 4px; }
 .naming input { flex: 1; min-width: 0; padding: 3px 6px; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }

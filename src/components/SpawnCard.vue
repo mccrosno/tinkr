@@ -68,7 +68,7 @@ summary { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 12p
 summary::-webkit-details-marker { display: none; }
 summary .tk-status-dot { margin: 0; }
 summary b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 12.5px; }
+.state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px 30px; }
 .last { max-height: 220px; overflow: auto; }
 </style>

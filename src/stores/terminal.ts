@@ -48,6 +48,9 @@ export interface TerminalOutput {
   onExit(exitCode: number): void
 }
 
+/** The most kept of what a shell printed before it was announced to plugins. */
+const MAX_EARLY_OUTPUT = 64 * 1024
+
 let nextKey = 1
 
 export const useTerminal = defineStore('terminal', () => {
@@ -62,6 +65,12 @@ export const useTerminal = defineStore('terminal', () => {
   /** Who's waiting for a tab's shell to start. */
   const waiting = new Map<number, Waiter[]>()
   const startListeners = new Set<(t: StartedTerminal) => void>()
+  const exitListeners = new Set<(t: StartedTerminal, code: number | null) => void>()
+  const outputListeners = new Set<(t: StartedTerminal, text: string) => void>()
+  /** One per terminal, so a character split across two reads is put back together. */
+  const decoders = new Map<number, TextDecoder>()
+  /** Output of a shell that hasn't been announced yet. */
+  const early = new Map<number, string>()
   /** Plugins' startup registrations, in the order they were made. */
   const startups: { plugin: string; startup: Startup }[] = []
 
@@ -122,8 +131,53 @@ export const useTerminal = defineStore('terminal', () => {
     return () => void startListeners.delete(listener)
   }
 
-  /** Shells that have started, by tab key. */
+  /** Shells that have started and are still running, by tab key. */
   const started = new Map<number, StartedTerminal>()
+
+  /** The terminals whose shells are running. */
+  const running = () => [...started.values()]
+
+  function onDidExit(listener: (t: StartedTerminal, code: number | null) => void) {
+    exitListeners.add(listener)
+    return () => void exitListeners.delete(listener)
+  }
+
+  function onDidOutput(listener: (t: StartedTerminal, text: string) => void) {
+    outputListeners.add(listener)
+    return () => {
+      outputListeners.delete(listener)
+      // Nobody's reading: stop decoding, and don't keep half a character for later.
+      if (!outputListeners.size) {
+        decoders.clear()
+        early.clear()
+      }
+    }
+  }
+
+  /** A listener's bug must not break the terminal. */
+  function tell<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...args: A) {
+    for (const listener of listeners) {
+      try {
+        listener(...args)
+      } catch {
+        /* nothing: the plugin API logs its own */
+      }
+    }
+  }
+
+  /** What a shell printed, as text, for whoever is listening (nobody: no work). */
+  function received(key: number, bytes: Uint8Array) {
+    if (!outputListeners.size) return
+    const info = started.get(key)
+    // Not announced yet is kept for later; a closed or exited terminal is dropped.
+    if (!info && find(key)?.status !== 'starting') return
+    let decoder = decoders.get(key)
+    if (!decoder) decoders.set(key, (decoder = new TextDecoder()))
+    const text = decoder.decode(bytes, { stream: true })
+    if (!text) return
+    if (info) tell(outputListeners, info, text)
+    else early.set(key, ((early.get(key) ?? '') + text).slice(-MAX_EARLY_OUTPUT))
+  }
 
   /** Resolves once the tab's shell has started; rejects if it can't, or the tab goes first. */
   function whenStarted(key: number): Promise<StartedTerminal> {
@@ -139,6 +193,8 @@ export const useTerminal = defineStore('terminal', () => {
   function giveUp(key: number, why: string) {
     pending.delete(key)
     started.delete(key)
+    decoders.delete(key)
+    early.delete(key)
     for (const w of waiting.get(key) ?? []) w.reject(new Error(why))
     waiting.delete(key)
   }
@@ -146,18 +202,16 @@ export const useTerminal = defineStore('terminal', () => {
   /** The shell is up: send it what was written meanwhile, then tell whoever asked. */
   function announce(info: StartedTerminal) {
     started.set(info.key, info)
-    const early = pending.get(info.key)
+    const typed = pending.get(info.key)
     pending.delete(info.key)
-    if (early) write(info.key, early)
+    if (typed) write(info.key, typed)
     for (const w of waiting.get(info.key) ?? []) w.resolve(info)
     waiting.delete(info.key)
-    for (const listener of startListeners) {
-      try {
-        listener(info)
-      } catch {
-        /* a listener's bug must not break the terminal */
-      }
-    }
+    tell(startListeners, info)
+    // After "started", so a listener knows the terminal its output is from.
+    const printed = early.get(info.key)
+    early.delete(info.key)
+    if (printed) tell(outputListeners, info, printed)
   }
 
   /** Start the shell for tab `key`, sized to its view. */
@@ -170,7 +224,10 @@ export const useTerminal = defineStore('terminal', () => {
       session = await pty.value.spawn(
         { cwd: tab.cwd, ...size, startup: scripts, env },
         {
-          onData: (bytes) => output.onData(bytes),
+          onData: (bytes) => {
+            output.onData(bytes)
+            received(key, bytes)
+          },
           onExit: (code) => onExit(key, code, output),
         },
       )
@@ -206,14 +263,20 @@ export const useTerminal = defineStore('terminal', () => {
 
   function onExit(key: number, exitCode: number, output: TerminalOutput) {
     sessions.delete(key)
+    // Only a shell that was announced as started is announced as ended. One the user
+    // closed has been already (by `close`), and is no longer here.
+    const info = started.get(key)
     giveUp(key, `the shell exited with code ${exitCode}`)
     const tab = find(key)
-    if (!tab) return // closed by the user; nothing to show
-    // A clean exit (typing `exit`) closes the tab, like VS Code. Otherwise keep it so
-    // the user can see what went wrong.
-    if (exitCode === 0) return close(key)
-    Object.assign(tab, { status: 'exited', exitCode })
-    output.onExit(exitCode)
+    // A tab that's gone was closed by the user: nothing to show. A clean exit (typing
+    // `exit`) closes the tab, like VS Code. Otherwise keep it so the user can see what
+    // went wrong.
+    if (tab && exitCode === 0) close(key)
+    else if (tab) {
+      Object.assign(tab, { status: 'exited', exitCode })
+      output.onExit(exitCode)
+    }
+    if (info) tell(exitListeners, info, exitCode)
   }
 
   /** Type into a tab's shell. Text for a shell that's still starting is sent once it has. */
@@ -232,11 +295,14 @@ export const useTerminal = defineStore('terminal', () => {
     const i = tabs.value.findIndex((t) => t.key === key)
     if (i < 0) return
     tabs.value.splice(i, 1)
+    // Still running: it's being killed, so there's no exit code to give.
+    const info = started.get(key)
     giveUp(key, 'the terminal was closed')
     sessions.get(key)?.kill().catch(() => {})
     sessions.delete(key)
     if (activeKey.value === key) activeKey.value = (tabs.value[i] ?? tabs.value[i - 1])?.key ?? null
     if (!tabs.value.length) visible.value = false
+    if (info) tell(exitListeners, info, null)
   }
 
   /**
@@ -257,6 +323,6 @@ export const useTerminal = defineStore('terminal', () => {
 
   return {
     tabs, activeKey, active, visible, runningCount, configure, create, start, write, resize, close, closeAll, toggle,
-    isRunning, onDidStart, whenStarted, addStartup, startupSummary,
+    isRunning, onDidStart, onDidExit, onDidOutput, running, whenStarted, addStartup, startupSummary,
   }
 })

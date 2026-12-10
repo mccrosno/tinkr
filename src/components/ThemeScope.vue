@@ -66,8 +66,8 @@ const title: Record<ThemeScope, string> = { chat: 'Remove this chat’s theme', 
 
 <style scoped>
 .scope { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
-label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--tk-text-muted); font-size: 12px; }
+label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 label span { flex: none; }
 select { min-width: 0; max-width: 100%; white-space: nowrap; }
-.hidden { margin: -4px 0 10px; color: var(--tk-text-muted); font-size: 12px; }
+.hidden { margin: -4px 0 10px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

@@ -91,5 +91,5 @@ function test(id: string) {
 <style scoped>
 .group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .events { margin-top: 10px; }
-.note { max-width: 640px; margin: 10px 0 0; color: var(--tk-text-muted); font-size: 12px; }
+.note { max-width: 640px; margin: 10px 0 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 </style>

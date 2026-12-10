@@ -24,6 +24,6 @@ watch(() => git.label, () => void worktrees.refreshOffer())
 </template>
 
 <style scoped>
-.worktree { display: flex; align-items: center; gap: 6px; max-width: 720px; margin: 2px auto -6px; min-width: 0; font-size: 12px; color: var(--tk-text-muted); }
+.worktree { display: flex; align-items: center; gap: 6px; max-width: 720px; margin: 2px auto -6px; min-width: 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .error { min-width: 0; color: var(--tk-danger); overflow-wrap: anywhere; }
 </style>

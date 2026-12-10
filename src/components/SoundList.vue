@@ -38,5 +38,5 @@ defineProps<{ sounds: Extract<Artifact, { kind: 'audio' }>[] }>()
 .list > * + * { border-top: 1px solid var(--tk-border); }
 .one { display: flex; align-items: center; }
 .single > :first-child, .one > :first-child { flex: 1; min-width: 0; }
-figcaption { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 10px; border-top: 1px solid var(--tk-border); font-size: 12px; color: var(--tk-text-muted); }
+figcaption { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 10px; border-top: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 </style>

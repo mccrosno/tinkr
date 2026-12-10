@@ -118,7 +118,7 @@ const subject = computed(() => {
 
 <template>
   <StartChatCard v-if="request.state === 'pending' && request.appChange?.startChat" :request="request" />
-  <div v-else-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
+  <div v-else-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" :data-tk-kind="isPlan ? 'plan' : 'permission'" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
     <!-- Pending card: full detail with actions -->
     <div class="head">
       <span>{{ chat.agentLabel }} wants to <strong>{{ verb }}</strong></span>
@@ -204,7 +204,7 @@ const subject = computed(() => {
     </div>
   </div>
   <!-- Answered: one line. What was approved can still be opened and read. -->
-  <details v-else class="answered" :class="request.state" data-testid="permission" data-tk-part="chat.permission" :open="isPlan">
+  <details v-else class="answered" :class="request.state" data-testid="permission" data-tk-part="chat.permission" :data-tk-kind="isPlan ? 'plan' : 'permission'" :open="isPlan">
     <summary>
       <span class="tk-chip outcome">{{ outcome }}</span>
       <span class="what" :title="subject || verb">{{ verb }}<code v-if="subject"> {{ subject }}</code></span>
@@ -220,26 +220,26 @@ const subject = computed(() => {
 
 <style scoped>
 .card.pending { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 6px; }
-.note { margin: 0; font-size: 12.5px; color: var(--tk-text-muted); }
-.path { font-family: var(--tk-font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.note { margin: 0; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.path { font-family: var(--tk-font-mono); font-size: calc(12.5px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .head { display: flex; gap: 8px; }
 .head span:first-child { flex: 1; }
 .detail { margin: 0; padding: 6px 8px; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .plan { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
 .more { align-self: flex-start; }
-.revise { width: 100%; min-width: 0; padding: 6px 8px; resize: vertical; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); color: var(--tk-text); font: inherit; font-size: 13px; }
+.revise { width: 100%; min-width: 0; padding: 6px 8px; resize: vertical; background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); color: var(--tk-text); font: inherit; font-size: calc(13px * var(--tk-text-scale)); }
 .send { justify-content: flex-end; }
-.quiet { padding: 0 8px; border: 0; background: none; color: var(--tk-text-muted); font-size: 12.5px; }
+.quiet { padding: 0 8px; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .quiet:hover { color: var(--tk-text); }
 .changes { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.answered { min-width: 0; font-size: 13px; color: var(--tk-text-muted); }
+.answered { min-width: 0; font-size: calc(13px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .answered summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
 .answered summary::-webkit-details-marker { display: none; }
 .answered .outcome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .answered.allowed .outcome, .answered.allowedForChat .outcome { color: var(--tk-ok); }
 .answered.denied .outcome { color: var(--tk-danger); }
 .answered .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.answered code { margin-left: 8px; font-family: var(--tk-font-mono); font-size: 12px; }
+.answered code { margin-left: 8px; font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 .answered > .detail, .answered > .plan { margin-top: 6px; }
 </style>

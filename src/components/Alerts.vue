@@ -205,7 +205,7 @@ const shown = computed(() => notes.dialog)
 .backdrop.bottom-start, .backdrop.bottom, .backdrop.bottom-end { align-items: flex-end; }
 .backdrop.top-start, .backdrop.center-start, .backdrop.bottom-start { justify-content: flex-start; }
 .backdrop.top-end, .backdrop.center-end, .backdrop.bottom-end { justify-content: flex-end; }
-.dialog { width: 420px; padding: 16px 14px 18px 16px; font-size: 14px; }
+.dialog { width: 420px; padding: 16px 14px 18px 16px; font-size: calc(14px * var(--tk-text-scale)); }
 .dialog:focus { outline: none; }
 .dialog :deep(.icon) { width: 30px; height: 30px; }
 
@@ -216,22 +216,22 @@ const shown = computed(() => notes.dialog)
 .toasts.bottom-start, .toasts.bottom, .toasts.bottom-end { bottom: 14px; }
 .toasts.top-start, .toasts.center-start, .toasts.bottom-start { align-items: flex-start; }
 .toasts.top, .toasts.center, .toasts.bottom { align-items: center; }
-.toast { width: 360px; max-height: 40vh; flex: none; padding: 11px 10px 13px 12px; font-size: 13px; pointer-events: auto; }
+.toast { width: 360px; max-height: 40vh; flex: none; padding: 11px 10px 13px 12px; font-size: calc(13px * var(--tk-text-scale)); pointer-events: auto; }
 .toast.clickable { cursor: pointer; }
 .toast.clickable:hover { border-color: color-mix(in srgb, var(--level) 55%, var(--tk-alert-border)); }
 
 /* Toasts slide in from their side (from above or below in the middle column) and fade. */
-.toast-enter-active, .toast-leave-active { transition: transform 0.22s ease, opacity 0.22s ease; }
+.toast-enter-active, .toast-leave-active { transition: transform calc(0.22s * var(--tk-motion)) ease, opacity calc(0.22s * var(--tk-motion)) ease; }
 .toast-enter-from, .toast-leave-to { opacity: 0; transform: translateX(calc(100% + 16px)); }
 .top-start .toast-enter-from, .center-start .toast-enter-from, .bottom-start .toast-enter-from,
 .top-start .toast-leave-to, .center-start .toast-leave-to, .bottom-start .toast-leave-to { transform: translateX(calc(-100% - 16px)); }
 .top .toast-enter-from, .top .toast-leave-to { transform: translateY(-24px); }
 .center .toast-enter-from, .center .toast-leave-to, .bottom .toast-enter-from, .bottom .toast-leave-to { transform: translateY(24px); }
 .toast-leave-active { position: absolute; pointer-events: none; }
-.toast-move { transition: transform 0.22s ease; }
+.toast-move { transition: transform calc(0.22s * var(--tk-motion)) ease; }
 
-.dialog-enter-active, .dialog-leave-active { transition: opacity 0.18s ease; }
-.dialog-enter-active .dialog, .dialog-leave-active .dialog { transition: transform 0.18s ease; }
+.dialog-enter-active, .dialog-leave-active { transition: opacity calc(0.18s * var(--tk-motion)) ease; }
+.dialog-enter-active .dialog, .dialog-leave-active .dialog { transition: transform calc(0.18s * var(--tk-motion)) ease; }
 .dialog-enter-from, .dialog-leave-to { opacity: 0; }
 .dialog-enter-from .dialog, .dialog-leave-to .dialog { transform: translateY(8px) scale(0.96); }
 .dialog-leave-active { pointer-events: none; }

@@ -1,7 +1,7 @@
 // Installing, updating and removing plugins from git, with the real `git` and real
 // folders in a temporary directory. Nothing here uses the network.
 
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
@@ -13,6 +13,9 @@ import type { ProgramRunner } from '../src/plugins/programs'
 import { usePlugins } from '../src/stores/plugins'
 import { useSettings } from '../src/stores/settings'
 import { FakeFs } from './fakeFs'
+
+// These run real git, which can take more than the usual 5 seconds on a busy Windows runner.
+setDefaultTimeout(30_000)
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tinkr-installer-')))
 // Git here reads an empty global config and no system one, so the machine's own settings

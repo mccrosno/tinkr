@@ -25,7 +25,7 @@ const tip = computed(() => {
 </template>
 
 <style scoped>
-.toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: 12.5px; white-space: nowrap; }
+.toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); white-space: nowrap; }
 .toggle:hover { background: var(--tk-surface-2); color: var(--tk-text); }
 .toggle[aria-pressed='true'] { padding: 0 10px; background: var(--tk-surface-2); color: var(--tk-text); }
 </style>

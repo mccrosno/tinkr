@@ -270,14 +270,14 @@ defineExpose({ items })
 <style scoped>
 .reply-block { margin: 0.8em 0; min-width: 0; }
 .framed { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
-header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: 12px; color: var(--tk-text-muted); }
+header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); font-weight: 600; }
 .spacer { flex: 1; }
 .runs-on { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 .small { min-width: 22px; height: 22px; }
 .framed .body { padding: 12px; min-width: 0; }
-.note { font-size: 12px; color: var(--tk-text-muted); }
+.note { font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .error { color: var(--tk-danger); margin-bottom: 8px; }
 .warning { margin-top: 8px; }
-pre { margin: 8px 0 0; padding: 10px 12px; overflow-x: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-size: 12px; white-space: pre-wrap; }
+pre { margin: 8px 0 0; padding: 10px 12px; overflow-x: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); font-size: calc(12px * var(--tk-text-scale)); white-space: pre-wrap; }
 </style>

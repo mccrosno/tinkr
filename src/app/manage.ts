@@ -10,6 +10,7 @@ import type { PluginLoader } from '../plugins/loader'
 import { choicesOf, declaredSettings, settingValue, usableValue } from '../plugins/settingsSchema'
 import { useAppearance } from '../stores/appearance'
 import { usePlugins, type PluginRecord, type PluginState } from '../stores/plugins'
+import { useSettingOptions } from '../stores/settingOptions'
 import { useSettings } from '../stores/settings'
 import { PANEL_PREFIX, catalogSettings, describeAccepts, findSetting, problemWith, type Accepts } from './settingsCatalog'
 
@@ -74,6 +75,8 @@ function pluginAccepts(s: PluginSetting): Accepts | null {
 }
 
 function describePluginAccepts(s: PluginSetting) {
+  if (s.type === 'color') return 'a color as "#rrggbb"'
+  if (s.type === 'file' || s.type === 'folder') return `a ${s.type}'s full path, or "" for none`
   const accepts = pluginAccepts(s)
   if (!accepts) return 'text'
   if (accepts.kind === 'number' && !(Number.isFinite(accepts.min) && Number.isFinite(accepts.max))) {
@@ -84,11 +87,14 @@ function describePluginAccepts(s: PluginSetting) {
 
 const stored = (plugin: string, key: string) => useSettings().pluginValue<unknown>(plugin, key, undefined)
 
+/** A plugin's settings, with any options it replaced while running. */
+const settingsOf = (record: PluginRecord) => useSettingOptions().apply(record.name, declaredSettings(record.manifest).settings)
+
 export function listSettings(plugin?: string): Report {
   if (plugin !== undefined) {
     const record = usePlugins().record(plugin)
     if (!record) return unknownPlugin(plugin)
-    const settings = declaredSettings(record.manifest).settings
+    const settings = settingsOf(record)
     if (!settings.length) return done(`The plugin "${plugin}" lists no settings.`)
     const lines = settings.map((s) => {
       const value = settingValue(s, stored(plugin, s.key))
@@ -122,10 +128,10 @@ function unsaved() {
 function changePluginSetting(plugin: string, key: string, value: SettingValue): Report {
   const record = usePlugins().record(plugin)
   if (!record) return unknownPlugin(plugin)
-  const setting = declaredSettings(record.manifest).settings.find((s) => s.key === key)
+  const setting = settingsOf(record).find((s) => s.key === key)
   if (!setting) return failure(`The plugin "${plugin}" lists no setting "${key}". list_settings with its name shows the ones it has.`)
   // A number outside its limits would be pulled back inside them; say so instead.
-  if (value !== null && usableValue(setting, value) !== value) {
+  if (value !== null && value !== setting.default && usableValue(setting, value) !== value) {
     return failure(`"${key}" wasn't changed: it takes ${describePluginAccepts(setting)}, not ${show(value)}.`)
   }
   const before = settingValue(setting, stored(plugin, key))

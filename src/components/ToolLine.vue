@@ -52,15 +52,16 @@ const file = computed(() => {
 </template>
 
 <style scoped>
-.tool { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--tk-text-muted); min-width: 0; }
+.tool { display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); min-width: 0; }
 .tool .status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-text-muted); }
-.tool.running .status { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.tool.running .status { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .tool.done .status { background: var(--tk-ok); }
 .tool.error .status { background: var(--tk-danger); }
 .tool .name { color: var(--tk-text); flex: none; }
-.tool .summary { font-family: var(--tk-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.tool .summary { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .background { min-width: 22px; height: 18px; }
 .tool .link { border: 0; padding: 0; background: none; color: inherit; }
 .tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
 @keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .tool.running .status { animation: none; } }
 </style>

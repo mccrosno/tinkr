@@ -139,7 +139,7 @@ function toggleList() {
 /* Stacked: a labelled card of its own, placed over the room the dock made. */
 .rail.stacked { position: absolute; margin: 0; align-items: stretch; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--tk-card-border); background: var(--tk-bg); }
 .stacked .pins { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; padding: 5px 6px 0; }
-.stacked .pins .tk-icon-button { flex: none; width: 100%; height: 32px; justify-content: flex-start; gap: 10px; padding: 0 10px; border-radius: var(--tk-radius); font-size: 13px; }
+.stacked .pins .tk-icon-button { flex: none; width: 100%; height: 32px; justify-content: flex-start; gap: 10px; padding: 0 10px; border-radius: var(--tk-radius); font-size: calc(13px * var(--tk-text-scale)); }
 .stacked .pins .tk-icon-button[aria-pressed='true'] { background: var(--tk-selection); color: var(--tk-text); }
 .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stacked .badge { top: 13px; right: 10px; }

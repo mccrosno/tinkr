@@ -42,18 +42,24 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const parsed = JSON.parse(await folder.readText(file)) as ThemeFile
   if (!parsed || typeof parsed !== 'object') throw new Error('it should hold a JSON object')
   const stem = file.replace(/\.json$/i, '')
-  const { cssFile, background, ...def } = parsed
-  let picture = background
-  if (background?.image && !isUrl(background.image)) {
-    const type = IMAGE_TYPES[extensionOf(background.image)]
-    if (!type) throw new Error(`"${background.image}" isn't a picture Tinkr can use (PNG, JPEG, WebP, GIF or SVG)`)
-    picture = { ...background, image: toDataUrl(await folder.readBytes(inside(background.image)), type) }
+  const { cssFile, background, light, dark, ...def } = parsed
+  /** A background with its picture read in as a data URL. */
+  async function embed<T extends ThemeFile['background']>(bg: T) {
+    if (!bg?.image || isUrl(bg.image)) return bg
+    const type = IMAGE_TYPES[extensionOf(bg.image)]
+    if (!type) throw new Error(`"${bg.image}" isn't a picture Tinkr can use (PNG, JPEG, WebP, GIF or SVG)`)
+    return { ...bg, image: toDataUrl(await folder.readBytes(inside(bg.image)), type) }
   }
+  const picture = await embed(background)
+  const side = async (s: ThemeFile['light']) => (s?.background ? { ...s, background: await embed(s.background) } : s)
+  const sides = { light: await side(light), dark: await side(dark) }
   return {
     ...def,
     id: USER_PREFIX + stem,
     name: def.name || stem,
     ...(picture ? { background: picture } : {}),
+    ...(sides.light ? { light: sides.light } : {}),
+    ...(sides.dark ? { dark: sides.dark } : {}),
     ...(cssFile ? { css: await folder.readText(inside(cssFile)) } : {}),
   }
 }
@@ -151,19 +157,35 @@ export async function copyTheme(
   const taken = new Set((await folder.list()).map((f) => f.toLowerCase()))
   const stem = `my-${theme.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'theme'}`
   let name = stem
-  for (let n = 2; ['json', 'svg', 'css'].some((ext) => taken.has(`${name}.${ext}`)); n++) name = `${stem}-${n}`
+  for (let n = 2; ['.json', '.svg', '-light.svg', '-dark.svg', '.css'].some((end) => taken.has(`${name}${end}`)); n++) name = `${stem}-${n}`
 
-  const own = Object.fromEntries(Object.entries(theme.tokens).map(([k, v]) => [k.replace(/^--tk-/, ''), v]))
-  const file: ThemeFile = { id: name, name: `My ${theme.name}`, kind, tokens: { ...base, ...own } }
-  if (theme.background) {
-    const { url, ...placement } = theme.background
+  const plain = (tokens: Record<string, string>) => Object.fromEntries(Object.entries(tokens).map(([k, v]) => [k.replace(/^--tk-/, ''), v]))
+  async function copyPicture({ url, ...placement }: NonNullable<ResolvedTheme['background']>, as: string) {
     const picture = await fetchPicture(url)
     const isSvg = picture.type.startsWith('image/svg')
-    if (isSvg) await folder.writeText(`${name}.svg`, picture.text)
-    file.background = { image: isSvg ? `${name}.svg` : url, ...placement }
-    file.blur = theme.blur
+    if (isSvg) await folder.writeText(`${as}.svg`, picture.text)
+    return { image: isSvg ? `${as}.svg` : url, ...placement }
   }
-  if (theme.background || theme.backdrop) file.translucency = theme.translucency
+  // A theme with light and dark sides stays one: starter colors would be the same on both.
+  const sided = !!(theme.light || theme.dark)
+  const file: ThemeFile = {
+    id: name,
+    name: `My ${theme.name}`,
+    kind: sided ? 'system' : kind,
+    tokens: { ...(sided ? {} : base), ...plain(theme.tokens) },
+  }
+  if (theme.background) file.background = await copyPicture(theme.background, name)
+  for (const shade of ['light', 'dark'] as const) {
+    const side = theme[shade]
+    if (!side) continue
+    file[shade] = {
+      tokens: plain(side.tokens),
+      ...(side.background ? { background: await copyPicture(side.background, `${name}-${shade}`) } : {}),
+    }
+  }
+  const pictured = !!(theme.background || theme.light?.background || theme.dark?.background)
+  if (pictured) file.blur = theme.blur
+  if (pictured || theme.backdrop) file.translucency = theme.translucency
   if (theme.backdrop) file.backdrop = theme.backdrop
   if (theme.windowTranslucency !== undefined) file.windowTranslucency = theme.windowTranslucency
   if (theme.panelTranslucency && Object.keys(theme.panelTranslucency).length) file.panelTranslucency = theme.panelTranslucency

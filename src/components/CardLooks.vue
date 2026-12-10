@@ -92,9 +92,9 @@ function slide(id: string, event: Event) {
       </label>
     </template>
     <div class="tk-menu-sep" role="separator" />
-    <button v-if="offered.length" type="button" class="tk-menu-item" @click="keep">Use these by default</button>
-    <button v-if="offered.length && hasDefaults" type="button" class="tk-menu-item" @click="settings.setCardDefaults(template!.manifest.name, undefined)">Forget my defaults</button>
-    <button type="button" class="tk-menu-item" :disabled="!saved" @click="emit('change', null)">Reset</button>
+    <button v-if="offered.length" type="button" class="tk-menu-item" data-tk-part="menu.item" @click="keep">Use these by default</button>
+    <button v-if="offered.length && hasDefaults" type="button" class="tk-menu-item" data-tk-part="menu.item" @click="settings.setCardDefaults(template!.manifest.name, undefined)">Forget my defaults</button>
+    <button type="button" class="tk-menu-item" data-tk-part="menu.item" :disabled="!saved" @click="emit('change', null)">Reset</button>
   </PopupBox>
 </template>
 
@@ -102,7 +102,7 @@ function slide(id: string, event: Event) {
 .card-looks { width: 240px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 label { padding: 4px 10px; }
-.slider { display: block; font-size: 12px; }
+.slider { display: block; font-size: calc(12px * var(--tk-text-scale)); }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 output { color: var(--tk-text-muted); font-variant-numeric: tabular-nums; }
 select, .value { flex: 1; min-width: 0; }

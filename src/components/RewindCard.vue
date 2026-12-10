@@ -36,7 +36,7 @@ function tag(r: NonNullable<typeof plan.value>['rows'][number]) {
 
 <template>
   <PopupBox :x="a.x" :y="a.y" role="dialog" label="Rewind" data-testid="rewind-card" @close="rewind.close()">
-    <div class="rewind-card">
+    <div class="rewind-card" data-tk-part="chat.rewind">
       <b class="title">Rewind to this message</b>
       <p v-if="!a.preview" class="muted">Checking the files Claude changed…</p>
       <template v-else-if="plan">
@@ -86,11 +86,11 @@ p { margin: 0; }
 .files.off { opacity: 0.45; }
 .files li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; padding: 0 8px; }
 .files svg { flex: none; color: var(--tk-text-muted); }
-.name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: 12px; }
-.tag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; line-height: 18px; }
+.name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
+.tag { flex: none; padding: 0 6px; border-radius: min(5px, var(--tk-radius-control)); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); line-height: calc(18px * var(--tk-text-scale)); }
 .tag.warn { color: var(--tk-warn); }
 .tag.bad { color: var(--tk-danger); }
-.note { color: var(--tk-danger); font-size: 12.5px; }
+.note { color: var(--tk-danger); font-size: calc(12.5px * var(--tk-text-scale)); }
 .tk-confirm { gap: 8px; margin-top: 4px; }
 .tk-confirm .tk-button { min-width: 72px; }
 </style>

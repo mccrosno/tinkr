@@ -56,7 +56,7 @@ const chrome = EditorView.theme({
   '.cm-tooltip:has(> .cm-ask-claude)': { borderRadius: 'var(--tk-radius-sm)', boxShadow: 'var(--tk-shadow)' },
   '.cm-ask-claude': { display: 'flex', gap: '2px', padding: '2px' },
   '.cm-ask-claude button': {
-    font: '12px var(--tk-font)',
+    font: 'calc(12px * var(--tk-text-scale)) var(--tk-font)',
     padding: '2px 8px',
     border: '0',
     borderRadius: 'var(--tk-radius-sm)',

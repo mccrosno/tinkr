@@ -4,7 +4,7 @@
 import type { BuiltInContext } from '../blocks/nextCard'
 import { el } from '../blocks/dom'
 import { layoutFlow } from '../blocks/flowLayout'
-import { scrollColors } from '../../app/pageView'
+import { scrollColors, themeTokens } from '../../app/pageView'
 import { FRAME_LIMITS, frameGraph, readFrameMessage, templateDocument, themeCss, type FrameData, type FrameTheme } from './frame'
 import { paramLines, paramValues, type TemplateManifest } from './manifest'
 
@@ -66,13 +66,7 @@ function approvalBox(template: CardTemplate, host: TemplateHost) {
 
 /** The theme as the card has it now, skin and all, as plain values for the frame. */
 function themeOf(element: HTMLElement, skin: string): FrameTheme {
-  const computed = getComputedStyle(element)
-  const tokens: Record<string, string> = {}
-  for (let i = 0; i < computed.length; i++) {
-    const name = computed[i]!
-    if (name.startsWith('--tk-')) tokens[name] = computed.getPropertyValue(name).trim()
-  }
-  return { tokens, scroll: scrollColors(), skin }
+  return { tokens: themeTokens(element), scroll: scrollColors(), skin }
 }
 
 /** The frame itself. Returns how to remove it. */

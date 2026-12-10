@@ -31,9 +31,9 @@ const sites = computed(() => {
 </template>
 
 <style scoped>
-h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+h3 { margin: 18px 0 8px; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
 .group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
-.note { margin: 0; padding: 10px 12px; color: var(--tk-text-muted); font-size: 12px; }
+.note { margin: 0; padding: 10px 12px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .empty { border-top: 1px solid var(--tk-border); }
 ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--tk-border); }
 li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; }

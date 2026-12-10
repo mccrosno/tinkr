@@ -155,7 +155,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
         <p v-if="git.busy || git.said" class="said" role="status">{{ git.busy ? 'Working…' : git.said }}</p>
         <div class="list">
           <div v-for="b in listed" :key="b.name" class="branch-row" data-tk-part="git.branch" :data-tk-state="b.current ? 'active' : undefined" @contextmenu.prevent="offer($event, b)">
-            <button type="button" class="tk-menu-item" :class="{ on: b.current }" :title="tip(b)" :disabled="git.busy || !!git.operation" @click="choose(b)">
+            <button type="button" class="tk-menu-item" data-tk-part="menu.item" :class="{ on: b.current }" :title="tip(b)" :disabled="git.busy || !!git.operation" @click="choose(b)">
               <span class="tick">{{ b.current ? '✓' : '' }}</span>
               <span class="name">{{ b.name }}</span>
               <span v-if="b.ahead" class="count" title="Commits not pushed">↑{{ b.ahead }}</span>
@@ -185,26 +185,26 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', outside, true))
 .top { display: flex; align-items: center; gap: 2px; padding: 2px 1px; }
 .top input { flex: 1; margin-right: 2px; background: var(--tk-bg); }
 input:focus { border-color: var(--tk-accent); outline: none; }
-.pull { gap: 2px; padding: 0 4px; font-size: 11px; }
+.pull { gap: 2px; padding: 0 4px; font-size: calc(11px * var(--tk-text-scale)); }
 .list { max-height: min(360px, 52vh); overflow: auto; }
 .list .tk-menu-item { justify-content: flex-start; gap: 6px; }
 .tick { flex: none; width: 12px; color: var(--tk-accent); }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The current branch keeps its tint under the pointer, rather than taking the rows' hover color. */
 .list button.on, .list button.on:hover { background: var(--tk-selection); }
-.count, .when, .said, .none, label { color: var(--tk-text-muted); font-size: 11.5px; }
+.count, .when, .said, .none, label { color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
 .said, .none { margin: 0; padding: 2px 10px; }
-.warn { margin: 0 3px; padding: 7px 10px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); font-size: 12px; }
+.warn { margin: 0 3px; padding: 7px 10px; border: 1px solid var(--tk-warn); border-radius: var(--tk-radius-sm); font-size: calc(12px * var(--tk-text-scale)); }
 .create { display: flex; align-items: center; gap: 8px; padding: 6px 3px 2px; border-top: 1px solid var(--tk-border); }
 .create .tk-button { flex: none; min-height: 0; height: 28px; }
 .create b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .branch-row { display: flex; align-items: center; gap: 2px; }
 .branch-row .tk-menu-item { flex: 1; min-width: 0; }
 .more { flex: none; width: 28px; }
-.confirm { display: flex; flex-direction: column; gap: 8px; padding: 2px 6px 4px; font-size: 12.5px; }
+.confirm { display: flex; flex-direction: column; gap: 8px; padding: 2px 6px 4px; font-size: calc(12.5px * var(--tk-text-scale)); }
 .confirm .tk-menu-title { padding: 0; }
 .confirm p, .confirm ul { margin: 0; }
-.confirm ul { padding: 6px 10px; list-style: none; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-bg); font-size: 12px; }
+.confirm ul { padding: 6px 10px; list-style: none; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-bg); font-size: calc(12px * var(--tk-text-scale)); }
 .confirm li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .confirm code { color: var(--tk-text-muted); }
 .note { color: var(--tk-warn); }

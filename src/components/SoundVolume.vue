@@ -34,9 +34,9 @@ function toggle() {
 <style scoped>
 .volume { min-width: 24px; height: 24px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 2px 8px; }
-.amount { min-width: 36px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tk-text-muted); }
+.amount { min-width: 36px; text-align: right; font-size: calc(12px * var(--tk-text-scale)); font-variant-numeric: tabular-nums; color: var(--tk-text-muted); }
 input { appearance: none; width: 130px; height: 16px; margin: 0; background: none; cursor: pointer; }
-input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--tk-accent) var(--filled), var(--tk-border) var(--filled)); }
+input::-webkit-slider-runnable-track { height: 4px; border-radius: min(2px, var(--tk-radius-control)); background: linear-gradient(to right, var(--tk-accent) var(--filled), var(--tk-border) var(--filled)); }
 input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%; background: var(--tk-text); box-shadow: 0 0 0 2px var(--tk-popup); }
 input:focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 2px; border-radius: var(--tk-radius-sm); }
 </style>

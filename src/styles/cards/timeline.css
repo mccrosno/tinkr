@@ -7,7 +7,7 @@
 .tkb-timeline-axis { stroke: var(--tk-border); }
 .tkb svg text.tkb-timeline-context { fill: var(--tk-text); font-weight: 600; }
 
-.tkb-timeline-item { transition: opacity 0.12s ease-out; }
+.tkb-timeline-item { transition: opacity calc(0.12s * var(--tk-motion)) ease-out; }
 .tkb-timeline-hit { fill: transparent; }
 .tkb-timeline-item rect { fill: color-mix(in srgb, var(--tk-accent) 26%, var(--tk-surface)); stroke: color-mix(in srgb, var(--tk-accent) 70%, var(--tk-surface)); }
 .tkb-timeline-item polygon { fill: var(--tk-accent); stroke: var(--tk-surface); stroke-width: 1.5; }
@@ -26,11 +26,11 @@
 .tkb-timeline-row:last-child > i::before { bottom: auto; height: 8px; }
 .tkb-timeline-row:only-child > i::before { display: none; }
 .tkb-timeline-row > i::after { content: ''; position: absolute; top: 4px; left: 1.5px; width: 7px; height: 7px; background: var(--tk-accent); transform: rotate(45deg); }
-.tkb-timeline-row.tkb-timeline-span > i::after { top: 3px; bottom: 12px; left: 2px; width: 4px; height: auto; border: 1px solid var(--tk-accent); border-radius: 4px; background: color-mix(in srgb, var(--tk-accent) 40%, var(--tk-surface)); transform: none; }
+.tkb-timeline-row.tkb-timeline-span > i::after { top: 3px; bottom: 12px; left: 2px; width: 4px; height: auto; border: 1px solid var(--tk-accent); border-radius: min(4px, var(--tk-radius-sm)); background: color-mix(in srgb, var(--tk-accent) 40%, var(--tk-surface)); transform: none; }
 .tkb-timeline-row > div { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; line-height: 1.4; }
 .tkb-timeline-row:last-child > div { padding-bottom: 0; }
-.tkb-timeline-row small { display: block; font-size: 11px; color: var(--tk-text-muted); font-variant-numeric: tabular-nums; }
-.tkb-timeline-row strong { display: block; font-size: 13px; font-weight: 600; }
-.tkb .tkb-timeline-row p { margin: 1px 0 0; font-size: 12px; color: var(--tk-text-muted); }
+.tkb-timeline-row small { display: block; font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); font-variant-numeric: tabular-nums; }
+.tkb-timeline-row strong { display: block; font-size: calc(13px * var(--tk-text-scale)); font-weight: 600; }
+.tkb .tkb-timeline-row p { margin: 1px 0 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 
 @media (prefers-reduced-motion: reduce) { .tkb-timeline-item { transition: none; } }

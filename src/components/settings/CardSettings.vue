@@ -97,15 +97,15 @@ async function destroy(name: string) {
 
 <style scoped>
 .group { max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
-.note { margin: 0; padding: 10px 12px; color: var(--tk-text-muted); font-size: 12px; }
+.note { margin: 0; padding: 10px 12px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .row { border-top: 1px solid var(--tk-border); }
 .template { padding: 10px 12px; border-top: 1px solid var(--tk-border); }
 .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .title { font-weight: 600; }
-code { font-size: 12px; color: var(--tk-text-muted); }
-.status { margin-left: auto; font-size: 12px; color: var(--tk-text-muted); }
+code { font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.status { margin-left: auto; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .bad { color: var(--tk-danger); }
-.description { margin: 4px 0 0; font-size: 12px; color: var(--tk-text-muted); }
+.description { margin: 4px 0 0; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .preview { margin-top: 10px; padding: 10px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); }
 .preview .note { padding: 0; }

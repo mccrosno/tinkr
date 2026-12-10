@@ -94,7 +94,7 @@ async function open(name: string) {
 .plugin-settings { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .empty { padding: 16px 14px; color: var(--tk-text-muted); }
 .empty p { max-width: 520px; margin: 0 0 10px; }
-code { font-family: var(--tk-font-mono); font-size: 12px; }
+code { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .list { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px; overflow: auto; border-right: 1px solid var(--tk-border); }
 ul { align-self: stretch; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -103,13 +103,13 @@ li button:hover:enabled { background: var(--tk-surface-2); }
 li button[aria-current] { border-color: var(--tk-accent); background: var(--tk-surface-2); }
 li button:disabled { background: none; color: var(--tk-text-muted); cursor: default; }
 .title { font-weight: 600; }
-small { color: var(--tk-text-muted); font-size: 12px; }
+small { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .screen { min-width: 0; padding: 12px 14px 24px; overflow: auto; }
 .back { display: none; }
 header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--tk-border); }
 .spacer { flex: 1; }
-h2 { min-width: 0; margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; }
+h2 { min-width: 0; margin: 0; overflow: hidden; font-size: calc(14px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; }
+.quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .quiet:hover { color: var(--tk-text); }
 .description { margin: 0 0 12px; color: var(--tk-text-muted); }
 .off { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }

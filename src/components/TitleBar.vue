@@ -29,6 +29,7 @@ import LayoutMenu from './LayoutMenu.vue'
 import RunMenu from './RunMenu.vue'
 import WindowControls from './WindowControls.vue'
 import BranchMenu from './git/BranchMenu.vue'
+import PluginSlot from './PluginSlot.vue'
 import { useGit } from '../stores/git'
 
 const plugins = usePlugins()
@@ -101,7 +102,7 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 <template>
   <header class="titlebar" :class="{ mac }" data-tk-part="titlebar" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
     <div class="start">
-      <button type="button" class="about" :title="logoHint(newVersion)" :aria-label="logoHint(newVersion)" data-testid="logo-releases" @click="openReleases">
+      <button type="button" class="about" data-tk-part="titlebar.logo" :title="logoHint(newVersion)" :aria-label="logoHint(newVersion)" data-testid="logo-releases" @click="openReleases">
         <AppLogo />
         <span v-if="newVersion" class="dot" />
       </button>
@@ -141,10 +142,11 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
       <span class="what">{{ ws.root ? 'Search commands, files and chats' : 'Search commands and chats' }}</span>
       <kbd v-if="keys.label('commands.palette')">{{ keys.label('commands.palette') }}</kbd>
     </button>
-    <div class="end">
+    <div class="end" data-tk-part="titlebar.actions">
       <RunMenu />
       <ActionSlot slot-name="titlebar" />
       <LayoutMenu />
+      <PluginSlot name="titlebar.end" />
       <template v-if="!mac">
         <span class="divider" />
         <WindowControls />
@@ -160,23 +162,23 @@ onBeforeUnmount(ws.onFilesChanged((paths) => void (paths.some(isHeadFile) && rea
 :global(.tk-has-background .titlebar) { background: var(--tk-surface); }
 .start, .end { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .start { padding-left: 14px; overflow: hidden; }
-.about { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -4px; padding: 0; border: 0; border-radius: 7px; background: none; }
+.about { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -4px; padding: 0; border: 0; border-radius: min(7px, var(--tk-radius-control)); background: none; }
 .about:hover { background: var(--tk-surface-2); }
 /* Over the logo's corner, ringed so it shows against any accent color. */
 .dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border: 1.5px solid var(--tk-window); border-radius: 50%; background: var(--tk-warn); }
 .mac .start { padding-left: 80px; }
 .end { justify-content: flex-end; align-self: stretch; }
 .mac .end { padding-right: 8px; }
-.project { display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-weight: 600; }
+.project { display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: min(7px, var(--tk-radius-control)); background: none; font-weight: 600; }
 .project:hover { background: var(--tk-surface-2); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Gives up its room long before the folder's name does. */
 .changed { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-warn); }
 .sync { flex: none; }
-.branch { display: flex; align-items: center; gap: 5px; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; padding: 2px 8px; border: 0; cursor: pointer; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: 11px; font-weight: 400; }
-.search { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 26px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-bg); color: var(--tk-text-muted); font-size: 12px; white-space: nowrap; }
+.branch { display: flex; align-items: center; gap: 5px; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; padding: 2px 8px; border: 0; cursor: pointer; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); font-weight: 400; }
+.search { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 26px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid var(--tk-border); border-radius: min(7px, var(--tk-radius-control)); background: var(--tk-bg); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); white-space: nowrap; }
 .search:hover { border-color: var(--tk-text-muted); }
 .what { overflow: hidden; text-overflow: ellipsis; }
-kbd { font-size: 11px; }
+kbd { font-size: calc(11px * var(--tk-text-scale)); }
 .divider { width: 1px; height: 20px; margin: 0 4px; background: var(--tk-border); }
 </style>

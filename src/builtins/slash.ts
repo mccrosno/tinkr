@@ -141,7 +141,7 @@ export function registerSlashCommands(api: TinkrApi) {
         const state = accounts.states[id]
         return reply(state?.usage ? formatAgentUsage(chat.agentLabel, state.usage) : `Couldn't read ${chat.agentLabel}'s usage: ${state?.usageError ?? 'no answer'}`)
       }
-      const cost = chat.messages.reduce((sum, m) => sum + (m.done?.costUsd ?? 0), 0)
+      const cost = chat.chatCostUsd ?? 0
       try {
         reply(formatUsage(await chat.usage(), cost > 0 ? cost : null))
       } catch (e) {

@@ -83,7 +83,7 @@ const worktreeTip = computed(() => {
 </script>
 
 <template>
-  <div class="card" data-testid="permission" data-tk-part="chat.permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${request.appChange!.verb}`">
+  <div class="card" data-testid="permission" data-tk-part="chat.permission" data-tk-kind="permission" data-tk-state="pending" role="group" :aria-label="`Permission: ${request.appChange!.verb}`">
     <div class="head">{{ chat.agentLabel }} wants to <strong>{{ request.appChange!.verb }}</strong></div>
 
     <div v-if="!showTabs" class="compact">
@@ -157,7 +157,7 @@ const worktreeTip = computed(() => {
 .review { margin-left: auto; border-color: var(--tk-accent); color: var(--tk-accent); }
 .chats { min-width: 0; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .tabs { display: flex; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--tk-border); }
-.tab { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 200px; padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--tk-text-muted); font-size: 12.5px; cursor: pointer; }
+.tab { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 200px; padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); cursor: pointer; }
 .tab[aria-selected='true'] { border-bottom-color: var(--tk-accent); color: var(--tk-text); }
 .tab .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-accent); }
@@ -165,10 +165,10 @@ const worktreeTip = computed(() => {
 .title { font-weight: 600; }
 .prompt { max-height: 140px; margin: 0; padding: 6px 8px; overflow-y: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .model { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.why { min-width: 0; color: var(--tk-text-muted); font-size: 12px; }
-.link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.why { min-width: 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); text-decoration: underline; cursor: pointer; }
 .link:hover { color: var(--tk-text); }
-textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; resize: vertical; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); color: var(--tk-text); font: inherit; font-size: 13px; }
+textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; resize: vertical; background: var(--tk-bg); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); color: var(--tk-text); font: inherit; font-size: calc(13px * var(--tk-text-scale)); }
 textarea:focus { outline: none; border-color: var(--tk-accent); }
 .options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .options label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -176,5 +176,5 @@ textarea:focus { outline: none; border-color: var(--tk-accent); }
 .then { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; border-top: 1px solid var(--tk-border); }
 .step { display: flex; align-items: center; gap: 8px; }
 .step .tk-status-dot { margin: 0; }
-.note { margin: 0; color: var(--tk-text-muted); font-size: 12.5px; }
+.note { margin: 0; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 </style>

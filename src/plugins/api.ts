@@ -36,8 +36,10 @@ export interface Disposable {
 export type Permission =
   /** Read and write files in the open project folder (`api.workspace` file access). */
   | 'fs'
-  /** Run commands in Tinkr's terminal (`api.terminal`, except `registerStartup`). */
+  /** Run commands in Tinkr's terminal (`api.terminal`, except `registerStartup` and `onDidOutput`). */
   | 'pty'
+  /** Read everything that appears in Tinkr's terminals (`api.terminal.onDidOutput`). Since 2.5.0. */
+  | 'pty:read'
   /**
    * Run a script in every new terminal and set its environment variables
    * (`api.terminal.registerStartup`). Since 0.4.0.
@@ -45,7 +47,10 @@ export type Permission =
   | 'pty:startup'
   /** Talk to Claude: send messages, add references, read the conversation (`api.agent`). */
   | 'agent'
-  /** Read the Claude plan's usage limits (`api.usage`, and running "/usage"). Since 0.5.0. */
+  /**
+   * Read the Claude plan's usage limits (`api.usage`, and running "/usage"). Since 0.5.0.
+   * Since 2.5.0 also each open chat's context size, tokens and cost.
+   */
   | 'usage'
   /** See which tasks chats and plugins are running, not what they say (`api.tasks`). Since 2.0.0. */
   | 'tasks'
@@ -199,6 +204,10 @@ export interface BackgroundApi {
  * value until the user changes it.
  */
 export type PluginSetting = { key: string; label: string; description?: string } & (
+  /** A color picker; the value is "#rrggbb". Since 2.5.0. */
+  | { type: 'color'; default: string }
+  /** A path the user picks (or types); "" = none. Since 2.5.0. */
+  | { type: 'file' | 'folder'; default: string }
   | { type: 'boolean'; default: boolean }
   | { type: 'text'; default: string; placeholder?: string }
   | { type: 'number'; default: number; min?: number; max?: number; step?: number }
@@ -336,6 +345,12 @@ export interface SlashCommandDefinition {
  * the view last used. The git, browser, tasks, search and capture slots are new in 2.0.0.
  */
 export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar' | 'project.menu'
+  /**
+   * Right-click menus, since 2.5.0: a file or folder in Files, a tab in the editor, a message
+   * in the chat, a chat in the Chats list. The last two are told what the chat says (a
+   * message's text, a chat's title), so they need the "agent" permission.
+   */
+  | 'files.menu' | 'editor.tab.menu' | 'chat.message.menu' | 'chat.list.menu'
 
 /** What an action in a menu is about: `kind` says which. */
 export type ActionTarget =
@@ -345,6 +360,12 @@ export type ActionTarget =
   | { kind: 'task'; title: string; type: 'agent' | 'command' | 'plugin'; status: string }
   /** For "project.menu", the ⋯ menu of a chat project's overview. Since 2.1.0. */
   | { kind: 'project'; id: string; name: string }
+  /** For "files.menu" and "editor.tab.menu"; `path` is absolute. Since 2.5.0. */
+  | { kind: 'file'; path: string; isDir: boolean }
+  /** For "chat.message.menu". `key` is the message's, as in `ChatEntry.key`. Since 2.5.0. */
+  | { kind: 'message'; key: string; role: 'user' | 'assistant'; text: string; chatId: string }
+  /** For "chat.list.menu". Since 2.5.0. */
+  | { kind: 'chat'; sessionId: string; title: string; folder: string | null; agent: AgentName }
 
 /** What a "selection" action receives. */
 export interface SelectionInfo {
@@ -368,14 +389,14 @@ export interface ActionDefinition {
   icon?: string
   /** Lower comes first (default 100). */
   order?: number
-  /** `selection` for the "selection" slot; `target` for the git slots, "browser.menu" and "tasks.menu". */
+  /** `selection` for the "selection" slot; `target` for the menus (git, browser, tasks, project, and since 2.5.0 files, tabs, messages and chats). */
   run(selection?: SelectionInfo, target?: ActionTarget): unknown
   /** Shown pressed (a toggle that's on). Read on every redraw, so keep it cheap. */
   isActive?(): boolean
   /** False = greyed out. */
   isEnabled?(): boolean
-  /** False = not shown at all. */
-  isVisible?(): boolean
+  /** False = not shown at all. In a menu it's given what the menu is about (since 2.5.0). */
+  isVisible?(target?: ActionTarget): boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -390,6 +411,47 @@ export interface ActionDefinition {
 export type PartName =
   | 'window'
   | 'titlebar'
+  // Since 2.5.0, until "slot": pieces that had no name.
+  | 'titlebar.logo'
+  | 'titlebar.actions'
+  | 'menu.item'
+  | 'palette.input'
+  | 'palette.row'
+  | 'chat.code'
+  | 'chat.attachment'
+  | 'chat.working.dots'
+  | 'chat.todos.marker'
+  | 'chat.list.chat.status'
+  | 'chat.rewind'
+  | 'settings'
+  | 'settings.nav'
+  | 'settings.section'
+  | 'settings.row'
+  // The color picker (since 2.5.0).
+  | 'color'
+  | 'color.popup'
+  | 'color.tabs'
+  | 'color.tab'
+  | 'color.area'
+  | 'color.hue'
+  | 'color.swatches'
+  | 'color.swatch'
+  | 'color.code'
+  | 'appearance'
+  | 'appearance.theme'
+  | 'plugins'
+  | 'plugins.row'
+  | 'console'
+  | 'console.row'
+  | 'schedule'
+  | 'schedule.row'
+  | 'dialog'
+  | 'markup'
+  | 'welcome'
+  | 'empty'
+  | 'safemode'
+  /** What `ui.mount` added: one per plugin per place, with data-tk-slot. */
+  | 'slot'
   | 'titlebar.search'
   | 'titlebar.branch'
   | 'git'
@@ -501,6 +563,10 @@ export type PartName =
   | 'editor.tabs'
   | 'editor.preview'
   | 'editor.preview.button'
+  // A plugin's view of a file, its button, and a plugin's mark in the margin (since 2.5.0).
+  | 'editor.view'
+  | 'editor.view.button'
+  | 'editor.margin' | 'editor.mark'
   | 'terminal'
   | 'menu'
   | 'palette'
@@ -700,8 +766,28 @@ export interface Modification extends Disposable {
   set(styles: Styles): void
 }
 
-/** A place inside Tinkr where a plugin can add content that takes up room. */
-export type SlotName = 'chat.aboveComposer'
+/**
+ * A place inside Tinkr where a plugin can add content that takes up room. Since 2.5.0:
+ * "chat.belowComposer", "chat.belowMessage" (under each reply and each of the user's
+ * messages; `mount` is told which), "chat.list.bottom" (under the Chats list) and
+ * "titlebar.end" (small, one line high, before the window buttons).
+ */
+export type SlotName = 'chat.aboveComposer' | 'chat.belowComposer' | 'chat.belowMessage' | 'chat.list.bottom' | 'titlebar.end'
+
+/** What a slot's `mount` is told. Since 2.5.0. */
+export interface SlotContext {
+  /** For "chat.belowMessage": which message (as `ChatEntry.key`) and whose. */
+  message?: { key: string; role: 'user' | 'assistant' }
+}
+
+/** The message box of the chat on screen, without what's typed. Since 2.5.0. */
+export interface ComposerState {
+  focused: boolean
+  /** How many characters are in it. */
+  length: number
+  /** Where the caret is, in window pixels; null while the box isn't focused or on screen. */
+  caret: { x: number; y: number; height: number } | null
+}
 
 /** What `ui.showViewer` takes. */
 export interface ViewerOptions {
@@ -758,7 +844,11 @@ export interface UiApi {
    * Add content inside Tinkr, in an element of your own in `slot`. `mount` may run again
    * if that area is rebuilt; return a cleanup function.
    */
-  mount(slot: SlotName, mount: (el: HTMLElement) => void | (() => void)): Disposable
+  mount(slot: SlotName, mount: (el: HTMLElement, context: SlotContext) => void | (() => void)): Disposable
+  /** Since 2.5.0. */
+  composer(): ComposerState
+  /** Typing, the caret moving, focus. At most once per frame. Since 2.5.0. */
+  onDidChangeComposer(listener: (state: ComposerState) => void): Disposable
   /**
    * Open a floating viewer over the panels (not the title bar): a frame with a title and
    * a Close button that you fill with anything you can draw, like a panel that floats. Use
@@ -779,6 +869,56 @@ export interface UiApi {
    * the picture about.
    */
   showImage(image: { src: string; title?: string; note?: string }): Viewer
+  /**
+   * Add a labelled group of colors to Tinkr's color picker, under its own. For a palette
+   * or a theme's colors. Throws for a color that isn't "#rrggbb" (or "#rgb"), or more
+   * than 48. Since 2.5.0.
+   */
+  registerColorSwatches(group: ColorSwatches): ColorSwatchesHandle
+  /**
+   * Add a tab to Tinkr's color picker with your own controls (RGB, HSL, a wheel). It
+   * stands where the square and hue slider are; the swatches and the code box stay.
+   * Tinkr's own tab can't be removed. Since 2.5.0.
+   */
+  registerColorMode(mode: ColorModeDefinition): Disposable
+}
+
+/** Colors for the picker: each "#rrggbb", or with a name for its tooltip. Since 2.5.0. */
+export type SwatchColor = string | { color: string; name: string }
+
+export interface ColorSwatches {
+  /** Unique within the plugin. */
+  id: string
+  /** Shown above the group. */
+  title: string
+  colors: SwatchColor[]
+}
+
+export interface ColorSwatchesHandle extends Disposable {
+  /** Replace the group's colors. */
+  set(colors: SwatchColor[]): void
+}
+
+export interface ColorModeDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** The tab's label: a few letters ("RGB"). */
+  title: string
+  /** Draw into `el` when the tab is shown; the function returned undoes it. */
+  mount(el: HTMLElement, picker: ColorModePicker): void | (() => void)
+}
+
+export interface ColorModePicker {
+  /** The color being picked, "#rrggbb". */
+  value(): string
+  /**
+   * Change it. It is saved at once unless `dragging` is true: pass that while a slider
+   * is moving, and call again without it when the drag ends. (Closing the picker saves
+   * what it shows.) Throws if it isn't a color.
+   */
+  set(color: string, options?: { dragging?: boolean }): void
+  /** The color was changed by something else: a swatch, or the code box. */
+  onDidChange(listener: (color: string) => void): Disposable
 }
 
 /** What Claude is doing. `tool` is the tool's name ("Bash", "Edit") while one runs. */
@@ -835,6 +975,48 @@ export interface TurnSource {
 /** What `agent.onDidReceive` reports, in any chat. */
 export type AgentReply = Partial<TurnSource> & ({ type: 'text'; text: string } | { type: 'done'; outcome: 'success' | 'aborted' | 'error' })
 
+/** One tool call, as it starts and as it ends. Since 2.5.0. */
+export interface ToolRun extends Partial<TurnSource> {
+  turnId: string
+  /** The same for the start and the end of one call. */
+  toolUseId: string
+  /** "Bash", "Edit", "mcp__server__tool"; other agents use their own names. */
+  name: string
+  status: 'running' | 'done' | 'error'
+  onScreen: boolean
+}
+
+/** A chat in the Chats list or open now. Needs "agent". Since 2.5.0. */
+export interface ChatListing {
+  /** `ChatContext.id` if the chat is open (on screen or running behind it), else null. */
+  id: string | null
+  sessionId: string | null
+  title: string
+  folder: string | null
+  agent: AgentName
+  status: 'idle' | 'running' | 'waiting' | 'unseen'
+  onScreen: boolean
+}
+
+/** One row of an open chat. Questions and permission cards aren't included. Since 2.5.0. */
+export interface ChatEntry {
+  /** Stable while Tinkr runs; on screen it's the message's data-tk-key. */
+  key: string
+  role: 'user' | 'assistant' | 'tool' | 'artifact' | 'error' | 'notice'
+  /** The message as written (Markdown). Empty for tools and artifacts. */
+  text: string
+  tool?: { name: string; summary: string; status: 'running' | 'done' | 'error' }
+  /** The user's files; pictures have `data` (base64). */
+  attachments?: { name: string; mediaType: string; data?: string }[]
+  /** What the agent showed: a picture (a data: URL), a sound or a page. */
+  artifact?: { kind: 'image' | 'audio' | 'page'; title?: string; src?: string; html?: string }
+}
+
+export interface AgentTodo {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
 /** What's going on in the app. Nothing here includes what was said in the chat. */
 export interface AppApi {
   /** What Claude is doing now. "waiting" means it needs the user's answer. */
@@ -854,6 +1036,13 @@ export interface AppApi {
    * permission for something. What's asked isn't included. Since 0.10.0.
    */
   onDidNeedAttention(listener: (request: Partial<TurnSource> & { kind: 'question' | 'plan' | 'permission'; onScreen: boolean }) => void): Disposable
+  /**
+   * An agent started or finished using a tool, in any chat: its name only. What it was
+   * given is `agent.onDidRunTool`. Since 2.5.0.
+   */
+  onDidRunTool(listener: (tool: ToolRun) => void): Disposable
+  /** The user sent a message in a chat (not what it says). Since 2.5.0. */
+  onDidSendMessage(listener: (sent: { chatId: string; agent: AgentName; sessionId: string | null; onScreen: boolean }) => void): Disposable
   /** True if the computer asks for less motion. Hold still, or move gently, when it does. */
   reducedMotion(): boolean
   onDidChangeReducedMotion(listener: (reduced: boolean) => void): Disposable
@@ -979,7 +1168,20 @@ export interface ThemeBackground {
   opacity?: number
 }
 
+/**
+ * A theme's tokens may also set (since 2.5.0) "text-scale" (0.85 to 1.3, the size of
+ * Tinkr's own text) and "motion" (0 to 2, how long Tinkr's animations take; 0 stops them).
+ *
+ * In a theme's CSS, url("./file") is that file in the plugin's folder (since 2.5.0), so a
+ * theme without code can ship fonts and pictures.
+ */
 export interface ThemeDefinition {
+  /**
+   * For `kind: "system"`: what differs when the computer is light or dark, laid over
+   * `tokens` and `background`. Since 2.5.0.
+   */
+  light?: { tokens?: Record<string, string>; background?: ThemeBackground }
+  dark?: { tokens?: Record<string, string>; background?: ThemeBackground }
   /** Unique within the plugin. A plugin's theme is "<plugin>.<id>". */
   id: string
   name: string
@@ -1086,9 +1288,96 @@ export interface EditorApi {
    * Open a file in Tinkr's editor (shows the editor panel). Since 1.4.0 a PNG, JPEG, GIF or
    * WebP picture opens in the floating viewer instead.
    */
-  open(path: string): Promise<void>
+  open(path: string, options?: { line?: number }): Promise<void>
   /** Path of the file in front, or null. */
   activePath(): string | null
+  /** The file in front changed. Since 2.5.0. */
+  onDidChangeActive(listener: (path: string | null) => void): Disposable
+  /**
+   * The line the cursor is on in the file in front, or null (also for a file outside the
+   * open folder). For a command with a key, such as "toggle a breakpoint here". Since 2.5.0.
+   */
+  cursor(): { path: string; line: number } | null
+  /** What is selected in the file in front, or null. Needs "fs". Since 2.5.0. */
+  selection(): SelectionInfo | null
+  /** Needs "fs". Since 2.5.0. */
+  onDidChangeSelection(listener: (selection: SelectionInfo | null) => void): Disposable
+  /** An open file's text as the editor has it, unsaved changes too; null if it isn't open. Needs "fs". Since 2.5.0. */
+  text(path: string): string | null
+  /** Mark lines of a file while it's open in the editor. Needs "ui". Since 2.5.0. */
+  decorate(path: string, decorations: LineDecoration[]): DecorationHandle
+  /**
+   * Take clicks in the editor's margin, on any line, marked or not: what putting a
+   * breakpoint or a bookmark somewhere new needs. The margin is shown for the files you
+   * name even while it's empty. Needs "ui". Since 2.5.0.
+   */
+  registerMargin(margin: MarginDefinition): Disposable
+  /**
+   * Show files of some types your own way. The tab opens in your view, with a button to see
+   * the text instead (as Markdown's preview has). Needs "ui". Since 2.5.0.
+   */
+  registerViewer(viewer: FileViewerDefinition): Disposable
+}
+
+/** Since 2.5.0. */
+export interface LineDecoration {
+  /** 1-based; `toLine` marks a range. */
+  line: number
+  toLine?: number
+  /** Added to the line; style it with `api.styles`. */
+  className?: string
+  /** A mark in the margin: one or two characters. */
+  gutter?: string
+  /** Classes for that mark, to color it with `api.styles`. */
+  gutterClassName?: string
+  /**
+   * Called when the mark is clicked, with the file and the line it is on now (lines move
+   * as the file is edited). Needs `gutter`. A line has room for one mark: the first one
+   * there is shown and gets the click.
+   */
+  onGutterClick?(at: { path: string; line: number }): void
+  /** Hover text for the line and its mark. */
+  title?: string
+}
+
+export interface DecorationHandle extends Disposable {
+  /** Replace them all. */
+  set(decorations: LineDecoration[]): void
+  /**
+   * The decorations on the lines they are on now, in the order you gave them. Lines move
+   * as the file is edited, so read them here before building the next list.
+   */
+  get(): LineDecoration[]
+  /** Edits (yours, or the file changing on disk while it's open) moved some of the lines. */
+  onDidMove(listener: (decorations: LineDecoration[]) => void): Disposable
+}
+
+/** Since 2.5.0. */
+export interface MarginDefinition {
+  /** Only for these file types, like ["js", "ts"]; every file in the folder if left out. */
+  extensions?: string[]
+  /** One or two characters shown faintly in an empty spot under the pointer. */
+  hint?: string
+  /**
+   * A line's spot in the margin was clicked, and no decoration there has an
+   * `onGutterClick` of its own.
+   */
+  onClick(at: { path: string; line: number }): void
+}
+
+/** Since 2.5.0. */
+export interface FileViewerDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** On the button that switches to this view. */
+  title: string
+  /** Without the dot: ["csv", "obj"]. */
+  extensions: string[]
+  /**
+   * Draw the file into `el`. Read it with `api.workspace` (needs "fs"). `onDidChange` is
+   * called when the file's text changes. Return a function to tidy up.
+   */
+  mount(el: HTMLElement, file: { path: string; onDidChange(listener: () => void): Disposable }): void | (() => void)
 }
 
 /** Needs the "agent" permission. */
@@ -1223,6 +1512,23 @@ export interface AgentApi {
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
   onDidReceive(listener: (event: AgentReply) => void): Disposable
+  /** `app.onDidRunTool`, with the short line the chat shows (a file, a command). Since 2.5.0. */
+  onDidRunTool(listener: (tool: ToolRun & { summary: string }) => void): Disposable
+  /** The Chats list, and open chats not in it yet. Since 2.5.0. */
+  chats(): ChatListing[]
+  /** A chat appeared or went, or its title or status changed. Since 2.5.0. */
+  onDidChangeChats(listener: (chats: ChatListing[]) => void): Disposable
+  /** Put a chat on screen, switching folder (the user is asked as usual) if it's elsewhere. Since 2.5.0. */
+  openChat(sessionId: string): Promise<void>
+  /** The rows of an open chat (default: the one on screen); empty if it isn't open. Since 2.5.0. */
+  messages(chatId?: string): ChatEntry[]
+  /** Rows were added or changed in an open chat. At most 4 a second while a reply streams. Since 2.5.0. */
+  onDidChangeMessages(listener: (chatId: string) => void): Disposable
+  /** Scroll the chat on screen to a message. False if it isn't there. Since 2.5.0. */
+  revealMessage(key: string): boolean
+  /** The agent's to-do list in an open chat (default: the one on screen). Since 2.5.0. */
+  todos(chatId?: string): AgentTodo[]
+  onDidChangeTodos(listener: (chatId: string, todos: AgentTodo[]) => void): Disposable
 }
 
 /** Why a hold ended. */
@@ -1313,6 +1619,30 @@ export interface UsageApi {
    * can't be asked.
    */
   get(options?: { maxAgeMs?: number; agent?: AgentName }): Promise<UsageReport>
+  /** An open chat's context and cost (default: the one on screen); null if it isn't open. Since 2.5.0. */
+  chat(chatId?: string): ChatUsage | null
+  /** A turn ended or a chat was compacted, so `chat` and the plan limits may differ. Since 2.5.0. */
+  onDidChange(listener: (chatId: string) => void): Disposable
+}
+
+/**
+ * What an open chat has used. Counted while Tinkr has had it open: reopening a saved chat
+ * starts again from nothing. Since 2.5.0.
+ */
+export interface ChatUsage {
+  chatId: string
+  sessionId: string | null
+  /** How full the context was after the last turn, 0 to 100; null if the agent doesn't say. */
+  contextPercent: number | null
+  /** Claude's estimate for the turns counted; null if none gave one. */
+  costUsd: number | null
+  turns: number
+  /** Claude only; null for agents that don't say. Its own replies, not its sub-agents'. */
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null
+  compactions: number
+  compacting: boolean
+  /** The size Claude compacts at, when the user set one. */
+  compactsAt: number | null
 }
 
 /** One terminal tab. */
@@ -1374,6 +1704,15 @@ export interface TerminalApi {
   sendText(text: string): Promise<void>
   /** A terminal's shell started, however the terminal was opened. Since 0.4.0. */
   onDidStart(listener: (terminal: TerminalHandle) => void): Disposable
+  /** The terminals whose shells are running. Since 2.5.0. */
+  list(): TerminalHandle[]
+  /** A shell ended or its tab was closed; `code` is null if it isn't known. Since 2.5.0. */
+  onDidExit(listener: (terminal: TerminalHandle, code: number | null) => void): Disposable
+  /**
+   * What terminals print, as it arrives, with the color and cursor codes still in it. Needs
+   * "pty:read" (not "pty"). Since 2.5.0.
+   */
+  onDidOutput(listener: (terminal: TerminalHandle, data: string) => void): Disposable
   /**
    * Apply to every terminal opened from now on, until disposed (unloading the plugin
    * does that). Terminals already open aren't affected. Since 0.4.0.
@@ -1504,6 +1843,11 @@ export interface SettingsApi {
   set(key: string, value: unknown): Promise<void>
   /** Called with the key when one changes: by `set`, in Settings, or by editing settings.json. */
   onDidChange(listener: (key: string) => void): Disposable
+  /**
+   * Replace a "select" setting's options with ones found while running (fonts, branches).
+   * The ones in plugin.json come back when the plugin unloads. Since 2.5.0.
+   */
+  setOptions(key: string, options: (string | { value: string; label: string })[]): void
 }
 
 export interface NotificationAction {

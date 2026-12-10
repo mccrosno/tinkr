@@ -80,7 +80,7 @@ function remove(id: string) {
 </script>
 
 <template>
-  <section class="scheduled" data-testid="schedule-panel">
+  <section class="scheduled" data-tk-part="schedule" data-testid="schedule-panel">
     <div class="scroll">
       <p v-if="schedules.problem" class="problem">{{ schedules.problem }}</p>
       <ScheduleForm v-if="editing === 'new'" :entry="null" @save="save" @cancel="editing = null" />
@@ -89,7 +89,7 @@ function remove(id: string) {
         <span>Each run starts a new chat behind the one on screen, while Tinkr is open.</span>
       </div>
       <ul v-else-if="schedules.entries.length">
-        <li v-for="e in schedules.entries" :key="e.id" :data-schedule="e.id" :class="{ off: e.paused }">
+        <li v-for="e in schedules.entries" :key="e.id" :data-schedule="e.id" :class="{ off: e.paused }" data-tk-part="schedule.row" :data-tk-state="e.paused ? 'paused' : undefined">
           <ScheduleForm v-if="editing === e.id && editingEntry" :entry="editingEntry" @save="save" @cancel="editing = null" />
           <template v-else>
             <div class="row">
@@ -118,7 +118,7 @@ function remove(id: string) {
 </template>
 
 <style scoped>
-.scheduled { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; container-type: inline-size; }
+.scheduled { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--tk-text-scale)); container-type: inline-size; }
 .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; padding: 6px 8px 8px; }
 .scroll > * { flex: none; }
 .scroll > .tk-empty { flex: 1 0 auto; }
@@ -127,11 +127,11 @@ ul { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 
 .row:hover { background: var(--tk-surface-2); }
 .text { display: flex; flex-direction: column; min-width: 0; }
 .name, .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta, .state { color: var(--tk-text-muted); font-size: 12px; white-space: nowrap; }
+.meta, .state { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); white-space: nowrap; }
 .state[data-state='running'] { color: var(--tk-status-running); }
 .off .name, .off .row > .tk-status-dot { opacity: 0.5; }
-.why { padding: 0 8px 4px 31px; color: var(--tk-danger); font-size: 12px; overflow-wrap: anywhere; }
-.problem { margin: 0; padding: 0 10px; color: var(--tk-danger); font-size: 12px; }
+.why { padding: 0 8px 4px 31px; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
+.problem { margin: 0; padding: 0 10px; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-confirm { padding: 4px; }
 @container (max-width: 240px) {
   .state { display: none; }

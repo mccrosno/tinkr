@@ -273,7 +273,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), a sound ' +
     'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
     'web page (`html` as text, or `html_path` to a file in the project) drawn in a sandboxed frame. The page can run scripts but ' +
-    "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. Use it to preview a UI, a diagram or " +
+    "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. It may use the theme's CSS " +
+    'variables, such as var(--tk-text), var(--tk-surface), var(--tk-accent) and var(--tk-font), which are defined in it. Use it to preview a UI, a diagram or ' +
     'a result. The user sees it; you do not get it back. Things shown (or captured) one after another, with no text from you ' +
     'between them, are put in one gallery the user pages through. Use `group` only to keep two such sets apart, or to join ' +
     'ones you write between.',

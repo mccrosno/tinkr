@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { baseName, joinPath, relativeTo, samePath } from '../workspace/fs'
 import { languageOf } from '../editor/languages'
 import { isPicturePath, MAX_PICTURE_BYTES, pictureDataUrl } from '../markup/files'
+import { useEditorExtras } from './editorExtras'
 import { useNotifications } from './notifications'
 import { useReview } from './review'
 import { imageItem, useViewer } from './viewer'
@@ -43,6 +44,8 @@ export interface Tab {
   revision: number
   /** A Markdown file shown as a document instead of its text. */
   preview?: boolean
+  /** A file a plugin has a view for, shown as its text instead. */
+  asText?: boolean
 }
 
 export const isMarkdownName = (name: string) => /\.(md|markdown)$/i.test(name)
@@ -126,7 +129,8 @@ export const useEditor = defineStore('editor', () => {
   async function open(path: string, line: number | null = null) {
     lastError.value = null
     const existing = find(path)
-    if (!existing && isPicturePath(path)) {
+    // A plugin with a view for pictures of this type shows them in a tab instead.
+    if (!existing && isPicturePath(path) && !useEditorExtras().viewerFor(path)) {
       await showPicture(path)
       return null
     }
@@ -136,6 +140,7 @@ export const useEditor = defineStore('editor', () => {
       if (line) {
         // A line is in the text, not in a preview of it.
         existing.preview = false
+        existing.asText = true
         reveal.value = { path: existing.path, line }
       }
       return existing
@@ -145,6 +150,7 @@ export const useEditor = defineStore('editor', () => {
       const name = baseName(path)
       const tab: Tab = { path, name, language: languageOf(name), text, savedText: text, conflict: false, unsupported, revision: 0 }
       if (isMarkdownName(name) && !line && !unsupported) tab.preview = prefs.markdownView.get() === 'preview'
+      if (line) tab.asText = true
       tabs.value.push(tab)
       activePath.value = path
       if (line && !unsupported) reveal.value = { path, line }

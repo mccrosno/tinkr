@@ -37,16 +37,17 @@ defineProps<{ prompt?: string; from: string; steps: StepEntry[]; live: boolean }
 <style scoped>
 .transcript { display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: text; }
 .asked { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 90%; min-width: 0; }
-.from, .label { color: var(--tk-text-muted); font-size: 12px; }
+.from, .label { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .bubble { max-width: 100%; padding: 8px 12px; background: var(--tk-user-bubble); color: var(--tk-user-bubble-text); border-radius: var(--tk-radius); overflow-wrap: anywhere; }
-.call { min-width: 0; color: var(--tk-text-muted); font-size: 12.5px; }
+.call { min-width: 0; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .call summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
 .call summary::-webkit-details-marker { display: none; }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tk-ok); }
-.call.running .dot { background: var(--tk-accent); animation: pulse 1s ease-in-out infinite alternate; }
+.call.running .dot { background: var(--tk-accent); animation: pulse calc(1s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 .call.error .dot { background: var(--tk-danger); }
 .name { flex: none; color: var(--tk-text); }
-.what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: 12px; }
-pre { max-height: 260px; margin: 4px 0; padding: 6px 8px; overflow: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); color: var(--tk-text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
+pre { max-height: 260px; margin: 4px 0; padding: 6px 8px; overflow: auto; background: var(--tk-code-bg); border-radius: var(--tk-radius-sm); color: var(--tk-text); font-size: calc(12px * var(--tk-text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 @keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .call.running .dot { animation: none; } }
 </style>

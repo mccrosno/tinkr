@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Artifact } from '../agent/types'
 import { COPIED_MS } from '../chat/copy'
+import { useAppearance } from '../stores/appearance'
 import { useNotifications } from '../stores/notifications'
 import { imageItem, useViewer } from '../stores/viewer'
 import { PAGE_HEIGHTS, mountPage, pageDocument, pageHeight, scrollColors } from '../app/pageView'
@@ -47,7 +48,13 @@ const shape = computed(() => {
 const copied = ref(false)
 
 const src = computed(() => (props.artifact.kind === 'image' ? `data:${props.artifact.mediaType};base64,${props.artifact.data}` : ''))
-const srcdoc = computed(() => (props.artifact.kind === 'html' ? pageDocument(props.artifact.html, scrollColors()) : ''))
+const appearance = useAppearance()
+const srcdoc = computed(() => {
+  // The theme's variables are read from the page, which Vue can't see change. The same
+  // text as before leaves the frame alone; new colors load it again.
+  void appearance.revision
+  return props.artifact.kind === 'html' ? pageDocument(props.artifact.html, scrollColors()) : ''
+})
 
 // A gallery changes what the card shows.
 watch(
@@ -167,11 +174,11 @@ async function copyImage() {
 .picture { display: block; width: 100%; padding: 0; border: 0; background: var(--tk-code-bg); cursor: zoom-in; }
 /* The card is already the picture's shape (see `cardStyle`), so the picture just fills it: no bands around it. */
 .picture img { display: block; width: 100%; height: auto; }
-.later { display: flex; align-items: center; justify-content: center; width: 100%; max-height: 70vh; background: var(--tk-code-bg); color: var(--tk-text-muted); font-size: 12px; }
+.later { display: flex; align-items: center; justify-content: center; width: 100%; max-height: 70vh; background: var(--tk-code-bg); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .later.audio { height: 70px; }
 .video { display: block; width: 100%; max-height: 70vh; background: var(--tk-code-bg); }
 .page { display: block; width: 100%; border: 0; background: var(--tk-surface); }
-figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 4px 8px; font-size: 12px; color: var(--tk-text-muted); border-top: 1px solid var(--tk-border); }
+figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 4px 8px; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); border-top: 1px solid var(--tk-border); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
 .saved { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); }
 .spacer { flex: 1; }

@@ -51,20 +51,20 @@ const close = () => (at.value = null)
   <PopupBox v-if="at" v-bind="at" class="time-popup" label="Time" role="dialog" :anchor="button" @close="close">
     <div ref="columns" class="columns" data-tk-part="schedule.time.list">
       <div class="column" role="radiogroup" aria-label="Hour">
-        <button v-for="h in hours" :key="h" type="button" class="tk-menu-item cell" role="radio" :aria-checked="h === shownHour" :data-autofocus="h === shownHour" @click="setHour(h)">{{ HOUR12 ? h : two(h) }}</button>
+        <button v-for="h in hours" :key="h" type="button" class="tk-menu-item cell" data-tk-part="menu.item" role="radio" :aria-checked="h === shownHour" :data-autofocus="h === shownHour" @click="setHour(h)">{{ HOUR12 ? h : two(h) }}</button>
       </div>
       <div class="column" role="radiogroup" aria-label="Minute">
-        <button v-for="m in minutes" :key="m" type="button" class="tk-menu-item cell" role="radio" :aria-checked="m === time.m" @click="set(time.h, m)">{{ two(m) }}</button>
+        <button v-for="m in minutes" :key="m" type="button" class="tk-menu-item cell" data-tk-part="menu.item" role="radio" :aria-checked="m === time.m" @click="set(time.h, m)">{{ two(m) }}</button>
       </div>
       <div v-if="HOUR12" class="column" role="radiogroup" aria-label="AM or PM">
-        <button v-for="on in [false, true]" :key="String(on)" type="button" class="tk-menu-item cell" role="radio" :aria-checked="on === pm" @click="setPm(on)">{{ on ? 'PM' : 'AM' }}</button>
+        <button v-for="on in [false, true]" :key="String(on)" type="button" class="tk-menu-item cell" data-tk-part="menu.item" role="radio" :aria-checked="on === pm" @click="setPm(on)">{{ on ? 'PM' : 'AM' }}</button>
       </div>
     </div>
   </PopupBox>
 </template>
 
 <style scoped>
-.time { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: transparent; color: var(--tk-text); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: transparent; color: var(--tk-text); font-size: calc(12.5px * var(--tk-text-scale)); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .time:hover, .time[aria-expanded='true'] { background: var(--tk-surface-2); }
 svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .columns { display: flex; gap: 4px; }

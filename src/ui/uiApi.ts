@@ -3,9 +3,14 @@
 
 import { watch } from 'vue'
 import type { AppApi, Disposable, Modification, Overlay, PointerHold, Rect, UiApi, Viewer } from '../plugins/api'
+import { checkMode, checkSwatches, checkSwatchGroup } from '../app/colorExtras'
 import { useChat } from '../stores/chat'
+import { useColorExtras } from '../stores/colorExtras'
 import { useUiSlots } from '../stores/uiSlots'
 import { imageItem, useViewer, type ShownViewer } from '../stores/viewer'
+import { onToolRun } from '../plugins/agentChats'
+import { detached } from '../plugins/detached'
+import { composerHub } from './composerState'
 import { uiHost, type Callbacks } from './overlays'
 
 /** What host.ts lends: tracking for unloading, and the plugin's callback wrappers. */
@@ -93,6 +98,11 @@ export function createUiApi(scope: PluginScope): UiApi {
         return handle
       }, noViewer)
     },
+    composer: () => composerHub.state(),
+    onDidChangeComposer(listener) {
+      const tell = scope.guard('a ui.onDidChangeComposer listener', listener)
+      return scope.track(() => ({ dispose: composerHub.subscribe(tell) }), nothing)
+    },
     showImage(image) {
       const item = imageItem(image, scope.plugin) // throws for a source that isn't allowed
       const viewer = useViewer()
@@ -106,13 +116,47 @@ export function createUiApi(scope: PluginScope): UiApi {
         return handle
       }, noViewer)
     },
+    registerColorSwatches(group) {
+      const checked = checkSwatchGroup(group) // throws for what isn't a color
+      let made: ReturnType<ReturnType<typeof useColorExtras>['addSwatches']> | undefined
+      scope.track(() => (made = useColorExtras().addSwatches({ ...checked, plugin: scope.plugin })), nothing)
+      return {
+        set: (colors) => made?.set(checkSwatches(colors)),
+        dispose: () => made?.dispose(),
+      }
+    },
+    registerColorMode(mode) {
+      checkMode(mode)
+      return scope.track(
+        () =>
+          useColorExtras().addMode({
+            key: `${scope.plugin}.${mode.id}`,
+            plugin: scope.plugin,
+            title: mode.title,
+            mount(el, picker) {
+              let cleanup: unknown
+              scope.guard('a color mode', () => {
+                cleanup = mode.mount(el, {
+                  ...picker,
+                  onDidChange: (listener) => picker.onDidChange(scope.guard('a color mode listener', listener)),
+                })
+              })()
+              return () => {
+                if (typeof cleanup === 'function') scope.guard('a color mode cleanup', cleanup as () => void)()
+                el.replaceChildren()
+              }
+            },
+          }),
+        nothing,
+      )
+    },
     mount: (slot, mount) =>
       scope.track(
         () =>
-          useUiSlots().add(scope.plugin, slot, (el) => {
+          useUiSlots().add(scope.plugin, slot, (el, context) => {
             let cleanup: unknown
             scope.guard('a ui.mount function', () => {
-              cleanup = mount(el)
+              cleanup = mount(el, context)
             })()
             return () => {
               if (typeof cleanup === 'function') scope.guard('a ui.mount cleanup', cleanup as () => void)()
@@ -127,7 +171,7 @@ export function createUiApi(scope: PluginScope): UiApi {
 const motionQuery = () => matchMedia('(prefers-reduced-motion: reduce)')
 
 export function createAppApi(scope: PluginScope): AppApi {
-  const listen = (subscribe: () => () => void) => scope.track(() => ({ dispose: subscribe() }), nothing)
+  const listen = (subscribe: () => () => void) => scope.track(() => ({ dispose: detached(subscribe) }), nothing)
   const activity = () => {
     const chat = useChat()
     const tool = chat.activityTool
@@ -172,6 +216,15 @@ export function createAppApi(scope: PluginScope): AppApi {
           tell({ ...about(e.turnId), kind, onScreen: useChat().isTurnOnScreen(e.turnId) })
         }),
       )
+    },
+    onDidRunTool(listener) {
+      const tell = scope.guard('an app.onDidRunTool listener', listener)
+      // The name only: the line saying what it was given is `agent.onDidRunTool`.
+      return listen(() => onToolRun(({ summary: _, ...run }) => tell(run)))
+    },
+    onDidSendMessage(listener) {
+      const tell = scope.guard('an app.onDidSendMessage listener', listener)
+      return listen(() => useChat().onSent(tell))
     },
     reducedMotion: () => motionQuery().matches,
     onDidChangeReducedMotion(listener) {

@@ -1384,3 +1384,10 @@ The project overview's gallery was built (2.1.0) before chat galleries (2.2.1), 
 - **Added files** (`chat/filePreview.ts`): png, jpg, gif, webp, svg, the common sound types, mp4, webm and html become the same cards a chat shows (pages in the same sandbox). Anything else that reads as UTF-8 text is shown as text, markdown drawn with raw HTML escaped and links going where web links go; the first 200,000 characters.
 - **The rest** (`app/fileViews.ts`) gets "Show in file manager", and for documents (pdf, Word, Excel, PowerPoint, OpenDocument, rtf) "Open". The Rust command `open_document` opens only those types and only from `chat-projects/`: nothing that runs, whatever the window asks.
 - Added files also have "Show in file manager" in their ··· menu.
+
+## Claude's task list (checklist fixes)
+
+- TaskCreate and TaskUpdate take effect when their results come back, so a task made and started in one message keeps both, and a failed update shows nothing.
+- After each, the sidecar reads what Claude Code saved (`~/.claude/tasks/<session>/<n>.json`, or under `CLAUDE_CONFIG_DIR`) and shows that, so tasks from before a restart are known. The format is not documented: without the files, the list built from the calls is used.
+- The card shows finished tasks, then the ones being worked on, then the rest.
+- Its count line folds the card to one line, which still names the task being worked on (`chat.todosFolded`, for every chat).

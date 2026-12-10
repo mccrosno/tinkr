@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { createdTaskId, resultText, TaskList, taskToCreate, todosOf } from '../src/todos'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createdTaskId, resultText, savedTasks, TaskList, taskToCreate, todosOf } from '../src/todos'
 
 describe('todosOf', () => {
   test('reads TodoWrite input', () => {
@@ -25,7 +28,7 @@ describe('TaskList', () => {
       { text: 'Read files', doing: 'Reading files', status: 'in_progress' },
       { text: 'Write code', doing: 'Write code', status: 'pending' },
     ])
-    expect(list.update('c', { taskId: 2, status: 'completed' })![1]!.status).toBe('completed')
+    expect(list.update('c', { taskId: 2, status: 'completed' })![0]!.status).toBe('completed')
   })
 
   test('deleted tasks go; unknown ones change nothing; chats are kept apart', () => {
@@ -54,5 +57,30 @@ describe('reading a TaskCreate', () => {
     expect(createdTaskId('Task #12 created successfully: Run tests')).toBe('12')
     expect(createdTaskId('nope')).toBeNull()
     expect(resultText([{ type: 'text', text: 'Task #3 created' }])).toBe('Task #3 created')
+  })
+})
+
+describe('saved tasks', () => {
+  const task = (id: string, status: string) => JSON.stringify({ id, subject: `task ${id}`, status })
+
+  test("Claude Code's files are read from the first chat that has any", () => {
+    const root = mkdtempSync(join(tmpdir(), 'tinkr-tasks-'))
+    mkdirSync(join(root, 'new'))
+    mkdirSync(join(root, 'old'))
+    writeFileSync(join(root, 'old', '1.json'), task('1', 'in_progress'))
+    writeFileSync(join(root, 'old', '2.json'), '{ half written')
+    writeFileSync(join(root, 'old', '.lock'), '')
+    expect(savedTasks(['new', 'old'], root)).toEqual([['1', { text: 'task 1', doing: 'task 1', status: 'in_progress' }]])
+    expect(savedTasks(['gone', null, '..'], root)).toBeNull()
+    rmSync(root, { recursive: true })
+  })
+
+  test('they replace the list, in order of progress, without what earlier turns finished', () => {
+    const list = new TaskList()
+    const saved = (status: 'pending' | 'completed' | 'in_progress', id: string): [string, { text: string; doing: string; status: typeof status }] => [id, { text: id, doing: id, status }]
+    list.sync('c', [saved('completed', '1')])
+    list.dropCompleted('c')
+    const items = list.sync('c', [saved('completed', '1'), saved('pending', '10'), saved('pending', '2'), saved('in_progress', '11'), saved('completed', '3')])
+    expect(items.map((t) => t.text)).toEqual(['3', '11', '2', '10'])
   })
 })

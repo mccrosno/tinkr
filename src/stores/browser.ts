@@ -74,7 +74,7 @@ export const useBrowser = defineStore('browser', () => {
 
   function wanted(): Placement {
     const rect = area ? visibleRect(area) : null
-    const placed = rect ? placementOf(rect, floatingElements(), window.devicePixelRatio) : null
+    const placed = rect ? placementOf(rect, floatingElements(area), window.devicePixelRatio) : null
     if (placed) lastBounds = placed.bounds
     return placed ?? { bounds: lastBounds, holes: [], visible: false }
   }

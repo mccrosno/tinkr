@@ -216,6 +216,38 @@ The Settings panel has two pages, **Tinkr** (the sections above) and **Plugin se
 - Default: chat in the center as the main area. The editor opens as a side panel on demand (when a file is opened, or when Claude changes one, unless Settings says otherwise) and can be closed again. File tree and terminal are collapsible.
 - Docking keeps this as the default "Agent" preset, plus an "Editor" preset closer to a classic IDE.
 
+## Floating panels and chat layouts (2.6.0)
+Asked for by the author so that a chat can be seen working in a panel (Pixel Studio) without giving up room in every other chat.
+
+### Floating panels
+- A panel floats in a small window drawn over the dock (`components/FloatingPanel.vue`). **In a chat** (the default): it stays inside that chat's conversation area, never over the message box, and is shown only while that chat is on screen and the Chat tab is in front. **Everywhere**: over the whole dock, whatever the chat or layout. The chat panel can't float.
+- **Floating doesn't edit the arrangement.** The dock keeps the panel's place and just doesn't draw it there (`Dock.setAway`; a card with nothing left is skipped, not saved as hidden). So docking it puts it back, and a chat without the float sees the usual layout. This is why a panel's one persistent element can serve both: only one of them is drawn at a time.
+- A float keeps its distance to the corner it is nearest (`layout/floats.ts`), so it stays put as the area changes size, and a small area shows it smaller without forgetting its size.
+- Closing: a window float, or one over a chat with its own layout, closes the panel. A chat's float over the shared layout only goes away, leaving the panel wherever the shared layout has it, because closing it there would change every other chat.
+- Show, hide, close and the rest all go through the layout store, so shortcuts, the side bar, the editor and terminal and plugins act on a floating panel as on a docked one. A rolled up panel is not "showing" (`ctx.visible` is false).
+- The Browser panel's native view cuts holes for the floats above it, not for the one holding it (`coversArea` in `browser/placement.ts`).
+
+### A chat's own layout
+- "Just for this chat" in the layout menu. The arrangement then on screen becomes that chat's; changes while it is open are saved to it, and other chats keep using the shared preset's. Choosing a preset or "Reset" there changes only that chat's. Unticking returns to the shared one.
+- A chat switch only lays anything out when one of the two chats has its own layout, so nothing changes for anyone who doesn't use it. Cards holding the same panels keep their elements, so lists keep their scrolling.
+- After such a switch the editor and terminal follow the arrangement, instead of the arrangement following them as after choosing a preset: no shell is started and no empty editor is left up by switching chats. The chat is always brought back into view.
+
+### What a chat keeps
+- Its floats and layout are in layouts.json under its session id (`layout/chatRecords.ts`, at most 300 chats); window floats are beside them. A chat not started yet keeps them in memory until it has an id. A fork or a rewind to the start copies them; deleting the chat forgets them.
+- A copy of a panel (a second Window view) is only ended when nothing holds it: no arrangement, float or chat.
+
+### Agents and plugins
+- `change_layout` gained `float` (`scope`, `width`, `height`), `dock` and `chat_layout`; "this chat" is the chat that asks, which may not be on screen. `list_panels` lists the floats. Protocol 36.
+- `api.layout.float`, `dock` and `isFloating`; parts `float` and `float.header`.
+
+### Left out
+- Floating a panel by dragging its tab, and a float with several tabs: the menu does the first, and several floats can be open.
+- Floats outside the window (separate OS windows).
+
+## Following the end of a chat (2.6.0)
+- While the user is at the end, the chat stays there as its height or the room for it changes (`chat/follow.ts`, a `ResizeObserver` in `ChatView.vue`). Before, only new text and new messages moved it, so tool results, cards, late pictures and a growing message box left it short.
+- Any scroll up stops it; coming back to the end, or within 40 pixels of it, starts it again. Opening something folded stops it too, so what was clicked stays put.
+
 ## Interface (Milestone 9)
 Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel rail. It replaces the text buttons in the titlebar and the status bar, which took up too much room, and makes a new panel (a plugin's included) look and behave like any built-in one.
 
@@ -362,7 +394,7 @@ The author wanted Claude to turn plugins on and off and change settings and the 
 - Plugin settings have no secret type, and `list_settings` shows Claude their values.
 
 ### Claude arranges the panels (added 2026-12-02)
-The author wanted Claude to resize, open and close panels. Like the settings tools, this is for Claude only: plugins keep `api.layout` (show, hide, toggle).
+The author wanted Claude to resize, open and close panels. Like the settings tools, this is for Claude only: plugins keep `api.layout` (show, hide, toggle, and since 2.6.0 floating).
 
 - Two tools in the `tinkr` MCP server. `list_panels` only reads: each card's panels, size and place in pixels, the closed panels and the layout presets. `change_layout` takes one `op`: `show`, `hide`, `close`, `resize` (width and/or height), `move` (beside a panel, onto its card, or to an edge of the window) or `use_layout`. The app answers with how the panels are arranged afterwards.
 - It does what the user can do by hand, through the layout store, so it's saved the same way. A size that's out of reach goes as far as it can and says so. Resizing looks up the tree for a row that runs the right way, so a card in a column can still be made wider.

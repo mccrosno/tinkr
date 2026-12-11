@@ -64,6 +64,13 @@ class FakeDock implements DockHost {
   isShown(id: PanelId) {
     return this.isVisible(id) && (this.front === id || id === 'chat')
   }
+  isOnScreen(id: PanelId) {
+    return this.isShown(id)
+  }
+  away: PanelId[] = []
+  setAway(ids: PanelId[]) {
+    this.away = ids
+  }
   isVisible(id: PanelId) {
     const p = this.panels.get(id)
     return !!p && !p.hidden

@@ -27,6 +27,8 @@ export interface Card extends Sized {
   front: PanelId
   /** Off screen, keeping its place and size. */
   hidden?: boolean
+  /** Every panel on it is floating, so it isn't drawn. Worked out by the dock, never saved. */
+  away?: boolean
 }
 
 export interface Row extends Sized {
@@ -76,7 +78,7 @@ export function cards(node: Node | null): Card[] {
 export const panelsIn = (node: Node | null) => cards(node).flatMap((c) => c.tabs)
 
 /** A row is on screen if anything in it is. */
-export const isVisible = (node: Node): boolean => (isRow(node) ? node.children.some(isVisible) : !node.hidden)
+export const isVisible = (node: Node): boolean => (isRow(node) ? node.children.some(isVisible) : !node.hidden && !node.away)
 
 export const findCard = (root: Node | null, panel: PanelId) => cards(root).find((c) => c.tabs.includes(panel))
 

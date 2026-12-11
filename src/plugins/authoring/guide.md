@@ -59,7 +59,7 @@ When the user asks you to change how Tinkr is set up, these tools do it. Plugins
   "harbor-theme.harbor" }`. Leave out `value` for the default.
 - `list_plugins` and `set_plugin_enabled` show and turn plugins on or off.
 - `list_panels` shows which panels are open and how big their cards are; `change_layout`
-  opens, hides, closes, resizes and moves them, or switches the layout preset. Use it to
+  opens, hides, closes, resizes, moves and floats them, or switches the layout preset. Use it to
   put your own panel where you want to look at it.
 
 The user may be asked to allow a change: always for turning a plugin on, for safe mode, for
@@ -119,6 +119,28 @@ palette; at most 8). Each copy calls `mount` itself with its own `el`, and `ctx.
 id (`notes.panel#2`), so keep a copy's state inside `mount`, not in variables the copies share.
 Closing a copy ends it and runs its cleanup; copies come back with the layout. `api.layout.show`
 with the first panel's id shows the first panel only.
+
+## Floating panels
+
+The user can float any panel but the chat in a small window, inside one chat or over every
+chat. Nothing is needed for it: the same element is moved there, so lay it out at any size
+as below. A plugin can float one too, which suits a tool that works for a chat (its canvas
+or preview appears in that chat and takes no room from the others):
+
+```js
+api.agent.registerTool({
+  // name, description, inputSchema as usual
+  run(input, caller) {
+    // Only where it isn't already floating or docked in view.
+    if (!api.layout.isFloating('studio.canvas')) api.layout.float('studio.canvas', { chatId: caller.chatId, width: 480, height: 420 })
+  },
+})
+```
+
+`api.layout.float(id, { scope: 'chat' | 'window', chatId, width, height })`,
+`api.layout.dock(id)` and `api.layout.isFloating(id)` are since 2.6.0 (`"minTinkr": "2.6.0"`).
+Don't float a panel the user didn't ask for more than once: if they dock or close it, leave
+it that way.
 
 ## Panels at any size
 

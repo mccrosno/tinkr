@@ -46,6 +46,8 @@ export const PARTS: Record<PartName, PartInfo> = {
   dock: { element: 'The area holding the panel cards' },
   card: { element: 'A rounded card holding one or more tabbed panels', repeats: true, attributes: { 'data-tk-panel': 'the id of the panel in front' } },
   'card.header': { element: "A card's tab bar", repeats: true },
+  float: { element: 'A floating panel, over the dock', repeats: true, states: ['collapsed', 'dragging'], attributes: { 'data-tk-panel': "the panel's id", 'data-tk-scope': '"chat" (over one chat) or "window" (over every chat)' } },
+  'float.header': { element: "A floating panel's title bar", repeats: true },
   tab: { element: "A panel's tab (the pill in a card's header)", repeats: true, states: ['active'], attributes: PANEL_ID },
   panel: { element: "A panel's content, built-in panels and plugins' alike", repeats: true, attributes: PANEL_ID },
   slot: { element: 'What a plugin added with ui.mount, one per plugin per place', repeats: true, attributes: { 'data-tk-slot': "the plugin's name", 'data-tk-place': 'where it is: "chat.belowMessage", "titlebar.end" and so on' } },

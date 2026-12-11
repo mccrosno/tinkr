@@ -556,6 +556,13 @@ export function createApi(
       show: (id) => useLayout().show(id),
       hide: (id) => useLayout().hide(id),
       toggle: (id) => useLayout().toggle(id),
+      float: (id, { scope = 'chat', chatId, width, height } = {}) => {
+        const conv = chatId === undefined ? undefined : useChat().openChatBy(chatId)
+        if (chatId !== undefined && !conv) return false
+        return useLayout().float(id, scope, { width, height, ...(conv ? { chat: { key: conv.key, sessionId: conv.sessionId } } : {}) })
+      },
+      dock: (id) => useLayout().dock(id),
+      isFloating: (id) => !!useLayout().floatOf(id),
       registerPreset: (p) => register(() => registry.registerPreset(plugin.name, `plugin:${fullId(p.id)}`, p.name, p.layout)),
     },
 

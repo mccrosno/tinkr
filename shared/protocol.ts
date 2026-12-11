@@ -12,7 +12,7 @@ import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 35
+export const PROTOCOL_VERSION = 36
 
 /** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
 export const MAX_BLOCK_NOTES = 40
@@ -690,10 +690,17 @@ export type PluginAsk =
  * its card, keeping its place. "close": take the panel out of the layout. "resize": set
  * `width` and/or `height` in pixels. "move": put it on a `side` of the panel `to` ("tab"
  * = on the same card), or without `to` along that edge of the window. "use_layout":
- * switch to the layout preset `layout`. Each needs only the fields it names.
+ * switch to the layout preset `layout`. "float": float `panel` over the asking chat or
+ * the window (`scope`), `width` by `height` if given; "dock": put it back. "chat_layout":
+ * whether the asking chat keeps a layout of its own (`on`). Each needs only the fields it
+ * names.
  */
 export interface LayoutChange {
-  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout'
+  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout' | 'float' | 'dock' | 'chat_layout'
+  /** float: over the asking chat (the default) or over every chat. */
+  scope?: 'chat' | 'window'
+  /** chat_layout: give the asking chat its own layout, or (false) the shared one again. */
+  on?: boolean
   panel?: string
   width?: number
   height?: number

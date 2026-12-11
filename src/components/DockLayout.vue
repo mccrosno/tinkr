@@ -2,11 +2,13 @@
 // The docking area. The arrangement lives in `Dock` (layout/dock.ts); this component
 // draws what it says: each card at its box, with its tabs, menu and panels, and a "sash"
 // in every gap to drag. It also turns pointer movements into the dock's operations:
-// dragging a tab (or a card by its header) elsewhere, and resizing. Styles are in
-// styles/dock.css. Panels come from the plugin registry; presets from the layout store.
+// dragging a tab (or a card by its header) elsewhere, and resizing. Over the cards it
+// draws the floating panels, which it moves and sizes too. Styles are in styles/dock.css.
+// Panels come from the plugin registry; presets and floats from the layout store.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Dock, type CardView, type DockView } from '../layout/dock'
 import { overPinTarget } from '../layout/drag'
+import { floatBox, movedBox, resizedBox, type Edges } from '../layout/floats'
 import { navBox, navHeight } from '../layout/nav'
 import { fluidResize } from '../layout/fluid'
 import { dropAt, junctions, nearestJunction, type Box, type Junction, type Sash } from '../layout/geometry'
@@ -14,11 +16,12 @@ import { paintPanels } from '../layout/panelColors'
 import type { DragSource, DropTarget } from '../layout/tree'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
 import { useAppearance } from '../stores/appearance'
-import { useLayout } from '../stores/layout'
+import { useLayout, type ActiveFloat } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import AppIcon from './AppIcon.vue'
 import EmptyDock from './EmptyDock.vue'
+import FloatingPanel from './FloatingPanel.vue'
 import PanelHost from './PanelHost.vue'
 import PanelMenu from './PanelMenu.vue'
 import PanelTab from './PanelTab.vue'
@@ -57,13 +60,67 @@ let observer: ResizeObserver | null = null
 function measure() {
   const el = root.value
   if (!el) return
+  area.value = { width: el.clientWidth, height: el.clientHeight }
   dock.setArea(el.clientWidth, el.clientHeight)
   draw()
 }
 
+// --- Floating panels ----------------------------------------------------------
+
+const area = shallowRef({ width: 0, height: 0 })
+/** Where the chat's conversation is: what a chat's own floats stay inside. Null while it isn't on screen. */
+const conversation = shallowRef<Box | null>(null)
+let watched: Element | null = null
+let conversationObserver: ResizeObserver | null = null
+
+function measureConversation() {
+  const el = root.value
+  if (!el) return
+  const card = view.value.cards.find((c) => c.front === 'chat' && !c.hidden && !c.covered)
+  const chatCard = card && el.querySelector(`.tk-card[data-card="${card.id}"]`)
+  // The messages, so a float never covers the message box; the whole card if the chat is drawn differently.
+  const target = chatCard && (chatCard.querySelector('[data-tk-part~="chat.messages"]') ?? chatCard.querySelector('.tk-card-body'))
+  if (target !== watched) {
+    if (watched) conversationObserver?.unobserve(watched)
+    if (target) conversationObserver?.observe(target)
+    watched = target ?? null
+  }
+  const bounds = el.getBoundingClientRect()
+  const r = target?.getBoundingClientRect()
+  const next = r && r.width > 0 && r.height > 0 ? { x: r.left - bounds.left, y: r.top - bounds.top, width: r.width, height: r.height } : null
+  const was = conversation.value
+  if (next?.x !== was?.x || next?.y !== was?.y || next?.width !== was?.width || next?.height !== was?.height) conversation.value = next
+  layout.setAreas(area.value, next)
+}
+watch([view, area], measureConversation, { flush: 'post' })
+
+/** The float being dragged or sized, and where it is for now (in its own area). */
+const lifted = shallowRef<{ panel: string; box: Box } | null>(null)
+
+const areaOf = (f: ActiveFloat): Box => (f.scope === 'window' ? { x: 0, y: 0, ...area.value } : (conversation.value ?? { x: 0, y: 0, width: 0, height: 0 }))
+
+/** Drawn in the order of their ids, however they overlap: moving an element would reset its scrolling. */
+const floating = computed(() => {
+  const front = [...layout.floats].sort((a, b) => a.z - b.z).map((f) => f.panel)
+  return [...layout.floats]
+    .sort((a, b) => a.panel.localeCompare(b.panel))
+    .map((f) => {
+      const inside = areaOf(f)
+      const box = lifted.value?.panel === f.panel ? lifted.value.box : floatBox(f, inside)
+      return {
+        float: f,
+        box: { ...box, x: box.x + inside.x, y: box.y + inside.y },
+        shown: !f.hidden && inside.width > 0 && (f.scope === 'window' || !!conversation.value),
+        // Above the sashes (2, 3) and the empty dock (5), in the order they were last used.
+        z: 11 + front.indexOf(f.panel),
+      }
+    })
+})
+
 onMounted(async () => {
   observer = new ResizeObserver(measure)
   observer.observe(root.value!)
+  conversationObserver = new ResizeObserver(measureConversation)
   measure()
   // Dev only: the e2e scripts inspect the layout.
   if (import.meta.env.DEV) Object.assign(window, { __tinkrDock: dock })
@@ -74,6 +131,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
+  conversationObserver?.disconnect()
   endGesture?.()
 })
 
@@ -96,7 +154,7 @@ function openMenu(e: MouseEvent, card: CardView) {
 
 /** Panels with their own amount of see-through keep their colors as they move (layout/panelColors.ts). */
 function paint() {
-  const onScreen = [...(root.value?.querySelectorAll<HTMLElement>('.tk-card') ?? [])]
+  const onScreen = [...(root.value?.querySelectorAll<HTMLElement>('.tk-card, .tk-float') ?? [])]
   paintPanels(
     appearance.panelColors,
     plugins.panels.values(),
@@ -105,7 +163,7 @@ function paint() {
 }
 // `sync`: colors are on before anything that copies them (the terminal) hears of a change.
 watch([() => appearance.panelColors, () => [...plugins.panels.keys()].join()], paint, { immediate: true, flush: 'sync' })
-watch(view, paint, { flush: 'post' })
+watch([view, floating], paint, { flush: 'post' })
 
 /** A card with more tabs than fit scrolls its header to the one in front. */
 watch(
@@ -162,6 +220,7 @@ function follow(handlers: { move: (e: PointerEvent) => void; up?: (e: PointerEve
     dragging.value = null
     resizing.value = []
     overPinTarget.value = false
+    lifted.value = null
     endGesture = null
   }
   window.addEventListener('pointermove', move)
@@ -268,6 +327,40 @@ function pressHeader(e: PointerEvent, card: CardView) {
   if (e.button !== 0 || (e.target as Element).closest('.tk-tab, button')) return
   hold(e)
   startDrag(e, { card: card.id }, card.tabs.map(titleOf).join(', '))
+}
+
+// --- Dragging and sizing floating panels ------------------------------------------
+
+function dragFloat(e: PointerEvent, f: ActiveFloat, change: (dx: number, dy: number) => Box, cursor: string) {
+  const from = { x: e.clientX, y: e.clientY }
+  let box: Box | null = null
+  follow({
+    move(e) {
+      if (!box && Math.hypot(e.clientX - from.x, e.clientY - from.y) < DRAG_START) return
+      box = change(e.clientX - from.x, e.clientY - from.y)
+      document.body.style.cursor = cursor
+      lifted.value = { panel: f.panel, box }
+    },
+    up() {
+      if (box) layout.placeFloat(f.panel, box)
+    },
+  })
+}
+
+function moveFloat(e: PointerEvent, f: ActiveFloat) {
+  hold(e)
+  const inside = areaOf(f)
+  const start = floatBox(f, inside)
+  dragFloat(e, f, (dx, dy) => movedBox(start, dx, dy, inside), 'grabbing')
+}
+
+function sizeFloat(e: PointerEvent, f: ActiveFloat, edges: Edges) {
+  if (e.button !== 0) return
+  hold(e)
+  const inside = areaOf(f)
+  const start = floatBox(f, inside)
+  const cursor = getComputedStyle(e.target as Element).cursor
+  dragFloat(e, f, (dx, dy) => resizedBox(start, edges, dx, dy, inside), cursor)
 }
 
 // --- Resizing ---------------------------------------------------------------------
@@ -397,6 +490,16 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       :data-tk-floating="resizing.includes(sashKey(j.sideways)) ? 'all' : undefined"
       aria-hidden="true"
       @pointerdown="pressSash($event, j.sideways, j)"
+    />
+    <FloatingPanel
+      v-for="f in floating"
+      v-show="f.shown"
+      :key="f.float.panel"
+      :float="f.float"
+      :dragging="lifted?.panel === f.float.panel"
+      :style="{ ...place(f.box), zIndex: f.z }"
+      @move="moveFloat($event, f.float)"
+      @resize="(event, edges) => sizeFloat(event, f.float, edges)"
     />
     <div v-if="dragging?.preview" class="tk-drop-preview" :style="place(dragging.preview)" />
     <div v-if="dragging?.line" class="tk-drop-line" :style="place(dragging.line)" />

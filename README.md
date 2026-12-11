@@ -50,6 +50,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
+- Float a panel inside a chat (so it is there when you open that chat and nowhere else) or over every chat, and give a chat a layout of its own.
 - Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files. A folder, chat project or chat can have its own theme.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.

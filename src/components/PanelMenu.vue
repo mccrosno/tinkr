@@ -41,6 +41,11 @@ function settingsOf(id: string): (() => void) | undefined {
 function open(id: string, x: number, y: number) {
   const full = props.card.fullScreen
   const items: MenuItem[] = [{ label: full ? 'Exit full screen' : 'Full screen', run: () => layout.toggleFullScreen(id) }]
+  // The chat can't float: it is what a chat's floating panels float in.
+  if (id !== 'chat') {
+    items.push({ label: 'Float in this chat', separator: true, run: () => void layout.float(id, 'chat') })
+    items.push({ label: 'Float everywhere', run: () => void layout.float(id, 'window') })
+  }
   // Moving and sizing are about the arrangement, which full screen covers up.
   if (!full) {
     const moves: MenuItem[] = []

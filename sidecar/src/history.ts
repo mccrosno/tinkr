@@ -297,6 +297,20 @@ export async function renameChat(sessionId: string, title: string, dir: string) 
 }
 
 export async function deleteChat(sessionId: string, dir: string, artifactsDir: string = defaultArtifactsDir()) {
-  await deleteSession(sessionId, { dir })
+  // A chat can still be listed after its transcript is gone, and that must not leave it
+  // stuck in the list. It may also be saved under another folder, so look everywhere
+  // before taking it as already deleted.
+  if (!(await removeSession(sessionId, dir))) await removeSession(sessionId)
   await removeArtifacts(artifactsDir, sessionId)
+}
+
+/** Delete a transcript (from any folder, with no `dir`). False if there is none there. */
+async function removeSession(sessionId: string, dir?: string) {
+  try {
+    await deleteSession(sessionId, dir ? { dir } : {})
+    return true
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith(`Session ${sessionId} not found`)) return false
+    throw e
+  }
 }

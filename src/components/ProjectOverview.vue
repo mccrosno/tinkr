@@ -24,6 +24,7 @@ import { useWorkspace } from '../stores/workspace'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import MessageBody from './MessageBody.vue'
 import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
@@ -103,7 +104,27 @@ const showProjectMenu = (e: MouseEvent) =>
     ...slotItems('project.menu', { kind: 'project', id: props.id, name: project.value!.name }),
   ])
 
-// About: only ever written here.
+// About: only ever written here. Drawn as Markdown, and folded when it is long.
+/** How tall it can be, in lines of its own text size, before it folds: a little more than
+ *  the folded height, so "See more" never reveals only a line or two. */
+const FOLDS_OVER = 14
+const aboutText = ref<HTMLElement>()
+const long = ref(false)
+const expanded = ref(false)
+const sizes = new ResizeObserver(() => {
+  const el = aboutText.value
+  if (el) long.value = el.offsetHeight > parseFloat(getComputedStyle(el).fontSize) * FOLDS_OVER
+})
+watch(aboutText, (el) => {
+  sizes.disconnect()
+  long.value = false
+  if (el) sizes.observe(el)
+})
+onBeforeUnmount(() => sizes.disconnect())
+/** A link reached with the keyboard must not stay hidden below the fold. */
+function showFocused(e: FocusEvent) {
+  if ((e.target as Element).matches(':focus-visible')) expanded.value = true
+}
 const editing = ref(false)
 const about = ref('')
 const aboutInput = ref<HTMLTextAreaElement>()
@@ -153,6 +174,7 @@ watch(
     most.value = FIRST
     items.value = []
     documents.value = []
+    expanded.value = false
     editing.value = renaming.value = deleting.value = allNotes.value = allChats.value = allDocuments.value = false
     openNote.value = forgetting.value = removing.value = null
     notes.value = []
@@ -336,7 +358,12 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
           <button type="button" class="tk-button" @click="saveAbout">Save</button>
         </div>
       </template>
-      <p v-else-if="project.about" class="about">{{ project.about }}</p>
+      <template v-else-if="project.about">
+        <div class="prose" :class="{ folded: long && !expanded }" @focusin="showFocused">
+          <div ref="aboutText"><MessageBody :text="project.about" own /></div>
+        </div>
+        <button v-if="long" type="button" class="link more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'See less' : 'See more' }}</button>
+      </template>
       <p v-else class="hint">Say what this project is. Every chat in it is told.</p>
     </section>
 
@@ -408,7 +435,7 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
             <AppIcon :icon="{ path: UI_ICONS.close }" :size="12" />
           </button>
         </div>
-        <p v-if="openNote === note.id" class="about note">{{ note.body }}</p>
+        <div v-if="openNote === note.id" class="prose note"><MessageBody :text="note.body" own /></div>
       </template>
       <p v-if="!notes.length" class="hint">Notes the chats save for each other appear here.</p>
     </section>
@@ -472,7 +499,14 @@ h2 { display: flex; align-items: center; justify-content: space-between; gap: 8p
 .link { border: 0; background: none; padding: 0; color: var(--tk-accent); font-size: calc(11px * var(--tk-text-scale)); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
-.about { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.prose { overflow-wrap: anywhere; line-height: 1.55; }
+/* Fades out rather than cutting a line in half. */
+.prose.folded { max-height: 11em; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+/* Headings stay in scale with the overview's own. */
+.prose :deep(h1), .prose :deep(h2), .prose :deep(h3), .prose :deep(h4) { margin: 0.8em 0 0.4em; font-size: 1em; line-height: 1.4; font-weight: 600; }
+.prose :deep(h1) { font-size: 1.15em; }
+.prose :deep(ul), .prose :deep(ol) { padding-left: 20px; }
+.more { margin-top: 4px; }
 .hint { margin: 0; color: var(--tk-text-muted); }
 .path { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); }
 .line, button.row { margin-inline: -6px; }

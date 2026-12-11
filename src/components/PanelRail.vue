@@ -127,7 +127,7 @@ function toggleList() {
 
 <style scoped>
 /* The transparent border is where the "drop here" outline appears, without moving anything. */
-.rail { position: relative; z-index: 2; flex: none; width: 46px; margin: 0 var(--tk-gap) 0 0; margin-left: var(--tk-gap); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; overflow-y: auto; border: 1px dashed transparent; border-radius: var(--tk-radius-card); }
+.rail { position: relative; z-index: 6; flex: none; width: 46px; margin: 0 var(--tk-gap) 0 0; margin-left: var(--tk-gap); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; overflow-y: auto; border: 1px dashed transparent; border-radius: var(--tk-radius-card); }
 /* A background picture would make the icons hard to see: give the rail a panel color. */
 :global(.tk-has-background .rail) { background: var(--tk-surface); }
 .pins, .foot { display: contents; }

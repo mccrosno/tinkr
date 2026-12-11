@@ -140,6 +140,8 @@ watch([query, currentSection], showSections, { flush: 'post' })
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
 const showWhatsNew = () => useTour().showOffer(RELEASES[0]!)
+/** The releases whose tour can be taken again, newest first. */
+const tours = RELEASES.filter((r) => r.tour)
 
 /** A <select>'s choice, as the option's own value (the DOM only has text). */
 function pick<T>(pref: Preference<T>, options: Option<T>[], e: Event) {
@@ -250,11 +252,10 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           <SettingRow
             v-slot="{ bind }"
             label="Show what's new"
-            description="After an update." tip="Offers a short tour of the new version's features. You can also open it any time."
+            description="After an update." tip="Offers a short tour of the new version's features. You can also open it any time, under About."
             :changed="!prefs.showWhatsNew.isDefault()"
             @reset="prefs.showWhatsNew.reset()"
           >
-            <button type="button" class="tk-button" data-testid="open-whats-new" @click="showWhatsNew">What's new</button>
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="show-whats-new" :checked="prefs.showWhatsNew.get()" @change="prefs.showWhatsNew.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
@@ -599,6 +600,12 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
         <div class="group">
           <SettingRow label="Version" :description="versionDescription" tip="Tinkr doesn't update itself; newer versions are on GitHub.">
             <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
+          </SettingRow>
+          <SettingRow label="What's new" description="What changed in this and earlier versions.">
+            <button type="button" class="tk-button" data-testid="open-whats-new" @click="showWhatsNew">Open</button>
+          </SettingRow>
+          <SettingRow v-for="r in tours" :key="r.version" :label="`Tour of ${r.version}`" :description="r.headline">
+            <button type="button" class="tk-button" :data-testid="`take-tour-${r.version}`" @click="useTour().start(r.tour!())">Take the tour</button>
           </SettingRow>
         </div>
         </section>

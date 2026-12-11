@@ -1,8 +1,12 @@
-// What each release has to show, newest first: the card after an update and its tour.
-// A release without anything worth showing isn't listed. When adding one, replace the
-// old pictures in src/assets/whats-new rather than piling them up: they ship in the app.
+// What each release has to show, newest first: the card after an update, its tour, and
+// the versions the card can be browsed back through. The newest one listed here is what
+// gets offered after an update, so a patch with nothing worth announcing isn't listed.
+// Tours are kept, to be taken again from Settings > About, so a step must still make sense
+// in later versions: change or drop one whose feature has changed. Their pictures ship in
+// the app, so keep them few and small.
 
 import type { RunningTour } from '../stores/tour'
+import { PAST_RELEASES } from './pastReleases'
 import { useLayout } from '../stores/layout'
 import aboutPicture from '../assets/whats-new/project-about.webp'
 import foldersPicture from '../assets/whats-new/project-folders.webp'
@@ -16,7 +20,7 @@ export interface Release {
   enhancements: string[]
   fixes: string[]
   /** Made anew each time, since a tour may remember what it changed. */
-  tour(): RunningTour
+  tour?(): RunningTour
 }
 
 function tour260(): RunningTour {
@@ -92,4 +96,5 @@ export const RELEASES: Release[] = [
     fixes: ['A chat stays at the bottom while it loads', 'Chats whose saved file is gone can be deleted'],
     tour: tour260,
   },
+  ...PAST_RELEASES,
 ]

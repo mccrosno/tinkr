@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { checkTourSteps, MAX_STEPS } from '../src/tour/check'
 import { placeCard } from '../src/tour/place'
 import { releaseToOffer } from '../src/tour/whatsNew'
+import { PAST_RELEASES } from '../src/tour/pastReleases'
+import { atLeast } from '../src/plugins/version'
 import { ranBefore } from '../src/app/migrate'
 
 const releases = [{ version: '2.6.0' }, { version: '2.2.0' }]
@@ -30,6 +32,20 @@ describe('offering what is new', () => {
   test('a first install is told apart by the mark every earlier start left', () => {
     expect(ranBefore({ appValue: (_key, fallback) => fallback })).toBe(false)
     expect(ranBefore({ appValue: <T>() => true as T })).toBe(true)
+  })
+})
+
+describe('earlier releases', () => {
+  test('are listed newest first, each once and older than the card itself', () => {
+    const versions = ['2.6.0', ...PAST_RELEASES.map((r) => r.version)]
+    for (let i = 1; i < versions.length; i++) expect(atLeast(versions[i]!, versions[i - 1]!)).toBe(false)
+    expect(versions.at(-1)).toBe('1.0.0')
+  })
+  test('each says something', () => {
+    for (const r of PAST_RELEASES) {
+      expect(r.headline).not.toBe('')
+      expect(r.features.length + r.enhancements.length + r.fixes.length).toBeGreaterThan(0)
+    }
   })
 })
 

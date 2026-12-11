@@ -96,7 +96,7 @@ export const useTour = defineStore('tour', () => {
 
   function startOffered() {
     const release = offer.value
-    if (!release) return
+    if (!release?.tour) return
     dismissOffer()
     start(release.tour())
   }

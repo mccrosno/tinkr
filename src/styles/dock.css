@@ -2,8 +2,9 @@
    scheme and any theme. Every group of tabs is a rounded card with a gap around it; its
    tab bar is the card's header and the tabs are pills, so a single tab reads as a title. */
 
-/* `isolation`: the layers inside the dock stay inside it. */
-.tk-dock { position: relative; overflow: hidden; isolation: isolate; }
+/* No stacking context of its own: floating panels must be able to rise above the side
+   bar beside it. The layers are kept in by `.main` (App.vue), which holds both. */
+.tk-dock { position: relative; overflow: hidden; }
 
 /* The card. `!important`: DockLayout.vue places every card with left/top/width/height,
    which only works while it's positioned absolutely. A theme or plugin may restyle a

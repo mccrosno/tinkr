@@ -206,8 +206,15 @@ export interface BackgroundApi {
 export type PluginSetting = { key: string; label: string; description?: string } & (
   /** A color picker; the value is "#rrggbb". Since 2.5.0. */
   | { type: 'color'; default: string }
-  /** A path the user picks (or types); "" = none. Since 2.5.0. */
-  | { type: 'file' | 'folder'; default: string }
+  /**
+   * A path the user picks (or types); "" = none. Since 2.5.0.
+   * `extensions` (since 2.6.0) limits what Browse… offers, e.g. ["mp3", "wav"]: letters,
+   * digits, "_" or "-", without the dot. A typed path isn't checked against it, so check
+   * the value where you use it.
+   */
+  | { type: 'file'; default: string; extensions?: string[] }
+  /** A folder the user picks (or types); "" = none. Since 2.5.0. */
+  | { type: 'folder'; default: string }
   | { type: 'boolean'; default: boolean }
   | { type: 'text'; default: string; placeholder?: string }
   | { type: 'number'; default: number; min?: number; max?: number; step?: number }

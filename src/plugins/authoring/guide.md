@@ -170,9 +170,14 @@ build your own settings controls in a panel.
   { "key": "author", "label": "Your name", "type": "text", "default": "", "placeholder": "Optional" },
   { "key": "refresh", "label": "Refresh every (seconds)", "type": "number", "default": 60, "min": 10, "max": 3600 },
   { "key": "sort", "label": "Sort by", "description": "Order of the list.", "type": "select", "default": "date",
-    "options": [{ "value": "date", "label": "Newest first" }, { "value": "name", "label": "Name" }] }
+    "options": [{ "value": "date", "label": "Newest first" }, { "value": "name", "label": "Name" }] },
+  { "key": "sound", "label": "Sound", "type": "file", "default": "", "extensions": ["mp3", "wav"] }
 ]
 ```
+
+The other types are `color`, `file` and `folder` (since 2.5.0). A `file` setting can list
+`extensions`, without the dot, to limit what Browse… offers (since 2.6.0; older versions
+ignore it). The user can still type any path, so check the value where you use it.
 
 Read one with `api.settings.get('refresh')` (the default comes from this list) and apply
 changes as they happen: `api.settings.onDidChange((key) => ...)`. An entry that's wrong is
@@ -937,7 +942,8 @@ textarea.
 - **Terminal:** `terminal.list()` and `onDidExit` with `"pty"`. `onDidOutput` needs
   `"pty:read"`; the text still has color and cursor codes.
 - **Settings:** types `color`, `file` and `folder`, and
-  `settings.setOptions(key, options)` for a list found while running.
+  `settings.setOptions(key, options)` for a list found while running. `extensions` on a
+  `file` setting is 2.6.0.
 - **Color picker** (`"ui"`): `ui.registerColorSwatches({ id, title, colors })` adds a
   group of colors; `ui.registerColorMode({ id, title, mount(el, picker) })` adds a tab
   with your own controls. `picker.value()`, `picker.set(hex, { dragging })` (saved unless

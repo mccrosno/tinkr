@@ -308,8 +308,10 @@ A card may also have `front` (the tab showing) and `hidden: true`. Use full pane
 
 ## Settings
 
-List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`;
-see `CLAUDE.md` for an example). The user changes them in Settings > Plugin settings.
+List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`,
+`color`, `file`, `folder`; see `CLAUDE.md` for an example). A `file` setting takes
+`extensions`, e.g. `["mp3", "wav"]`, to limit what Browse… offers (since 2.6.0). The user
+changes them in Settings > Plugin settings.
 
 ```js
 let seconds = api.settings.get('refresh') // the user's choice, or the listed default

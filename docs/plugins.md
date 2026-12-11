@@ -37,7 +37,7 @@ With the `"pty"` permission a plugin can open terminals, type into one in partic
 
 You can also ask Claude to change how Tinkr is set up: "switch to the Dusk theme", "make the editor text bigger", "turn off the notes plugin". It follows the chat's mode (Manual asks first, Auto doesn't, Plan changes nothing), except that it always asks before turning a plugin on, changing safe mode or the settings that control what Claude may do, or changing a setting of a plugin that can run commands.
 
-A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin.
+A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin. Since 2.6.0 a `file` setting can list `extensions` to limit what its Browse… button offers.
 
 Plugins can also restyle Tinkr: `api.styles.add(css)` adds a stylesheet and `api.themes.override({ accent: '#0ff' })` changes colors on top of any theme. The pieces of the window have stable names (`[data-tk-part~="chat.send"]`), listed in `tinkr-parts.md` in the plugins folder; see [`examples/plugins/rgb-chat`](../examples/plugins/rgb-chat). If a plugin ever breaks the window, safe mode (Ctrl+Alt+Shift+S) turns the plugins off, and Tinkr starts that way by itself after two starts that didn't finish.
 

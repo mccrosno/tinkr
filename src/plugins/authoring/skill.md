@@ -63,6 +63,8 @@ shows it to the user and you; `save_to: "docs/x.png"` also saves it in the proje
 README. The user is asked each time. `show` puts a project picture or a small HTML page in the
 chat for the user (no asking).
 
+`api.ui.showTour({ steps: [{ title, text, target?, image?, before?, action? }] })` (permission "ui", since 2.6.0) walks the user through something with a spotlight and a card with Back and Next; it returns `{ end, onDidEnd }`. Use it for a first-run walk-through of a plugin, once, not at every launch.
+
 `api.ui.showViewer({ title, size?, mount(el, viewer) })` (permission "ui") opens a floating viewer over the panels that the plugin draws into, like a panel that floats (a small graph opened large); it returns `{ close, onDidClose }`, and `mount` may return a cleanup. `api.ui.showImage({ src, title? })` is the same for one picture (`src` is a `data:image/...;base64,` or `blob:` URL); since 1.4.0 the user can also mark it up there.
 
 ## Slash commands

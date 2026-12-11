@@ -22,6 +22,8 @@ import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useTerminal } from '../stores/terminal'
+import { useTour } from '../stores/tour'
+import { RELEASES } from '../tour/releases'
 import { useWorkspace } from '../stores/workspace'
 
 function activate(api: TinkrApi) {
@@ -257,6 +259,7 @@ function activate(api: TinkrApi) {
   ] as const) {
     command({ id: `view.${id}`, title: `View: ${title}`, run: () => layout.show(id) })
   }
+  command({ id: 'help.whatsNew', title: "What's new in Tinkr", run: () => useTour().showOffer(RELEASES[0]!) })
   command({ id: 'plugins.create', title: 'Plugins: create a plugin with Claude', run: () => askClaudeToCreate() })
   // Its shortcut is fixed and handled before any other (plugins/safeMode.ts), so it's
   // named here rather than bound.

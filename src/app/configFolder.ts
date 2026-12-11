@@ -16,7 +16,7 @@ import { CARDS_FOLDER } from '../../shared/cardTemplates'
 import { cardStateFile, pinnedCardsFile } from './cardFiles'
 import { connectionsFile } from '../data/connections'
 import { openLayoutFile } from './layoutFile'
-import { moveFromBrowserStorage } from './migrate'
+import { moveFromBrowserStorage, ranBefore } from './migrate'
 
 function themeFolder(dir: string): ThemeFolder {
   return {
@@ -27,6 +27,10 @@ function themeFolder(dir: string): ThemeFolder {
     writeText: (name, text) => tauriFs.writeText(joinPath(dir, name), text),
   }
 }
+
+let usedBefore = false
+/** Had Tinkr been run with this config folder before this start? False if it couldn't be told. */
+export const hasRunBefore = () => usedBefore
 
 let openedDir: string | null = null
 /** The config folder, once it has been opened (null before, or if it couldn't be). */
@@ -54,6 +58,8 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   try {
     const layouts = await openLayoutFile(tauriFs, layoutsFile, warn)
     if (layouts.error) registry.addLog('tinkr', 'error', layouts.error)
+    // Asked before the move below, which marks every start's settings.json.
+    usedBefore = ranBefore(settings)
     try {
       moveFromBrowserStorage(localStorage, settings, layouts)
     } catch (e) {

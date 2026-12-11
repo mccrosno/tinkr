@@ -420,6 +420,11 @@ export type PartName =
   | 'titlebar'
   // Since 2.5.0, until "slot": pieces that had no name.
   | 'titlebar.logo'
+  | 'titlebar.layout'
+  | 'tour'
+  | 'tour.spotlight'
+  | 'whatsNew'
+  | 'whatsNew.hero'
   | 'titlebar.actions'
   | 'menu.item'
   | 'palette.input'
@@ -822,6 +827,32 @@ export interface Viewer extends Disposable {
   onDidClose(listener: () => void): Disposable
 }
 
+/** One step of a guided tour (`ui.showTour`). Since 2.6.0. */
+export interface TourStep {
+  title: string
+  /** Plain text. A blank line starts a new paragraph. */
+  text: string
+  /**
+   * What the step points at, spotlighted with the card beside it. Without one, or while it
+   * isn't on screen, the card sits in the middle.
+   */
+  target?: Target
+  /** A picture under the text: a `data:image/...;base64,` or `blob:` URL. */
+  image?: string
+  /** Set the stage when the step is shown: open a panel, run a command. */
+  before?(): void | Promise<void>
+  /** A button on the card for the user to try something. */
+  action?: { label: string; run(): void | Promise<void> }
+}
+
+/** A tour a plugin started. `dispose` is the same as `end`. Since 2.6.0. */
+export interface Tour extends Disposable {
+  /** End it. Does nothing once it has ended or been replaced. */
+  end(): void
+  /** It ended: finished, closed by the user, replaced by another tour, or the plugin unloaded. */
+  onDidEnd(listener: () => void): Disposable
+}
+
 /** Needs the "ui" permission. */
 export interface UiApi {
   /** Every element matching now, on screen or not. */
@@ -869,6 +900,14 @@ export interface UiApi {
    * the plugin closes its viewer. Since 0.4.0.
    */
   showViewer(options: ViewerOptions): Viewer
+  /**
+   * Walk the user through something: a spotlight on one part of the window at a time and
+   * a card beside it with Back and Next, as Tinkr's "What's new" does. Nothing is blocked,
+   * so they can try things as they go. The card carries your plugin's name. At most 20
+   * steps; one tour is up at a time. Start it when the user asks, or once after installing,
+   * not at every launch. Since 2.6.0.
+   */
+  showTour(tour: { steps: TourStep[] }): Tour
   /**
    * `showViewer` for one picture: as large as fits, proportions kept. `src` must be a
    * `data:image/...;base64,` or `blob:` URL (png, jpeg, gif, webp or svg): files and web

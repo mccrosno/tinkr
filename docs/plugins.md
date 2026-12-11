@@ -55,6 +55,8 @@ Pictures open in a floating viewer where they can be zoomed and, since 1.4.0, ma
 
 With the `"ui"` permission, a plugin can lay a transparent overlay over the window or one part of it, draw and animate there, ask where parts and lines of text are in the overlay's own coordinates, and add content above the message box. Try [`examples/plugins/pet`](../examples/plugins/pet) (a pixel cat that walks along the message box) and [`examples/plugins/bouncing-ball`](../examples/plugins/bouncing-ball) (a ball that knocks the conversation's words loose, which then drift back).
 
+Since 2.6.0, `api.ui.showTour` walks the user through something: a spotlight on one part of the window at a time with a card beside it, as Tinkr's own "What's new" does. Themes style both through the `tour`, `tour.spotlight` and `whatsNew` parts.
+
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
 
 The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in the Appearance panel, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.

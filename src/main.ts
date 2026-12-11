@@ -12,6 +12,9 @@ import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
 import { startTooltips } from './ui/tooltip'
 import { findNewVersion, newVersion } from './app/updates'
+import { hasRunBefore } from './app/configFolder'
+import { RELEASES } from './tour/releases'
+import { useTour } from './stores/tour'
 import { acceptsWithoutReview } from './app/autoAccept'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
@@ -146,6 +149,8 @@ void settingsReady().then(async () => {
     actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
   })
 })
+// After an update, offer a tour of what's new: once the panels it points at are there.
+void pluginsReady().then(() => useTour().offerAfterUpdate(RELEASES, hasRunBefore()))
 // Scheduled chats: once settings.json is read (they live there) and the config folder is known.
 void settingsReady().then(() => useSchedules().start())
 // A folder, chat project or chat can have its own theme, so the theme follows the chat on screen.

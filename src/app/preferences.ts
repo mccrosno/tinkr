@@ -223,6 +223,8 @@ export const prefs = {
   reopenFolder: flag('app.reopenLastFolder', true),
   /** Ask GitHub at startup whether a newer Tinkr has been released (app/updates.ts). */
   checkForUpdates: flag('app.checkForUpdates', true),
+  /** After an update, offer a tour of what's new (tour/releases.ts). */
+  showWhatsNew: flag('app.showWhatsNew', true),
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
   composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),

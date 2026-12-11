@@ -14,6 +14,8 @@ import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Alerts from './components/Alerts.vue'
 import ViewerOverlay from './components/ViewerOverlay.vue'
+import TourOverlay from './components/TourOverlay.vue'
+import WhatsNew from './components/WhatsNew.vue'
 import { ui } from './app/ui'
 import { navBox } from './layout/nav'
 import { useKeybindings } from './stores/keybindings'
@@ -93,6 +95,8 @@ onBeforeUnmount(() => {
     <!-- Panel content waits here (hidden) while its panel isn't in the layout. -->
     <div id="tk-parking" class="parking" aria-hidden="true" />
     <CommandPalette />
+    <WhatsNew />
+    <TourOverlay />
     <Alerts />
   </div>
 </template>

@@ -68,6 +68,7 @@ function toggleOwn() {
     aria-haspopup="menu"
     :aria-expanded="!!at"
     data-testid="layout-menu"
+    data-tk-part="titlebar.layout"
     @click="toggle"
   >
     <AppIcon :icon="{ path: UI_ICONS.layout }" />

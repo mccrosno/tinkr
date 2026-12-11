@@ -721,6 +721,31 @@ to their message, the clipboard or a file. Your plugin isn't told what they did.
 1.4.0, `api.editor.open` on a PNG, JPEG, GIF or WebP file shows it in this viewer, not in an
 editor tab.
 
+## Guided tours (2.6.0)
+
+`api.ui.showTour({ steps })` walks the user through something in the real window: a
+spotlight on one part at a time, and a card beside it with Back and Next. Nothing is
+blocked, so they can try things as they go. Needs the "ui" permission.
+
+```js
+const tour = api.ui.showTour({
+  steps: [
+    { title: 'Your notes', text: 'They live here.', target: { part: 'panel', panel: 'notes.panel' },
+      before: () => api.layout.show('notes.panel') },
+    { title: 'Quick capture', text: 'Add a note without leaving the chat.', target: 'chat.composer',
+      action: { label: 'Try it', run: () => api.commands.execute('notes.capture') } },
+  ],
+})
+tour.onDidEnd(() => api.settings.set('toured', true))
+```
+
+A step has `title` and `text` (plain text; a blank line starts a paragraph), and may have a
+`target` (a part name or `{ part, panel }`), an `image` (a `data:image/...;base64,` or
+`blob:` URL), `before()` to set the stage and an `action` button. At most 20 steps. The card
+shows your plugin's name, one tour is up at a time, and unloading ends yours. Undo in
+`onDidEnd` whatever a step changed. Start one when the user asks for it, or once after
+installing, never at every launch.
+
 ## Slash commands
 
 A slash command is something the user types in the message box: "/", a name, then

@@ -10,6 +10,8 @@ import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { newVersion, RELEASES_PAGE } from '../app/updates'
+import { useTour } from '../stores/tour'
+import { RELEASES } from '../tour/releases'
 import { chatOrder } from '../app/pinnedChats'
 import { PANEL_PAGES, PANEL_ROWS } from '../app/panelSettings'
 import type { ChatMode, EffortLevel } from '../agent/types'
@@ -137,6 +139,7 @@ watch([query, currentSection], showSections, { flush: 'post' })
 
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
+const showWhatsNew = () => useTour().showOffer(RELEASES[0]!)
 
 /** A <select>'s choice, as the option's own value (the DOM only has text). */
 function pick<T>(pref: Preference<T>, options: Option<T>[], e: Event) {
@@ -243,6 +246,16 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
             @reset="prefs.checkForUpdates.reset()"
           >
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="check-for-updates" :checked="prefs.checkForUpdates.get()" @change="prefs.checkForUpdates.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Show what's new"
+            description="After an update." tip="Offers a short tour of the new version's features. You can also open it any time."
+            :changed="!prefs.showWhatsNew.isDefault()"
+            @reset="prefs.showWhatsNew.reset()"
+          >
+            <button type="button" class="tk-button" data-testid="open-whats-new" @click="showWhatsNew">What's new</button>
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="show-whats-new" :checked="prefs.showWhatsNew.get()" @change="prefs.showWhatsNew.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"

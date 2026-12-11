@@ -587,7 +587,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     const notes: Partial<Record<ProjectOp, string>> = {
       delete: "This can't be undone: the project's memories and added files are deleted. Its chats and folders stay.",
       add_folder: 'Chats in the project may read what is in this folder, and new chats opened in it join the project.',
-      add_file: 'Every chat in the project may read this file.',
+      add_file: Array.isArray(i.paths) ? 'Every chat in the project may read these files.' : 'Every chat in the project may read this file.',
       move_chat: "A chat in a project may search and read the project's other chats, and is told its About text.",
     }
     return {

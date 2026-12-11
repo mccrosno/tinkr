@@ -19,8 +19,10 @@ const chat = useChat()
 const SHORT = 2000
 const showAll = ref(false)
 const full = computed(() => props.request.detail ?? props.request.summary)
-// A memory is shown whole: it is short, and every agent reads it afterwards.
-const isLong = computed(() => full.value.length > SHORT && !props.request.toolName.startsWith('mcp__tinkr__memory_'))
+// A memory is shown whole: it is short, and every agent reads it afterwards. So is a
+// change to a chat project: no file in a list to be copied in may be out of sight.
+const WHOLE = ['mcp__tinkr__memory_', 'mcp__tinkr__change_project']
+const isLong = computed(() => full.value.length > SHORT && !WHOLE.some((t) => props.request.toolName.startsWith(t)))
 const shownDetail = computed(() => (isLong.value && !showAll.value ? `${full.value.slice(0, SHORT)}…` : full.value))
 
 const isPlan = computed(() => props.request.plan !== undefined)

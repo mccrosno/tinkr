@@ -148,6 +148,32 @@ describe('change_project: the rest', () => {
     expect((await checkProject({ op: 'remove_file', project: 'lutrosis', file: 'ghost.md' }, deps())).isError).toBe(true)
   })
 
+  test('several files are shown together and all copied', async () => {
+    for (const path of ['C:\\a.png', 'C:\\b.png']) files.set(path, { size: 10 })
+    const paths = ['C:\\a.png', 'C:\\b.png', 'C:\\a.png']
+    expect((await checkProject({ op: 'add_file', project: 'lutrosis', paths }, deps())).text).toBe('Copy 2 files into "Lutrosis":\n\nC:\\a.png\nC:\\b.png')
+    expect((await changeProject({ op: 'add_file', project: 'lutrosis', paths }, deps())).text).toBe('Added a.png, b.png.')
+    expect(written).toEqual(['lutrosis/a.png', 'lutrosis/b.png'])
+  })
+
+  test('one bad file refuses the lot, and there is a limit', async () => {
+    files.set('C:\\a.png', { size: 10 })
+    const missing = await changeProject({ op: 'add_file', project: 'lutrosis', paths: ['C:\\a.png', 'C:\\none'] }, deps())
+    expect(missing.isError).toBe(true)
+    expect(missing.text).toContain('C:\\none')
+    const many = Array.from({ length: CHAT_PROJECT_LIMITS.addAtOnce + 1 }, (_, i) => `C:\\${i}`)
+    expect((await checkProject({ op: 'add_file', project: 'lutrosis', paths: many }, deps())).text).toContain('at most 20')
+    expect(written).toEqual([])
+  })
+
+  test('if copying stops part way, it says what was added', async () => {
+    for (const path of ['C:\\a.png', 'C:\\b.png']) files.set(path, { size: 10 })
+    const broken = { ...deps(), files: { ...fs, readFile: async (path: string) => { if (path.endsWith('b.png')) throw new Error('locked'); return new Uint8Array() } } }
+    const r = await changeProject({ op: 'add_file', project: 'lutrosis', paths: ['C:\\a.png', 'C:\\b.png'] }, broken)
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('only 1 of 2 files were added (a.png)')
+  })
+
   test('moving a chat names it and where it goes, and out of every project with ""', async () => {
     expect((await checkProject({ op: 'move_chat', project: 'work', chatId: 'me' }, deps())).text).toBe('Move the chat "chat me" into the project "Work" (from "Lutrosis"), with the chats nested under it')
     await changeProject({ op: 'move_chat', project: 'work', chatId: 'me' }, deps())

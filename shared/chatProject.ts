@@ -19,7 +19,8 @@ export interface ChatProjectContext {
   home?: string
 }
 
-export const CHAT_PROJECT_LIMITS = { name: 60, about: 4000, chats: 500, files: 200, projects: 50 }
+/** `addAtOnce`: files one add_file may copy in, which keeps its approval card readable. */
+export const CHAT_PROJECT_LIMITS = { name: 60, about: 4000, chats: 500, files: 200, projects: 50, addAtOnce: 20 }
 
 export const isChatProjectId = (id: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)
 
@@ -46,6 +47,8 @@ export interface ProjectChange {
   folder?: string
   /** add_file: where the file is now. */
   path?: string
+  /** add_file: several files at once, approved together. */
+  paths?: string[]
   /** remove_file: the file's name in the project. */
   file?: string
   /** move_chat: the chat to move (session id or start_chat id); left out, the asking chat. */

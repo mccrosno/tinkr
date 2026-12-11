@@ -213,7 +213,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'rename (`project`, `name`), set_about (`project`, `text`: replaces the whole About, which every chat in the project is ' +
     'told), append_about (`project`, `text`: adds to the end), delete (`project`: its chats and folders stay, its memories ' +
     'and added files are deleted), add_folder and remove_folder (`project`, `folder`), add_file (`project`, `path` of a ' +
-    'file to copy in) and remove_file (`project`, `file` name), and move_chat (`chat_id`, and `project`, or "" to take it ' +
+    'file to copy in, or `paths` for several, which the user approves together: use that rather than one call a file) and remove_file (`project`, `file` name), and move_chat (`chat_id`, and `project`, or "" to take it ' +
     "out of every project; the chat and what is nested under it move). The user is asked first. delete, add_folder, " +
     'add_file, remove_file and move_chat are asked about every time in every mode, because they widen what chats can read or cannot be undone. ' +
     "What a project's About says is the user's, so write it as they would: plain, readable and complete.",
@@ -637,6 +637,7 @@ export function pluginTools(
         text: z.string().max(CHAT_PROJECT_LIMITS.about).optional().describe('create, set_about, append_about: the About text'),
         folder: z.string().max(1000).optional().describe('add_folder, remove_folder: a folder path'),
         path: z.string().max(1000).optional().describe('add_file: the path of the file to copy into the project (into its folder, if it has one)'),
+        paths: z.array(z.string().max(1000)).max(CHAT_PROJECT_LIMITS.addAtOnce).optional().describe('add_file: several files at once, approved with one question'),
         file: z.string().max(300).optional().describe('remove_file: the name of the file in the project, or in its folder ("notes.md", "gallery/map.png")'),
         chat_id: z.string().optional().describe('move_chat: the chat to move (a session id from chats_search, or the id start_chat returned); leave out for this chat'),
       },

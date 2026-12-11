@@ -25,6 +25,18 @@ describe('context usage', () => {
     expect(percentAfter(reply(20_000), reply(150_000, 'claude-x', 'tool-1'), result({ 'claude-x': 200_000 }))).toBe(10)
   })
 
+  test('measures against the autocompact size when one is set', () => {
+    const percentWith = (size: number) => {
+      const usage = new ContextUsage(size)
+      for (const m of [reply(150_000), result({ 'claude-x[1m]': 1_000_000 })]) usage.take(m)
+      return usage.percent
+    }
+    expect(percentWith(200_000)).toBe(75)
+    // A size above the model's window changes nothing, and past the size it is simply full.
+    expect(percentWith(2_000_000)).toBe(15)
+    expect(percentWith(100_000)).toBe(100)
+  })
+
   test('finds a window listed with a suffix', () => {
     expect(percentAfter(reply(100_000), result({ 'claude-x[1m]': 1_000_000 }))).toBe(10)
   })

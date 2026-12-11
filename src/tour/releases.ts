@@ -95,7 +95,7 @@ export const RELEASES: Release[] = [
       'Checks for new versions every hour, not only at startup',
       'Long chats use less memory: off-screen previews unload',
     ],
-    fixes: ['A chat stays at the bottom while it loads', 'Chats whose saved file is gone can be deleted'],
+    fixes: ['A chat stays at the bottom while it loads', 'Chats whose saved file is gone can be deleted', 'The context ring follows your Autocompact size'],
     tour: tour260,
   },
   ...PAST_RELEASES,

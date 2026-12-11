@@ -205,7 +205,7 @@ const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for
         role="img"
         data-testid="context-used"
         :aria-label="`Context ${chat.contextPercent}% full`"
-        :title="`Context ${chat.contextPercent}%\nHow full this chat's context window was after the last reply`"
+        :title="`Context ${chat.contextPercent}%\nHow close this chat was to being compacted or full after the last reply`"
       >
         <span class="ring" :style="{ '--used': `${chat.contextPercent}%` }" />
       </span>

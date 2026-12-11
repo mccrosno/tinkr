@@ -263,7 +263,7 @@ export class Agent {
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
-    const context = new ContextUsage()
+    const context = new ContextUsage(autoCompactWindow)
     const used = new TurnUsage()
     const messages = new InputStream<SDKUserMessage>()
     let anyText = false

@@ -208,7 +208,7 @@ export type PluginSetting = { key: string; label: string; description?: string }
   | { type: 'color'; default: string }
   /**
    * A path the user picks (or types); "" = none. Since 2.5.0.
-   * `extensions` (since 2.5.1) limits what Browse… offers, e.g. ["mp3", "wav"]: letters,
+   * `extensions` (since 2.6.0) limits what Browse… offers, e.g. ["mp3", "wav"]: letters,
    * digits, "_" or "-", without the dot. A typed path isn't checked against it, so check
    * the value where you use it.
    */

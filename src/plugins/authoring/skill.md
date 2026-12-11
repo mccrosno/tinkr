@@ -310,7 +310,7 @@ A card may also have `front` (the tab showing) and `hidden: true`. Use full pane
 
 List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`,
 `color`, `file`, `folder`; see `CLAUDE.md` for an example). A `file` setting takes
-`extensions`, e.g. `["mp3", "wav"]`, to limit what Browse… offers (since 2.5.1). The user
+`extensions`, e.g. `["mp3", "wav"]`, to limit what Browse… offers (since 2.6.0). The user
 changes them in Settings > Plugin settings.
 
 ```js

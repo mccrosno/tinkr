@@ -3,10 +3,12 @@
 // project), a sound file (played right here, with the webview's own controls) or a small
 // page. A page is drawn in an iframe that is sandboxed (its own origin, so it can't reach
 // Tinkr or the user's files) and under a content policy that lets it run scripts and styles
-// but load nothing from outside.
+// but load nothing from outside. Scrolled far out of view, a page is taken away (a box of its
+// height stays) and loaded afresh on the way back, and a video is paused.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Artifact } from '../agent/types'
 import { COPIED_MS } from '../chat/copy'
+import { useNearView } from '../chat/nearView'
 import { useAppearance } from '../stores/appearance'
 import { useNotifications } from '../stores/notifications'
 import { imageItem, useViewer } from '../stores/viewer'
@@ -103,6 +105,23 @@ function blobUrl(base64: string, type: string) {
   return URL.createObjectURL(new Blob([bytes], { type }))
 }
 
+const body = ref<HTMLElement>()
+const near = useNearView(body)
+const video = ref<HTMLVideoElement>()
+/** Only what was paused from here is started again: a video the user paused stays paused. */
+let paused = false
+watch(near, (isNear) => {
+  const el = video.value
+  if (!el) return
+  if (!isNear && !el.paused) {
+    el.pause()
+    paused = true
+  } else if (isNear && paused) {
+    paused = false
+    void el.play().catch(() => {})
+  }
+})
+
 // The clipboard takes PNG pictures only.
 const canCopy = computed(() => props.artifact.kind === 'image' && props.artifact.mediaType === 'image/png' && typeof ClipboardItem !== 'undefined')
 
@@ -128,7 +147,7 @@ async function copyImage() {
 <template>
   <SoundList v-if="artifact.kind === 'audio' && !stage" :sounds="[artifact]" />
   <figure v-else class="artifact" :style="cardStyle" data-tk-part="chat.artifact" :data-tk-kind="artifact.kind" data-testid="artifact">
-    <div class="body" :class="{ staged: stage }" :style="stage ? { aspectRatio: stage } : {}">
+    <div ref="body" class="body" :class="{ staged: stage }" :style="stage ? { aspectRatio: stage } : {}">
       <div v-if="later" class="later" :class="artifact.kind" :style="stage || artifact.kind === 'audio' ? {} : { aspectRatio: shape || 16 / 9 }" role="status">
         {{ later.failed ? "Couldn't load this" : 'Loading…' }}
       </div>
@@ -136,9 +155,9 @@ async function copyImage() {
         <img :src="src" :alt="artifact.title" @load="loaded" />
       </button>
       <SoundRow v-else-if="artifact.kind === 'audio'" :key="artifact.id" :sound="artifact" />
-      <video v-else-if="artifact.kind === 'video'" :key="artifact.id" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
+      <video v-else-if="artifact.kind === 'video'" :key="artifact.id" ref="video" class="video" controls autoplay loop muted playsinline :src="mediaSrc" :aria-label="artifact.title" />
       <iframe
-        v-else
+        v-else-if="near"
         :key="artifact.id"
         ref="frame"
         class="page"
@@ -148,6 +167,7 @@ async function copyImage() {
         :srcdoc="srcdoc"
         :title="artifact.title"
       />
+      <div v-else class="page" :style="stage ? {} : { height: `${pageHeight(wanted, tall)}px` }" />
     </div>
     <figcaption>
       <span class="title" :title="'savedTo' in artifact && artifact.savedTo ? `${artifact.title}, saved as ${artifact.savedTo}` : artifact.title">{{ artifact.title }}</span>

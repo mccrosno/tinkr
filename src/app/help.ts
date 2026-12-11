@@ -118,6 +118,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Pictures: the viewer, and marking one up',
     body: () => [
       '- Pictures, videos, pages and sounds shown one after another make one gallery in the chat, until the agent writes text or you send a message (the agent can also name a group, to keep two sets apart). Page with the arrows under the card, or in the viewer with the arrow keys and thumbnails. Several sounds alone are a playlist, with one volume.',
+      '- To save memory, a shown page scrolled about two screens away is unloaded and starts afresh when scrolled back to (anything typed into it is gone); Expand opens it large, where scrolling the chat doesn\'t matter. A video is only paused.',
       '- A picture opens large in the viewer: click one in the message box or the chat, or open a PNG, JPEG, GIF or WebP file (up to 50 MB; an SVG opens as text). Pictures plugins show open there too.',
       '- In the viewer: the wheel zooms, dragging moves, double-click switches between the whole picture and a closer look. Escape or Close leaves.',
       '- "Mark up" (the pencil at the top) has these tools (key in brackets): select and move (V), pen (P), highlighter (H), line (L), arrow (A), box (B), ellipse (E), text (T), numbered pin (N), select an area as a box or lasso (S) and crop (C). There are eight colors and three widths.',

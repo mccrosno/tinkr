@@ -13,6 +13,7 @@ import { Agent, chatFolder, readAccount } from './agent'
 import { defaultArtifactsDir } from './artifactStore'
 import { backgroundFile, runBackground } from './background'
 import { branchChat, deleteChat, listChats, loadChat, renameChat } from './history'
+import { moveChatFolder } from './moveChat'
 import { readCardData } from './artifactStore'
 import { findCli } from './cli'
 import { askSideQuestion, readCommands, readMcpStatus, readUsage } from './sessionInfo'
@@ -135,6 +136,12 @@ async function handle(line: string) {
       return answer(req.requestId, async () => {
         if (await others.chats.read(req.sessionId)) await others.chats.rename(req.sessionId, req.title)
         else await renameChat(req.sessionId, req.title, chatFolder(req.cwd))
+        emit({ type: 'requestDone', requestId: req.requestId })
+      })
+    case 'moveChatFolder':
+      return answer(req.requestId, async () => {
+        if (await others.chats.read(req.sessionId)) throw new Error('only Claude chats can be moved to another folder')
+        await moveChatFolder(req.sessionId, req.folder)
         emit({ type: 'requestDone', requestId: req.requestId })
       })
     case 'deleteChat':

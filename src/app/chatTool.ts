@@ -1,4 +1,4 @@
-// The agent's change_chat: pin or unpin a chat, or set its model or effort. Like projectTool.ts, the sidecar asks the
+// The agent's change_chat: pin or unpin a chat, set its model or effort, or move it to a folder. Like projectTool.ts, the sidecar asks the
 // user between `checkChatChange` (what it would do, or why it can't) and `changeChat`.
 
 import { MAX_PINNED, placePin, unpin } from '../chat/order'
@@ -18,6 +18,11 @@ export interface ChatToolDeps {
   modelValues(sessionId: string): string[] | null
   setModel(sessionId: string, value: string): void
   setEffort(sessionId: string, value: string): void
+  /** Is this a folder that exists? */
+  isFolder(path: string): boolean
+  agentOf(sessionId: string): string
+  /** Move the chat now, or when its reply ends if it is working. */
+  setFolder(sessionId: string, folder: string): void
 }
 
 const EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -50,6 +55,16 @@ function plan(ask: ChatChange, deps: ChatToolDeps): { error: string } | { summar
     const value = (ask.value ?? '').trim()
     if (!EFFORTS.includes(value)) return { error: `Effort is one of: ${EFFORTS.join(', ')}.` }
     return { summary: `Set the effort of the chat ${title} to ${value}, from its next message on`, run: () => (deps.setEffort(id, value), `${title} will use ${value} effort from its next message.`) }
+  }
+  if (ask.op === 'set_folder') {
+    const folder = (ask.value ?? '').trim()
+    if (!folder) return { error: 'Give the folder’s full path as `value`.' }
+    if (deps.agentOf(id) !== 'claude') return { error: 'Only Claude chats can be moved to another folder.' }
+    if (!deps.isFolder(folder)) return { error: `${folder} isn’t a folder that exists. Give a full path.` }
+    return {
+      summary: `Move the chat ${title} to the folder ${folder}`,
+      run: () => (deps.setFolder(id, folder), `${title} moves to ${folder} ${id === deps.asking ? 'when your reply ends, so finish the reply now' : 'now, or when its reply ends'}.`),
+    }
   }
   if (!pins.includes(id)) return { error: `${title} isn’t pinned.` }
   return { summary: `Unpin the chat ${title}`, run: () => (deps.pins.set(unpin(pins, id)), `Unpinned ${title}.`) }

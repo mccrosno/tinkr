@@ -66,6 +66,13 @@ describe('change_chat', () => {
     expect(g.cards).toHaveLength(1)
   })
 
+  test('moving to a folder is asked about every time, in auto mode too', async () => {
+    const g = gate({ auto: true })
+    await g.chat({ op: 'set_folder', value: '/work' })
+    await g.chat({ op: 'set_folder', value: '/work' })
+    expect(g.cards).toHaveLength(2)
+  })
+
   test('auto mode pins without asking', async () => {
     const g = gate({ auto: true })
     await g.chat({ op: 'pin' })

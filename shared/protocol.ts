@@ -144,6 +144,8 @@ export type SidecarRequest =
   | { type: 'loadCard'; requestId: string; sessionId: string; cardId: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
   | { type: 'deleteChat'; requestId: string; sessionId: string; cwd?: string }
+  /** A Claude chat goes on in another folder (since 2.6.0). Not while it is running. */
+  | { type: 'moveChatFolder'; requestId: string; sessionId: string; folder: string }
   /**
    * Go back to just before the user message `messageId`. "fork" copies the chat up to there
    * into a new one; "rewind" says where the next `send` is to resume this one. Answered

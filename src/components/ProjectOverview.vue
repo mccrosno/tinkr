@@ -13,7 +13,7 @@ import { documentView, loadProjectFiles, type GalleryItem, type ProjectFile } fr
 import { userHome } from '../app/projectFolder'
 import { extensionOf, OPENABLE, OPENABLE_IN_FOLDER } from '../chat/filePreview'
 import { timeAgo } from '../chat/dates'
-import { openFolder } from '../app/workspace'
+import { openFolder, openProjectChat } from '../app/workspace'
 import { UI_ICONS } from '../builtins/icons'
 import { slotItems } from '../plugins/menuActions'
 import { useChat } from '../stores/chat'
@@ -21,10 +21,11 @@ import { useMemory, type MemoryEntry } from '../stores/memory'
 import { useNotifications } from '../stores/notifications'
 import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
 import { useWorkspace } from '../stores/workspace'
-import { baseName } from '../workspace/fs'
+import { baseName, samePath } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
+import { mainFolder } from '../chat/projects'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const props = defineProps<{ id: string }>()
@@ -274,7 +275,16 @@ async function forget() {
   await loadNotes()
 }
 
-// Folders.
+// Folders. New chats from here start in the main one.
+const main = computed(() => (project.value ? mainFolder(project.value) : null))
+const isMain = (folder: string) => !!main.value && samePath(main.value, folder)
+/** Pressed on the main folder, no folder is: chats start in whichever is open. */
+function toggleMain(folder: string) {
+  const on = !isMain(folder)
+  chatProjects.change(props.id, { main: on ? folder : '' })
+  // The chat about to be written here moves there too.
+  if (on) void openProjectChat(props.id)
+}
 async function addFolder() {
   const id = props.id
   const picked = await openDialog({ directory: true, multiple: false, title: 'Add a folder to the project', defaultPath: ws.root ?? undefined })
@@ -420,6 +430,9 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
           <span class="text">{{ baseName(project.home) }}</span>
           <small class="text">{{ project.home }}</small>
         </button>
+        <button type="button" class="tk-icon-button pin" :aria-pressed="isMain(project.home)" :title="isMain(project.home) ? 'New chats start here' : 'Start new chats here'" :aria-label="`Start new chats in ${baseName(project.home)}`" @click="toggleMain(project.home)">
+          <AppIcon :icon="{ path: UI_ICONS.pin }" :size="12" />
+        </button>
         <button type="button" class="tk-icon-button" title="Show, change" aria-label="Project folder actions" aria-haspopup="menu" @click="folderMenu">
           <AppIcon :icon="{ path: UI_ICONS.more }" :size="13" />
         </button>
@@ -440,6 +453,9 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
         <button type="button" class="row" :title="`${folder}\nStart a chat here`" @click="openIn(folder)">
           <span class="text">{{ baseName(folder) }}</span>
           <small class="text">{{ folder }}</small>
+        </button>
+        <button type="button" class="tk-icon-button pin" :aria-pressed="isMain(folder)" :title="isMain(folder) ? 'New chats start here' : 'Start new chats here'" :aria-label="`Start new chats in ${baseName(folder)}`" @click="toggleMain(folder)">
+          <AppIcon :icon="{ path: UI_ICONS.pin }" :size="12" />
         </button>
         <button type="button" class="tk-icon-button" title="Remove from the project" :aria-label="`Remove ${baseName(folder)}`" @click="chatProjects.removeFolder(id, folder)">
           <AppIcon :icon="{ path: UI_ICONS.close }" :size="12" />
@@ -484,6 +500,9 @@ section > .row { width: calc(100% + 12px); }
 .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row > .text:first-of-type { flex: 0 1 auto; max-width: 70%; }
 small { flex: 1; min-width: 0; text-align: right; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
+.pin { opacity: 0.45; }
+.pin:hover, .pin:focus-visible { opacity: 1; }
+.pin[aria-pressed='true'] { opacity: 1; color: var(--tk-accent); }
 .note { margin: 2px 0 8px; color: var(--tk-text-muted); }
 .row > small { flex: 1; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }

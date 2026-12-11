@@ -23,6 +23,12 @@ export interface ResolvedTheme {
   kind: 'dark' | 'light' | null
   tokens: Record<string, string>
   background: { url: string; size: 'cover' | 'contain' | 'tile'; position: string; opacity: number } | null
+  /** A picture in place of Tinkr's mark (icon.ts), as a URL. */
+  icon?: string | null
+  /** With two sides, the icon the theme has outside them (`icon` is the side that's on). */
+  baseIcon?: string | null
+  /** The icon is pixel art: keep it sharp. */
+  iconPixelated?: boolean
   translucency: number
   /** The desktop behind the window, if the theme asks for it. */
   backdrop?: Backdrop | null
@@ -42,6 +48,7 @@ export interface ResolvedTheme {
 export interface ThemeVariant {
   tokens: Record<string, string>
   background: ResolvedTheme['background']
+  icon?: string | null
 }
 
 /** Panels and bars that turn see-through over a background (menus use --tk-popup and stay opaque). */
@@ -65,6 +72,8 @@ export function forScheme(theme: ResolvedTheme, light: boolean): ResolvedTheme {
     shade,
     tokens: { ...named(theme.tokens), ...named(variant?.tokens ?? {}) },
     background: variant?.background ?? theme.background,
+    icon: variant?.icon ?? theme.icon,
+    baseIcon: theme.icon,
   }
 }
 

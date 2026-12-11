@@ -221,7 +221,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Settings, themes and shortcuts',
     body: (key) => [
       `- Settings: ${key('view.settings')}. Sections: General, Account, Agents, Memory, Chat, Editor, Terminal, Browser, Sound, Shortcuts, Files, About, then Plugin settings. Hover over a setting for the longer explanation.`,
-      '- Themes, see-through and Reduce effects are in the Appearance panel (command "View: Appearance"). The logo and, on Windows, the taskbar icon follow the theme.',
+      '- Themes, see-through and Reduce effects are in the Appearance panel (command "View: Appearance"). The logo and, on Windows, the taskbar icon follow the theme: its colors, or its own picture if it has an "icon" (theme files and theme plugins; "iconPixelated": true keeps pixel art sharp).',
       '- A folder, chat project or chat can have its own theme: pick it in "Use for" above the theme cards, then pick a card. It is on while a chat there is on screen; the chat theme wins over the project theme, which wins over the folder theme. "Themes by place" below the cards lists and removes them. change_setting appearance.theme only changes the one used everywhere else.',
       '- Each of Tinkr\'s own themes has settings (gap between panels, corner rounding, button shape, spacing, side bar and some of its own): ··· on its card in Appearance, then Settings. list_settings with "themes" lists them.',
       '- Hovering over the logo in the title bar shows the version of Tinkr. A dot on it means a newer release is out; clicking it opens the releases page.',

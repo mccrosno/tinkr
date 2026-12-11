@@ -1009,6 +1009,16 @@ textarea.
   root. Loose theme files in the themes folder don't have this.
 - Pages shown with `show` can use `var(--tk-...)`.
 
+## A theme's own icon (2.6.0)
+
+- `icon` is a picture used instead of Tinkr's mark: the logo in the window, and on Windows
+  and Linux the taskbar icon. A path in the plugin's folder: PNG, JPEG, WebP, GIF or SVG.
+- It replaces the whole mark, so give it a transparent background or its own tile, and
+  check it reads at 16px. A GIF or animated SVG moves in the window, not on the taskbar.
+- `iconPixelated: true` for pixel art: draw it 16 by 16 (or 32), and it's enlarged by
+  whole multiples with sharp edges.
+- `light` and `dark` sides can each have an `icon`.
+
 ## Alerts: dialogs and toasts
 
 `api.alerts.fire(options)` shows a dialog, or with `toast: true` a small message. No

@@ -9,10 +9,12 @@ import foldersPicture from '../assets/whats-new/project-folders.webp'
 
 export interface Release {
   version: string
-  /** The card's big line. */
+  /** The card's big line: a few words for the update as a whole, not one feature of it. */
   headline: string
-  /** A few short lines under it: what the tour will show. */
-  highlights: string[]
+  /** Everything in the release, one short line each. A list with nothing in it isn't shown. */
+  features: string[]
+  enhancements: string[]
+  fixes: string[]
   /** Made anew each time, since a tour may remember what it changed. */
   tour(): RunningTour
 }
@@ -64,7 +66,7 @@ function tour260(): RunningTour {
       },
       {
         title: 'And a few smaller things',
-        text: "While you are at the bottom of a chat, it stays there as replies and pictures load.\n\nA chat whose saved file is gone can now be deleted, and a plugin's file settings can limit which file types Browse offers.",
+        text: "While you are at the bottom of a chat, it stays there as replies and pictures load.\n\nA chat whose saved file is gone can now be deleted, and a plugin's file settings can limit which file types Browse offers.\n\nA theme can also bring its own app icon, for the title bar and the taskbar.",
       },
     ],
   }
@@ -73,8 +75,21 @@ function tour260(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '2.6.0',
-    headline: 'Panels that float where you need them',
-    highlights: ['Float any panel in one chat, or in every chat', 'Give a chat a layout of its own', 'Project chats start in the right folder'],
+    headline: 'Your workspace, your way',
+    features: [
+      'Floating panels, in one chat or in all of them',
+      'A chat can have a layout of its own',
+      'Move a chat to another folder',
+      'Themes can set their own app icon',
+      'This "What’s new" screen and tour',
+    ],
+    enhancements: [
+      "Project chats start in the project's main folder",
+      "Markdown in a project's About and memory notes",
+      'One approval to add several project files',
+      'Plugin file settings can filter by file type',
+    ],
+    fixes: ['A chat stays at the bottom while it loads', 'Chats whose saved file is gone can be deleted'],
     tour: tour260,
   },
 ]

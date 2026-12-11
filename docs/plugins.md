@@ -71,6 +71,8 @@ Themes are picked in the Appearance panel, and a theme's settings, reload, folde
 
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels, the corner radius of controls, their height, and how tabs look; `"nav": "rail"` keeps the side bar to icons. The built-in "Refined" and "Console" themes change shape using only tokens. See [`examples/plugins/harbor-theme`](../examples/plugins/harbor-theme).
 
+A theme can also have its own icon (`"icon": "coin.png"`), which replaces the logo in the window and, on Windows and Linux, the taskbar icon. For pixel art add `"iconPixelated": true` to keep its edges sharp.
+
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
 
 Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude. Tinkr asks before running a plugin it hasn't seen before; only turn on plugins you trust.

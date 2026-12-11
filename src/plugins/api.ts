@@ -425,6 +425,7 @@ export type PartName =
   | 'tour.spotlight'
   | 'whatsNew'
   | 'whatsNew.hero'
+  | 'whatsNew.section'
   | 'titlebar.actions'
   | 'menu.item'
   | 'palette.input'
@@ -1228,8 +1229,8 @@ export interface ThemeDefinition {
    * For `kind: "system"`: what differs when the computer is light or dark, laid over
    * `tokens` and `background`. Since 2.5.0.
    */
-  light?: { tokens?: Record<string, string>; background?: ThemeBackground }
-  dark?: { tokens?: Record<string, string>; background?: ThemeBackground }
+  light?: { tokens?: Record<string, string>; background?: ThemeBackground; icon?: string }
+  dark?: { tokens?: Record<string, string>; background?: ThemeBackground; icon?: string }
   /** Unique within the plugin. A plugin's theme is "<plugin>.<id>". */
   id: string
   name: string
@@ -1248,6 +1249,22 @@ export interface ThemeDefinition {
    */
   tokens?: Record<string, string>
   background?: ThemeBackground
+  /**
+   * A picture used instead of Tinkr's mark while the theme is on: the title bar's logo
+   * (and the larger ones in the window), and the window's icon on the taskbar and in
+   * Alt+Tab (Windows and Linux; macOS keeps its own). A path inside the plugin's folder
+   * or a URL: PNG, JPEG, WebP, GIF or SVG, ideally square. It replaces the tile too, so
+   * leave it transparent or draw your own, and keep it readable at 16px. Animation shows
+   * in the window only. A URL on the web must allow cross-origin use. If it can't be
+   * loaded, the mark stays. Since 2.6.0.
+   */
+  icon?: string
+  /**
+   * For a pixel art `icon`: keep its pixels sharp, and enlarge it only by whole
+   * multiples, leaving a margin where it doesn't fill the space. Draw it small, 16 by 16
+   * for example. Since 2.6.0.
+   */
+  iconPixelated?: boolean
   /**
    * How see-through the panels are over the background picture or the desktop, 0
    * (default, opaque) to 0.9. Menus and popups always stay opaque.

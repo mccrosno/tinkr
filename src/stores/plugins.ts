@@ -396,10 +396,11 @@ export const usePlugins = defineStore('plugins', () => {
             opacity: Math.min(1, Math.max(0, bg.opacity ?? 1)),
           }
         : null
+    const icon = (path: unknown) => (typeof path === 'string' && path ? (isUrl(path) ? path : url(path)) : null)
     // Only a "system" theme has two sides. A side's picture is laid over the theme's.
     const variant = (side: ThemeDefinition['light']) =>
       def.kind === 'system' && side
-        ? { tokens: texts(side.tokens), background: picture(side.background ? { ...def.background, ...side.background } : def.background) }
+        ? { tokens: texts(side.tokens), background: picture(side.background ? { ...def.background, ...side.background } : def.background), icon: icon(side.icon) }
         : undefined
     const theme: ResolvedTheme = {
       id,
@@ -408,6 +409,8 @@ export const usePlugins = defineStore('plugins', () => {
       kind: def.kind === 'system' ? null : def.kind,
       tokens: texts(def.tokens),
       background: picture(def.background),
+      icon: icon(def.icon),
+      iconPixelated: def.iconPixelated === true,
       light: variant(def.light),
       dark: variant(def.dark),
       translucency: Math.min(MAX_TRANSLUCENCY, Math.max(0, def.translucency ?? 0)),

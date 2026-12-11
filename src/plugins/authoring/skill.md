@@ -256,6 +256,10 @@ parts by name, as under "Restyling Tinkr". From code, use `api.themes.register` 
 instead of `cssFile`. The user picks the
 theme in the Appearance panel.
 
+A theme can replace Tinkr's logo and taskbar icon with `"icon": "img/coin.png"` (since
+2.6.0): square, readable at 16px, with a transparent background or a tile of its own. For
+pixel art add `"iconPixelated": true` and draw it small (16 by 16), so it stays sharp.
+
 From code, the same call returns a handle, so a theme built from settings can change in
 place (`"minTinkr": "0.4.0"`):
 

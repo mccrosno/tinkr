@@ -11,6 +11,7 @@ import { DEFAULT_GAP } from '../layout/gap'
 import type { NavStyle } from '../layout/nav'
 import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, forScheme, type ResolvedTheme } from '../theme/apply'
+import { iconFollower, loadIcon } from '../theme/icon'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
 import { ruleAt, scopedTheme, type ThemePlace, type ThemeScope } from '../theme/scoped'
 import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
@@ -85,6 +86,19 @@ export const useAppearance = defineStore('appearance', () => {
   const nav = ref<NavStyle>('stacked')
   const setBackdrop = backdropSetter((message) => plugins.addLog('tinkr', 'error', message))
 
+  /** The theme's own icon once it has loaded, or null for Tinkr's mark. */
+  const icon = shallowRef<{ url: string; width: number; height: number; pixelated: boolean } | null>(null)
+  /** Whether the theme last applied draws its icon as pixel art. */
+  let pixelated = false
+  const followIcon = iconFollower(
+    loadIcon,
+    (url, picture) => {
+      icon.value = url && picture ? { url, width: picture.naturalWidth, height: picture.naturalHeight, pixelated } : null
+      void updateWindowIcon(picture, pixelated)
+    },
+    (message) => plugins.addLog(theme.value.plugin, 'warn', message),
+  )
+
   const chooseBackdrop = (value: Backdrop | 'off' | undefined) => settings.setAppValue(KEY_BACKDROP, value)
   const setPanels = (value: number | undefined) => {
     settings.setAppValue(KEY_PANELS, amount(value))
@@ -154,7 +168,8 @@ export const useAppearance = defineStore('appearance', () => {
     nav.value = applied.nav
     void setBackdrop(see.backdrop, on.kind)
     revision.value++
-    void updateWindowIcon()
+    pixelated = !!on.iconPixelated
+    void followIcon(on.icon)
   }
 
   /** Plugins may change styles many times in a row: apply once per frame. */
@@ -215,6 +230,6 @@ export const useAppearance = defineStore('appearance', () => {
 
   return {
     themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, start, probeIfNeeded,
-    supported, choices, transparency, panelColors, gap, nav, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
+    supported, choices, transparency, panelColors, gap, nav, icon, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

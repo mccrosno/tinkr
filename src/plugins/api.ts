@@ -566,7 +566,7 @@ export type PartName =
   | 'chat.block.node'
   | 'chat.block.group'
   | 'chat.gallery'
-  | 'chat.aside-stack'
+  | 'chat.aside-gallery'
   | 'hovercard'
   | 'chat.slashMenu'
   | 'chat.fileMenu'

@@ -60,7 +60,7 @@ export type ReplyRow =
   | { kind: 'block'; key: number; block: BlockPart }
   /** Framed cards with only blank lines between them: one gallery, even while there is one. */
   | { kind: 'cards'; key: number; cards: BlockPart[] }
-  /** Two or more cards placed on the same side with nothing between them: one column beside the text. */
+  /** Two or more cards placed on the same side with nothing between them: one gallery beside the text. */
   | { kind: 'asides'; key: number; place: Place; blocks: BlockPart[] }
 
 /**

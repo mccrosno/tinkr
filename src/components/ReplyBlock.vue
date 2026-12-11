@@ -39,7 +39,7 @@ const props = defineProps<{
   streaming?: boolean
   /** Floats beside the text instead of sitting between paragraphs (groupBlocks has already checked the block may). */
   place?: Place
-  /** One of several in a column beside the text (MessageBody.vue floats the column, not this card). */
+  /** One of several in a gallery beside the text (AsideGallery.vue floats the gallery, not this card). */
   stacked?: boolean
   /** The cards of the gallery this one is in (Expand pages through them). */
   siblings?: { name: string; title: string; source: string }[]
@@ -260,7 +260,7 @@ defineExpose({ items })
   <section
     ref="card"
     class="reply-block"
-    :class="[{ framed }, placed && !stacked ? `aside-${placed}` : '', placed && stacked ? 'aside-in-stack' : '']"
+    :class="[{ framed }, placed && !stacked ? `aside-${placed}` : '', placed && stacked ? 'aside-in-gallery' : '']"
     data-tk-part="chat.block"
     :data-tk-kind="name"
     :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined"
@@ -307,12 +307,12 @@ defineExpose({ items })
 /* Beside the text: the paragraphs after it run past, so it is a float. A table, a code block, a
    heading or another card clears it (MessageBody.vue), so nothing is squeezed into a sliver. */
 .aside-left, .aside-right { width: min(var(--tk-aside-width, 260px), 45%); margin-top: 0.3em; margin-bottom: 0.6em; }
-.aside-in-stack { margin: 0; }
+.aside-in-gallery { margin: 0; }
 .aside-right { float: right; margin-left: 1em; }
 .aside-left { float: left; margin-right: 1em; }
 /* Room for the heading and the menu only while it floats; the rest is in the menu. */
 @container md-reply (min-width: 561px) {
-  .aside-left header .tk-icon-button:not([aria-haspopup='menu']), .aside-in-stack header .tk-icon-button:not([aria-haspopup='menu']), .aside-right header .tk-icon-button:not([aria-haspopup='menu']) { display: none; }
+  .aside-left header .tk-icon-button:not([aria-haspopup='menu']), .aside-in-gallery header .tk-icon-button:not([aria-haspopup='menu']), .aside-right header .tk-icon-button:not([aria-haspopup='menu']) { display: none; }
 }
 /* A narrow chat has no room for a column beside the text: the card goes between the paragraphs. */
 @container md-reply (max-width: 560px) {

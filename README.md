@@ -50,9 +50,11 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
+- Float a panel inside a chat (so it is there when you open that chat and nowhere else) or over every chat, and give a chat a layout of its own.
 - Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files. A folder, chat project or chat can have its own theme.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.
 - Remappable keyboard shortcuts.
+- After an update, a short tour points out what is new in the window itself.
 - Pictures, recordings, pages and sounds shown together make one gallery to page through, with thumbnails in the large view. Several sounds are a playlist.
 - Ask Claude for a screenshot or a short recording of the window, shown in the chat or saved into your project. Recordings can be WebP, GIF, MP4 or WebM. (Recording has only been tested on Windows.)
 
@@ -74,7 +76,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Unsigned installers.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether. On macOS, the first time you open Tinkr it's refused: go to System Settings, Privacy & Security, and choose "Open Anyway".
 
-Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
+Tinkr checks for a newer release at startup and every hour, tells you when one is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
 
 ## Memory and past chats
 

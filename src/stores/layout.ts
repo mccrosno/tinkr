@@ -3,17 +3,33 @@
 // "Agent" and switching away and back keeps the changes; "Reset layout" goes back to
 // the preset's starting arrangement.
 //
+// Two things are on top of that. A chat can keep an arrangement of its own, which is laid
+// out while it is on screen and put away when another chat is. And panels can float over
+// the dock (layout/floats.ts), for one chat or for the whole window. Every show, hide and
+// close comes through here, so the rest of the app needn't know where a panel is.
+//
 // Kept in layouts.json in the config folder (app/layoutFile.ts). localStorage is only
 // the fallback for when plugins and settings on disk are off.
 
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { ChatRecords, panelsInSaved, type ChatRef } from '../layout/chatRecords'
 import { BUILT_IN_PANELS, BUILT_IN_PRESETS, type Axis, type BuiltInPresetId, type DockEdge, type DockHost, type PanelId, type SplitSide } from '../layout/dock'
+import { DEFAULT_AREA, MIN_FLOAT, floatBox, newFloat, placeAt, readFloats, type Area, type Float, type FloatScope } from '../layout/floats'
+import type { Box } from '../layout/geometry'
 import type { Side } from '../layout/tree'
 import { usePlugins } from './plugins'
 
+export type { ChatRef, FloatScope }
+
 /** Where a panel is: on a visible card, on a hidden one, or not in the layout. */
 export type PanelState = 'open' | 'hidden' | 'closed'
+
+/** A float that applies to the chat on screen. */
+export type ActiveFloat = Float & { scope: FloatScope }
+
+/** Why an arrangement was laid out: the user picked or reset a preset, or another chat is on screen. */
+export type ApplyReason = 'preset' | 'chat'
 
 export interface Preset {
   id: string
@@ -44,11 +60,14 @@ export interface KeyValueStore {
 
 const KEY_ACTIVE = 'tinkr.layout.active'
 const KEY_CUSTOM = 'tinkr.layout.custom'
+const KEY_FLOATS = 'tinkr.layout.floats'
 const keyState = (id: string) => `tinkr.layout.state.${id}`
 /** Wait this long after the last change before saving (a drag fires many changes). */
 const SAVE_DELAY_MS = 300
+const CHAT = 'chat'
 
 const isBuiltIn = (id: string): id is BuiltInPresetId => BUILT_IN_PRESETS.some((p) => p.id === id)
+const sameChat = (a: ChatRef, b: ChatRef) => (a.sessionId || b.sessionId ? a.sessionId === b.sessionId : a.key === b.key)
 
 function readJson<T>(store: KeyValueStore, key: string, fallback: T): T {
   try {
@@ -72,53 +91,106 @@ export const useLayout = defineStore('layout', () => {
   let store: KeyValueStore = defaultStore()
   const host = shallowRef<DockHost | null>(null)
   const custom = ref<CustomPreset[]>(readJson<CustomPreset[]>(store, KEY_CUSTOM, []))
-  const activeId = ref(store.getItem(KEY_ACTIVE) ?? 'agent')
+  /** The preset in use by every chat that has no layout of its own. */
+  const sharedId = ref(store.getItem(KEY_ACTIVE) ?? 'agent')
   /** Which panels are on screen right now: visible and the active tab of their group. */
   const shown = reactive(Object.fromEntries(BUILT_IN_PANELS.map((id) => [id, false])) as Record<PanelId, boolean>)
   /** Which panels are in the layout in a visible group (maybe as a background tab). */
   const visible = reactive(Object.fromEntries(BUILT_IN_PANELS.map((id) => [id, false])) as Record<PanelId, boolean>)
-  /** Which panels are in the layout at all, hidden or not. */
+  /** Which panels are in the layout at all, hidden or not, or floating. */
   const present = reactive<Record<PanelId, boolean>>({})
+  /** No card of the dock is on screen (floating panels aside). */
+  const nothingDocked = ref(false)
   /** True when the dock is laid out and nothing is on screen (the "Nothing open" message). */
-  const empty = computed(() => !!host.value && !Object.values(visible).some(Boolean))
-  const appliedListeners = new Set<() => void>()
+  const empty = computed(() => !!host.value && nothingDocked.value)
+  const appliedListeners = new Set<(reason: ApplyReason) => void>()
   let applying = false
   let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+  // --- What the chats keep ------------------------------------------------------
+  let records = new ChatRecords(store)
+  let windowFloats: Float[] = readFloats(readJson<unknown>(store, KEY_FLOATS, []))
+  /** The chat on screen. */
+  const chat = shallowRef<ChatRef>({ key: '', sessionId: null })
+  /** Counts changes to the records and floats, which are plain objects. */
+  const changes = ref(0)
+  /** The chat whose own layout the dock is showing; null while it shows a preset's. */
+  let loadedFor: ChatRef | null = null
+  /** The room floats have, as the page last measured it. */
+  let windowArea: Area = DEFAULT_AREA
+  let chatArea: Box | null = null
 
   const presets = computed<Preset[]>(() => [
     ...BUILT_IN_PRESETS.map((p) => ({ id: p.id, name: p.name, builtIn: true })),
     ...usePlugins().presets.map((p) => ({ id: p.id, name: p.name, builtIn: false, fromPlugin: p.plugin })),
     ...custom.value.map((p) => ({ id: p.id, name: p.name, builtIn: false })),
   ])
+  const ownLayout = () => records.get(chat.value)?.layout
+  /** The chat on screen keeps a layout of its own. */
+  const hasOwnLayout = computed(() => (changes.value, !!ownLayout()))
+  const activeId = computed(() => (changes.value, ownLayout()?.preset ?? sharedId.value))
   const active = computed(() => presets.value.find((p) => p.id === activeId.value) ?? presets.value[0])
+  const knownPreset = (id: string) => (presets.value.some((p) => p.id === id) ? id : 'agent')
+
+  /** The floats of the chat on screen and of the window, for panels that are registered. */
+  const floats = computed<ActiveFloat[]>(() => {
+    changes.value
+    const own = records.get(chat.value)?.floats ?? []
+    const panels = usePlugins().panels
+    return [
+      ...own.map((f) => ({ ...f, scope: 'chat' as const })),
+      ...windowFloats.filter((f) => !own.some((o) => o.panel === f.panel)).map((f) => ({ ...f, scope: 'window' as const })),
+    ].filter((f) => panels.has(f.panel))
+  })
+  const floatOf = (id: PanelId) => floats.value.find((f) => f.panel === id)
 
   /** Use another store: the layouts file at startup, a fake in tests. Call before `attach`. */
   function useStorage(s: KeyValueStore) {
     store = s
     custom.value = readJson<CustomPreset[]>(store, KEY_CUSTOM, [])
-    activeId.value = store.getItem(KEY_ACTIVE) ?? 'agent'
+    sharedId.value = store.getItem(KEY_ACTIVE) ?? 'agent'
+    records = new ChatRecords(store)
+    windowFloats = readFloats(readJson<unknown>(store, KEY_FLOATS, []))
+    changes.value++
   }
 
   function refreshShown() {
     const registry = usePlugins()
-    const inLayout = new Set(host.value?.panelIds() ?? [])
+    const h = host.value
+    const inLayout = new Set(h?.panelIds() ?? [])
+    const floating = new Map(floats.value.map((f) => [f.panel, f]))
+    const chatOnScreen = h?.isOnScreen(CHAT) ?? false
     // Ids seen before are included, so a panel that's gone doesn't stay marked as on screen.
-    const ids = new Set<PanelId>([...BUILT_IN_PANELS, ...registry.panels.keys(), ...inLayout, ...Object.keys(visible)])
+    const ids = new Set<PanelId>([...BUILT_IN_PANELS, ...registry.panels.keys(), ...inLayout, ...floating.keys(), ...Object.keys(visible)])
     for (const id of ids) {
-      present[id] = inLayout.has(id)
-      shown[id] = host.value?.isShown(id) ?? false
-      visible[id] = host.value?.isVisible(id) ?? false
+      const f = floating.get(id)
+      const up = !!f && !f.hidden && (f.scope === 'window' || chatOnScreen)
+      present[id] = !!f || inLayout.has(id)
+      // A rolled up float is there, but its panel isn't showing.
+      shown[id] = f ? up && !f.collapsed : (h?.isShown(id) ?? false)
+      visible[id] = f ? up : (h?.isVisible(id) ?? false)
       // Panels hear about their own visibility (the plugin API's `ctx.visible`).
       registry.setPanelVisible(id, shown[id])
     }
+    nothingDocked.value = !!h && ![...inLayout].some((id) => h.isVisible(id))
   }
+
+  /** The floating panels aren't drawn on their cards. */
+  function syncFloats() {
+    host.value?.setAway(floats.value.map((f) => f.panel))
+    refreshShown()
+  }
+  // Also when a floating panel's plugin is loaded or unloaded.
+  watch(() => floats.value.map((f) => f.panel).join('\n'), syncFloats)
 
   function saveNow() {
     clearTimeout(saveTimer)
     saveTimer = undefined
     if (!host.value || applying) return
     try {
-      store.setItem(keyState(activeId.value), JSON.stringify(host.value.snapshot()))
+      const state = host.value.snapshot()
+      if (loadedFor) records.update(loadedFor, (r) => (r.layout = { preset: r.layout?.preset ?? sharedId.value, state }))
+      else store.setItem(keyState(sharedId.value), JSON.stringify(state))
     } catch {
       /* not persisted */
     }
@@ -146,52 +218,89 @@ export const useLayout = defineStore('layout', () => {
     h.build(isBuiltIn(id) ? id : 'agent')
   }
 
-  /** Lay out preset `id`: its remembered arrangement if there is a usable one, else its base. */
-  function apply(id: string, { fresh = false } = {}) {
+  /**
+   * Lay out what the chat on screen should see: its own arrangement if it keeps one, else
+   * the shared preset's remembered one. `fresh` goes back to the preset's base.
+   */
+  function apply(reason: ApplyReason, { fresh = false } = {}) {
     const h = host.value
     if (!h) return
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    const own = ownLayout()
     applying = true
     try {
-      const saved = fresh ? null : readJson<unknown>(store, keyState(id), null)
-      if (saved && h.restore(saved)) h.setHomeRules(isBuiltIn(id) ? id : 'agent')
+      const id = knownPreset(own?.preset ?? sharedId.value)
+      const states = fresh ? [] : [...(own ? [own.state] : []), readJson<unknown>(store, keyState(id), null)]
+      if (states.some((s) => !!s && h.restore(s))) h.setHomeRules(isBuiltIn(id) ? id : 'agent')
       else applyBase(id)
+      loadedFor = own ? chat.value : null
+      h.setAway(floats.value.map((f) => f.panel))
     } finally {
       applying = false
     }
     refreshShown()
+    // The chat stays in view: switching chats is how the user got here.
+    if (reason === 'chat' && !h.isVisible(CHAT) && usePlugins().panels.has(CHAT)) {
+      h.show(CHAT, { activate: false })
+      refreshShown()
+    }
     saveNow()
-    // A copy of a panel that this arrangement doesn't hold is nobody's: end it.
-    const registry = usePlugins()
-    for (const panel of [...registry.panels.values()]) if (panel.base && !present[panel.id]) registry.removeInstance(panel.id)
+    // A copy of a panel that nothing holds any more is nobody's: end it.
+    if (reason === 'preset' && !loadedFor) {
+      const registry = usePlugins()
+      for (const panel of [...registry.panels.values()]) if (panel.base && !held(panel.id)) registry.removeInstance(panel.id)
+    }
     // Let the app re-apply what the layout can't know: e.g. hide the editor if no file is open.
-    for (const l of appliedListeners) l()
+    for (const l of appliedListeners) l(reason)
     refreshShown()
   }
 
-  /** Connect the dock (once it exists) and lay out the active preset. */
+  /**
+   * Is the panel in this arrangement, floating, or kept by a chat or another arrangement
+   * that isn't on screen? False means closing it really did away with it.
+   */
+  function held(id: PanelId): boolean {
+    changes.value
+    if (present[id]) return true
+    if (windowFloats.some((f) => f.panel === id)) return true
+    // The shared arrangement, while a chat's own is on screen.
+    if (loadedFor && panelsInSaved(readJson<unknown>(store, keyState(sharedId.value), null)).has(id)) return true
+    const onScreen = loadedFor ? records.get(loadedFor)?.layout : undefined
+    // The layout on screen is what `present` already says.
+    return records.all().some((r) => !!r.floats?.some((f) => f.panel === id) || (r.layout !== onScreen && panelsInSaved(r.layout?.state).has(id)))
+  }
+
+  /** Connect the dock (once it exists) and lay out what the chat on screen should see. */
   function attach(h: DockHost) {
     host.value = h
-    if (!presets.value.some((p) => p.id === activeId.value)) activeId.value = 'agent'
+    if (!presets.value.some((p) => p.id === sharedId.value)) sharedId.value = 'agent'
     h.onChange(onDockChange)
     // A plugin that's unloaded for good takes its panel out of the layout.
     usePlugins().onPanelRemoved((id) => {
       h.close(id)
       refreshShown()
     })
-    apply(activeId.value)
+    apply('preset')
   }
 
   function switchTo(id: string) {
     if (!presets.value.some((p) => p.id === id) || id === activeId.value) return
-    saveNow() // keep the current preset's arrangement
-    activeId.value = id
-    store.setItem(KEY_ACTIVE, id)
-    apply(id)
+    saveNow() // keep the current arrangement
+    if (loadedFor) {
+      // The chat takes the preset as it was last arranged, and the others are left alone.
+      records.update(loadedFor, (r) => (r.layout = { preset: id, state: null }))
+      changes.value++
+    } else {
+      sharedId.value = id
+      store.setItem(KEY_ACTIVE, id)
+    }
+    apply('preset')
   }
 
   /** Back to the active preset's starting arrangement. */
   function reset() {
-    apply(activeId.value, { fresh: true })
+    apply('preset', { fresh: true })
   }
 
   function persistCustom() {
@@ -209,8 +318,13 @@ export const useLayout = defineStore('layout', () => {
     custom.value = [...custom.value, { id, name: trimmed, base }]
     persistCustom()
     store.setItem(keyState(id), JSON.stringify(base))
-    activeId.value = id
-    store.setItem(KEY_ACTIVE, id)
+    if (loadedFor) {
+      records.update(loadedFor, (r) => (r.layout = { preset: id, state: base }))
+      changes.value++
+    } else {
+      sharedId.value = id
+      store.setItem(KEY_ACTIVE, id)
+    }
     h.setHomeRules('agent')
     return id
   }
@@ -219,6 +333,10 @@ export const useLayout = defineStore('layout', () => {
   function remove(id: string) {
     if (isBuiltIn(id) || !custom.value.some((p) => p.id === id)) return
     if (id === activeId.value) switchTo('agent')
+    if (id === sharedId.value) {
+      sharedId.value = 'agent'
+      store.setItem(KEY_ACTIVE, 'agent')
+    }
     custom.value = custom.value.filter((p) => p.id !== id)
     persistCustom()
     store.removeItem(keyState(id))
@@ -230,33 +348,240 @@ export const useLayout = defineStore('layout', () => {
   /** The preset for Ctrl+Alt+<n> (1-based, in menu order). */
   const presetForKey = (n: number) => presets.value[n - 1]?.id ?? null
 
-  function show(id: PanelId, options?: { activate?: boolean }) {
-    host.value?.show(id, options)
+  // --- Chats --------------------------------------------------------------------
+
+  /** Another chat is on screen (or the one there got its session id). */
+  function setChat(next: ChatRef) {
+    const was = chat.value
+    if (was.key === next.key && was.sessionId === next.sessionId) return
+    // The same chat, now saved: nothing moves.
+    if (was.key === next.key && !was.sessionId && next.sessionId) return chatStarted(next.key, next.sessionId)
+    if (saveTimer !== undefined) saveNow() // into the arrangement being left
+    chat.value = { ...next }
+    changes.value++
+    if (loadedFor || ownLayout()) apply('chat')
+    else syncFloats()
+  }
+
+  /** A new chat got its session id: what it had waiting is saved under it. */
+  function chatStarted(key: string, sessionId: string) {
+    records.started(key, sessionId)
+    if (chat.value.key === key && !chat.value.sessionId) chat.value = { key, sessionId }
+    if (loadedFor?.key === key && !loadedFor.sessionId) loadedFor = { key, sessionId }
+    changes.value++
+  }
+
+  /** A fork (or a rewind to the start) looks like the chat it came from. */
+  function chatCopied(from: ChatRef, to: ChatRef) {
+    if (saveTimer !== undefined) saveNow()
+    records.copy(from, to)
+    changes.value++
+  }
+
+  function chatForgotten(sessionId: string) {
+    records.forget(sessionId)
+    changes.value++
+  }
+
+  /**
+   * Give a chat a layout of its own (starting as what is on screen), or have it use the
+   * shared one again. `target` is the chat on screen unless said.
+   */
+  function setOwnLayout(on: boolean, target: ChatRef = chat.value) {
+    if (on === !!records.get(target)?.layout) return
+    if (!sameChat(target, chat.value)) {
+      records.update(target, (r) => (r.layout = on ? { preset: sharedId.value, state: null } : undefined))
+      changes.value++
+      return
+    }
+    const h = host.value
+    if (!h) return
+    saveNow()
+    records.update(target, (r) => (r.layout = on ? { preset: sharedId.value, state: h.snapshot() } : undefined))
+    changes.value++
+    if (on) loadedFor = chat.value
+    else {
+      loadedFor = null
+      apply('chat')
+    }
+  }
+
+  // --- Floating panels ----------------------------------------------------------
+
+  /** The page says how big the window's area is, and where in it the chat's conversation is. */
+  function setAreas(whole: Area, conversation: Box | null) {
+    windowArea = whole
+    if (conversation) chatArea = conversation
+  }
+  const areaOf = (scope: FloatScope): Area => (scope === 'window' ? windowArea : (chatArea ?? DEFAULT_AREA))
+  /** Where a scope's area starts within the window's. */
+  const originOf = (scope: FloatScope) => (scope === 'chat' && chatArea ? chatArea : { x: 0, y: 0 })
+
+  const nextZ = () => Math.max(0, ...windowFloats.map((f) => f.z), ...records.all().flatMap((r) => r.floats?.map((f) => f.z) ?? [])) + 1
+
+  function saveWindowFloats(next: Float[]) {
+    windowFloats = next
+    if (next.length) store.setItem(KEY_FLOATS, JSON.stringify(next))
+    else store.removeItem(KEY_FLOATS)
+  }
+
+  /** Take a panel's float out of a chat's record and, with `alsoWindow`, off the window. */
+  function removeFloat(id: PanelId, target: ChatRef, alsoWindow: boolean) {
+    records.update(target, (r) => (r.floats = r.floats?.filter((f) => f.panel !== id)))
+    if (alsoWindow && windowFloats.some((f) => f.panel === id)) saveWindowFloats(windowFloats.filter((f) => f.panel !== id))
+  }
+
+  /** Change the float that applies now. */
+  function editFloat(id: PanelId, patch: Partial<Float>) {
+    const f = floatOf(id)
+    if (!f) return
+    const edit = (list: Float[]) =>
+      list.map((entry) => {
+        if (entry.panel !== id) return entry
+        const next = { ...entry, ...patch }
+        if (!next.hidden) delete next.hidden
+        if (!next.collapsed) delete next.collapsed
+        return next
+      })
+    if (f.scope === 'window') saveWindowFloats(edit(windowFloats))
+    else records.update(chat.value, (r) => (r.floats = edit(r.floats ?? [])))
+    changes.value++
     refreshShown()
   }
+
+  /**
+   * Float a panel: over one chat (`options.chat`, by default the one on screen) or over
+   * the whole window. A panel already floating moves, staying where it is on screen if it
+   * can. The chat itself can't float. False if there's no such panel.
+   */
+  function float(id: PanelId, scope: FloatScope = 'chat', options: { chat?: ChatRef; width?: number; height?: number } = {}): boolean {
+    if (id === CHAT || !usePlugins().panels.has(id)) return false
+    const target = options.chat ?? chat.value
+    const onScreen = sameChat(target, chat.value)
+    const inChat = records.get(target)?.floats?.find((f) => f.panel === id)
+    const existing = inChat ?? windowFloats.find((f) => f.panel === id)
+    const was: FloatScope = inChat ? 'chat' : 'window'
+    const size = {
+      ...(options.width ? { width: Math.max(MIN_FLOAT.width, options.width) } : {}),
+      ...(options.height ? { height: Math.max(MIN_FLOAT.height, options.height) } : {}),
+    }
+    const z = nextZ()
+    let next: Float
+    if (existing && was === scope) next = { ...existing, ...size, z }
+    else if (existing) {
+      const box = floatBox(existing, areaOf(was))
+      const moved = { ...box, x: box.x + originOf(was).x - originOf(scope).x, y: box.y + originOf(was).y - originOf(scope).y }
+      next = { ...existing, ...placeAt(moved, areaOf(scope), { width: existing.width, height: existing.height }), ...size, z }
+    } else {
+      const others = scope === 'window' ? windowFloats.length : (records.get(target)?.floats?.length ?? 0)
+      next = newFloat(id, areaOf(scope), others, z, size)
+    }
+    delete next.hidden
+    delete next.collapsed
+    // Floating into a chat that isn't on screen leaves the window's float where it is.
+    removeFloat(id, target, scope === 'window' || onScreen)
+    if (scope === 'window') {
+      removeFloat(id, chat.value, false)
+      saveWindowFloats([...windowFloats, next])
+    } else records.update(target, (r) => (r.floats = [...(r.floats ?? []), next]))
+    changes.value++
+    syncFloats()
+    if (scope === 'chat' && onScreen) {
+      host.value?.show(CHAT)
+      refreshShown()
+    }
+    return true
+  }
+
+  /** Put a floating panel back in the dock: where it was, or where it would first open. */
+  function dock(id: PanelId) {
+    if (!floatOf(id)) return
+    removeFloat(id, chat.value, true)
+    changes.value++
+    syncFloats()
+    host.value?.show(id)
+    refreshShown()
+  }
+
+  /**
+   * Close a floating panel. A chat's own float just goes (the panel is where the shared
+   * layout has it again); the window's, or one over a chat with its own layout, is closed.
+   */
+  function closeFloat(id: PanelId) {
+    const f = floatOf(id)
+    if (!f) return
+    const own = !!loadedFor
+    removeFloat(id, chat.value, true)
+    changes.value++
+    syncFloats()
+    if ((f.scope === 'window' || own) && host.value?.panelIds().includes(id)) host.value.close(id)
+    refreshShown()
+    if (!held(id)) usePlugins().removeInstance(id)
+  }
+
+  function raise(id: PanelId) {
+    const f = floatOf(id)
+    if (f && floats.value.some((o) => o.panel !== id && o.z >= f.z)) editFloat(id, { z: nextZ() })
+  }
+  const toggleCollapsed = (id: PanelId) => editFloat(id, { collapsed: !floatOf(id)?.collapsed })
+
+  /** The user dragged or resized a float to `box`, in its own area. */
+  function placeFloat(id: PanelId, box: Box) {
+    const f = floatOf(id)
+    if (f) editFloat(id, placeAt(box, areaOf(f.scope), { width: box.width, height: f.collapsed ? f.height : box.height }))
+  }
+
+  // --- Panels -------------------------------------------------------------------
+
+  function show(id: PanelId, options?: { activate?: boolean }) {
+    const f = floatOf(id)
+    if (!f) {
+      host.value?.show(id, options)
+      return refreshShown()
+    }
+    if (options?.activate === false) {
+      if (f.hidden) editFloat(id, { hidden: false })
+      return
+    }
+    editFloat(id, { hidden: false, collapsed: false })
+    raise(id)
+    // A chat's float is only seen with its chat.
+    if (f.scope === 'chat') {
+      host.value?.show(CHAT)
+      refreshShown()
+    }
+  }
   function hide(id: PanelId) {
+    if (floatOf(id)) return editFloat(id, { hidden: true })
     host.value?.hide(id)
     refreshShown()
   }
   /** Show it (as the active tab) unless it's already showing; then hide it. */
   function toggle(id: PanelId) {
-    if (host.value?.isShown(id)) hide(id)
+    if (floatOf(id) ? shown[id] : host.value?.isShown(id)) hide(id)
     else show(id)
   }
   /** Put panels away without hiding others that share their card (see `DockHost.retract`). */
   function retract(...ids: PanelId[]) {
-    host.value?.retract(ids)
+    for (const id of ids) if (floatOf(id) && visible[id]) hide(id)
+    host.value?.retract(ids.filter((id) => !floatOf(id)))
     refreshShown()
   }
   /** Hide a panel that has nothing to show, or that its shortcut hid (see `DockHost.putAway`). */
   function putAway(id: PanelId) {
+    if (floatOf(id)) {
+      if (shown[id]) hide(id)
+      return
+    }
     host.value?.putAway(id)
     refreshShown()
   }
   function close(id: PanelId) {
+    if (floatOf(id)) return closeFloat(id)
     host.value?.close(id)
-    // A copy of a panel is only there while it is in the layout: closing it ends it.
-    usePlugins().removeInstance(id)
+    refreshShown()
+    // A copy of a panel is only there while something holds it: closing it ends it.
+    if (!held(id)) usePlugins().removeInstance(id)
     refreshShown()
   }
   function split(id: PanelId, side: SplitSide) {
@@ -276,23 +601,29 @@ export const useLayout = defineStore('layout', () => {
   }
   /** The cards as they are now; null before the dock exists. */
   const view = () => host.value?.view() ?? null
-  /** Resize a panel's card (see `DockHost.resizePanel`). */
+  /** Resize a panel's card (see `DockHost.resizePanel`), or the panel itself if it floats. */
   function resize(id: PanelId, axis: Axis, length: number): number | null {
-    return host.value?.resizePanel(id, length, axis) ?? null
+    const f = floatOf(id)
+    if (!f) return host.value?.resizePanel(id, length, axis) ?? null
+    editFloat(id, { [axis]: Math.max(MIN_FLOAT[axis], Math.round(length)) })
+    return floatBox(floatOf(id)!, areaOf(f.scope))[axis]
   }
   /** Move a panel that's in the layout, as dragging its tab does. False if nothing changed. */
   function move(id: PanelId, target: MoveTarget): boolean {
     const h = host.value
-    if (!h) return false
+    if (!h || ('beside' in target && floatOf(target.beside))) return false
+    // A floating panel is docked first, then moved.
+    const wasFloating = !!floatOf(id)
+    if (wasFloating) dock(id)
     let moved: boolean
     if ('edge' in target) moved = h.drop({ panel: id }, { to: 'edge', side: target.edge })
     else {
       const card = h.view().cards.find((c) => c.tabs.includes(target.beside))
-      if (!card) return false
+      if (!card) return wasFloating
       moved = h.drop({ panel: id }, target.side === 'tab' ? { to: 'tab', card: card.id } : { to: 'beside', card: card.id, side: target.side })
     }
     refreshShown()
-    return moved
+    return moved || wasFloating
   }
   /**
    * The panel the user means by "this one": `focused` (the panel the keyboard is in) if
@@ -306,8 +637,8 @@ export const useLayout = defineStore('layout', () => {
     return visible[id] ? 'open' : present[id] ? 'hidden' : 'closed'
   }
 
-  /** Called after a preset is laid out (see `apply`). */
-  function onApplied(listener: () => void) {
+  /** Called after an arrangement is laid out (see `apply`). */
+  function onApplied(listener: (reason: ApplyReason) => void) {
     appliedListeners.add(listener)
     return () => appliedListeners.delete(listener)
   }
@@ -315,6 +646,8 @@ export const useLayout = defineStore('layout', () => {
   return {
     presets, active, activeId, shown, visible, empty,
     useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, toggleFullScreen, view, resize, move, current, state,
+    chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
+    hasOwnLayout, setOwnLayout, setChat, chatStarted, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,
   }
 })

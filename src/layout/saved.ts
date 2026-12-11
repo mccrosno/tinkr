@@ -95,7 +95,7 @@ export function readLayout(saved: unknown, known: KnownPanel): Layout | null {
 
 function writeNode(node: Node): unknown {
   if (!isRow(node)) {
-    const { id: _id, tabs, ...rest } = node
+    const { id: _id, tabs, away: _away, ...rest } = node
     return { tabs: [...tabs], ...rest }
   }
   const { id: _id, children, ...rest } = node

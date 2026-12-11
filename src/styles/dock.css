@@ -2,8 +2,9 @@
    scheme and any theme. Every group of tabs is a rounded card with a gap around it; its
    tab bar is the card's header and the tabs are pills, so a single tab reads as a title. */
 
-/* `isolation`: the layers inside the dock stay inside it. */
-.tk-dock { position: relative; overflow: hidden; isolation: isolate; }
+/* No stacking context of its own: floating panels must be able to rise above the side
+   bar beside it. The layers are kept in by `.main` (App.vue), which holds both. */
+.tk-dock { position: relative; overflow: hidden; }
 
 /* The card. `!important`: DockLayout.vue places every card with left/top/width/height,
    which only works while it's positioned absolutely. A theme or plugin may restyle a
@@ -61,10 +62,34 @@ html.tk-desktop .rail { background: var(--tk-surface); }
 .tk-sash:focus-visible,
 .tk-sash.active { outline: none; background: var(--tk-accent); transition-delay: 0s; }
 
+/* Floating panels (components/FloatingPanel.vue), over the cards. A popup's background,
+   since what is under them must not show through. */
+.tk-float { position: absolute !important; z-index: 11; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--tk-card-border); border-radius: var(--tk-radius-card); background: var(--tk-popup); box-shadow: var(--tk-shadow); }
+.tk-float-header { display: flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-bottom: 1px solid var(--tk-border); font-size: calc(12.5px * var(--tk-text-scale)); font-weight: 600; cursor: grab; user-select: none; touch-action: none; }
+.tk-float.collapsed .tk-float-header { border-bottom: 0; }
+.tk-float-header > svg, .tk-float-header > img { flex: none; color: var(--tk-text-muted); }
+.tk-float-header .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-float-header .buttons { display: flex; flex: none; align-items: center; }
+.tk-float-header .tk-icon-button { width: 24px; height: 24px; color: var(--tk-text-muted); cursor: pointer; }
+.tk-float-header .tk-icon-button:hover { color: var(--tk-text); }
+.tk-float-header .tk-icon-button[aria-pressed='true'] { color: var(--tk-accent); }
+.tk-float { container-type: inline-size; }
+@container (max-width: 260px) { .tk-float-header .own, .tk-float-header > svg { display: none; } }
+.tk-float-body { position: relative; flex: 1; min-height: 0; }
+.tk-float-edge { position: absolute; z-index: 20; touch-action: none; }
+.tk-float-edge.top { top: 0; left: 10px; right: 10px; height: 4px; cursor: ns-resize; }
+.tk-float-edge.bottom { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.tk-float-edge.left { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.tk-float-edge.right { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.tk-float-edge.top-left { top: 0; left: 0; width: 10px; height: 6px; cursor: nwse-resize; }
+.tk-float-edge.top-right { top: 0; right: 0; width: 6px; height: 6px; cursor: nesw-resize; }
+.tk-float-edge.bottom-left { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.tk-float-edge.bottom-right { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+
 /* Dragging a tab or a card: where it would go. */
 html.tk-gesture iframe { pointer-events: none; }
-.tk-drop-preview { position: absolute; z-index: 10; border: 2px solid var(--tk-accent); border-radius: var(--tk-radius-card); background: color-mix(in srgb, var(--tk-accent) 18%, transparent); pointer-events: none; }
-.tk-drop-line { position: absolute; z-index: 10; border-radius: 1px; background: var(--tk-accent); pointer-events: none; }
+.tk-drop-preview { position: absolute; z-index: 40; border: 2px solid var(--tk-accent); border-radius: var(--tk-radius-card); background: color-mix(in srgb, var(--tk-accent) 18%, transparent); pointer-events: none; }
+.tk-drop-line { position: absolute; z-index: 40; border-radius: 1px; background: var(--tk-accent); pointer-events: none; }
 .tk-drag-label { position: fixed; z-index: 999; max-width: 260px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--tk-popup); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); box-shadow: var(--tk-shadow); font-size: calc(12px * var(--tk-text-scale)); font-weight: 600; pointer-events: none; }
 
 /* Where the bars are painted (a picture or the desktop behind), they show as cards too,

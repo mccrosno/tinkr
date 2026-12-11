@@ -10,6 +10,9 @@
 // underneath doesn't change, and this isn't saved. It ends when something else asks to be
 // seen (a panel shown or moved, a card resized, another layout) or the card goes away.
 //
+// A panel that is floating (layout/floats.ts) is "away": it keeps its place in the tree,
+// so docking it puts it back, but it isn't drawn on its card meanwhile (`setAway`).
+//
 // Two ways for a panel to leave the screen:
 // - Hiding hides its whole card, so it comes back in the same place and size.
 // - Closing takes the one panel out of the layout. Where it was is recorded first
@@ -109,6 +112,10 @@ export interface DockHost {
   view(): DockView
   /** Visible and the front tab of its card. */
   isShown(id: PanelId): boolean
+  /** Shown, and not covered by a full screen card. */
+  isOnScreen(id: PanelId): boolean
+  /** The panels that are floating, so aren't drawn on their cards. */
+  setAway(ids: PanelId[]): void
   /** In the layout and on a visible card (it may be a background tab). */
   isVisible(id: PanelId): boolean
   /** The ids of the panels in the layout. */
@@ -181,6 +188,8 @@ export class Dock implements DockHost {
   private active: string | null = null
   /** The card that is full screen, if one is. */
   private full: string | null = null
+  /** The panels floating over the dock. */
+  private away = new Set<PanelId>()
   /** Which built-in preset's rules decide where a never-placed panel is added. */
   private homeRules: BuiltInPresetId = 'agent'
   /** The size of the area the dock fills. */
@@ -208,9 +217,31 @@ export class Dock implements DockHost {
   }
 
   private changed() {
+    this.markAway()
     // The full screen card was hidden or closed.
-    if (this.full && !cards(this.root).some((c) => c.id === this.full && !c.hidden)) this.full = null
+    if (this.full && !cards(this.root).some((c) => c.id === this.full && !c.hidden && !c.away)) this.full = null
     for (const listener of this.listeners) listener()
+  }
+
+  // --- Floating panels ---------------------------------------------------------
+
+  setAway(ids: PanelId[]) {
+    if (ids.length === this.away.size && ids.every((id) => this.away.has(id))) return
+    this.away = new Set(ids)
+    this.changed()
+  }
+
+  private markAway() {
+    for (const c of cards(this.root)) {
+      if (c.tabs.length && c.tabs.every((tab) => this.away.has(tab))) c.away = true
+      else delete c.away
+    }
+  }
+
+  /** The tabs drawn on a card, and the one in front of them. */
+  private tabsOf(c: Card) {
+    const tabs = c.tabs.filter((tab) => !this.away.has(tab))
+    return { tabs, front: tabs.includes(c.front) ? c.front : tabs[0] }
   }
 
   // --- Drawing ----------------------------------------------------------------
@@ -225,12 +256,12 @@ export class Dock implements DockHost {
 
   view(): DockView {
     const { boxes, sashes } = this.geometry()
-    const views = cards(this.root).map((c): CardView => {
+    const drawn = cards(this.root).filter((c) => !c.away)
+    const views = drawn.map((c): CardView => {
       const parent = parentOf(this.root, c.id)
       return {
         id: c.id,
-        tabs: [...c.tabs],
-        front: c.front,
+        ...this.tabsOf(c),
         hidden: !!c.hidden,
         fullScreen: c.id === this.full,
         covered: !!this.full && c.id !== this.full,
@@ -524,12 +555,16 @@ export class Dock implements DockHost {
 
   isShown(id: PanelId) {
     const on = this.card(id)
-    return !!on && !on.hidden && on.front === id
+    return !!on && this.isVisible(id) && this.tabsOf(on).front === id
+  }
+
+  isOnScreen(id: PanelId) {
+    return this.isShown(id) && (!this.full || this.full === this.card(id)!.id)
   }
 
   isVisible(id: PanelId) {
     const on = this.card(id)
-    return !!on && !on.hidden
+    return !!on && !on.hidden && !this.away.has(id)
   }
 
   panelIds() {
@@ -543,7 +578,7 @@ export class Dock implements DockHost {
 
   activePanel() {
     const on = cards(this.root).find((c) => c.id === this.active)
-    return on && !on.hidden ? on.front : null
+    return on && !on.hidden && !on.away ? this.tabsOf(on).front : null
   }
 
   // --- Whole layouts ---------------------------------------------------------------
@@ -555,6 +590,7 @@ export class Dock implements DockHost {
   restore(saved: unknown) {
     const layout = readLayout(saved, this.info)
     if (!layout) return false
+    this.keepIds(layout.root)
     this.root = layout.root
     this.places = layout.places
     this.active = null
@@ -563,25 +599,43 @@ export class Dock implements DockHost {
     return true
   }
 
+  /**
+   * A card holding the same panels as one on screen keeps its id, so it isn't drawn again:
+   * moving a panel's element would reset the scrolling inside it, and switching between
+   * chats with layouts of their own happens often.
+   */
+  private keepIds(next: Node | null) {
+    const old = cards(this.root)
+    for (const c of cards(next)) {
+      const index = old.findIndex((o) => o.tabs.length === c.tabs.length && c.tabs.every((tab) => o.tabs.includes(tab)))
+      if (index < 0) continue
+      c.id = old[index].id
+      old.splice(index, 1)
+    }
+  }
+
   build(preset: BuiltInPresetId) {
     this.homeRules = preset
     this.places.clear()
     this.full = null
     const bottom = () => card(['terminal'], { px: BOTTOM_HEIGHT })
     let chat: Card
+    let next: Node
     if (preset === 'agent') {
       // [ Chats | Files ] [ Chat ] [ Editor ]
       // [ Terminal, along the bottom        ]
       chat = card(['chat'])
       const sidebar = card(['chats', 'files'], { px: SIDEBAR_WIDTH })
-      this.root = row('column', [row('row', [sidebar, chat, card(['editor'])]), bottom()])
+      next = row('column', [row('row', [sidebar, chat, card(['editor'])]), bottom()])
     } else {
       // [ Files | Chats ] [ Editor   ] [ Chat ]
       //                   [ Terminal ]
       chat = card(['chat'], { px: CHAT_WIDTH_IN_EDITOR_PRESET })
       const sidebar = card(['files', 'chats'], { px: SIDEBAR_WIDTH })
-      this.root = row('row', [sidebar, row('column', [card(['editor']), bottom()]), chat])
+      next = row('row', [sidebar, row('column', [card(['editor']), bottom()]), chat])
     }
+    this.keepIds(next)
+    this.root = next
     this.active = chat.id
     this.changed()
   }

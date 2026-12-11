@@ -22,6 +22,8 @@ import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import { useTerminal } from '../stores/terminal'
+import { useTour } from '../stores/tour'
+import { RELEASES } from '../tour/releases'
 import { useWorkspace } from '../stores/workspace'
 
 function activate(api: TinkrApi) {
@@ -71,12 +73,25 @@ function activate(api: TinkrApi) {
     },
   )
   // After a preset is laid out: it may show an editor or terminal that has nothing to show.
-  layout.onApplied(() => {
+  layout.onApplied((reason) => {
+    if (reason === 'chat') {
+      // A chat's own arrangement decides what is on screen, so the stores follow it.
+      // No shell is started, and nothing empty is left up, just by switching chats.
+      if (layout.shown.editor && !editor.tabs.length) layout.putAway('editor')
+      else if (layout.shown.editor) editor.panelOpen = true
+      else if (!layout.visible.editor) editor.panelOpen = false
+      if (layout.shown.terminal && !terminal.tabs.length) layout.putAway('terminal')
+      else if (layout.shown.terminal) terminal.visible = true
+      else if (!layout.visible.terminal) terminal.visible = false
+      return
+    }
     if (editorWanted.value) layout.show('editor', { activate: false })
     else layout.putAway('editor')
     if (terminalWanted.value) layout.show('terminal', { activate: false })
     else layout.putAway('terminal')
   })
+  // Floating panels and chats' own layouts follow the chat on screen.
+  watch(() => chat.currentRef, (ref) => layout.setChat(ref), { immediate: true })
   // "Ask Claude", a file added or a plugin filling the message box: the chat must be on
   // screen, even if it was closed.
   watch(
@@ -201,6 +216,18 @@ function activate(api: TinkrApi) {
       layout.close(id)
     },
   })
+  command({
+    id: 'panel.float',
+    title: 'Float the panel in this chat, or dock it again',
+    run() {
+      const focused = document.activeElement?.closest<HTMLElement>('.panel-host')?.dataset.panel
+      const id = layout.current(focused)
+      if (!id || id === 'chat') return
+      if (layout.floatOf(id)) layout.dock(id)
+      else layout.float(id, 'chat')
+    },
+  })
+  command({ id: 'layout.chatLayout', title: 'Layout: give this chat its own layout, or stop', run: () => layout.setOwnLayout(!layout.hasOwnLayout) })
   for (let n = 1; n <= 9; n++) {
     command({
       id: `layout.preset${n}`,
@@ -232,6 +259,7 @@ function activate(api: TinkrApi) {
   ] as const) {
     command({ id: `view.${id}`, title: `View: ${title}`, run: () => layout.show(id) })
   }
+  command({ id: 'help.whatsNew', title: "What's new in Tinkr", run: () => useTour().showOffer(RELEASES[0]!) })
   command({ id: 'plugins.create', title: 'Plugins: create a plugin with Claude', run: () => askClaudeToCreate() })
   // Its shortcut is fixed and handled before any other (plugins/safeMode.ts), so it's
   // named here rather than bound.

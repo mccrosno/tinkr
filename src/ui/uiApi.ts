@@ -2,10 +2,13 @@
 // the permission check and removes everything when the plugin is unloaded.
 
 import { watch } from 'vue'
-import type { AppApi, Disposable, Modification, Overlay, PointerHold, Rect, UiApi, Viewer } from '../plugins/api'
+import type { AppApi, Disposable, Modification, Overlay, PointerHold, Rect, Tour, UiApi, Viewer } from '../plugins/api'
 import { checkMode, checkSwatches, checkSwatchGroup } from '../app/colorExtras'
 import { useChat } from '../stores/chat'
 import { useColorExtras } from '../stores/colorExtras'
+import { useTour, type RunningTour } from '../stores/tour'
+import { usePlugins } from '../stores/plugins'
+import { checkTourSteps } from '../tour/check'
 import { useUiSlots } from '../stores/uiSlots'
 import { imageItem, useViewer, type ShownViewer } from '../stores/viewer'
 import { onToolRun } from '../plugins/agentChats'
@@ -26,6 +29,9 @@ const nothing: Disposable = { dispose: () => {} }
 const noModification: Modification = { set: () => {}, dispose: () => {} }
 /** What `showViewer` gives a plugin that has already been unloaded. */
 const noViewer: Viewer = { close: () => {}, onDidClose: () => nothing, dispose: () => {} }
+
+/** What `showTour` gives a plugin that has already been unloaded. */
+const noTour: Tour = { end: () => {}, onDidEnd: () => nothing, dispose: () => {} }
 
 /** What `overlay()` gives a plugin that's already been unloaded: an overlay that's nowhere. */
 function noOverlay(): Overlay {
@@ -102,6 +108,30 @@ export function createUiApi(scope: PluginScope): UiApi {
     onDidChangeComposer(listener) {
       const tell = scope.guard('a ui.onDidChangeComposer listener', listener)
       return scope.track(() => ({ dispose: composerHub.subscribe(tell) }), nothing)
+    },
+    showTour(options) {
+      const steps = checkTourSteps(options?.steps, (what, fn) => scope.guard(what, fn))
+      const store = useTour()
+      const endListeners = new Set<() => void>()
+      let mine: RunningTour | null = null
+      const handle: Tour = {
+        end: () => void (mine && store.running === mine && store.end()),
+        onDidEnd(listener) {
+          const tell = scope.guard('a tour onDidEnd listener', listener)
+          endListeners.add(tell)
+          return { dispose: () => void endListeners.delete(tell) }
+        },
+        dispose: () => handle.end(),
+      }
+      return scope.track(() => {
+        mine = {
+          steps,
+          source: usePlugins().record(scope.plugin)?.manifest?.displayName ?? scope.plugin,
+          onEnd: () => endListeners.forEach((tell) => tell()),
+        }
+        store.start(mine)
+        return handle
+      }, noTour)
     },
     showImage(image) {
       const item = imageItem(image, scope.plugin) // throws for a source that isn't allowed

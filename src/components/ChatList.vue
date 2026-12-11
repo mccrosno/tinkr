@@ -14,6 +14,8 @@ import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
 import { chatMenu, deleteProjectQuestion, deleteQuestion, projectMenu } from '../chat/rowMenu'
 import { slotItems } from '../plugins/menuActions'
 import { chatProjects } from '../app/chatProjects'
+import { openProjectChat } from '../app/workspace'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import type { ChatProject } from '../chat/projects'
 import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
@@ -405,6 +407,10 @@ function openMenu(e: MouseEvent, c: ChatSummary) {
     menu.value = { x: box.left, y: box.bottom + 2, id: c.sessionId, title: c.title, anchor }
   } else menu.value = { x: e.clientX, y: e.clientY, id: c.sessionId, title: c.title, anchor: null }
 }
+async function pickFolder(id: string, from: string | null) {
+  const picked = await openDialog({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
+  if (typeof picked === 'string') await chat.moveChatToFolder(id, picked)
+}
 const menuItems = computed(() => {
   const m = menu.value
   if (!m) return []
@@ -420,6 +426,7 @@ const menuItems = computed(() => {
         exportZip: () => void chat.exportSavedChat(m.id),
         removeWorktree: () => void askRemoveWorktree(folder!),
         moveToProject: (project) => chat.moveToProject(m.id, project),
+        moveToFolder: (found?.agent ?? 'claude') === 'claude' ? () => void pickFolder(m.id, folder) : undefined,
       },
       projects.value,
     ),
@@ -446,7 +453,7 @@ function finishProject(save: boolean) {
 function openProject(id: string) {
   if (swallowClick) return
   emit('show-chat')
-  chat.openProject(id)
+  void openProjectChat(id)
 }
 const foldProject = (p: ChatProject) => chatProjects.change(p.id, { closed: !p.closed })
 

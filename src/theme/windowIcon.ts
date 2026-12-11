@@ -1,8 +1,10 @@
-// The window's icon (taskbar, Alt+Tab) in the theme's colors. The mark is drawn on a
-// canvas at Windows' two icon sizes and handed to Rust (window_icon.rs). Icons Windows
-// reads from files (shortcuts, the .exe) can't change and keep Tinkr's own colors.
+// The window's icon (taskbar, Alt+Tab): the theme's own picture, or the mark in the
+// theme's colors. It's drawn on a canvas at Windows' two icon sizes and handed to Rust
+// (window_icon.rs). Icons Windows reads from files (shortcuts, the .exe) can't change
+// and keep Tinkr's own.
 
 import { invoke } from '@tauri-apps/api/core'
+import { fitIcon } from './icon'
 import { MARK_INSET, MARK_LETTER, MARK_LETTER_COLOR, MARK_PANES, MARK_PANE_COLOR, MARK_RADIUS, MARK_SCALE, MARK_SIZE, MARK_TILE_COLOR } from './mark'
 
 interface MarkColors {
@@ -43,18 +45,35 @@ function draw(size: number, colors: MarkColors): number[] {
   return Array.from(ctx.getImageData(0, 0, size, size).data)
 }
 
+/** A theme's picture as `size` x `size` RGBA bytes. */
+function drawPicture(size: number, picture: HTMLImageElement, pixelated: boolean): number[] {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const at = fitIcon(picture.naturalWidth, picture.naturalHeight, size, pixelated)
+  // Pixel art bigger than the icon still has to be smoothed down, or rows drop out.
+  ctx.imageSmoothingEnabled = !pixelated || at.width < picture.naturalWidth
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(picture, at.x, at.y, at.width, at.height)
+  return Array.from(ctx.getImageData(0, 0, size, size).data)
+}
+
 let last = ''
 
-/** Redraw the window's icon if the theme's colors changed. Call after applying a theme. */
-export async function updateWindowIcon() {
+/**
+ * Redraw the window's icon if it would look different. Call after applying a theme, with
+ * the theme's picture once it's loaded (icon.ts), or null for the mark.
+ */
+export async function updateWindowIcon(picture: HTMLImageElement | null = null, pixelated = false) {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
-  const colors = readColors()
+  const colors = picture ? null : readColors()
   const scale = window.devicePixelRatio || 1
-  const key = JSON.stringify([colors, scale])
+  const key = JSON.stringify([picture ? [picture.src, pixelated] : colors, scale])
   if (key === last) return
   last = key
+  const pixels = (side: number) => (picture ? drawPicture(Math.round(side * scale), picture, pixelated) : draw(Math.round(side * scale), colors!))
   try {
-    await invoke('set_window_icon', { small: draw(Math.round(16 * scale), colors), big: draw(Math.round(32 * scale), colors) })
+    await invoke('set_window_icon', { small: pixels(16), big: pixels(32) })
   } catch (error) {
     last = ''
     console.warn('Could not set the window icon:', error)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { listFiles } from '../app/paletteSearch'
+import { followAfterFold, followAfterScroll } from '../chat/follow'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
@@ -277,39 +278,58 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// Follow the newest text while it streams, unless the user scrolled up to read.
-watch(
-  () => chat.messages.reduce((n, m) => n + m.text.length, chat.messages.length),
-  async () => {
-    const el = scroller.value
-    if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-    await nextTick()
-    if (nearBottom) el.scrollTop = el.scrollHeight
-  },
-)
+// Stay at the end while the user is there. Watching the height, not the messages, covers all
+// that makes the chat taller or the room for it smaller: text, tool lines and cards, pictures
+// drawn a moment late, the task list, the message box growing and the panel being resized.
+const column = ref<HTMLElement>()
+let following = true
+let lastTop = 0
+let foldFrame = 0
 
-// Another chat (or a loaded one) has its own list of messages: start at its end. The watcher
-// above can't do this, since it judges "near the bottom" by the chat that was on screen, and
-// only runs when the amount of text changes. Pictures, blocks and Markdown settle a moment
-// after the rows exist, so the jump is repeated until the layout has.
 function toEnd() {
   const el = scroller.value
-  if (el) el.scrollTop = el.scrollHeight
+  if (el && following) el.scrollTop = el.scrollHeight
 }
-let settleTimer: ReturnType<typeof setTimeout> | undefined
+
+function onScroll() {
+  const el = scroller.value
+  // A panel that is off screen has no size, which says nothing about the user.
+  if (!el?.clientHeight) return
+  following = followAfterScroll(following, el, lastTop)
+  lastTop = el.scrollTop
+}
+
+// Opening something folded must leave it where it was clicked, not push it up out of view.
+function onFold(e: Event) {
+  if (!(e.target as Element).closest('[aria-expanded], summary')) return
+  following = false
+  cancelAnimationFrame(foldFrame)
+  foldFrame = requestAnimationFrame(() => {
+    foldFrame = requestAnimationFrame(() => {
+      if (scroller.value) following = followAfterFold(scroller.value)
+    })
+  })
+}
+
+const grown = new ResizeObserver(toEnd)
+onMounted(() => {
+  grown.observe(scroller.value!)
+  grown.observe(column.value!)
+})
+
+// Another chat (or a loaded one) starts at its end.
 watch(
   () => chat.messages,
-  async () => {
-    clearTimeout(settleTimer)
-    await nextTick()
+  () => {
+    following = true
     toEnd()
-    requestAnimationFrame(toEnd)
-    settleTimer = setTimeout(toEnd, 250)
   },
   { flush: 'post' },
 )
-onBeforeUnmount(() => clearTimeout(settleTimer))
+onBeforeUnmount(() => {
+  grown.disconnect()
+  cancelAnimationFrame(foldFrame)
+})
 
 // "Ask Claude" / "Request changes" in the editor: jump to the composer.
 watch(() => chat.focusRequests, () => nextTick(() => input.value?.focus()))
@@ -381,8 +401,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 <template>
   <div ref="root" class="chat" data-tk-part="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop files to attach them</div>
-    <div ref="scroller" class="scroller" data-tk-part="chat.messages">
-      <div class="column">
+    <div ref="scroller" class="scroller" data-tk-part="chat.messages" @scroll.passive="onScroll" @click.capture="onFold">
+      <div ref="column" class="column">
         <SetupNotice />
         <div v-if="chat.openingChat" class="thinking">Opening chat…</div>
         <ProjectOverview v-else-if="!chat.messages.length && !chat.sessionId && chat.currentProject" :id="chat.currentProject" />

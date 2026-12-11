@@ -51,6 +51,11 @@ function reset() {
   layout.reset()
   close()
 }
+
+function toggleOwn() {
+  layout.setOwnLayout(!layout.hasOwnLayout)
+  close()
+}
 </script>
 
 <template>
@@ -63,6 +68,7 @@ function reset() {
     aria-haspopup="menu"
     :aria-expanded="!!at"
     data-testid="layout-menu"
+    data-tk-part="titlebar.layout"
     @click="toggle"
   >
     <AppIcon :icon="{ path: UI_ICONS.layout }" />
@@ -78,6 +84,19 @@ function reset() {
       <button v-if="!p.builtIn" type="button" class="delete" :aria-label="`Delete layout ${p.name}`" title="Delete this layout" @click="layout.remove(p.id)">×</button>
     </div>
     <div class="tk-menu-sep" role="separator" />
+    <button
+      type="button"
+      class="tk-menu-item item"
+      data-tk-part="menu.item"
+      role="menuitemcheckbox"
+      :aria-checked="layout.hasOwnLayout"
+      title="This chat remembers its own arrangement of panels, which is put back each time you open it"
+      data-testid="own-layout"
+      @click="toggleOwn"
+    >
+      <span class="check" aria-hidden="true">{{ layout.hasOwnLayout ? '✓' : '' }}</span>
+      <span class="label">Just for this chat</span>
+    </button>
     <button type="button" class="tk-menu-item item" data-tk-part="menu.item" role="menuitem" @click="reset">
       <span class="check" />
       <span class="label">Reset “{{ layout.active.name }}”</span>

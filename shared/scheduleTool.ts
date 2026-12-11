@@ -37,13 +37,13 @@ export interface ScheduleChange {
 }
 
 /** What `change_chat` can do to a chat. */
-export const CHAT_OPS = ['pin', 'unpin', 'set_model', 'set_effort'] as const
+export const CHAT_OPS = ['pin', 'unpin', 'set_model', 'set_effort', 'set_folder'] as const
 export type ChatOp = (typeof CHAT_OPS)[number]
 
 export interface ChatChange {
   op: ChatOp
   /** A session id from chats_search, or the id start_chat returned; left out, the asking chat. */
   chatId?: string
-  /** set_model: a model value from the picker ("default" or an id). set_effort: low, medium, high, xhigh, max or "default". */
+  /** set_model: a model value from the picker ("default" or an id). set_effort: low, medium, high, xhigh, max or "default". set_folder: a full path. */
   value?: string
 }

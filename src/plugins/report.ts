@@ -199,7 +199,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'listPanels':
       return listPanels()
     case 'changeLayout':
-      return changeLayout(ask)
+      return changeLayout(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'movePointer':
       return movePointer(ask)
     case 'openFile':

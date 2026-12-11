@@ -29,7 +29,7 @@ export function activate(api) {
 }
 ```
 
-Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets. The host API covers the open folder's files, the editor, Claude, the terminal, the list of plugins, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](../src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](../examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
+Plugins add panels, commands (with keybindings, listed in the command palette, Ctrl+Shift+P), buttons in the title bar, side bar, message box or the selection menu, and layout presets, and can float a panel in a chat or over every chat. The host API covers the open folder's files, the editor, Claude, the terminal, the list of plugins, running programs you approve (so a plugin can use your `gh` login, say), settings and notifications; see [`src/plugins/api.ts`](../src/plugins/api.ts) for all of it, and [`examples/plugins/word-count`](../examples/plugins/word-count) for a working example. Save a file and the plugin reloads; errors show in the Console panel, with a button to hand them to Claude.
 
 A `title` on an element your plugin draws becomes Tinkr's hover tip, in plain text. To format it (since 2.1.0), add `data-tk-tip="markdown"` or `data-tk-tip="html"` to the same element. Basic text, lists, code and tables are kept; attributes, links, pictures and scripts are removed. Escape any text in it that isn't your own, such as file names or web text. Screen readers read the title as written, so add `aria-description` where that reads badly.
 
@@ -37,7 +37,7 @@ With the `"pty"` permission a plugin can open terminals, type into one in partic
 
 You can also ask Claude to change how Tinkr is set up: "switch to the Dusk theme", "make the editor text bigger", "turn off the notes plugin". It follows the chat's mode (Manual asks first, Auto doesn't, Plan changes nothing), except that it always asks before turning a plugin on, changing safe mode or the settings that control what Claude may do, or changing a setting of a plugin that can run commands.
 
-A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin.
+A plugin can list settings in its `plugin.json`; they appear under Settings > Plugin settings, a separate page with one screen per plugin. Since 2.6.0 a `file` setting can list `extensions` to limit what its Browse… button offers.
 
 Plugins can also restyle Tinkr: `api.styles.add(css)` adds a stylesheet and `api.themes.override({ accent: '#0ff' })` changes colors on top of any theme. The pieces of the window have stable names (`[data-tk-part~="chat.send"]`), listed in `tinkr-parts.md` in the plugins folder; see [`examples/plugins/rgb-chat`](../examples/plugins/rgb-chat). If a plugin ever breaks the window, safe mode (Ctrl+Alt+Shift+S) turns the plugins off, and Tinkr starts that way by itself after two starts that didn't finish.
 
@@ -55,6 +55,8 @@ Pictures open in a floating viewer where they can be zoomed and, since 1.4.0, ma
 
 With the `"ui"` permission, a plugin can lay a transparent overlay over the window or one part of it, draw and animate there, ask where parts and lines of text are in the overlay's own coordinates, and add content above the message box. Try [`examples/plugins/pet`](../examples/plugins/pet) (a pixel cat that walks along the message box) and [`examples/plugins/bouncing-ball`](../examples/plugins/bouncing-ball) (a ball that knocks the conversation's words loose, which then drift back).
 
+Since 2.6.0, `api.ui.showTour` walks the user through something: a spotlight on one part of the window at a time with a card beside it, as Tinkr's own "What's new" does. Themes style both through the `tour`, `tour.spotlight` and `whatsNew` parts.
+
 Plugins can move Tinkr's own things too. `api.ui.modify` keeps styles on real elements, to shift or restyle them, and `overlay.grab` takes a word off the page and hands the plugin a copy to animate. Both put everything back when the plugin is turned off, and neither can touch the cards where Claude asks your permission.
 
 The window can be see-through: pick the "Glass" theme, or turn on "See through the window" in the Appearance panel, with your desktop clear or blurred behind it (blur effects are Windows only). The theme's color (or picture) tints what's behind, and you set how much shows through the panels, all at once or one by one, and through the window behind them. Themes can set the same things.
@@ -68,6 +70,8 @@ Plugins can make sounds and richer notifications. `api.sounds` plays built-in so
 Themes are picked in the Appearance panel, and a theme's settings, reload, folder and delete are there too (its `···` menu); they aren't listed in the Plugins panel. A theme plugin lives in `~/.config/tinkr/themes/<name>/`, which is where installing one from git puts it; one left in `plugins` still works. A plugin that also has panels or background tasks stays a plugin.
 
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels, the corner radius of controls, their height, and how tabs look; `"nav": "rail"` keeps the side bar to icons. The built-in "Refined" and "Console" themes change shape using only tokens. See [`examples/plugins/harbor-theme`](../examples/plugins/harbor-theme).
+
+A theme can also have its own icon (`"icon": "coin.png"`), which replaces the logo in the window and, on Windows and Linux, the taskbar icon. For pixel art add `"iconPixelated": true` to keep its edges sharp.
 
 You don't need a plugin for a theme of your own: put the same kind of JSON file in `~/.config/tinkr/themes`, or choose "Copy this theme to a file" in the Appearance panel and edit the copy. Saving it restyles Tinkr right away.
 

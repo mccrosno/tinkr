@@ -63,6 +63,8 @@ shows it to the user and you; `save_to: "docs/x.png"` also saves it in the proje
 README. The user is asked each time. `show` puts a project picture or a small HTML page in the
 chat for the user (no asking).
 
+`api.ui.showTour({ steps: [{ title, text, target?, image?, before?, action? }] })` (permission "ui", since 2.6.0) walks the user through something with a spotlight and a card with Back and Next; it returns `{ end, onDidEnd }`. Use it for a first-run walk-through of a plugin, once, not at every launch.
+
 `api.ui.showViewer({ title, size?, mount(el, viewer) })` (permission "ui") opens a floating viewer over the panels that the plugin draws into, like a panel that floats (a small graph opened large); it returns `{ close, onDidClose }`, and `mount` may return a cleanup. `api.ui.showImage({ src, title? })` is the same for one picture (`src` is a `data:image/...;base64,` or `blob:` URL); since 1.4.0 the user can also mark it up there.
 
 ## Slash commands
@@ -254,6 +256,10 @@ parts by name, as under "Restyling Tinkr". From code, use `api.themes.register` 
 instead of `cssFile`. The user picks the
 theme in the Appearance panel.
 
+A theme can replace Tinkr's logo and taskbar icon with `"icon": "img/coin.png"` (since
+2.6.0): square, readable at 16px, with a transparent background or a tile of its own. For
+pixel art add `"iconPixelated": true` and draw it small (16 by 16), so it stays sharp.
+
 From code, the same call returns a handle, so a theme built from settings can change in
 place (`"minTinkr": "0.4.0"`):
 
@@ -308,8 +314,10 @@ A card may also have `front` (the tab showing) and `hidden: true`. Use full pane
 
 ## Settings
 
-List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`;
-see `CLAUDE.md` for an example). The user changes them in Settings > Plugin settings.
+List them under `settings` in `plugin.json` (types `boolean`, `text`, `number`, `select`,
+`color`, `file`, `folder`; see `CLAUDE.md` for an example). A `file` setting takes
+`extensions`, e.g. `["mp3", "wav"]`, to limit what Browse… offers (since 2.6.0). The user
+changes them in Settings > Plugin settings.
 
 ```js
 let seconds = api.settings.get('refresh') // the user's choice, or the listed default

@@ -14,6 +14,8 @@ import SafeModeBar from './components/SafeModeBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import Alerts from './components/Alerts.vue'
 import ViewerOverlay from './components/ViewerOverlay.vue'
+import TourOverlay from './components/TourOverlay.vue'
+import WhatsNew from './components/WhatsNew.vue'
 import { ui } from './app/ui'
 import { navBox } from './layout/nav'
 import { useKeybindings } from './stores/keybindings'
@@ -93,18 +95,22 @@ onBeforeUnmount(() => {
     <!-- Panel content waits here (hidden) while its panel isn't in the layout. -->
     <div id="tk-parking" class="parking" aria-hidden="true" />
     <CommandPalette />
+    <WhatsNew />
+    <TourOverlay />
     <Alerts />
   </div>
 </template>
 
 <style scoped>
 .app { display: flex; flex-direction: column; height: 100%; }
-.main { position: relative; flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
+/* `isolation`: the layers of the side bar and the dock stay under the title bar and popups.
+   In here: the side bar 6, floating panels 11 and up, the viewer 1002. */
+.main { position: relative; isolation: isolate; flex: 1; min-height: 0; display: flex; padding: 0 var(--tk-gap) var(--tk-gap) 0; }
 .main.collapsed { padding-left: var(--tk-gap); }
 .dock-area { flex: 1; min-width: 0; }
 /* Opacity, not `visibility`: nothing inside a panel can undo it, and the Browser panel's
    native view still hides (ui/visible.ts). */
 .background-only > :not(.show-panels) { opacity: 0; }
-.show-panels { position: absolute; inset: 0; z-index: 1000; }
+.show-panels { position: absolute; inset: 0; z-index: 1003; }
 .parking { display: none; }
 </style>

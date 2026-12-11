@@ -9,6 +9,9 @@ const KEY_MOVED = 'storage.movedFromBrowser'
 
 type BrowserStorage = Pick<Storage, 'getItem' | 'key' | 'length'>
 
+/** Every Tinkr since 1.0.0 leaves this mark at its first start, so without it this is the first. */
+export const ranBefore = (settings: Pick<ReturnType<typeof useSettings>, 'appValue'>) => settings.appValue<unknown>(KEY_MOVED, false) === true
+
 export function moveFromBrowserStorage(browser: BrowserStorage, settings: ReturnType<typeof useSettings>, layouts: LayoutFile) {
   if (settings.appValue<unknown>(KEY_MOVED, false) === true) return
 

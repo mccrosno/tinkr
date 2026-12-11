@@ -59,7 +59,7 @@ When the user asks you to change how Tinkr is set up, these tools do it. Plugins
   "harbor-theme.harbor" }`. Leave out `value` for the default.
 - `list_plugins` and `set_plugin_enabled` show and turn plugins on or off.
 - `list_panels` shows which panels are open and how big their cards are; `change_layout`
-  opens, hides, closes, resizes and moves them, or switches the layout preset. Use it to
+  opens, hides, closes, resizes, moves and floats them, or switches the layout preset. Use it to
   put your own panel where you want to look at it.
 
 The user may be asked to allow a change: always for turning a plugin on, for safe mode, for
@@ -120,6 +120,28 @@ id (`notes.panel#2`), so keep a copy's state inside `mount`, not in variables th
 Closing a copy ends it and runs its cleanup; copies come back with the layout. `api.layout.show`
 with the first panel's id shows the first panel only.
 
+## Floating panels
+
+The user can float any panel but the chat in a small window, inside one chat or over every
+chat. Nothing is needed for it: the same element is moved there, so lay it out at any size
+as below. A plugin can float one too, which suits a tool that works for a chat (its canvas
+or preview appears in that chat and takes no room from the others):
+
+```js
+api.agent.registerTool({
+  // name, description, inputSchema as usual
+  run(input, caller) {
+    // Only where it isn't already floating or docked in view.
+    if (!api.layout.isFloating('studio.canvas')) api.layout.float('studio.canvas', { chatId: caller.chatId, width: 480, height: 420 })
+  },
+})
+```
+
+`api.layout.float(id, { scope: 'chat' | 'window', chatId, width, height })`,
+`api.layout.dock(id)` and `api.layout.isFloating(id)` are since 2.6.0 (`"minTinkr": "2.6.0"`).
+Don't float a panel the user didn't ask for more than once: if they dock or close it, leave
+it that way.
+
 ## Panels at any size
 
 You don't know what shape a panel will be. `location` only says where it first appears: the
@@ -170,9 +192,14 @@ build your own settings controls in a panel.
   { "key": "author", "label": "Your name", "type": "text", "default": "", "placeholder": "Optional" },
   { "key": "refresh", "label": "Refresh every (seconds)", "type": "number", "default": 60, "min": 10, "max": 3600 },
   { "key": "sort", "label": "Sort by", "description": "Order of the list.", "type": "select", "default": "date",
-    "options": [{ "value": "date", "label": "Newest first" }, { "value": "name", "label": "Name" }] }
+    "options": [{ "value": "date", "label": "Newest first" }, { "value": "name", "label": "Name" }] },
+  { "key": "sound", "label": "Sound", "type": "file", "default": "", "extensions": ["mp3", "wav"] }
 ]
 ```
+
+The other types are `color`, `file` and `folder` (since 2.5.0). A `file` setting can list
+`extensions`, without the dot, to limit what Browse… offers (since 2.6.0; older versions
+ignore it). The user can still type any path, so check the value where you use it.
 
 Read one with `api.settings.get('refresh')` (the default comes from this list) and apply
 changes as they happen: `api.settings.onDidChange((key) => ...)`. An entry that's wrong is
@@ -694,6 +721,31 @@ to their message, the clipboard or a file. Your plugin isn't told what they did.
 1.4.0, `api.editor.open` on a PNG, JPEG, GIF or WebP file shows it in this viewer, not in an
 editor tab.
 
+## Guided tours (2.6.0)
+
+`api.ui.showTour({ steps })` walks the user through something in the real window: a
+spotlight on one part at a time, and a card beside it with Back and Next. Nothing is
+blocked, so they can try things as they go. Needs the "ui" permission.
+
+```js
+const tour = api.ui.showTour({
+  steps: [
+    { title: 'Your notes', text: 'They live here.', target: { part: 'panel', panel: 'notes.panel' },
+      before: () => api.layout.show('notes.panel') },
+    { title: 'Quick capture', text: 'Add a note without leaving the chat.', target: 'chat.composer',
+      action: { label: 'Try it', run: () => api.commands.execute('notes.capture') } },
+  ],
+})
+tour.onDidEnd(() => api.settings.set('toured', true))
+```
+
+A step has `title` and `text` (plain text; a blank line starts a paragraph), and may have a
+`target` (a part name or `{ part, panel }`), an `image` (a `data:image/...;base64,` or
+`blob:` URL), `before()` to set the stage and an `action` button. At most 20 steps. The card
+shows your plugin's name, one tour is up at a time, and unloading ends yours. Undo in
+`onDidEnd` whatever a step changed. Start one when the user asks for it, or once after
+installing, never at every launch.
+
 ## Slash commands
 
 A slash command is something the user types in the message box: "/", a name, then
@@ -937,7 +989,8 @@ textarea.
 - **Terminal:** `terminal.list()` and `onDidExit` with `"pty"`. `onDidOutput` needs
   `"pty:read"`; the text still has color and cursor codes.
 - **Settings:** types `color`, `file` and `folder`, and
-  `settings.setOptions(key, options)` for a list found while running.
+  `settings.setOptions(key, options)` for a list found while running. `extensions` on a
+  `file` setting is 2.6.0.
 - **Color picker** (`"ui"`): `ui.registerColorSwatches({ id, title, colors })` adds a
   group of colors; `ui.registerColorMode({ id, title, mount(el, picker) })` adds a tab
   with your own controls. `picker.value()`, `picker.set(hex, { dragging })` (saved unless
@@ -955,6 +1008,16 @@ textarea.
 - `url("./fonts/x.woff2")` in theme CSS is a file in the plugin's folder, counted from its
   root. Loose theme files in the themes folder don't have this.
 - Pages shown with `show` can use `var(--tk-...)`.
+
+## A theme's own icon (2.6.0)
+
+- `icon` is a picture used instead of Tinkr's mark: the logo in the window, and on Windows
+  and Linux the taskbar icon. A path in the plugin's folder: PNG, JPEG, WebP, GIF or SVG.
+- It replaces the whole mark, so give it a transparent background or its own tile, and
+  check it reads at 16px. A GIF or animated SVG moves in the window, not on the taskbar.
+- `iconPixelated: true` for pixel art: draw it 16 by 16 (or 32), and it's enlarged by
+  whole multiples with sharp edges.
+- `light` and `dark` sides can each have an `icon`.
 
 ## Alerts: dialogs and toasts
 

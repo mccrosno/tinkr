@@ -206,8 +206,15 @@ export interface BackgroundApi {
 export type PluginSetting = { key: string; label: string; description?: string } & (
   /** A color picker; the value is "#rrggbb". Since 2.5.0. */
   | { type: 'color'; default: string }
-  /** A path the user picks (or types); "" = none. Since 2.5.0. */
-  | { type: 'file' | 'folder'; default: string }
+  /**
+   * A path the user picks (or types); "" = none. Since 2.5.0.
+   * `extensions` (since 2.6.0) limits what Browse… offers, e.g. ["mp3", "wav"]: letters,
+   * digits, "_" or "-", without the dot. A typed path isn't checked against it, so check
+   * the value where you use it.
+   */
+  | { type: 'file'; default: string; extensions?: string[] }
+  /** A folder the user picks (or types); "" = none. Since 2.5.0. */
+  | { type: 'folder'; default: string }
   | { type: 'boolean'; default: boolean }
   | { type: 'text'; default: string; placeholder?: string }
   | { type: 'number'; default: number; min?: number; max?: number; step?: number }
@@ -413,6 +420,15 @@ export type PartName =
   | 'titlebar'
   // Since 2.5.0, until "slot": pieces that had no name.
   | 'titlebar.logo'
+  | 'titlebar.layout'
+  | 'tour'
+  | 'tour.spotlight'
+  | 'whatsNew'
+  | 'whatsNew.hero'
+  | 'whatsNew.block'
+  | 'whatsNew.logo'
+  | 'whatsNew.versions'
+  | 'whatsNew.section'
   | 'titlebar.actions'
   | 'menu.item'
   | 'palette.input'
@@ -469,6 +485,8 @@ export type PartName =
   | 'dock'
   | 'card'
   | 'card.header'
+  | 'float'
+  | 'float.header'
   | 'tab'
   | 'panel'
   | 'chat'
@@ -813,6 +831,32 @@ export interface Viewer extends Disposable {
   onDidClose(listener: () => void): Disposable
 }
 
+/** One step of a guided tour (`ui.showTour`). Since 2.6.0. */
+export interface TourStep {
+  title: string
+  /** Plain text. A blank line starts a new paragraph. */
+  text: string
+  /**
+   * What the step points at, spotlighted with the card beside it. Without one, or while it
+   * isn't on screen, the card sits in the middle.
+   */
+  target?: Target
+  /** A picture under the text: a `data:image/...;base64,` or `blob:` URL. */
+  image?: string
+  /** Set the stage when the step is shown: open a panel, run a command. */
+  before?(): void | Promise<void>
+  /** A button on the card for the user to try something. */
+  action?: { label: string; run(): void | Promise<void> }
+}
+
+/** A tour a plugin started. `dispose` is the same as `end`. Since 2.6.0. */
+export interface Tour extends Disposable {
+  /** End it. Does nothing once it has ended or been replaced. */
+  end(): void
+  /** It ended: finished, closed by the user, replaced by another tour, or the plugin unloaded. */
+  onDidEnd(listener: () => void): Disposable
+}
+
 /** Needs the "ui" permission. */
 export interface UiApi {
   /** Every element matching now, on screen or not. */
@@ -860,6 +904,14 @@ export interface UiApi {
    * the plugin closes its viewer. Since 0.4.0.
    */
   showViewer(options: ViewerOptions): Viewer
+  /**
+   * Walk the user through something: a spotlight on one part of the window at a time and
+   * a card beside it with Back and Next, as Tinkr's "What's new" does. Nothing is blocked,
+   * so they can try things as they go. The card carries your plugin's name. At most 20
+   * steps; one tour is up at a time. Start it when the user asks, or once after installing,
+   * not at every launch. Since 2.6.0.
+   */
+  showTour(tour: { steps: TourStep[] }): Tour
   /**
    * `showViewer` for one picture: as large as fits, proportions kept. `src` must be a
    * `data:image/...;base64,` or `blob:` URL (png, jpeg, gif, webp or svg): files and web
@@ -1180,8 +1232,8 @@ export interface ThemeDefinition {
    * For `kind: "system"`: what differs when the computer is light or dark, laid over
    * `tokens` and `background`. Since 2.5.0.
    */
-  light?: { tokens?: Record<string, string>; background?: ThemeBackground }
-  dark?: { tokens?: Record<string, string>; background?: ThemeBackground }
+  light?: { tokens?: Record<string, string>; background?: ThemeBackground; icon?: string }
+  dark?: { tokens?: Record<string, string>; background?: ThemeBackground; icon?: string }
   /** Unique within the plugin. A plugin's theme is "<plugin>.<id>". */
   id: string
   name: string
@@ -1200,6 +1252,22 @@ export interface ThemeDefinition {
    */
   tokens?: Record<string, string>
   background?: ThemeBackground
+  /**
+   * A picture used instead of Tinkr's mark while the theme is on: the title bar's logo
+   * (and the larger ones in the window), and the window's icon on the taskbar and in
+   * Alt+Tab (Windows and Linux; macOS keeps its own). A path inside the plugin's folder
+   * or a URL: PNG, JPEG, WebP, GIF or SVG, ideally square. It replaces the tile too, so
+   * leave it transparent or draw your own, and keep it readable at 16px. Animation shows
+   * in the window only. A URL on the web must allow cross-origin use. If it can't be
+   * loaded, the mark stays. Since 2.6.0.
+   */
+  icon?: string
+  /**
+   * For a pixel art `icon`: keep its pixels sharp, and enlarge it only by whole
+   * multiples, leaving a margin where it doesn't fill the space. Draw it small, 16 by 16
+   * for example. Since 2.6.0.
+   */
+  iconPixelated?: boolean
   /**
    * How see-through the panels are over the background picture or the desktop, 0
    * (default, opaque) to 0.9. Menus and popups always stay opaque.
@@ -1818,6 +1886,18 @@ export interface LayoutApi {
   show(panelId: string): void
   hide(panelId: string): void
   toggle(panelId: string): void
+  /**
+   * Float a panel over the dock: `scope` "chat" (the default) puts it in one chat, shown
+   * only while that chat is on screen, and "window" keeps it over every chat. `chatId` is
+   * that chat (`ChatContext.id`; a tool's `caller.chatId`), by default the one on screen.
+   * `width` and `height` are in px. The chat panel itself can't float. False if there is
+   * no such panel or chat. Since 2.6.0.
+   */
+  float(panelId: string, options?: { scope?: 'chat' | 'window'; chatId?: string; width?: number; height?: number }): boolean
+  /** Put a floating panel back in the dock. Since 2.6.0. */
+  dock(panelId: string): void
+  /** Is the panel floating (over the chat on screen, or the window)? Since 2.6.0. */
+  isFloating(panelId: string): boolean
   /**
    * Add a layout preset to the Layout menu. `layout` is a Tinkr layout (JSON): write it
    * by hand, or arrange panels and run the "Layout: copy as JSON" command.

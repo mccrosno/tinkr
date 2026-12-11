@@ -3,13 +3,15 @@
 // above it (in a narrow panel, one row with a drop-down and a search button). Searching
 // shows the matches from every section. The last entry, "Plugin settings", has each
 // plugin's own. How Tinkr looks is the Appearance panel's.
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SubagentModel } from '../../shared/subagentModel'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
-import { newVersion, RELEASES_PAGE } from '../app/updates'
+import { checkIfStale, newVersion, RELEASES_PAGE, upToDate } from '../app/updates'
+import { useTour } from '../stores/tour'
+import { RELEASES } from '../tour/releases'
 import { chatOrder } from '../app/pinnedChats'
 import { PANEL_PAGES, PANEL_ROWS } from '../app/panelSettings'
 import type { ChatMode, EffortLevel } from '../agent/types'
@@ -137,6 +139,9 @@ watch([query, currentSection], showSections, { flush: 'post' })
 
 const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
+const showWhatsNew = () => useTour().showOffer(RELEASES[0]!)
+/** The releases whose tour can be taken again, newest first. */
+const tours = RELEASES.filter((r) => r.tour)
 
 /** A <select>'s choice, as the option's own value (the DOM only has text). */
 function pick<T>(pref: Preference<T>, options: Option<T>[], e: Event) {
@@ -178,11 +183,17 @@ const openReleases = () => {
   const page = newVersion.value?.url ?? RELEASES_PAGE
   return openUrl(page).catch(report(`open ${page}`))
 }
-const versionDescription = computed(() =>
-  newVersion.value
-    ? `Tinkr ${TINKR_VERSION}. Version ${newVersion.value.version} is available.`
-    : `Tinkr ${TINKR_VERSION}.`,
-)
+/** Confirmed by a check, so there is nothing to get. Unsure leaves the button usable. */
+const isLatest = computed(() => upToDate.value && prefs.checkForUpdates.get())
+const versionDescription = computed(() => {
+  if (newVersion.value) return `Tinkr ${TINKR_VERSION}. Version ${newVersion.value.version} is available.`
+  return isLatest.value ? `Tinkr ${TINKR_VERSION}. Up to date.` : `Tinkr ${TINKR_VERSION}.`
+})
+// The section coming into view, by picking it or by opening the panel on it, checks again.
+const about = ref<HTMLElement>()
+const aboutSeen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && checkIfStale())
+onMounted(() => about.value && aboutSeen.observe(about.value))
+onBeforeUnmount(() => aboutSeen.disconnect())
 const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path}`))
 </script>
 
@@ -238,11 +249,20 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           <SettingRow
             v-slot="{ bind }"
             label="Check for new versions"
-            description="Asks GitHub at startup." tip="Says so if a newer Tinkr has been released. Nothing is downloaded or installed."
+            description="Asks GitHub at startup and every hour." tip="Says so if a newer Tinkr has been released. Nothing is downloaded or installed."
             :changed="!prefs.checkForUpdates.isDefault()"
             @reset="prefs.checkForUpdates.reset()"
           >
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="check-for-updates" :checked="prefs.checkForUpdates.get()" @change="prefs.checkForUpdates.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Show what's new"
+            description="After an update." tip="Offers a short tour of the new version's features. You can also open it any time, under About."
+            :changed="!prefs.showWhatsNew.isDefault()"
+            @reset="prefs.showWhatsNew.reset()"
+          >
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="show-whats-new" :checked="prefs.showWhatsNew.get()" @change="prefs.showWhatsNew.set(input($event).checked)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
@@ -581,11 +601,17 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
 
         </section>
 
-        <section data-section="About" data-tk-part="settings.section">
+        <section ref="about" data-section="About" data-tk-part="settings.section">
         <h2>About</h2>
         <div class="group">
           <SettingRow label="Version" :description="versionDescription" tip="Tinkr doesn't update itself; newer versions are on GitHub.">
-            <button type="button" class="tk-button" data-testid="latest-release" @click="openReleases">Latest release</button>
+            <button type="button" class="tk-button" data-testid="latest-release" :disabled="isLatest" :title="isLatest ? 'You have the latest version' : undefined" @click="openReleases">Latest release</button>
+          </SettingRow>
+          <SettingRow label="What's new" description="What changed in this and earlier versions.">
+            <button type="button" class="tk-button" data-testid="open-whats-new" @click="showWhatsNew">Open</button>
+          </SettingRow>
+          <SettingRow v-for="r in tours" :key="r.version" :label="`Tour of ${r.version}`" :description="r.headline">
+            <button type="button" class="tk-button" :data-testid="`take-tour-${r.version}`" @click="useTour().start(r.tour!())">Take the tour</button>
           </SettingRow>
         </div>
         </section>

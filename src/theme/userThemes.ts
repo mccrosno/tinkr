@@ -1,6 +1,6 @@
 // The user's own themes: every .json file in ~/.config/tinkr/themes is a theme, in the
 // same format as a plugin's theme file (`ThemeFile` in plugins/api.ts), without needing
-// a plugin around it. Pictures and CSS files are named relative to that folder. The
+// a plugin around it. Pictures (the icon too) and CSS files are named relative to that folder. The
 // folder is watched, so saving a file restyles Tinkr right away.
 
 import type { Disposable, ThemeDefinition, ThemeFile } from '../plugins/api'
@@ -42,22 +42,27 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const parsed = JSON.parse(await folder.readText(file)) as ThemeFile
   if (!parsed || typeof parsed !== 'object') throw new Error('it should hold a JSON object')
   const stem = file.replace(/\.json$/i, '')
-  const { cssFile, background, light, dark, ...def } = parsed
-  /** A background with its picture read in as a data URL. */
-  async function embed<T extends ThemeFile['background']>(bg: T) {
-    if (!bg?.image || isUrl(bg.image)) return bg
-    const type = IMAGE_TYPES[extensionOf(bg.image)]
-    if (!type) throw new Error(`"${bg.image}" isn't a picture Tinkr can use (PNG, JPEG, WebP, GIF or SVG)`)
-    return { ...bg, image: toDataUrl(await folder.readBytes(inside(bg.image)), type) }
+  const { cssFile, background, icon, light, dark, ...def } = parsed
+  /** A picture the file names, read in as a data URL. */
+  async function read(path: string) {
+    if (isUrl(path)) return path
+    const type = IMAGE_TYPES[extensionOf(path)]
+    if (!type) throw new Error(`"${path}" isn't a picture Tinkr can use (PNG, JPEG, WebP, GIF or SVG)`)
+    return toDataUrl(await folder.readBytes(inside(path)), type)
   }
+  /** A background with its picture read in. */
+  const embed = async <T extends ThemeFile['background']>(bg: T) => (bg?.image ? { ...bg, image: await read(bg.image) } : bg)
   const picture = await embed(background)
-  const side = async (s: ThemeFile['light']) => (s?.background ? { ...s, background: await embed(s.background) } : s)
+  const mark = icon ? await read(icon) : undefined
+  const side = async (s: ThemeFile['light']) =>
+    s && { ...s, ...(s.background ? { background: await embed(s.background) } : {}), ...(s.icon ? { icon: await read(s.icon) } : {}) }
   const sides = { light: await side(light), dark: await side(dark) }
   return {
     ...def,
     id: USER_PREFIX + stem,
     name: def.name || stem,
     ...(picture ? { background: picture } : {}),
+    ...(mark ? { icon: mark } : {}),
     ...(sides.light ? { light: sides.light } : {}),
     ...(sides.dark ? { dark: sides.dark } : {}),
     ...(cssFile ? { css: await folder.readText(inside(cssFile)) } : {}),
@@ -157,14 +162,19 @@ export async function copyTheme(
   const taken = new Set((await folder.list()).map((f) => f.toLowerCase()))
   const stem = `my-${theme.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'theme'}`
   let name = stem
-  for (let n = 2; ['.json', '.svg', '-light.svg', '-dark.svg', '.css'].some((end) => taken.has(`${name}${end}`)); n++) name = `${stem}-${n}`
+  const endings = ['.json', '.svg', '-light.svg', '-dark.svg', '-icon.svg', '-light-icon.svg', '-dark-icon.svg', '.css']
+  for (let n = 2; endings.some((end) => taken.has(`${name}${end}`)); n++) name = `${stem}-${n}`
 
   const plain = (tokens: Record<string, string>) => Object.fromEntries(Object.entries(tokens).map(([k, v]) => [k.replace(/^--tk-/, ''), v]))
-  async function copyPicture({ url, ...placement }: NonNullable<ResolvedTheme['background']>, as: string) {
+  /** How the new file names a picture: its own copy of an SVG, or the same link. */
+  async function copyImage(url: string, as: string) {
     const picture = await fetchPicture(url)
-    const isSvg = picture.type.startsWith('image/svg')
-    if (isSvg) await folder.writeText(`${as}.svg`, picture.text)
-    return { image: isSvg ? `${as}.svg` : url, ...placement }
+    if (!picture.type.startsWith('image/svg')) return url
+    await folder.writeText(`${as}.svg`, picture.text)
+    return `${as}.svg`
+  }
+  async function copyPicture({ url, ...placement }: NonNullable<ResolvedTheme['background']>, as: string) {
+    return { image: await copyImage(url, as), ...placement }
   }
   // A theme with light and dark sides stays one: starter colors would be the same on both.
   const sided = !!(theme.light || theme.dark)
@@ -175,12 +185,17 @@ export async function copyTheme(
     tokens: { ...(sided ? {} : base), ...plain(theme.tokens) },
   }
   if (theme.background) file.background = await copyPicture(theme.background, name)
+  // A sided theme's `icon` here is the side on screen; only the theme's own is copied.
+  const ownIcon = sided ? theme.baseIcon : theme.icon
+  if (ownIcon) file.icon = await copyImage(ownIcon, `${name}-icon`)
+  if (theme.iconPixelated) file.iconPixelated = true
   for (const shade of ['light', 'dark'] as const) {
     const side = theme[shade]
     if (!side) continue
     file[shade] = {
       tokens: plain(side.tokens),
       ...(side.background ? { background: await copyPicture(side.background, `${name}-${shade}`) } : {}),
+      ...(side.icon ? { icon: await copyImage(side.icon, `${name}-${shade}-icon`) } : {}),
     }
   }
   const pictured = !!(theme.background || theme.light?.background || theme.dark?.background)

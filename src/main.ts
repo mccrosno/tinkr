@@ -11,7 +11,10 @@ import { keepChatInFolder, openFolder } from './app/workspace'
 import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
 import { startTooltips } from './ui/tooltip'
-import { findNewVersion, newVersion } from './app/updates'
+import { startUpdateChecks } from './app/updates'
+import { hasRunBefore } from './app/configFolder'
+import { RELEASES } from './tour/releases'
+import { useTour } from './stores/tour'
 import { acceptsWithoutReview } from './app/autoAccept'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
@@ -132,20 +135,28 @@ watchSafeModeShortcut()
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
 // How windows are watched here is asked first, so `api.capture.supported()` is right from the start.
 void loadNativeCapture().then(() => bootPlugins(onDiskChange))
-// A newer release: say so once per start, in built copies, unless Settings says not to.
-// The toast stays until it's dismissed.
-void settingsReady().then(async () => {
-  if (!import.meta.env.PROD || !prefs.checkForUpdates.get()) return
-  const found = (newVersion.value = await findNewVersion())
-  if (!found) return
-  useNotifications().show({
-    level: 'info',
-    title: `Tinkr ${found.version} is available`,
-    text: `You have ${TINKR_VERSION}.`,
-    duration: 0,
-    actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
+// A newer release: looked for at startup and hourly, in built copies, unless Settings says
+// not to. Each version is announced once; the toast stays until it's dismissed, and a
+// later version's takes its place.
+void settingsReady().then(() => {
+  if (!import.meta.env.PROD) return
+  let notice = 0
+  startUpdateChecks({
+    enabled: () => prefs.checkForUpdates.get(),
+    announce(found) {
+      useNotifications().dismiss(notice, 'replaced')
+      notice = useNotifications().show({
+        level: 'info',
+        title: `Tinkr ${found.version} is available`,
+        text: `You have ${TINKR_VERSION}.`,
+        duration: 0,
+        actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
+      })
+    },
   })
 })
+// After an update, offer a tour of what's new: once the panels it points at are there.
+void pluginsReady().then(() => useTour().offerAfterUpdate(RELEASES, hasRunBefore()))
 // Scheduled chats: once settings.json is read (they live there) and the config folder is known.
 void settingsReady().then(() => useSchedules().start())
 // A folder, chat project or chat can have its own theme, so the theme follows the chat on screen.

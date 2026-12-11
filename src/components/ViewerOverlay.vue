@@ -165,7 +165,7 @@ function onKeydown(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.viewer { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); outline: none; }
+.viewer { position: absolute; inset: 0; z-index: 1002;display: flex; flex-direction: column; background: color-mix(in srgb, var(--tk-bg) 88%, transparent); backdrop-filter: blur(6px); outline: none; }
 /* Solid while marking: the canvas redraws often, and blurring behind it would cost each time. */
 .viewer.marking { background: var(--tk-bg); backdrop-filter: none; }
 header { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; color: var(--tk-text-muted); font-size: calc(13px * var(--tk-text-scale)); }

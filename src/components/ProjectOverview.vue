@@ -13,7 +13,7 @@ import { documentView, loadProjectFiles, type GalleryItem, type ProjectFile } fr
 import { userHome } from '../app/projectFolder'
 import { extensionOf, OPENABLE, OPENABLE_IN_FOLDER } from '../chat/filePreview'
 import { timeAgo } from '../chat/dates'
-import { openFolder } from '../app/workspace'
+import { openFolder, openProjectChat } from '../app/workspace'
 import { UI_ICONS } from '../builtins/icons'
 import { slotItems } from '../plugins/menuActions'
 import { useChat } from '../stores/chat'
@@ -21,10 +21,12 @@ import { useMemory, type MemoryEntry } from '../stores/memory'
 import { useNotifications } from '../stores/notifications'
 import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
 import { useWorkspace } from '../stores/workspace'
-import { baseName } from '../workspace/fs'
+import { baseName, samePath } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import MessageBody from './MessageBody.vue'
 import { deleteProjectQuestion, projectMenu } from '../chat/rowMenu'
+import { mainFolder } from '../chat/projects'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const props = defineProps<{ id: string }>()
@@ -103,7 +105,27 @@ const showProjectMenu = (e: MouseEvent) =>
     ...slotItems('project.menu', { kind: 'project', id: props.id, name: project.value!.name }),
   ])
 
-// About: only ever written here.
+// About: only ever written here. Drawn as Markdown, and folded when it is long.
+/** How tall it can be, in lines of its own text size, before it folds: a little more than
+ *  the folded height, so "See more" never reveals only a line or two. */
+const FOLDS_OVER = 14
+const aboutText = ref<HTMLElement>()
+const long = ref(false)
+const expanded = ref(false)
+const sizes = new ResizeObserver(() => {
+  const el = aboutText.value
+  if (el) long.value = el.offsetHeight > parseFloat(getComputedStyle(el).fontSize) * FOLDS_OVER
+})
+watch(aboutText, (el) => {
+  sizes.disconnect()
+  long.value = false
+  if (el) sizes.observe(el)
+})
+onBeforeUnmount(() => sizes.disconnect())
+/** A link reached with the keyboard must not stay hidden below the fold. */
+function showFocused(e: FocusEvent) {
+  if ((e.target as Element).matches(':focus-visible')) expanded.value = true
+}
 const editing = ref(false)
 const about = ref('')
 const aboutInput = ref<HTMLTextAreaElement>()
@@ -153,6 +175,7 @@ watch(
     most.value = FIRST
     items.value = []
     documents.value = []
+    expanded.value = false
     editing.value = renaming.value = deleting.value = allNotes.value = allChats.value = allDocuments.value = false
     openNote.value = forgetting.value = removing.value = null
     notes.value = []
@@ -274,7 +297,16 @@ async function forget() {
   await loadNotes()
 }
 
-// Folders.
+// Folders. New chats from here start in the main one.
+const main = computed(() => (project.value ? mainFolder(project.value) : null))
+const isMain = (folder: string) => !!main.value && samePath(main.value, folder)
+/** Pressed on the main folder, no folder is: chats start in whichever is open. */
+function toggleMain(folder: string) {
+  const on = !isMain(folder)
+  chatProjects.change(props.id, { main: on ? folder : '' })
+  // The chat about to be written here moves there too.
+  if (on) void openProjectChat(props.id)
+}
 async function addFolder() {
   const id = props.id
   const picked = await openDialog({ directory: true, multiple: false, title: 'Add a folder to the project', defaultPath: ws.root ?? undefined })
@@ -336,7 +368,12 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
           <button type="button" class="tk-button" @click="saveAbout">Save</button>
         </div>
       </template>
-      <p v-else-if="project.about" class="about">{{ project.about }}</p>
+      <template v-else-if="project.about">
+        <div class="prose" :class="{ folded: long && !expanded }" @focusin="showFocused">
+          <div ref="aboutText"><MessageBody :text="project.about" own /></div>
+        </div>
+        <button v-if="long" type="button" class="link more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'See less' : 'See more' }}</button>
+      </template>
       <p v-else class="hint">Say what this project is. Every chat in it is told.</p>
     </section>
 
@@ -408,7 +445,7 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
             <AppIcon :icon="{ path: UI_ICONS.close }" :size="12" />
           </button>
         </div>
-        <p v-if="openNote === note.id" class="about note">{{ note.body }}</p>
+        <div v-if="openNote === note.id" class="prose note"><MessageBody :text="note.body" own /></div>
       </template>
       <p v-if="!notes.length" class="hint">Notes the chats save for each other appear here.</p>
     </section>
@@ -419,6 +456,9 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
         <button type="button" class="row" :title="`${project.home}\nStart a chat here`" @click="openIn(project.home)">
           <span class="text">{{ baseName(project.home) }}</span>
           <small class="text">{{ project.home }}</small>
+        </button>
+        <button type="button" class="tk-icon-button pin" :aria-pressed="isMain(project.home)" :title="isMain(project.home) ? 'New chats start here' : 'Start new chats here'" :aria-label="`Start new chats in ${baseName(project.home)}`" @click="toggleMain(project.home)">
+          <AppIcon :icon="{ path: UI_ICONS.pin }" :size="12" />
         </button>
         <button type="button" class="tk-icon-button" title="Show, change" aria-label="Project folder actions" aria-haspopup="menu" @click="folderMenu">
           <AppIcon :icon="{ path: UI_ICONS.more }" :size="13" />
@@ -440,6 +480,9 @@ onBeforeUnmount(() => [...mounted.keys()].forEach(unmount))
         <button type="button" class="row" :title="`${folder}\nStart a chat here`" @click="openIn(folder)">
           <span class="text">{{ baseName(folder) }}</span>
           <small class="text">{{ folder }}</small>
+        </button>
+        <button type="button" class="tk-icon-button pin" :aria-pressed="isMain(folder)" :title="isMain(folder) ? 'New chats start here' : 'Start new chats here'" :aria-label="`Start new chats in ${baseName(folder)}`" @click="toggleMain(folder)">
+          <AppIcon :icon="{ path: UI_ICONS.pin }" :size="12" />
         </button>
         <button type="button" class="tk-icon-button" title="Remove from the project" :aria-label="`Remove ${baseName(folder)}`" @click="chatProjects.removeFolder(id, folder)">
           <AppIcon :icon="{ path: UI_ICONS.close }" :size="12" />
@@ -472,7 +515,14 @@ h2 { display: flex; align-items: center; justify-content: space-between; gap: 8p
 .link { border: 0; background: none; padding: 0; color: var(--tk-accent); font-size: calc(11px * var(--tk-text-scale)); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
-.about { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.prose { overflow-wrap: anywhere; line-height: 1.55; }
+/* Fades out rather than cutting a line in half. */
+.prose.folded { max-height: 11em; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+/* Headings stay in scale with the overview's own. */
+.prose :deep(h1), .prose :deep(h2), .prose :deep(h3), .prose :deep(h4) { margin: 0.8em 0 0.4em; font-size: 1em; line-height: 1.4; font-weight: 600; }
+.prose :deep(h1) { font-size: 1.15em; }
+.prose :deep(ul), .prose :deep(ol) { padding-left: 20px; }
+.more { margin-top: 4px; }
 .hint { margin: 0; color: var(--tk-text-muted); }
 .path { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tk-font-mono); font-size: calc(11.5px * var(--tk-text-scale)); }
 .line, button.row { margin-inline: -6px; }
@@ -484,6 +534,9 @@ section > .row { width: calc(100% + 12px); }
 .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row > .text:first-of-type { flex: 0 1 auto; max-width: 70%; }
 small { flex: 1; min-width: 0; text-align: right; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
+.pin { opacity: 0.45; }
+.pin:hover, .pin:focus-visible { opacity: 1; }
+.pin[aria-pressed='true'] { opacity: 1; color: var(--tk-accent); }
 .note { margin: 2px 0 8px; color: var(--tk-text-muted); }
 .row > small { flex: 1; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }

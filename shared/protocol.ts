@@ -12,7 +12,7 @@ import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 35
+export const PROTOCOL_VERSION = 36
 
 /** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
 export const MAX_BLOCK_NOTES = 40
@@ -144,6 +144,8 @@ export type SidecarRequest =
   | { type: 'loadCard'; requestId: string; sessionId: string; cardId: string }
   | { type: 'renameChat'; requestId: string; sessionId: string; title: string; cwd?: string }
   | { type: 'deleteChat'; requestId: string; sessionId: string; cwd?: string }
+  /** A Claude chat goes on in another folder (since 2.6.0). Not while it is running. */
+  | { type: 'moveChatFolder'; requestId: string; sessionId: string; folder: string }
   /**
    * Go back to just before the user message `messageId`. "fork" copies the chat up to there
    * into a new one; "rewind" says where the next `send` is to resume this one. Answered
@@ -688,10 +690,17 @@ export type PluginAsk =
  * its card, keeping its place. "close": take the panel out of the layout. "resize": set
  * `width` and/or `height` in pixels. "move": put it on a `side` of the panel `to` ("tab"
  * = on the same card), or without `to` along that edge of the window. "use_layout":
- * switch to the layout preset `layout`. Each needs only the fields it names.
+ * switch to the layout preset `layout`. "float": float `panel` over the asking chat or
+ * the window (`scope`), `width` by `height` if given; "dock": put it back. "chat_layout":
+ * whether the asking chat keeps a layout of its own (`on`). Each needs only the fields it
+ * names.
  */
 export interface LayoutChange {
-  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout'
+  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout' | 'float' | 'dock' | 'chat_layout'
+  /** float: over the asking chat (the default) or over every chat. */
+  scope?: 'chat' | 'window'
+  /** chat_layout: give the asking chat its own layout, or (false) the shared one again. */
+  on?: boolean
   panel?: string
   width?: number
   height?: number

@@ -36,6 +36,8 @@ const props = defineProps<{
   fixed?: boolean
   /** Open the list under the button, for a picker away from the bottom of the window. */
   below?: boolean
+  /** A lower list than usual, for one that is always long. */
+  short?: boolean
   /** What the button says, if not the picked choice's label. */
   text?: string
   /** Show only this icon (SVG path data) on the button. */
@@ -112,7 +114,7 @@ function pick(option: PickerOption) {
     </template>
   </button>
   <PopupBox v-if="at" v-bind="at" :above="!below" class="picker-popup" :label="label" :anchor="button" @close="close">
-    <div ref="list" class="list" @keydown.left="opened && back()">
+    <div ref="list" class="list" :class="{ short }" @keydown.left="opened && back()">
       <button v-if="opened" type="button" class="tk-menu-item choice back" data-tk-part="menu.item" role="menuitem" :aria-label="`Back from ${opened.label}`" @click="back">
         <span class="check" aria-hidden="true">‹</span>
         <span class="name">{{ opened.label }}</span>
@@ -153,7 +155,11 @@ function pick(option: PickerOption) {
 .current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chevron { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .picker.iconic { flex: none; justify-content: center; width: 28px; padding: 0; }
-.list { display: flex; flex-direction: column; }
+/* A long list (models, say) scrolls instead of filling the window. */
+.list { display: flex; flex-direction: column; max-height: min(360px, 52vh); overflow-y: auto; overscroll-behavior: contain; }
+.list > * { flex: none; }
+/* About eight and a half rows: the half one shows there is more. */
+.list.short { max-height: min(272px, 50vh); }
 .name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .choice { justify-content: flex-start; gap: 8px; }
 .back { color: var(--tk-text-muted); border-bottom: 1px solid var(--tk-border); }

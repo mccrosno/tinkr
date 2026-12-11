@@ -50,6 +50,7 @@ import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
+import { useLayout } from './layout'
 import { grantFolder, listFolder } from '../app/projectFolder'
 import { CHAT_PROJECT_LIMITS } from '@shared/chatProject'
 import { downloadDir } from '@tauri-apps/api/path'
@@ -315,6 +316,8 @@ export interface Conversation {
   thinkingTokens: number
   /** A command the agent was allowed to run, waiting for its reply to end. */
   pendingCommand: string | null
+  /** A folder the chat moves to once its reply ends (the agent's change_chat). */
+  pendingMove?: string | null
   /** Claude Code is compacting the chat right now. */
   compacting: boolean
   /** How full the context window was after the last turn (0 to 100); null if not known. */
@@ -469,6 +472,8 @@ export const useChat = defineStore('chat', () => {
   const messages = computed(() => current.value.messages)
   /** Agent-side conversation id; null until the first turn of a chat starts. */
   const sessionId = computed(() => current.value.sessionId)
+  /** Which chat is on screen, for what follows it around (floating panels, layouts). */
+  const currentRef = computed(() => ({ key: current.value.key, sessionId: current.value.sessionId }))
   const contextPercent = computed(() => current.value.contextPercent)
   const activeTurnId = computed(() => current.value.activeTurnId)
   const log = ref<string[]>([])
@@ -947,7 +952,7 @@ export const useChat = defineStore('chat', () => {
   async function reveal(id: string) {
     const folder = parked.value.find((c) => c.sessionId === id)?.folder
     if (folder !== undefined && !isHere(folder)) return (await import('../app/workspace')).openChatIn(folder, id)
-    if (await openChat(id)) (await import('./layout')).useLayout().show('chat')
+    if (await openChat(id)) useLayout().show('chat')
   }
 
   /**
@@ -1064,6 +1069,7 @@ export const useChat = defineStore('chat', () => {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
           scopedThemes.started(conv.key, e.sessionId)
+          useLayout().chatStarted(conv.key, e.sessionId)
         }
         conv.draftMode = null
         conv.draftModel = null
@@ -1234,16 +1240,21 @@ export const useChat = defineStore('chat', () => {
         // "Send now" interrupted it for one message. Otherwise, a command the agent was
         // allowed to run goes first, then messages the turn never read; after a stop or an
         // error the command is dropped and the messages wait: the user decides.
-        if (e.outcome !== 'success') conv.pendingCommand = null
+        if (e.outcome !== 'success') conv.pendingCommand = conv.pendingMove = null
         if (conv.sendNext !== null) {
           moveToFront(conv, conv.sendNext)
           conv.sendNext = null
           void sendNextQueued(conv)
         } else if (e.outcome === 'success') {
           const done = conv
-          if (!done.pendingCommand) void sendNextQueued(done)
-          // A command that starts a turn leaves the queue for the end of that one.
-          else void runPendingCommand(done).then((started) => (started ? undefined : sendNextQueued(done)))
+          const carryOn = () => {
+            if (!done.pendingCommand) void sendNextQueued(done)
+            // A command that starts a turn leaves the queue for the end of that one.
+            else void runPendingCommand(done).then((started) => (started ? undefined : sendNextQueued(done)))
+          }
+          // First, so what follows runs in the new folder.
+          if (done.pendingMove) void runPendingMove(done).then(carryOn)
+          else carryOn()
         }
         break
       }
@@ -1631,7 +1642,16 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
-  function chatToolDeps(from: Conversation | null): ChatToolDeps {
+  /** The folder a set_folder names, if it is one. */
+  async function folderFor(ask: { op: string; value?: string }) {
+    const path = ask.op === 'set_folder' ? ask.value?.trim() : undefined
+    if (!path) return null
+    const info = await invoke<{ isDirectory: boolean } | null>('path_info', { path }).catch(() => null)
+    return info?.isDirectory ? path : null
+  }
+
+  /** `folderFound`: the folder a set_folder names, once it has been seen to exist. */
+  function chatToolDeps(from: Conversation | null, folderFound: string | null = null): ChatToolDeps {
     const deps = projectToolDeps(from)
     const convOf = (id: string) => everyConversation().find((c) => c.sessionId === id)
     return {
@@ -1643,6 +1663,14 @@ export const useChat = defineStore('chat', () => {
       modelValues: (id) => { const c = convOf(id); return c ? modelsOf(agentOf(c)).map((m) => m.value) : null },
       setModel: (id, value) => saveChoice(KEY_MODELS, id, value),
       setEffort: (id, value) => saveChoice(KEY_EFFORTS, id, value),
+      isFolder: (path) => path === folderFound,
+      agentOf: (id) => convOf(id)?.agent ?? chats.value.find((c) => c.sessionId === id)?.agent ?? 'claude',
+      setFolder: (id, folder) => {
+        const c = convOf(id)
+        // A running chat (the asking one, usually) moves when its reply ends.
+        if (c?.activeTurnId) c.pendingMove = folder
+        else void moveChatToFolder(id, folder)
+      },
     }
   }
 
@@ -1763,8 +1791,11 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'listSchedules') report = listSchedules(scheduleToolDeps(conversationOf(turnId)).store)
       else if (ask.action === 'checkSchedule') report = await checkSchedule(ask, scheduleToolDeps(conversationOf(turnId)))
       else if (ask.action === 'changeSchedule') report = await changeSchedule(ask, scheduleToolDeps(conversationOf(turnId)))
-      else if (ask.action === 'checkChatChange') report = checkChatChange(ask, chatToolDeps(conversationOf(turnId)))
-      else if (ask.action === 'changeChat') report = changeChat(ask, chatToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'checkChatChange') report = checkChatChange(ask, chatToolDeps(conversationOf(turnId), await folderFor(ask)))
+      else if (ask.action === 'changeChat') {
+        const found = await folderFor(ask)
+        report = changeChat(ask, chatToolDeps(conversationOf(turnId), found))
+      }
       else if (ask.action === 'checkExport') report = await checkExport(ask, exportToolDeps(conversationOf(turnId)))
       else if (ask.action === 'exportZip') report = await runExport(ask, exportToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkDeleteChat') report = checkDeleteChatFor(conversationOf(turnId), ask)
@@ -2094,12 +2125,14 @@ export const useChat = defineStore('chat', () => {
         fresh.draftMode = chosen
         fresh.draftModel = chosenModel
         fresh.draftEffort = chosenEffort
+        useLayout().chatCopied({ key: conv.key, sessionId: conv.sessionId }, { key: fresh.key, sessionId: null })
         showConversation(fresh)
       } else if (how === 'fork') {
         saveMode(branch.sessionId, chosen)
         saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
         saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
         if (conv.sessionId) scopedThemes.copyChat(conv.sessionId, branch.sessionId)
+        useLayout().chatCopied({ key: conv.key, sessionId: conv.sessionId }, { key: '', sessionId: branch.sessionId })
         await refreshChats()
         if (!(await openChat(branch.sessionId))) return false
       } else {
@@ -2461,7 +2494,7 @@ export const useChat = defineStore('chat', () => {
   async function stopAndWait(conv: Conversation, waitMs = 10_000) {
     conv.sendNext = null
     conv.queue = []
-    conv.pendingCommand = null
+    conv.pendingCommand = conv.pendingMove = null
     for (const c of everyConversation()) if (c.reportTo === conv) c.reportTo = null
     const until = Date.now() + waitMs
     const pause = () => new Promise((r) => setTimeout(r, 25))
@@ -2505,8 +2538,45 @@ export const useChat = defineStore('chat', () => {
     saveChoice(KEY_MODELS, id, undefined)
     saveChoice(KEY_EFFORTS, id, undefined)
     scopedThemes.forget('chat', id)
+    useLayout().chatForgotten(id)
     await refreshChats()
     return true
+  }
+
+  /**
+   * A saved Claude chat goes on in another folder. One on screen is opened there, which asks
+   * first about unsaved edits and running terminals, as opening any chat elsewhere does.
+   */
+  async function moveChatToFolder(id: string, folder: string): Promise<boolean> {
+    if (!provider.value?.moveChatFolder) return false
+    const conv = everyConversation().find((c) => c.sessionId === id)
+    if (conv?.activeTurnId) {
+      chatsError.value = 'That chat is working. Move it when it has finished.'
+      return false
+    }
+    try {
+      await provider.value.moveChatFolder(id, folder)
+    } catch (e) {
+      chatsError.value = `Couldn't move that chat: ${errorText(e)}`
+      return false
+    }
+    if (conv) conv.folder = folder
+    if (conv && conv === current.value && !isHere(folder)) {
+      await (await import('../app/workspace')).openChatIn(folder, id)
+      // Staying where you are: the chat isn't of this folder any more.
+      if (!isHere(folder) && current.value === conv) showConversation(blankConversation(projectRoot.value))
+    }
+    await refreshChats()
+    return true
+  }
+
+  async function runPendingMove(conv: Conversation) {
+    const folder = conv.pendingMove
+    conv.pendingMove = null
+    // The turn has ended, but `activeTurnId` is already clear, so this goes through.
+    if (folder && conv.sessionId && !(await moveChatToFolder(conv.sessionId, folder))) {
+      push(conv, { role: 'local', text: chatsError.value, command: 'Move chat' })
+    }
   }
 
   /** Replace the message box's text and focus it (without sending). */
@@ -2644,7 +2714,7 @@ export const useChat = defineStore('chat', () => {
   return {
     onSent, onUsage, openChats, openChatBy, chatUsage, runningTools, runningTool,
     agentProvider, anyRunning,
-    grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
+    grants, revokeGrant, currentChat, currentRef, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, turnStartedAt, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
@@ -2652,7 +2722,7 @@ export const useChat = defineStore('chat', () => {
     blocker, busy, backgroundTasks, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
-    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat,
+    setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat, moveChatToFolder,
     activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
     branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,

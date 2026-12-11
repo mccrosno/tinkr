@@ -21,6 +21,11 @@ export interface ChatProject {
   files: string[]
   /** The project's own folder, for its documents and gallery; '' without one. Only the user sets it. */
   home: string
+  /**
+   * Which of its folders new chats from the overview start in: one of them, '' for none (they
+   * start in the open folder), or not set for the first. See `mainFolder`. Only the user sets it.
+   */
+  main?: string
   /** Its chats are folded away in the chat list. */
   closed: boolean
   created: number
@@ -48,6 +53,7 @@ export function cleanProjects(value: unknown): ChatProject[] {
       folders: strings(v.folders, 20),
       files: strings(v.files, CHAT_PROJECT_LIMITS.files).filter(isFileName),
       home: typeof v.home === 'string' && !folderProblem(v.home, null) ? v.home : '',
+      ...(typeof v.main === 'string' ? { main: v.main } : {}),
       closed: v.closed === true,
       created: typeof v.created === 'number' ? v.created : 0,
     }]
@@ -65,6 +71,13 @@ export function projectForFolder(projects: readonly ChatProject[], folder: strin
   const holds = (path: string) =>
     projects.find((p) => p.home && samePath(p.home, path)) ?? projects.find((p) => p.folders.some((f) => samePath(f, path)))
   return (folder ? holds(folder) : undefined) ?? (source ? holds(source) : undefined)
+}
+
+/** The folder a new chat in the project starts in, or null for whichever is open. */
+export function mainFolder(project: Pick<ChatProject, 'folders' | 'home' | 'main'>): string | null {
+  if (project.main === '') return null
+  const all = [...project.folders, project.home].filter(Boolean)
+  return all.find((f) => !!project.main && samePath(f, project.main)) ?? all[0] ?? null
 }
 
 /** Attach a folder to one project, taking it from any other. */

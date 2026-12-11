@@ -483,6 +483,9 @@ function layoutLine(i: Record<string, unknown>) {
   const text = (v: unknown) => (typeof v === 'string' ? v : '')
   const op = text(i.op)
   if (op === 'use_layout') return `switch to the layout ${text(i.layout)}`
+  if (op === 'chat_layout') return i.on === false ? 'use the shared layout for this chat again' : 'give this chat its own layout'
+  if (op === 'float') return `float ${text(i.panel)} ${i.scope === 'window' ? 'over every chat' : 'in this chat'}`
+  if (op === 'dock') return `dock ${text(i.panel)}`
   const line = `${op} ${text(i.panel)}`
   if (op === 'resize') {
     const sizes = (['width', 'height'] as const).flatMap((k) => (typeof i[k] === 'number' ? [`${k} ${i[k]}`] : []))
@@ -587,7 +590,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     const notes: Partial<Record<ProjectOp, string>> = {
       delete: "This can't be undone: the project's memories and added files are deleted. Its chats and folders stay.",
       add_folder: 'Chats in the project may read what is in this folder, and new chats opened in it join the project.',
-      add_file: 'Every chat in the project may read this file.',
+      add_file: Array.isArray(i.paths) ? 'Every chat in the project may read these files.' : 'Every chat in the project may read this file.',
       move_chat: "A chat in a project may search and read the project's other chats, and is told its About text.",
     }
     return {
@@ -619,6 +622,10 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     return { line, appChange: { verb: 'open a file in the editor', once: false, allowHint: 'Allow more files to be opened in the editor for the rest of the chat' } }
   }
   if (toolName === CHANGE_CHAT_TOOL) {
+    // Moving a chat widens what it can read and change, so it is asked about each time.
+    if (i.op === 'set_folder') {
+      return { line, appChange: { verb: 'move a chat to a folder', once: true, askInAuto: true, note: 'The chat will work in that folder: it can read what is there and change its files. Earlier edits can no longer be rewound.' } }
+    }
     return { line, appChange: { verb: 'change a chat', once: false, allowHint: 'Allow more changes to chats (pinning, model, effort) for the rest of the chat' } }
   }
   if (toolName === RENAME_CHAT_TOOL) {

@@ -225,6 +225,10 @@ export class ClaudeSidecarProvider implements AgentProvider {
     await this.ask({ type: 'deleteChat', sessionId, cwd })
   }
 
+  async moveChatFolder(sessionId: string, folder: string) {
+    await this.ask({ type: 'moveChatFolder', sessionId, folder })
+  }
+
   async branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch> {
     const r = await this.ask({ type: 'branchChat', sessionId, messageId, how, cwd })
     if (r.type !== 'chatBranch') throw new Error('the agent sent no answer')

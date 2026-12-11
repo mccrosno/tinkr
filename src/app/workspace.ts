@@ -11,6 +11,8 @@ import { useReview } from '../stores/review'
 import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { samePath } from '../workspace/fs'
+import { mainFolder } from '../chat/projects'
+import { chatProjects } from './chatProjects'
 import { isInside } from './worktreeRecords'
 
 /**
@@ -82,6 +84,23 @@ export async function closeFolder({ onLeaving = () => {} } = {}) {
   onLeaving()
   leaveFolder(null)
   await useWorkspace().closeFolder()
+}
+
+/**
+ * A chat project's overview, in its main folder if it has one: a message sent there starts a
+ * chat in it. Leaving the open folder asks first as usual; cancelled, or a folder that can't
+ * be opened, shows the overview where you are.
+ */
+export async function openProjectChat(id: string) {
+  const chat = useChat()
+  const ws = useWorkspace()
+  const project = chatProjects.get(id)
+  const folder = project ? mainFolder(project) : null
+  if (folder && !chat.isHere(folder)) {
+    await openFolder(folder, { showFiles: false })
+    await chat.setProject(ws.root)
+  }
+  chat.openProject(id)
 }
 
 /**

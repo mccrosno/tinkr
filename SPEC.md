@@ -216,6 +216,38 @@ The Settings panel has two pages, **Tinkr** (the sections above) and **Plugin se
 - Default: chat in the center as the main area. The editor opens as a side panel on demand (when a file is opened, or when Claude changes one, unless Settings says otherwise) and can be closed again. File tree and terminal are collapsible.
 - Docking keeps this as the default "Agent" preset, plus an "Editor" preset closer to a classic IDE.
 
+## Floating panels and chat layouts (2.6.0)
+Asked for by the author so that a chat can be seen working in a panel (Pixel Studio) without giving up room in every other chat.
+
+### Floating panels
+- A panel floats in a small window drawn over the dock (`components/FloatingPanel.vue`). **In a chat** (the default): it stays inside that chat's conversation area, never over the message box, and is shown only while that chat is on screen and the Chat tab is in front. **Everywhere**: over the whole dock, whatever the chat or layout. The chat panel can't float.
+- **Floating doesn't edit the arrangement.** The dock keeps the panel's place and just doesn't draw it there (`Dock.setAway`; a card with nothing left is skipped, not saved as hidden). So docking it puts it back, and a chat without the float sees the usual layout. This is why a panel's one persistent element can serve both: only one of them is drawn at a time.
+- A float keeps its distance to the corner it is nearest (`layout/floats.ts`), so it stays put as the area changes size, and a small area shows it smaller without forgetting its size.
+- Closing: a window float, or one over a chat with its own layout, closes the panel. A chat's float over the shared layout only goes away, leaving the panel wherever the shared layout has it, because closing it there would change every other chat.
+- Show, hide, close and the rest all go through the layout store, so shortcuts, the side bar, the editor and terminal and plugins act on a floating panel as on a docked one. A rolled up panel is not "showing" (`ctx.visible` is false).
+- The Browser panel's native view cuts holes for the floats above it, not for the one holding it (`coversArea` in `browser/placement.ts`).
+
+### A chat's own layout
+- "Just for this chat" in the layout menu. The arrangement then on screen becomes that chat's; changes while it is open are saved to it, and other chats keep using the shared preset's. Choosing a preset or "Reset" there changes only that chat's. Unticking returns to the shared one.
+- A chat switch only lays anything out when one of the two chats has its own layout, so nothing changes for anyone who doesn't use it. Cards holding the same panels keep their elements, so lists keep their scrolling.
+- After such a switch the editor and terminal follow the arrangement, instead of the arrangement following them as after choosing a preset: no shell is started and no empty editor is left up by switching chats. The chat is always brought back into view.
+
+### What a chat keeps
+- Its floats and layout are in layouts.json under its session id (`layout/chatRecords.ts`, at most 300 chats); window floats are beside them. A chat not started yet keeps them in memory until it has an id. A fork or a rewind to the start copies them; deleting the chat forgets them.
+- A copy of a panel (a second Window view) is only ended when nothing holds it: no arrangement, float or chat.
+
+### Agents and plugins
+- `change_layout` gained `float` (`scope`, `width`, `height`), `dock` and `chat_layout`; "this chat" is the chat that asks, which may not be on screen. `list_panels` lists the floats. Protocol 36.
+- `api.layout.float`, `dock` and `isFloating`; parts `float` and `float.header`.
+
+### Left out
+- Floating a panel by dragging its tab, and a float with several tabs: the menu does the first, and several floats can be open.
+- Floats outside the window (separate OS windows).
+
+## Following the end of a chat (2.6.0)
+- While the user is at the end, the chat stays there as its height or the room for it changes (`chat/follow.ts`, a `ResizeObserver` in `ChatView.vue`). Before, only new text and new messages moved it, so tool results, cards, late pictures and a growing message box left it short.
+- Any scroll up stops it; coming back to the end, or within 40 pixels of it, starts it again. Opening something folded stops it too, so what was clicked stays put.
+
 ## Interface (Milestone 9)
 Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel rail. It replaces the text buttons in the titlebar and the status bar, which took up too much room, and makes a new panel (a plugin's included) look and behave like any built-in one.
 
@@ -362,7 +394,7 @@ The author wanted Claude to turn plugins on and off and change settings and the 
 - Plugin settings have no secret type, and `list_settings` shows Claude their values.
 
 ### Claude arranges the panels (added 2026-12-02)
-The author wanted Claude to resize, open and close panels. Like the settings tools, this is for Claude only: plugins keep `api.layout` (show, hide, toggle).
+The author wanted Claude to resize, open and close panels. Like the settings tools, this is for Claude only: plugins keep `api.layout` (show, hide, toggle, and since 2.6.0 floating).
 
 - Two tools in the `tinkr` MCP server. `list_panels` only reads: each card's panels, size and place in pixels, the closed panels and the layout presets. `change_layout` takes one `op`: `show`, `hide`, `close`, `resize` (width and/or height), `move` (beside a panel, onto its card, or to an edge of the window) or `use_layout`. The app answers with how the panels are arranged afterwards.
 - It does what the user can do by hand, through the layout store, so it's saved the same way. A size that's out of reach goes as far as it can and says so. Resizing looks up the tree for a row that runs the right way, so a card in a column can still be made wider.
@@ -582,7 +614,7 @@ A named group of chats with a shared overview. In the interface "project" means 
 
 - **Membership** (`src/chat/projects.ts`, `app/chatProjects.ts`): saved in settings.json as `chat.projects` and `chat.projectMembers`, kept out of `settingsCatalog.ts`. A chat is in one at most. A new chat joins by its folder (or the folder its worktree came from), a helper joins its parent's, and moving a chat takes what is nested under it. Agents move a chat between projects only with `change_project` (op `move_chat`), asked about every time; `move_chat` itself still refuses.
 - **Chat list:** a Projects section above the days, in "This folder" too, listing every project and its chats from any folder.
-- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Documents, Gallery, Project memory, Project folder, Folders, plugins' sections. A chat started there runs in the open folder.
+- **Overview** (`ProjectOverview.vue`): what an empty chat in the project shows, above the ordinary message box. About, Chats (running first), Documents, Gallery, Project memory, Project folder, Folders, plugins' sections. A chat started there runs in the open folder. The About and an opened memory note are drawn as Markdown the way the user's own messages are (line breaks kept, no reply blocks, HTML escaped); a long About folds behind "See more" (2.6.0). Chats are still told the source text.
 - **Shared** (sent with each message as `chatProject`, `shared/chatProject.ts`): the user's About text and added files' paths; the `chat-project` memory scope, under the same gate as the folder's; and `chats_search` / `chats_read` free between the project's chats, across folders.
 - **Added files:** a project without a folder of its own keeps them in `<config>/chat-projects/<id>/`, which agents' edit tools are refused. Reading one counts as outside content and asks; Claude's card offers "for this chat" for the project's files only (`isProjectFile`: listed, and with links followed still in that folder). Other agents' cards have no such offer.
 - **Plugins:** `api.projects` (permission `projects`), `ChatContext.projectId`, the `project.menu` slot and the `project*` parts.
@@ -668,7 +700,7 @@ The Search panel (Ctrl+Shift+F; Ctrl+Shift+H with Replace) is a built-in with VS
 Typing "@" in the message box, with a folder open, lists its files (`src/chat/mention.ts`, part `chat.fileMenu`). Picking one writes `@path` (quoted if it has a space). Claude Code reads such a file into the message: checked with a real turn.
 
 ### Update notice
-Built copies ask GitHub's API once per start for the latest release (`src/app/updates.ts`). If its tag is a newer version, a toast links to it and Settings > About says so. Nothing is downloaded, failures are silent, and "Check for new versions" turns it off. It needs a published GitHub release tagged with the version ("v1.0.1"); drafts and pre-releases don't count.
+Built copies ask GitHub's API for the latest release (`src/app/updates.ts`) at startup, then hourly, and when Settings > About comes into view and the last check is over five minutes old (since 2.6.0; before, only at startup). If its tag is a newer version, a toast links to it (once per version in a run, replacing an older one) and Settings > About says so. When a check confirms this copy is the latest, About says "Up to date" and its "Latest release" button is disabled; a failed check leaves the button usable. No agent is involved. Nothing is downloaded, failures are silent, and "Check for new versions" turns it off. It needs a published GitHub release tagged with the version ("v1.0.1"); drafts and pre-releases don't count.
 
 An updater that installs by itself was left out: it needs a key to sign updates and a release process that publishes them.
 
@@ -1174,7 +1206,7 @@ The interface refresh. Notes for earlier milestones describe the interface as it
 - **Saved layouts** are copied through JSON before dockview loads them, because the store hands over Vue's reactive objects (`structuredClone` refuses those). Layouts from before this milestone load; their `pinned` tab component is dropped.
 - **Dragging a tab onto the rail** works through dockview's `getPanelData()`; the rail only accepts its panel drags.
 - **Title bar:** everything that isn't a button drags the window, and a double-click there maximizes. macOS and Linux use `data-tauri-drag-region="deep"`. Windows uses our own handler (`src/app/titleBarDrag.ts`, changed 2026-11-30), which asks for a drag only after the pointer has moved with the button held: Tauri asks on the press, and a plain click needn't ask for anything. Since 1.4.1 the request is our `config::start_window_drag` (module 1) rather than Tauri's: tao 0.37 ignores later requests until Windows reports a finished move, and a button let go before the request arrives (a quick flick) starts no move, so the window stayed stuck. `tauri.macos.conf.json` keeps macOS's own window buttons (overlay title bar). Because Tauri merges config arrays by replacing them, that file and `tauri.unfocused.conf.json` repeat the whole window entry.
-- **Logo (added 2026-12-04):** the title bar's logo is a button. Hovering it shows the version, clicking it opens the releases page, and a dot marks a newer release found at startup (so only in built copies with the check on). Not yet seen in a built Tinkr.
+- **Logo (added 2026-12-04):** the title bar's logo is a button. Hovering it shows the version, clicking it opens the releases page, and a dot marks a newer release found by the check (so only in built copies with the check on). Not yet seen in a built Tinkr.
 - **Themes:** `--tk-window` is now the darker color around the cards; a theme that sets only `bg` gets a window color derived from it. A theme's CSS that styled `.statusbar` no longer matches anything.
 - **Tests:** unit tests for icons, closed panels' places, chat date groups, the rail, restoring and hiding in the dock, and the gap sizes. The e2e checks for layout, plugins, appearance, terminal and editor pass on Windows; `editor.e2e.ts` includes one short Claude turn, and it last ran before the final small interface fixes. A last change to how the layout and appearance scripts wait for settings is typechecked but not run.
 - **Not checked yet:** dragging the window by the title bar, double-click to maximize and the three window buttons (the e2e can't use the real mouse); dragging a tab onto the rail with a real mouse (the check dispatches the drag events in the page); Windows 11's snap-layout flyout on the maximize button, which a custom button is not expected to get without native code; macOS and Linux; the paid chat, history and review checks.
@@ -1201,6 +1233,7 @@ Themes and backgrounds.
 - On Windows the window's icon (taskbar, Alt+Tab) follows too (`src/theme/windowIcon.ts`, `src-tauri/src/window_icon.rs`). It has its own command because Tauri's `set_icon` only sets the small icon. On Linux (1.2.0) Tauri's `set_icon` sets it, which X11 desktops show. macOS keeps the fixed icon.
 - Icons read from files (`.exe`, shortcuts, installer) are fixed, in the Tinkr Dark colors: `src-tauri/icons/icon.svg`, from which `bun run tauri icon src-tauri/icons/icon.svg` makes the rest (delete the `android`, `ios` and `64x64.png` it adds). `test/mark.test.ts` checks the SVG matches `mark.ts`.
 - Checked on Windows: both window icons change color with the theme. Not checked: how the taskbar shows a copy that is pinned to it.
+- **A theme's own icon (2.6.0):** `icon` in a theme (and in its `light`/`dark` sides) is a picture used instead of the mark, tile included, by the logo and the window's icon. `src/theme/icon.ts` loads it before either changes, so one that can't be loaded leaves both with the mark (and is logged), and only the newest theme's picture counts. `iconPixelated` enlarges by whole multiples with no smoothing, leaving a margin rather than uneven pixels. The files' fixed icons don't change. No Rust changes. Safe mode shows the mark.
 
 ## Git (2.0.0)
 - **What:** a branch menu in the title bar and a Changes panel (`view.git`, Ctrl+Shift+G), laid out after VS Code's Source Control: stage, discard, commit, amend, push, force push with lease, fetch, pull (fast-forward only), stash, history with soft, mixed and hard reset and Undo, merge and rebase with conflict handling. The author asked for rebase and reset to be included: a Git view without them sends you elsewhere.
@@ -1398,6 +1431,7 @@ Cursor styles: Settings > Chat has "Reply cursor" (the block at the end of a str
 
 - **From the list:** Delete is always offered. For a chat that is working (or has a working chat inside it) the question says it is stopped first. `deleteChat` (`stores/chat.ts`) then calls `stopAndWait`: it clears the chat's queued messages, pending command and helper links, waits for a turn that has no id yet, aborts, and waits (10 s at most) for the turn's end, since the end is what saves the chat and deleting before it would leave a copy. If it won't stop, nothing is deleted and `chatsError` says so. With the chats inside deleted too, each is stopped and deleted deepest first.
 - **`delete_chat`** (`chat_id`, optional `delete_nested`), a change tool for every agent: a session id or a `chat-N`. The app checks first (`checkDeleteChat`: it exists, it isn't the chat that is asking or one that chat is nested in when `delete_nested` is on) so the user is never asked about one that can't go, and the card names the chat by its title and says if it will be stopped. **Asked every time, in Auto and Bypass too, never "for this chat"** (`once`, `askInAuto`, `keepsAsking`): it can't be undone. Agents can't delete their own chat; the user does that from the Chats panel.
+- **A chat with no saved file can still be deleted.** A chat open in Tinkr is listed from memory, so it can outlive its transcript, and Claude Code's delete then failed with "Session … not found" on every try. `deleteChat` (`sidecar/src/history.ts`) now looks in the chat's folder, then in every folder, and if there is no transcript anywhere counts the chat as deleted. Other errors are still shown. How the one reported chat lost its transcript isn't known.
 - **Not tried:** a real agent deleting a running helper; deleting a chat that is waiting on a permission card.
 
 ## Agents can do what the UI does (2.2.3)
@@ -1405,9 +1439,9 @@ Cursor styles: Settings > Chat has "Reply cursor" (the block at the end of a str
 Before 2.2.3 some things only the user could do, with nothing saying agents shouldn't: write a project's About, add a project's folders and files, schedule a chat, pin a chat, change a chat's model, open a file in the editor. They are tools now, for every agent, built the way `rename_chat` and `delete_chat` are: a tool in `sidecar/src/pluginTools.ts`, a gate in `sidecar/src/tinkrGate.ts`, the work in the app (`src/app/projectTool.ts`, `scheduleTool.ts`, `chatTool.ts`, `openFileTool.ts`), dispatched in `stores/chat.ts` and `plugins/report.ts`. Shared types: `shared/chatProject.ts`, `shared/scheduleTool.ts`.
 
 - **How they ask:** each change goes to the app first (`checkProject`, `checkSchedule`, `checkChatChange`), which refuses what can't happen and says what would, in full (a new About is shown whole). The user is asked with that text. The app plans again when it does the change, since things may have moved in between. Tools that have a free half (`list_projects`, `list_schedules`) never ask; `list_projects` gives the About only of the asking chat's own project.
-- **Allowed "for this chat"** (as renaming is): project About, rename, create, remove folder, remove file; schedule pause, resume, delete; pin, unpin, set model, set effort; open a file.
-- **Asked about every time, in every mode, bypass included** (`keepsAsking`): deleting a project; adding a project folder or file and moving a chat between projects (all three widen what chats may read); creating, editing or running a scheduled chat (it starts a chat later with nobody watching). "Allow for this chat" is never offered for them.
-- **`change_project`:** ops create, rename, set_about, append_about, delete, add_folder, remove_folder, add_file, remove_file, move_chat. The About is capped at 4000 characters and refused, not cut, if over. A project is named by id or exact name. add_file copies a file in (at most 20 MB).
+- **Allowed "for this chat"** (as renaming is): project About, rename, create, remove folder; schedule pause, resume, delete; pin, unpin, set model, set effort; open a file.
+- **Asked about every time, in every mode, bypass included** (`keepsAsking`): deleting a project or removing its file; adding a project folder or file and moving a chat between projects (all three widen what chats may read); creating, editing or running a scheduled chat (it starts a chat later with nobody watching). "Allow for this chat" is never offered for them.
+- **`change_project`:** ops create, rename, set_about, append_about, delete, add_folder, remove_folder, add_file, remove_file, move_chat. The About is capped at 4000 characters and refused, not cut, if over. A project is named by id or exact name. add_file copies a file in (at most 20 MB), or since 2.6.0 several at once (`paths`, at most 20): they are checked together, one that can't be copied refuses the lot, and one card lists every path, shown whole.
 - **`change_schedule`:** ops create, edit, pause, resume, delete, run_now. `repeat` is the form's choice (unit, every, days, at) and goes through `fromChoice`, so it saves exactly what the form would. An agent can only choose the modes "default" and "plan", never auto, but an edit keeps an entry's mode, and the card says when it is auto.
 - **`change_chat`:** pin, unpin (top-level chats only), set_model (a value the chat's picker offers; the chat must be open) and set_effort, from the chat's next message.
 - **`open_file`:** only inside the open folder, `..` refused; outside it is the user's click, as before.
@@ -1454,3 +1488,26 @@ A review of installed plugins and themes found them reading agents' transcript f
 - **Reachable by plugins and themes:** each new piece has a part (`editor.view`, `editor.view.button`, `editor.mark`, `slot` with `data-tk-place`), margin marks take their own classes, and the view toggle is the command `editor.fileView`. Copying a light-and-dark theme keeps both sides. Left closed on purpose: the folder confirmation, a system dialog so the plugin asking can't restyle it. A margin mark can be clicked (`onGutterClick`), and `registerMargin` takes clicks on any other line (part `editor.margin`, with an optional hover hint). Marks follow their lines through edits, undo and a reload from disk, the plugin reads and hears the new line numbers (`DecorationHandle.get` / `onDidMove`), and `editor.cursor()` serves a toggle key. This was tried with a breakpoint plugin in a second copy, with real clicks and typing. A file changed while it isn't open keeps its old line numbers.
 - **Reply cost:** the line under a reply shows that turn's cost (`turnCostUsd`), not the chat's running total; `/usage` shows the total.
 - **Checked** with unit tests, the typecheck, and a tour plugin in a second copy on Windows with two Haiku turns. Not tried there: the folder confirmation (a native dialog), the file and folder pickers, a compaction, and agents other than Claude.
+
+## File types for file settings (2.6.0)
+
+- A `file` setting in plugin.json can list `extensions` (bare, such as `["mp3", "wav"]`), which Browse... gives the system's dialog as its one filter (`browseOptions` in `plugins/settingsSchema.ts`). An empty or badly written list leaves the setting out with a reason, as other bad entries do; on other types the field is ignored.
+- It only narrows the dialog. A typed path, or one in settings.json, isn't checked against it, so plugins check what they use.
+- 2.5.0 ignores the field, so a plugin using it doesn't need `minTinkr` 2.6.0.
+- **Checked** with unit tests and the typecheck. The dialog with a filter hasn't been opened in the running app.
+
+## Main folder and moving a chat (2.6.0)
+
+- **Main folder:** a chat project's overview opens in its main folder, so a message sent there starts a chat in it. It is the first added folder (else the project folder), or the one the user pins; pinning the main one again means none (`ChatProject.main`, `mainFolder`). Only the user sets it: `change_project` has no op for it.
+- **Moving a chat** (`sidecar/src/moveChat.ts`): Claude Code stores a transcript in a directory named after the folder and resumes it only from there. Its `/cd` is terminal-only, so Tinkr moves the file (and the directory beside it) and rewrites each entry's `cwd`. Checkpoint entries are dropped, since their paths are relative and a rewind would write old files into the new folder. Folder paths whose directory name would pass 200 characters are refused. Claude chats only.
+- **Who:** the user from the chat's menu; an agent with `change_chat` `set_folder`, asked every time in every mode because it widens what the chat can read and change. A working chat moves when its reply ends.
+- **Checked:** by hand against Claude Code 2.1.331, a moved chat resumed with the same id and its memory, running in the new folder.
+
+## What's new and guided tours (2.6.0)
+
+- **The offer:** on the first start after updating, a card names the version, gives the update a few-word headline and lists every change under New features, Enhancements and Bug fixes, with "See what's new" and "Not now". Releases are listed in `src/tour/releases.ts`, newest first, and the newest one is offered, so a patch release with nothing to announce is left out. `whatsNew.seen` in settings.json holds the version last seen. Tinkr before 2.6.0 saved none, so an update is told from a first install by the `storage.movedFromBrowser` mark every earlier start left. `app.showWhatsNew` turns the offer off; the command "What's new in Tinkr" and Settings, About open it any time. About also has "Take the tour" for every release that has a tour, so tours are kept.
+- **Earlier versions:** the card's arrows and version list go back to 1.0.0 (`src/tour/pastReleases.ts`, written from the GitHub release notes). Only the newest release has a tour; the others show "Close". Plugins can't add entries: this is Tinkr's own history.
+- **The tour:** a spotlight on one named part and a card beside it. The dimming lets clicks through, so features can be tried during it. The card keeps off cards where Claude is waiting and open menus (`src/tour/place.ts`). A step may open or float a panel; the float it made is removed afterwards.
+- **Pictures** (`src/assets/whats-new/`) are for what needs the user's own data to show, made from made-up data in a development copy. They stay as long as their tour does, and ship in the app, so keep them few and small. Nothing is fetched from the web.
+- **Plugins and themes:** `api.ui.showTour` (the "ui" permission) runs a tour of a plugin's own, with its name on the card; pictures follow `showImage`'s rule. Parts `tour`, `tour.spotlight`, `whatsNew`, `whatsNew.hero`, `whatsNew.versions`, `whatsNew.section` and `titlebar.layout`. The offer card itself is closed to plugins: it is Tinkr speaking about Tinkr.
+- **Checked** with unit tests, the typecheck, and a second dev copy on Windows: the update path, every step with real clicks, no second offer after a reload, a 480x360 window, and a test plugin (a refused picture, an action, a step that throws, unloading mid-tour). Not tried: a real install over 2.5.0, light and see-through themes, the Browser panel under a tour, Linux and macOS.

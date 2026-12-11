@@ -74,7 +74,7 @@ const notes = () => void openUrl(`https://github.com/mccrosno/tinkr/releases/tag
             <button type="button" class="tk-icon-button" title="Older version" aria-label="Older version" :aria-disabled="at >= RELEASES.length - 1" data-testid="whats-new-older" @click="show(at + 1)">
               <AppIcon :icon="{ path: UI_ICONS.chevronLeft }" :size="14" />
             </button>
-            <PickerMenu label="Version" title="Choose a version" below :value="tour.offer.version" :text="`Tinkr ${tour.offer.version}`" :options="versions" @pick="(v) => show(RELEASES.findIndex((r) => r.version === v))" />
+            <PickerMenu label="Version" title="Choose a version" below short :value="tour.offer.version" :text="`Tinkr ${tour.offer.version}`" :options="versions" @pick="(v) => show(RELEASES.findIndex((r) => r.version === v))" />
             <button type="button" class="tk-icon-button" title="Newer version" aria-label="Newer version" :aria-disabled="at <= 0" data-testid="whats-new-newer" @click="show(at - 1)">
               <AppIcon :icon="{ path: UI_ICONS.chevronRight }" :size="14" />
             </button>

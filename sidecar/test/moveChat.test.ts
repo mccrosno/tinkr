@@ -10,7 +10,9 @@ let projects = ''
 let work = ''
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'tinkr-move-')))
+  // `.native`, as the code under test does: it turns a shortened Windows name (RUNNER~1, as
+  // on GitHub's runners) into the full one, which plain realpathSync leaves alone.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tinkr-move-')))
   projects = join(root, 'projects')
   work = join(root, 'new folder')
   mkdirSync(join(projects, 'old', ID, 'subagents'), { recursive: true })

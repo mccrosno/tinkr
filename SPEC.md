@@ -1461,5 +1461,11 @@ A review of installed plugins and themes found them reading agents' transcript f
 - A `file` setting in plugin.json can list `extensions` (bare, such as `["mp3", "wav"]`), which Browse... gives the system's dialog as its one filter (`browseOptions` in `plugins/settingsSchema.ts`). An empty or badly written list leaves the setting out with a reason, as other bad entries do; on other types the field is ignored.
 - It only narrows the dialog. A typed path, or one in settings.json, isn't checked against it, so plugins check what they use.
 - 2.5.0 ignores the field, so a plugin using it doesn't need `minTinkr` 2.6.0.
-- A patch number although it adds a little: the author's choice.
 - **Checked** with unit tests and the typecheck. The dialog with a filter hasn't been opened in the running app.
+
+## Main folder and moving a chat (2.6.0)
+
+- **Main folder:** a chat project's overview opens in its main folder, so a message sent there starts a chat in it. It is the first added folder (else the project folder), or the one the user pins; pinning the main one again means none (`ChatProject.main`, `mainFolder`). Only the user sets it: `change_project` has no op for it.
+- **Moving a chat** (`sidecar/src/moveChat.ts`): Claude Code stores a transcript in a directory named after the folder and resumes it only from there. Its `/cd` is terminal-only, so Tinkr moves the file (and the directory beside it) and rewrites each entry's `cwd`. Checkpoint entries are dropped, since their paths are relative and a rewind would write old files into the new folder. Folder paths whose directory name would pass 200 characters are refused. Claude chats only.
+- **Who:** the user from the chat's menu; an agent with `change_chat` `set_folder`, asked every time in every mode because it widens what the chat can read and change. A working chat moves when its reply ends.
+- **Checked:** by hand against Claude Code 2.1.331, a moved chat resumed with the same id and its memory, running in the new folder.

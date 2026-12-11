@@ -162,6 +162,8 @@ export interface AgentProvider {
   querySqlite(file: string, sql: string, maxRows: number): Promise<{ columns: string[]; rows: (string | number | null)[][] }>
   renameChat(sessionId: string, title: string, cwd?: string): Promise<void>
   deleteChat(sessionId: string, cwd?: string): Promise<void>
+  /** A saved Claude chat goes on in `folder` from its next message. */
+  moveChatFolder?(sessionId: string, folder: string): Promise<void>
   /** Fork or rewind a chat to just before one of the user's messages. */
   branchChat(sessionId: string, messageId: string, how: BranchKind, cwd?: string): Promise<ChatBranch>
   /**

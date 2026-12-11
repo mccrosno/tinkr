@@ -13,6 +13,9 @@ const deps = (asking: string | null = 'me') => ({
   modelValues: (id: string) => (id === 'other' ? null : ['default', 'opus', 'sonnet']),
   setModel: (id: string, v: string) => { chosen.push(`model ${id} ${v}`) },
   setEffort: (id: string, v: string) => { chosen.push(`effort ${id} ${v}`) },
+  isFolder: (path: string) => path === '/work',
+  agentOf: (id: string) => (id === 'child' ? 'codex' : 'claude'),
+  setFolder: (id: string, folder: string) => { chosen.push(`folder ${id} ${folder}`) },
 })
 
 beforeEach(() => {
@@ -42,6 +45,19 @@ describe('change_chat: pinning', () => {
     expect(checkChatChange({ op: 'pin', chatId: 'child' }, deps()).text).toContain('nested under another chat')
     expect(checkChatChange({ op: 'pin', chatId: 'ghost' }, deps()).text).toContain('no saved chat')
     expect(pinned).toEqual(['other'])
+  })
+})
+
+describe('change_chat: folder', () => {
+  test('moves a Claude chat to a folder that exists, after the reply for the asking chat', () => {
+    expect(checkChatChange({ op: 'set_folder', value: '/work' }, deps()).text).toBe('Move the chat "chat me" to the folder /work')
+    expect(changeChat({ op: 'set_folder', value: '/work' }, deps()).text).toContain('when your reply ends')
+    expect(chosen).toEqual(['folder me /work'])
+  })
+  test('refuses another agent and a folder that is not there', () => {
+    expect(checkChatChange({ op: 'set_folder', chatId: 'child', value: '/work' }, deps()).isError).toBe(true)
+    expect(checkChatChange({ op: 'set_folder', value: '/nowhere' }, deps()).isError).toBe(true)
+    expect(chosen).toEqual([])
   })
 })
 

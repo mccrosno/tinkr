@@ -6,7 +6,7 @@ import { ancestors, type Links } from './tree'
 /** `worktree`: the chat works in a worktree Tinkr made, which the menu offers to remove. */
 export function chatMenu(
   chat: { pinned: boolean; running: boolean; worktree?: boolean; project?: string | null },
-  run: { pin(): void; rename(): void; remove(): void; exportZip?(): void; removeWorktree?(): void; moveToProject?(project: string | null): void },
+  run: { pin(): void; rename(): void; remove(): void; exportZip?(): void; removeWorktree?(): void; moveToProject?(project: string | null): void; moveToFolder?(): void },
   projects: readonly { id: string; name: string }[] = [],
 ) {
   type Item = { label: string; action: string; run(): void; separator?: boolean; danger?: boolean; disabled?: boolean }
@@ -22,6 +22,8 @@ export function chatMenu(
     { label: 'Rename', action: 'rename', run: run.rename },
     ...(run.exportZip ? [{ label: 'Export…', action: 'export', run: run.exportZip }] : []),
     ...moves.map((m, i) => ({ ...m, separator: i === 0 })),
+    // Its saved file moves, so not while it is being written.
+    ...(run.moveToFolder ? [{ label: 'Move to folder…', action: 'moveFolder', separator: !moves.length, disabled: chat.running, run: run.moveToFolder }] : []),
     ...(chat.worktree && run.removeWorktree ? [{ label: 'Remove worktree…', action: 'removeWorktree', separator: true, run: () => run.removeWorktree!() }] : []),
     // A running chat can be deleted: it is stopped first (the question says so).
     { label: 'Delete…', action: 'delete', separator: true, danger: true, run: run.remove },

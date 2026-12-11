@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { attachFolder, cleanMembers, cleanProjects, freeName, newProjectId, projectForFolder, setMembers, withNested, type ChatProject } from '../src/chat/projects'
+import { attachFolder, cleanMembers, cleanProjects, freeName, newProjectId, projectForFolder, setMembers, withNested, mainFolder, type ChatProject } from '../src/chat/projects'
 import { chatMenu } from '../src/chat/rowMenu'
 import { isChatProjectId } from '../shared/chatProject'
 
@@ -44,5 +44,19 @@ describe('chat projects', () => {
     const run = { pin() {}, rename() {}, remove() {}, moveToProject() {} }
     const items = chatMenu({ pinned: false, running: false, project: 'a' }, run, [project('a'), project('b')])
     expect(items.map((i) => i.label)).toEqual(['Pin to the top', 'Rename', 'Move to b', 'Remove from project', 'Delete…'])
+  })
+})
+
+describe('the main folder', () => {
+  const p = (main?: string, folders = ['/a', '/b'], home = '/h') => ({ folders, home, main })
+  test('is the first added folder, else the project folder, else none', () => {
+    expect(mainFolder(p())).toBe('/a')
+    expect(mainFolder(p(undefined, []))).toBe('/h')
+    expect(mainFolder(p(undefined, [], ''))).toBeNull()
+  })
+  test('can be chosen or turned off, and a choice that is gone falls back', () => {
+    expect(mainFolder(p('/b'))).toBe('/b')
+    expect(mainFolder(p(''))).toBeNull()
+    expect(mainFolder(p('/removed'))).toBe('/a')
   })
 })

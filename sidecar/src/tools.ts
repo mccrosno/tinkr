@@ -619,6 +619,10 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     return { line, appChange: { verb: 'open a file in the editor', once: false, allowHint: 'Allow more files to be opened in the editor for the rest of the chat' } }
   }
   if (toolName === CHANGE_CHAT_TOOL) {
+    // Moving a chat widens what it can read and change, so it is asked about each time.
+    if (i.op === 'set_folder') {
+      return { line, appChange: { verb: 'move a chat to a folder', once: true, askInAuto: true, note: 'The chat will work in that folder: it can read what is there and change its files. Earlier edits can no longer be rewound.' } }
+    }
     return { line, appChange: { verb: 'change a chat', once: false, allowHint: 'Allow more changes to chats (pinning, model, effort) for the rest of the chat' } }
   }
   if (toolName === RENAME_CHAT_TOOL) {

@@ -15,7 +15,7 @@ import type { ActionTarget, Permission, PluginSetting, SelectionInfo, TerminalHa
 import { approvalPrompt, permissionsOf } from '../src/plugins/approval'
 import { createApi } from '../src/plugins/host'
 import { pluginOnlyItems, slotItems } from '../src/plugins/menuActions'
-import { declaredSettings, settingValue } from '../src/plugins/settingsSchema'
+import { browseOptions, declaredSettings, settingValue } from '../src/plugins/settingsSchema'
 import { useEditor } from '../src/stores/editor'
 import { useEditorExtras } from '../src/stores/editorExtras'
 import { usePlugins } from '../src/stores/plugins'
@@ -365,6 +365,26 @@ describe('plugin settings: color, file, folder and replaced options', () => {
     expect(settingValue(program, 4)).toBe('')
     const bad = declaredSettings({ name: 'p', settings: [{ key: 'c', label: 'C', type: 'color', default: '#fff' }] as PluginSetting[] })
     expect(bad.problems[0]).toContain('#3366cc')
+  })
+
+  test('a file setting’s extensions are kept and given to the dialog', () => {
+    const sound: PluginSetting = { key: 'sound', label: 'Sound', type: 'file', default: '', extensions: ['mp3', 'WAV', 'm4a'] }
+    expect(declaredSettings({ name: 'p', settings: [sound] })).toEqual({ settings: [sound], problems: [] })
+    expect(browseOptions(sound)).toEqual({ title: 'Sound', directory: false, multiple: false, filters: [{ name: 'Allowed files', extensions: ['mp3', 'WAV', 'm4a'] }] })
+  })
+
+  test('without extensions the dialog has no filter, and a folder never has one', () => {
+    expect(browseOptions({ key: 'f', label: 'F', type: 'file', default: '' })).toEqual({ title: 'F', directory: false, multiple: false })
+    const folder = { key: 'd', label: 'D', type: 'folder', default: '', extensions: ['mp3'] } as const
+    expect(browseOptions(folder)).toEqual({ title: 'D', directory: true, multiple: false })
+  })
+
+  test('extensions that aren’t a list of bare file types leave the setting out', () => {
+    for (const extensions of ['mp3', [], [''], ['.mp3'], ['*'], ['*.mp3'], ['mp3', 4], null]) {
+      const { settings, problems } = declaredSettings({ name: 'p', settings: [{ key: 's', label: 'S', type: 'file', default: '', extensions }] as unknown as PluginSetting[] })
+      expect(settings).toEqual([])
+      expect(problems[0]).toContain('"extensions" should list file types')
+    }
   })
 
   test('setOptions replaces a select’s options until the plugin unloads', () => {

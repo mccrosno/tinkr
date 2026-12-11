@@ -1454,3 +1454,11 @@ A review of installed plugins and themes found them reading agents' transcript f
 - **Reachable by plugins and themes:** each new piece has a part (`editor.view`, `editor.view.button`, `editor.mark`, `slot` with `data-tk-place`), margin marks take their own classes, and the view toggle is the command `editor.fileView`. Copying a light-and-dark theme keeps both sides. Left closed on purpose: the folder confirmation, a system dialog so the plugin asking can't restyle it. A margin mark can be clicked (`onGutterClick`), and `registerMargin` takes clicks on any other line (part `editor.margin`, with an optional hover hint). Marks follow their lines through edits, undo and a reload from disk, the plugin reads and hears the new line numbers (`DecorationHandle.get` / `onDidMove`), and `editor.cursor()` serves a toggle key. This was tried with a breakpoint plugin in a second copy, with real clicks and typing. A file changed while it isn't open keeps its old line numbers.
 - **Reply cost:** the line under a reply shows that turn's cost (`turnCostUsd`), not the chat's running total; `/usage` shows the total.
 - **Checked** with unit tests, the typecheck, and a tour plugin in a second copy on Windows with two Haiku turns. Not tried there: the folder confirmation (a native dialog), the file and folder pickers, a compaction, and agents other than Claude.
+
+## File types for file settings (2.5.1)
+
+- A `file` setting in plugin.json can list `extensions` (bare, such as `["mp3", "wav"]`), which Browse... gives the system's dialog as its one filter (`browseOptions` in `plugins/settingsSchema.ts`). An empty or badly written list leaves the setting out with a reason, as other bad entries do; on other types the field is ignored.
+- It only narrows the dialog. A typed path, or one in settings.json, isn't checked against it, so plugins check what they use.
+- 2.5.0 ignores the field, so a plugin using it doesn't need `minTinkr` 2.5.1.
+- A patch number although it adds a little: the author's choice.
+- **Checked** with unit tests and the typecheck. The dialog with a filter hasn't been opened in the running app.

@@ -4,7 +4,7 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { computed } from 'vue'
 import type { PluginSetting } from '../../plugins/api'
-import { choicesOf, settingValue, usableValue } from '../../plugins/settingsSchema'
+import { browseOptions, choicesOf, settingValue, usableValue } from '../../plugins/settingsSchema'
 import { usePlugins } from '../../stores/plugins'
 import { useSettingOptions } from '../../stores/settingOptions'
 import { useSettings } from '../../stores/settings'
@@ -23,9 +23,9 @@ function choices(s: Extract<PluginSetting, { type: 'select' }>) {
   return listed.some((c) => c.value === value) ? listed : [{ value, label: value }, ...listed]
 }
 
-async function browse(s: PluginSetting) {
+async function browse(s: Extract<PluginSetting, { type: 'file' | 'folder' }>) {
   try {
-    const chosen = await open({ title: s.label, directory: s.type === 'folder', multiple: false })
+    const chosen = await open(browseOptions(s))
     if (typeof chosen === 'string') set(s, chosen)
   } catch (e) {
     usePlugins().addLog(props.plugin, 'error', `couldn't choose a ${s.type} for "${s.key}": ${String(e)}`)

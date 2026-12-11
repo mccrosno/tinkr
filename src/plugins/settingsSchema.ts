@@ -19,6 +19,7 @@ export interface DeclaredSettings {
 const KEY = /^[A-Za-z][A-Za-z0-9_.-]*$/
 const TYPES = ['boolean', 'text', 'number', 'select', 'color', 'file', 'folder']
 const COLOR = /^#[0-9a-fA-F]{6}$/
+const EXTENSION = /^[A-Za-z0-9_-]+$/
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -64,6 +65,13 @@ export function usableValue(setting: PluginSetting, saved: unknown): boolean | s
 /** The setting's value, given what's saved: its default unless something usable is. */
 export const settingValue = (setting: PluginSetting, saved: unknown) => usableValue(setting, saved) ?? setting.default
 
+/** What the system's dialog is asked for when the user presses Browse… on a path setting. */
+export function browseOptions(setting: Extract<PluginSetting, { type: 'file' | 'folder' }>) {
+  const options = { title: setting.label, directory: setting.type === 'folder', multiple: false as const }
+  if (setting.type !== 'file' || !setting.extensions) return options
+  return { ...options, filters: [{ name: 'Allowed files', extensions: [...setting.extensions] }] }
+}
+
 /** Why one entry can't be used, or null if it can. */
 function problemWith(s: Record<string, unknown>): string | null {
   if (typeof s.label !== 'string' || !s.label) return 'needs a "label"'
@@ -77,6 +85,10 @@ function problemWith(s: Record<string, unknown>): string | null {
   if (s.type === 'select') {
     const ok = (o: unknown) => typeof o === 'string' || (isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string')
     if (!Array.isArray(s.options) || !s.options.length || !s.options.every(ok)) return '"options" should list texts, or { "value", "label" } pairs'
+  }
+  if (s.type === 'file' && s.extensions !== undefined) {
+    const ok = (e: unknown) => typeof e === 'string' && EXTENSION.test(e)
+    if (!Array.isArray(s.extensions) || !s.extensions.length || !s.extensions.every(ok)) return '"extensions" should list file types without the dot, like ["mp3", "wav"]'
   }
   const setting = s as unknown as PluginSetting
   if (s.default === undefined || usableValue(setting, s.default) !== s.default) return DEFAULT_SHOULD[setting.type]

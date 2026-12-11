@@ -197,10 +197,11 @@ async function play() {
   }
 }
 
+// Closed for good: not just left behind with another chat, which has it floating or in its layout.
 watch(
-  () => layout.state(props.panel),
-  (state) => {
-    if (state === 'closed') stop()
+  () => layout.held(props.panel),
+  (held) => {
+    if (!held) stop()
   },
 )
 onBeforeUnmount(() => {

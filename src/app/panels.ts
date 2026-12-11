@@ -1,10 +1,12 @@
 // Answers Claude's tools for the dock (list_panels and change_layout) in text Claude can
 // act on. The changes are the ones the user can make by hand, through the layout store.
 // By the time one gets here, the sidecar has asked the user where Tinkr's rules say to.
+// Floating a panel in a chat, and giving a chat its own layout, mean the chat that asks,
+// which needn't be the one on screen.
 
 import type { LayoutChange } from '@shared/protocol'
 import type { Axis } from '../layout/dock'
-import { useLayout } from '../stores/layout'
+import { useLayout, type ChatRef } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import type { Report } from './manage'
 
@@ -34,11 +36,18 @@ function describeLayout(): string {
     if (c.fullScreen) return `- full screen: ${tabs}: ${c.box.width} x ${c.box.height}`
     return `- ${tabs}: ${c.box.width} x ${c.box.height} at (${c.box.x}, ${c.box.y})`
   })
-  const placed = new Set(cards.flatMap((c) => c.tabs))
+  const floating = layout.floats.map((f) => {
+    const where = f.scope === 'window' ? 'over every chat' : 'in the chat on screen'
+    const how = f.hidden ? ', hidden' : f.collapsed ? ', rolled up' : ''
+    return `- floating ${where}${how}: ${name(f.panel)}: ${Math.round(f.width)} x ${Math.round(f.height)}`
+  })
+  const placed = new Set([...cards.flatMap((c) => c.tabs), ...layout.floats.map((f) => f.panel)])
   const closed = [...panels.keys()].filter((id) => !placed.has(id)).map(name)
   return [
     `The dock is ${width} x ${height} pixels. Each line is a card; panels on one line are its tabs.`,
     ...(lines.length ? lines : ['(nothing)']),
+    ...floating,
+    ...(layout.hasOwnLayout ? ['The chat on screen keeps its own layout.'] : []),
     `Closed: ${closed.join(', ') || 'none'}`,
     `Layout presets: ${layout.presets.map((p) => `${p.id} ("${p.name}")${p.id === layout.active?.id ? ' [current]' : ''}`).join(', ')}`,
   ].join('\n')
@@ -97,6 +106,19 @@ function resize(panel: string, { width, height }: LayoutChange): Report {
   return any ? changed(results.join(' ')) : failure(results.join(' '))
 }
 
+const same = (a: ChatRef, b: ChatRef) => (a.sessionId || b.sessionId ? a.sessionId === b.sessionId : a.key === b.key)
+
+function float(panel: string, { scope = 'chat', width, height }: LayoutChange, asking: ChatRef | null): Report {
+  const layout = useLayout()
+  if (panel === CHAT) return failure("The chat can't float: it is what a chat's floating panels float in.")
+  const chat = asking ?? undefined
+  if (!layout.float(panel, scope, { chat, width, height })) return failure(`"${panel}" couldn't be floated.`)
+  if (scope === 'window') return changed(`"${panel}" is floating over every chat.`)
+  // The chat on screen may not be this one.
+  const elsewhere = !!asking && !same(asking, layout.chatRef)
+  return changed(`"${panel}" is floating in this chat.${elsewhere ? ' This chat isn’t on screen, so the user sees it when they open it.' : ''}`)
+}
+
 function move(panel: string, { to, side }: LayoutChange): Report {
   const layout = useLayout()
   if (!side) return failure('move needs `side`.')
@@ -111,15 +133,26 @@ function move(panel: string, { to, side }: LayoutChange): Report {
   return changed(`Moved "${panel}".${covering(panel)}`)
 }
 
-export function changeLayout(change: LayoutChange): Report {
+export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
   const layout = useLayout()
   if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
   const { op, panel } = change
   if (op === 'use_layout') return switchLayout(change.layout)
+  if (op === 'chat_layout') {
+    const on = change.on !== false
+    layout.setOwnLayout(on, asking ?? undefined)
+    return changed(on ? 'This chat keeps its own layout now.' : 'This chat uses the shared layout again.')
+  }
   if (!panel) return failure(`${op} needs \`panel\`: a panel id from list_panels.`)
   if (!usePlugins().panels.has(panel)) return failure(`There's no panel "${panel}". list_panels shows the ones there are.`)
 
   switch (op) {
+    case 'float':
+      return float(panel, change, asking)
+    case 'dock':
+      if (!layout.floatOf(panel)) return changed(`"${panel}" isn't floating.`)
+      layout.dock(panel)
+      return changed(`Docked "${panel}".${covering(panel)}`)
     case 'show':
       layout.show(panel)
       return changed(`"${panel}" is showing.${covering(panel)}`)

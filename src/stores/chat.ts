@@ -50,6 +50,7 @@ import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
+import { useLayout } from './layout'
 import { grantFolder, listFolder } from '../app/projectFolder'
 import { CHAT_PROJECT_LIMITS } from '@shared/chatProject'
 import { downloadDir } from '@tauri-apps/api/path'
@@ -469,6 +470,8 @@ export const useChat = defineStore('chat', () => {
   const messages = computed(() => current.value.messages)
   /** Agent-side conversation id; null until the first turn of a chat starts. */
   const sessionId = computed(() => current.value.sessionId)
+  /** Which chat is on screen, for what follows it around (floating panels, layouts). */
+  const currentRef = computed(() => ({ key: current.value.key, sessionId: current.value.sessionId }))
   const contextPercent = computed(() => current.value.contextPercent)
   const activeTurnId = computed(() => current.value.activeTurnId)
   const log = ref<string[]>([])
@@ -947,7 +950,7 @@ export const useChat = defineStore('chat', () => {
   async function reveal(id: string) {
     const folder = parked.value.find((c) => c.sessionId === id)?.folder
     if (folder !== undefined && !isHere(folder)) return (await import('../app/workspace')).openChatIn(folder, id)
-    if (await openChat(id)) (await import('./layout')).useLayout().show('chat')
+    if (await openChat(id)) useLayout().show('chat')
   }
 
   /**
@@ -1064,6 +1067,7 @@ export const useChat = defineStore('chat', () => {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
           scopedThemes.started(conv.key, e.sessionId)
+          useLayout().chatStarted(conv.key, e.sessionId)
         }
         conv.draftMode = null
         conv.draftModel = null
@@ -2094,12 +2098,14 @@ export const useChat = defineStore('chat', () => {
         fresh.draftMode = chosen
         fresh.draftModel = chosenModel
         fresh.draftEffort = chosenEffort
+        useLayout().chatCopied({ key: conv.key, sessionId: conv.sessionId }, { key: fresh.key, sessionId: null })
         showConversation(fresh)
       } else if (how === 'fork') {
         saveMode(branch.sessionId, chosen)
         saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
         saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
         if (conv.sessionId) scopedThemes.copyChat(conv.sessionId, branch.sessionId)
+        useLayout().chatCopied({ key: conv.key, sessionId: conv.sessionId }, { key: '', sessionId: branch.sessionId })
         await refreshChats()
         if (!(await openChat(branch.sessionId))) return false
       } else {
@@ -2505,6 +2511,7 @@ export const useChat = defineStore('chat', () => {
     saveChoice(KEY_MODELS, id, undefined)
     saveChoice(KEY_EFFORTS, id, undefined)
     scopedThemes.forget('chat', id)
+    useLayout().chatForgotten(id)
     await refreshChats()
     return true
   }
@@ -2644,7 +2651,7 @@ export const useChat = defineStore('chat', () => {
   return {
     onSent, onUsage, openChats, openChatBy, chatUsage, runningTools, runningTool,
     agentProvider, anyRunning,
-    grants, revokeGrant, currentChat, turnChat, agentUsage, forgetAgentUsage,
+    grants, revokeGrant, currentChat, currentRef, turnChat, agentUsage, forgetAgentUsage,
     agentId, agentLabel, features, forgetModels, agents, loadAgents, canChangeAgent, setAgent, defaultAgent, setDefaultAgent, chatModels, localServer, setLocalServer,
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, turnStartedAt, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,

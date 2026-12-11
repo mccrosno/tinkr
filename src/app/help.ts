@@ -171,6 +171,10 @@ const ARTICLES: Record<string, Article> = {
       '- Closing the chat panel does not end the conversation.',
       '- Some panels can be opened more than once, such as Window view: use "Open another" in the panel\'s menu, "Add view" in Window view\'s "…" menu, or "Window view: open another" in the command palette (at most 8). A copy opens beside the one it came from, is remembered with the layout, and is gone when closed.',
       '- Layout presets are in the menu in the title bar.',
+      '- A chat can keep a layout of its own: "Just for this chat" in that menu (or "Layout: give this chat its own layout" in the command palette). Arrange the panels while it is ticked; that arrangement comes back whenever the chat is opened, and other chats keep the shared one. Untick it to go back. A fork gets a copy.',
+      `- A panel can float, in a small window over the dock: "Float in this chat" or "Float everywhere" in its tab's menu, the window icon beside it in the "+" list, or "Float the panel in this chat, or dock it again" in the command palette (${key('panel.float')}). The chat panel itself can't float.`,
+      '- "In this chat" puts it inside that conversation: it is seen only with that chat, and hides while another tab covers the chat. "Everywhere" keeps it up over every chat and layout. The pin button on its title bar switches between the two.',
+      '- Drag a floating panel by its title bar and size it by its edges; it stays by the corner it is nearest. Its buttons roll it up to the title bar (double-click does too), dock it again (back where it was) and close it. Closing one that floats in a chat leaves the panel where the shared layout has it.',
     ],
   },
   browser: {

@@ -52,9 +52,23 @@ export function placementOf(view: Box | null, floating: Floating[], scale: numbe
   return { bounds, holes, visible: true }
 }
 
-/** The floating elements on the page now. */
-export function floatingElements(root: ParentNode = document): Floating[] {
+/** Where an element is stacked among the floating panels (`data-tk-z`); null if it has no say. */
+const layerOf = (el: HTMLElement) => (el.dataset.tkZ === undefined ? null : Number(el.dataset.tkZ))
+
+/**
+ * Is `el` over the page area? What holds the area never is (the browser may itself be in a
+ * floating panel), nor is a floating panel under the one that does.
+ */
+export function coversArea(el: { contains(other: never): boolean }, layer: number | null, area: unknown, areaLayer: number | null) {
+  if (area && el.contains(area as never)) return false
+  return layer === null || areaLayer === null || layer > areaLayer
+}
+
+/** The floating elements over `area` (the browser's page area) now. */
+export function floatingElements(area: Element | null = null, root: ParentNode = document): Floating[] {
+  const holder = area?.closest<HTMLElement>('[data-tk-z]') ?? null
   return [...root.querySelectorAll<HTMLElement>('[data-tk-floating]')]
+    .filter((el) => coversArea(el, layerOf(el), area, holder ? layerOf(holder) : null))
     .map((el) => ({ el, r: el.getBoundingClientRect() }))
     .filter(({ el, r }) => r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden')
     .map(({ el, r }) => ({ box: { x: r.x, y: r.y, width: r.width, height: r.height }, all: el.dataset.tkFloating === 'all' }))

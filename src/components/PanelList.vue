@@ -2,6 +2,7 @@
 // "All panels": every registered panel (plugins' too), where it is now, and whether
 // it's pinned to the rail. Opened from the rail's "+" and from the empty dock.
 import { computed } from 'vue'
+import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
@@ -27,6 +28,11 @@ function open(id: PanelId) {
   emit('close')
   layout.show(id)
 }
+
+function openFloating(id: PanelId) {
+  emit('close')
+  layout.float(id, 'chat')
+}
 </script>
 
 <template>
@@ -38,6 +44,18 @@ function open(id: PanelId) {
         <span class="title">{{ p.title }}</span>
         <span class="state">{{ p.state }}</span>
       </button>
+      <button
+        v-if="p.id !== 'chat'"
+        type="button"
+        class="tk-icon-button float"
+        :disabled="!p.enabled"
+        :title="`Open ${p.title} floating in this chat`"
+        :aria-label="`Open ${p.title} floating in this chat`"
+        @click="openFloating(p.id)"
+      >
+        <AppIcon :icon="{ path: UI_ICONS.float }" :size="15" />
+      </button>
+      <span v-else class="float" />
       <button
         type="button"
         class="pin"
@@ -56,6 +74,8 @@ function open(id: PanelId) {
 .open { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; padding-block: 5px; }
 .title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .state { font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.float { flex: none; width: 24px; height: 24px; color: var(--tk-text-muted); }
+.float:hover:not(:disabled) { color: var(--tk-text); }
 .pin { flex: none; width: 52px; height: 24px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; font-size: calc(11px * var(--tk-text-scale)); }
 .pin:hover { border-color: var(--tk-text-muted); }
 .pin[aria-pressed='true'] { background: var(--tk-surface-2); }

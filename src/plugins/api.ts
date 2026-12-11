@@ -469,6 +469,8 @@ export type PartName =
   | 'dock'
   | 'card'
   | 'card.header'
+  | 'float'
+  | 'float.header'
   | 'tab'
   | 'panel'
   | 'chat'
@@ -1818,6 +1820,18 @@ export interface LayoutApi {
   show(panelId: string): void
   hide(panelId: string): void
   toggle(panelId: string): void
+  /**
+   * Float a panel over the dock: `scope` "chat" (the default) puts it in one chat, shown
+   * only while that chat is on screen, and "window" keeps it over every chat. `chatId` is
+   * that chat (`ChatContext.id`; a tool's `caller.chatId`), by default the one on screen.
+   * `width` and `height` are in px. The chat panel itself can't float. False if there is
+   * no such panel or chat. Since 2.6.0.
+   */
+  float(panelId: string, options?: { scope?: 'chat' | 'window'; chatId?: string; width?: number; height?: number }): boolean
+  /** Put a floating panel back in the dock. Since 2.6.0. */
+  dock(panelId: string): void
+  /** Is the panel floating (over the chat on screen, or the window)? Since 2.6.0. */
+  isFloating(panelId: string): boolean
   /**
    * Add a layout preset to the Layout menu. `layout` is a Tinkr layout (JSON): write it
    * by hand, or arrange panels and run the "Layout: copy as JSON" command.

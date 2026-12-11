@@ -25,6 +25,10 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - In Plan mode, approve a plan (running on in Auto or Manual), send it back with changes, or reject it.
 - Chats nest under the ones that started them and can report back; you see their instructions and model before they start.
 - Slash commands (which you can also ask an agent to run), `@` file suggestions, queued messages, and forking or rewinding a chat from any of your messages.
+- Pin chats and drag them into order. Export a chat, or a whole chat project, to a zip from its `···` menu.
+- Claude's task list shows as a live checklist while it works, and a reply can end with buttons for your likely next message. Chats say when Claude is compacting one, and Settings, Chat sets the Autocompact size.
+- Sounds and desktop notifications for a finished reply, an error, or Claude waiting for you, each switched on or off in Settings.
+- Agents can do most of what the buttons do: arrange panels, change settings, manage chat projects and scheduled chats, pin or move chats, and open files in the editor. Anything that widens what a chat can read or change asks you first.
 - A Tasks panel for sub-agents, background commands and plugin tasks, with each sub-agent's whole conversation. Plugins and agents can list tasks, but not stop them.
 - Replies can include charts, stats, diagrams, checklists, calculators, picture rows, equations, diffs, colored code and sortable tables, all following your theme. Plugins can add more kinds.
 - Charts and tables can be drawn straight from a CSV or JSON file in your project, filtered and grouped by Tinkr rather than retyped by the agent. Cards sent together make a gallery.
@@ -130,12 +134,15 @@ OpenCode's free models may keep what you send and train on it ([OpenCode Zen](ht
 | Ctrl+O | Open a folder |
 | Ctrl+Alt+N | New file |
 | Ctrl+B | Show or hide Chats and Files |
+| Ctrl+Shift+B | Show or hide the side bar |
+| Ctrl+W | Close the panel (in the editor, the file in front) |
+| Ctrl+Alt+1 to 9 | Switch to a saved layout |
 | Ctrl+Alt+H | Show only the background; any key or click brings the panels back |
 | Ctrl+Shift+E | Show or hide the editor |
 | Ctrl+` | Show or hide the terminal |
 | Ctrl+Alt+B | Show or hide the browser |
 | Ctrl+L | Ask Claude about the selected code |
-| Ctrl+Shift+F | Search in files |
+| Ctrl+Shift+F | Search in files (Ctrl+Shift+H to replace) |
 | Ctrl+Shift+G | Changes (Git) |
 | Ctrl+, | Settings, where shortcuts can be changed |
 | Ctrl+Alt+Shift+S | Safe mode: turn plugins off |

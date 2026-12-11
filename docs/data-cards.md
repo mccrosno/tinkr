@@ -2,7 +2,7 @@
 
 Written 2026-12-09 against `main` at `4269efc` (Tinkr 2.2.5), from reading the source. Sections 3 and 4 describe that state.
 
-**Built since** (branch `data-cards-2.3`): everything in section 5 except the optional Markdown editor. What was built and decided is in `SPEC.md` "Data cards", which wins where the two differ (`registerDataSource` is under `api.chat`). This document is kept as the brief. Not yet tried in the running app.
+**Shipped in 2.3.0.** Everything in section 5 except the optional Markdown editor. What was built and decided is in `SPEC.md` "Data cards", which wins where the two differ (`registerDataSource` is under `api.chat`). This document is kept as the brief.
 
 ## 1. The goal
 

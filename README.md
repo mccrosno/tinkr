@@ -76,7 +76,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 
 **Unsigned installers.** The installers aren't code-signed, so Windows SmartScreen may warn you: choose "More info", then "Run anyway". Windows Smart App Control blocks unsigned apps altogether. On macOS, the first time you open Tinkr it's refused: go to System Settings, Privacy & Security, and choose "Open Anyway".
 
-Tinkr tells you when a newer release is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
+Tinkr checks for a newer release at startup and every hour, tells you when one is out, and puts a dot on its logo in the title bar. Hover over the logo to see your version, or click it for the releases page. It doesn't download or install anything itself, and the check can be turned off in Settings.
 
 ## Memory and past chats
 

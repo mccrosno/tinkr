@@ -106,7 +106,7 @@ const notes = () => void openUrl(`https://github.com/mccrosno/tinkr/releases/tag
 
 <style scoped>
 .backdrop { position: fixed; inset: 0; z-index: 890; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, #000 45%, transparent); }
-.card { display: flex; flex-direction: column; width: min(440px, 100%); height: min(600px, 100%); overflow: hidden; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-popup); box-shadow: 0 18px 48px color-mix(in srgb, #000 40%, transparent); animation: rise calc(220ms * var(--tk-motion)) ease-out; }
+.card { display: flex; flex-direction: column; width: min(440px, 100%); height: min(624px, 100%); overflow: hidden; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-popup); box-shadow: 0 18px 48px color-mix(in srgb, #000 40%, transparent); animation: rise calc(220ms * var(--tk-motion)) ease-out; }
 .hero { position: relative; flex: 0 1000 auto; min-height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; height: 140px; box-sizing: border-box; padding-bottom: 14px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--tk-accent) 38%, transparent), transparent 75%), var(--tk-surface-2); }
 .mark { position: relative; display: flex; }
 .versions { position: relative; display: flex; flex: none; align-items: center; border-radius: 999px; background: var(--tk-popup); }

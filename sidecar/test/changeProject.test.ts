@@ -57,6 +57,14 @@ describe('change_project', () => {
     expect(g.cards).toHaveLength(2)
   })
 
+  test('several files are one question, checked whole', async () => {
+    const g = gate({ bypass: true })
+    const input = { op: 'add_file', project: 'p', paths: ['/code/a.png', '/code/b.png'] }
+    expect(await g.run(input)).toEqual({ input })
+    expect(g.asked[0]).toMatchObject({ action: 'checkProject', paths: input.paths })
+    expect(g.cards.map((c) => [c.once, c.askInAuto])).toEqual([[true, true]])
+  })
+
   test('a change the app refuses is never put to the user, and the chat id is passed as chatId', async () => {
     const g = gate({}, 'There is no project "x".')
     expect(await g.run({ op: 'move_chat', project: 'x', chat_id: 'c' })).toEqual({ refused: 'There is no project "x".' })

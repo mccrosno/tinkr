@@ -94,6 +94,8 @@ Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-
 
 Version 2.1.0 (2026-12-08, protocol 32): run commands, the pull request line and "Compare with main", the Browser panel's element picker, rewind that restores files, `/mcp` status, chats in worktrees, scheduled chats, faster opening of chats with many pictures, nested tasks and Window view zoom and markup. Unit tests and the typecheck pass; the 2.1.0 features have mostly not been tried in the running app.
 
+Also in 2.5.1: `change_project` add_file takes several files (`paths`) with one approval card (see "Agents can do what the UI does" in `SPEC.md`). Unit tests and the typecheck pass; the card hasn't been seen in the running app.
+
 Version 2.5.0: chat events and chat data for plugins, new right-click menus and slots, editor additions (marks that follow their lines, margin clicks, file viewers) and terminal additions, new setting types, a themed color picker plugins can add to, light and dark theme sides, and theme tokens `text-scale` and `motion` (see "Plugin and theme API gaps" in `SPEC.md`). Unit tests and the typecheck pass, and a tour plugin tried most of it in a second copy with real Haiku turns (what is left is in that SPEC section). Replies now show their own cost rather than the chat total. The built-in card skins were removed in the same release.
 
 ## About the author (affects how to write code)

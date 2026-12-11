@@ -166,17 +166,34 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
     }
 
     case 'add_file': {
-      const path = (ask.path ?? '').trim()
-      if (!path) return { error: 'Give the `path` of the file.' }
-      const info = await deps.files.stat(path)
-      if (!info?.isFile) return { error: `${path} isn’t a file that exists. Give a full path.` }
-      if (info.size > FILE_BYTES) return { error: `That file is ${Math.ceil(info.size / 1024 / 1024)} MB; the most is ${FILE_BYTES / 1024 / 1024} MB.` }
+      // `path`, `paths` or both. All are checked before the user is asked, and one that
+      // can't be copied refuses the lot, so a yes is a yes to exactly what was shown.
+      const wanted = [ask.path ?? '', ...(ask.paths ?? [])].map((x) => x.trim()).filter(Boolean)
+      const list = wanted.filter((x, i) => wanted.findIndex((y) => samePath(x, y)) === i)
+      if (!list.length) return { error: 'Give the `path` of the file, or `paths` for several.' }
+      if (list.length > CHAT_PROJECT_LIMITS.addAtOnce) return { error: `That is ${list.length} files; add at most ${CHAT_PROJECT_LIMITS.addAtOnce} at a time.` }
+      for (const path of list) {
+        // The card shows one file per line, so a name can't be allowed to look like two.
+        if (/[\r\n]/.test(path)) return { error: 'A path can’t contain a line break.' }
+        const info = await deps.files.stat(path)
+        if (!info?.isFile) return { error: `${path} isn’t a file that exists. Give a full path.` }
+        if (info.size > FILE_BYTES) return { error: `${path} is ${Math.ceil(info.size / 1024 / 1024)} MB; the most is ${FILE_BYTES / 1024 / 1024} MB.` }
+      }
       const where = project.home ? `the project folder of ${p} (${project.home})` : p
       return {
-        summary: `Copy the file ${path} into ${where}`,
+        summary: list.length === 1 ? `Copy the file ${list[0]} into ${where}` : `Copy ${list.length} files into ${where}:\n\n${list.join('\n')}`,
         async run() {
-          const added = await deps.projects.addFile(project.id, baseName(path), await deps.files.readFile(path))
-          return `Added ${typeof added === 'string' ? added : baseName(path)}.`
+          const added: string[] = []
+          for (const path of list) {
+            try {
+              const as = await deps.projects.addFile(project.id, baseName(path), await deps.files.readFile(path))
+              added.push(typeof as === 'string' ? as : baseName(path))
+            } catch (e) {
+              if (!added.length) throw e
+              throw new Error(`only ${added.length} of ${list.length} files were added (${added.join(', ')}). ${path}: ${e instanceof Error ? e.message : String(e)}`)
+            }
+          }
+          return `Added ${added.join(', ')}.`
         },
       }
     }

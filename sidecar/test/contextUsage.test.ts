@@ -51,4 +51,10 @@ describe('context usage', () => {
     expect(percentAfter(reply(150_000), compact, result({ 'claude-x': 200_000 }))).toBeNull()
     expect(percentAfter(reply(150_000), compact, reply(40_000), result({ 'claude-x': 200_000 }))).toBe(20)
   })
+
+  test('a compaction that reports its new size shows it at once, even in a turn with no reply', () => {
+    const compact = { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 150_000, post_tokens: 30_000 } } as any
+    expect(percentAfter(reply(150_000), compact, result({ 'claude-x': 200_000 }))).toBe(15)
+    expect(percentAfter(compact, result({ 'claude-x': 200_000 }))).toBe(15)
+  })
 })

@@ -9,6 +9,7 @@ import { blockContext } from '../chat/blocks/context'
 import { noteCardError } from '../chat/blocks/errorNotes'
 import { blockFor } from '../chat/blocks/registry'
 import { runBox } from '../chat/blocks/runBox'
+import type { Place } from '../chat/blocks/split'
 import { replyLink } from '../chat/links'
 import { NeedsApproval, sourceTitle } from '../data/gated'
 import { gatedFrom } from '../../shared/data/sources'
@@ -35,6 +36,8 @@ const props = defineProps<{
   source: string
   closed: boolean
   streaming?: boolean
+  /** Floats beside the text instead of sitting between paragraphs (groupBlocks has already checked the block may). */
+  place?: Place
   /** In a Card panel: the folder its data is read in, and no card around it. */
   pinned?: { folder: string | null }
   /** Counts up to draw again, when the file it reads has changed. */
@@ -46,6 +49,13 @@ const block = computed(() => blockFor(props.name))
 const template = computed(() => templateOf(block.value?.def))
 const framed = computed(() => block.value?.def.frame !== 'none' && !props.pinned)
 const heading = computed(() => props.title || block.value?.def.title || '')
+/** Beside the text: only where it makes sense (not in a Card panel). */
+const placed = computed(() => (props.pinned ? undefined : props.place))
+const ASIDE_WIDTH = { fallback: 260, min: 120, max: 480 }
+const asideWidth = computed(() => {
+  const width = block.value?.def.aside ? block.value.def.aside.width : undefined
+  return Math.min(ASIDE_WIDTH.max, Math.max(ASIDE_WIDTH.min, typeof width === 'number' && Number.isFinite(width) ? width : ASIDE_WIDTH.fallback))
+})
 /** Still being written: nothing to draw yet. */
 const waiting = computed(() => !props.closed && !!props.streaming)
 /** The data file named on the card's own lines. */
@@ -236,7 +246,18 @@ defineExpose({ items })
 </script>
 
 <template>
-  <section ref="card" class="reply-block" :class="{ framed }" data-tk-part="chat.block" :data-tk-kind="name" :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined">
+  <section
+    ref="card"
+    class="reply-block"
+    :class="[{ framed }, placed ? `aside-${placed}` : '']"
+    data-tk-part="chat.block"
+    :data-tk-kind="name"
+    :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined"
+    :data-tk-place="placed"
+    :role="placed ? 'figure' : undefined"
+    :aria-label="placed ? heading || name : undefined"
+    :style="placed ? { '--tk-aside-width': `${asideWidth}px` } : undefined"
+  >
     <header v-if="framed">
       <span class="title">{{ heading || name }}</span>
       <span class="spacer" />
@@ -269,6 +290,19 @@ defineExpose({ items })
 
 <style scoped>
 .reply-block { margin: 0.8em 0; min-width: 0; }
+/* Beside the text: the paragraphs after it run past, so it is a float. A table, a code block, a
+   heading or another card clears it (MessageBody.vue), so nothing is squeezed into a sliver. */
+.aside-left, .aside-right { width: min(var(--tk-aside-width, 260px), 45%); margin-top: 0.3em; margin-bottom: 0.6em; }
+.aside-right { float: right; margin-left: 1em; }
+.aside-left { float: left; margin-right: 1em; }
+/* Room for the heading and the menu only while it floats; the rest is in the menu. */
+@container md-reply (min-width: 561px) {
+  .aside-left header .tk-icon-button:not([aria-haspopup='menu']), .aside-right header .tk-icon-button:not([aria-haspopup='menu']) { display: none; }
+}
+/* A narrow chat has no room for a column beside the text: the card goes between the paragraphs. */
+@container md-reply (max-width: 560px) {
+  .aside-left, .aside-right { float: none; width: auto; margin: 0.8em 0; }
+}
 .framed { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
 header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); font-weight: 600; }

@@ -1946,7 +1946,7 @@ export const useChat = defineStore('chat', () => {
         model: own !== 'default' ? own : undefined,
         effort: effortOf(conv) ?? undefined,
         localServer: id === 'opencode' ? localServer.value || undefined : undefined,
-        blocks: blockNotes(),
+        blocks: blockNotes(chatInfo(conv)),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
         shared: sharedAccess(id),
@@ -1957,7 +1957,7 @@ export const useChat = defineStore('chat', () => {
         effort: effortFor(conv) ?? undefined,
         attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
-        blocks: blockNotes(),
+        blocks: blockNotes(chatInfo(conv)),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
         autoCompactWindow: prefs.autoCompactWindow.get() || undefined,
@@ -2585,6 +2585,13 @@ export const useChat = defineStore('chat', () => {
     focusRequests.value++
   }
 
+  /** Add text to the end of the message box (a space between, unless it starts a new line) and focus it. */
+  function insertDraft(text: string) {
+    const t = draft.value
+    draft.value = t && !/\s$/.test(t) && !/^\s/.test(text) ? `${t} ${text}` : t + text
+    focusRequests.value++
+  }
+
   /** Is this turn's chat the one on screen? False for one running behind it. */
   function isTurnOnScreen(turnId: string) {
     return conversationOf(turnId) === current.value
@@ -2723,7 +2730,7 @@ export const useChat = defineStore('chat', () => {
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat, moveChatToFolder,
-    activityKind, activityTool, setDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
+    activityKind, activityTool, setDraft, insertDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
     branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }

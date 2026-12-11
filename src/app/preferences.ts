@@ -226,6 +226,8 @@ export const prefs = {
   /** After an update, offer a tour of what's new (tour/releases.ts). */
   showWhatsNew: flag('app.showWhatsNew', true),
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
+  /** The widest the messages and the message box get, in pixels (a wide chat panel keeps its margins otherwise). */
+  chatWidth: numberBetween('chat.contentWidth', 780, 480, 2400, 20),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
   composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),

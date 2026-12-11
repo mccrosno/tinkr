@@ -243,6 +243,7 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.subagentModel, "Model for Claude's sub-agents", SUBAGENT_MODEL_OPTIONS),
     choice(prefs.startCard, 'Layout of the card for starting chats (compact hides the instructions until asked)', START_CARD_LAYOUTS),
     number(prefs.chatFontSize, 'Chat text size'),
+    number(prefs.chatWidth, 'Widest the chat messages and message box get, in pixels'),
     flag(prefs.showCost, 'Show cost estimates'),
     flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),

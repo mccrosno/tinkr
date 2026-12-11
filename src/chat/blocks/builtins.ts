@@ -23,6 +23,7 @@ import { drawMap } from './mapCard'
 import { drawTimeline } from './timelineCard'
 import { drawTree } from './treeCard'
 import { drawBoard } from './boardCard'
+import { nextSvgPrefix, sanitizeSvg } from './svgSanitize'
 import { parseFlow } from './flowModel'
 import { parseChecklist, parseMedia, parseStats, parseSteps } from './parse'
 
@@ -52,14 +53,18 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'table',
+    aside: false,
     render: drawTable,
   },
   {
     name: 'dashboard',
+    aside: false,
     render: drawDashboard,
   },
   {
     name: 'flow',
+    // A diagram's labels must stay readable: it keeps the full width.
+    aside: false,
     render: (host, block) => drawFlow(host, parseFlow(block.source), block.hoverCard, block.state, (block as BuiltInContext).looks),
   },
   {
@@ -106,14 +111,17 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'compare',
+    aside: false,
     render: drawCompare,
   },
   {
     name: 'form',
+    aside: false,
     render: drawForm,
   },
   {
     name: 'timeline',
+    aside: false,
     render: drawTimeline,
   },
   {
@@ -122,10 +130,12 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
   },
   {
     name: 'board',
+    aside: false,
     render: drawBoard,
   },
   {
     name: 'graph',
+    aside: false,
     render: drawGraph,
   },
   {
@@ -133,7 +143,19 @@ export const BUILT_IN_BLOCKS: ReplyBlockDefinition[] = [
     render: drawMap,
   },
   {
+    name: 'svg',
+    title: 'Picture',
+    aside: { width: 260 },
+    render(host, block) {
+      // The source is Claude's: it is read and built again from an allowlist, never inserted as it is.
+      const wrap = el('div', { class: 'tkb-svg' })
+      wrap.innerHTML = sanitizeSvg(block.source, nextSvgPrefix())
+      host.append(wrap)
+    },
+  },
+  {
     name: 'diff',
+    aside: false,
     title: 'Changes',
     render(host, block: DiffContext) {
       const opener = (name: string, line: number | null, attrs: Record<string, string | number>, ...kids: (Node | string)[]) => {

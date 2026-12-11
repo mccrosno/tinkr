@@ -190,3 +190,40 @@ export function projectSummaries() {
   const members = chatProjects.members()
   return chatProjects.all().map((p) => ({ id: p.id, name: p.name, folders: [...p.folders], home: p.home || null, chats: Object.keys(members).filter((c) => members[c] === p.id) }))
 }
+
+const MAX_READ_CHARS = 200_000
+
+/**
+ * The files of a project a plugin with "projects:files" may list: the ones added to it, and
+ * the top-level files of its own folder. Not what is in subfolders.
+ */
+export async function chatProjectFileNames(id: string): Promise<string[]> {
+  const project = chatProjects.get(String(id))
+  if (!project) throw new Error('no such project')
+  const names = new Set(project.files)
+  if (project.home) {
+    await grantFolder(project.home)
+    for (const e of await readDir(project.home).catch(() => [])) if (e.isFile && !e.isSymlink && isFileName(e.name)) names.add(e.name)
+  }
+  return [...names].sort()
+}
+
+/** One of those files as text. Rejects for any other name, or a file that isn't text. */
+export async function readChatProjectFile(id: string, name: string): Promise<string> {
+  const project = chatProjects.get(String(id))
+  if (!project) throw new Error('no such project')
+  if (typeof name !== 'string' || !isFileName(name)) throw new Error('give the name of one of the project’s files (no folders)')
+  const dir = projectFilesDir(project.id)
+  let path: string | null = null
+  if (project.files.includes(name) && dir) path = joinPath(dir, name)
+  else if (project.home) {
+    await grantFolder(project.home)
+    const entry = (await readDir(project.home).catch(() => [])).find((e) => e.name === name)
+    if (entry?.isFile && !entry.isSymlink) path = joinPath(project.home, name)
+  }
+  if (!path) throw new Error(`“${name.slice(0, 80)}” isn’t one of the project’s files`)
+  const bytes = await readFile(path)
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, MAX_READ_CHARS * 4))
+  if (text.includes('\u0000')) throw new Error(`“${name.slice(0, 80)}” isn’t a text file`)
+  return text.slice(0, MAX_READ_CHARS)
+}

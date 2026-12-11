@@ -4,7 +4,9 @@
 import { effect, stop, watch } from 'vue'
 import { chatEntries, chatListings, agentTodos, entriesSignature, toolSummary, type OpenChat } from '../chat/pluginView'
 import { useChat } from '../stores/chat'
-import type { AgentApi, AgentTodo, ChatListing, Disposable, ToolRun } from './api'
+import { changedLines } from '../stores/review'
+import { useWorkspace } from '../stores/workspace'
+import type { AgentApi, AgentTodo, ChatListing, Disposable, FileEdit, ToolRun } from './api'
 
 /** One tool call starting or ending, in any chat. Returns what ends the subscription. */
 export function onToolRun(listener: (run: ToolRun & { summary: string }) => void): () => void {
@@ -27,6 +29,43 @@ export function onToolRun(listener: (run: ToolRun & { summary: string }) => void
     else if (e.type === 'turnFinished') finish(e.turnId)
     else if (e.type === 'disconnected') chat.runningTurns().forEach(finish)
   })
+}
+
+/**
+ * `onToolRun`, and when a call that ends changed files, which lines (`edits`). The file is
+ * read once the sidecar says the edit is done, so the end is told after that read.
+ */
+export function onToolRunWithEdits(listener: (run: ToolRun & { summary: string; edits?: FileEdit[] }) => void): () => void {
+  const chat = useChat()
+  const before = new Map<string, string | null>() // toolUseId + path -> the text before
+  const reads = new Map<string, Promise<FileEdit[]>[]>() // toolUseId -> its file reads
+  const stopFiles = chat.onAgentEvent((e) => {
+    if (e.type === 'fileWillChange') before.set(`${e.toolUseId}\n${e.path}`, e.before)
+    else if (e.type === 'fileChanged') {
+      const key = `${e.toolUseId}\n${e.path}`
+      if (!before.has(key)) return
+      const was = before.get(key)!
+      before.delete(key)
+      const read = useWorkspace()
+        .fs.readText(e.path)
+        .catch(() => null)
+        .then((now) => (now === was ? [] : was === null || now === null ? [{ path: e.path, startLine: 1, endLine: Math.max(1, (now ?? was ?? '').split('\n').length) }] : changedLines(was, now).map((r) => ({ path: e.path, ...r }))))
+      reads.set(e.toolUseId, [...(reads.get(e.toolUseId) ?? []), read])
+    }
+  })
+  const stopRuns = onToolRun((run) => {
+    const pending = run.status === 'running' ? undefined : reads.get(run.toolUseId)
+    reads.delete(run.toolUseId)
+    if (!pending) return listener(run)
+    void Promise.all(pending).then((all) => {
+      const edits = all.flat()
+      listener(edits.length ? { ...run, edits } : run)
+    })
+  })
+  return () => {
+    stopFiles()
+    stopRuns()
+  }
 }
 
 /**
@@ -120,7 +159,7 @@ export function agentChats({ listen, guard, mayOpen }: ChatScope) {
   return {
     onDidRunTool(listener: Parameters<AgentApi['onDidRunTool']>[0]) {
       const tell = guard('an agent.onDidRunTool listener', listener)
-      return listen(() => onToolRun(tell))
+      return listen(() => onToolRunWithEdits(tell))
     },
     chats: listChats,
     onDidChangeChats(listener: (chats: ChatListing[]) => void) {

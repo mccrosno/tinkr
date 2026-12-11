@@ -360,6 +360,58 @@ api.chat.registerBlock({
   the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use
   `registerBlock` when the card needs the plugin's own powers.
 
+## Beside the words, marks in a reply, and more (2.7.0)
+
+All of this is since 2.7.0, so `"minTinkr": "2.7.0"`.
+
+**Cards beside the text.** Claude writes `stats@right` or `chart@left` after the fence
+language and the card floats beside the paragraph that follows it (not for tables,
+dashboards, flows, compares, forms, timelines, boards, graphs or diffs). A card that sets
+`aside: false` in `registerBlock` is never placed beside text; `aside: { width: 300 }`
+sets its width (120 to 480, default 260). Where the chat is under 560px wide the card
+falls back to sitting between paragraphs. Style `[data-tk-part~="chat.block"][data-tk-place]`.
+Tinkr also has an `svg` block: a small picture whose markup is rebuilt from an allowlist,
+so no script, link, image or style can get in. `var(--tk-...)` colors are allowed.
+
+**Marks inside a sentence.** `api.chat.registerInline({ prefix, ... })` makes inline code
+written `` `prefix:Value` `` into a styled word, with an optional hover card and click:
+
+```js
+api.chat.registerInline({
+  prefix: 'tag',                       // `tag:fire`
+  when: (chat) => chat.projectId === 'lutrosis-ysnl2w', // only in one chat project
+  label: (value) => value.toUpperCase(),
+  attrs: (value) => ({ family: value }), // data-tk-family, for your CSS
+  hover: (value) => ({ title: value, rows: [{ label: 'Kind', value: 'tag' }] }),
+  claude: 'Write tag names as `tag:Fire`.', // needs "agent:tools"; sent only where `when` says yes
+})
+```
+
+Marks are drawn as `<span data-tk-part="chat.inline" data-tk-inline data-tk-value>`.
+`when` also works on `registerBlock` (so a block's note for Claude stays in one project).
+`<html>` carries `data-tk-project` (the chat project on screen) for themes.
+
+**Chat width.** The setting "Content width" (Settings, Chat) sets `--tk-chat-width`, which
+a theme can read; `chat.contentWidth` is the preference.
+
+**A table setting.** `{ key, label, type: "table", columns: [{ key, label, type: "text"|"number"|"color"|"boolean"|"select" }], default: [rows], maxRows? }`
+gives the user rows to add and remove. `api.settings.get(key)` returns the rows, each
+complete. Claude's `change_setting` can't change a table, and a card template can't have one.
+
+**In the message box.** `api.agent.insertText(text)` adds to what is typed, and
+`api.agent.registerCompletion({ trigger: '#', when, suggest(query, chat) { return [{ label, detail, insert }] } })`
+offers a list after a trigger character (not "/" or "@"). Both need "agent".
+
+**In the terminal.** `api.terminal.registerLinks({ pattern, tooltip, onClick(text, groups) })`
+makes matches of a regular expression Ctrl+clickable (Cmd on a Mac). Needs "pty:read".
+
+**Which lines changed.** `api.agent.onDidRunTool` gives `edits: [{ path, startLine, endLine }]`
+on a call that ends having changed files.
+
+**Reading what the user keeps.** `api.projects.files(id)` and `readFile(id, name)` need
+"projects:files"; `api.memory.search(query, limit)` needs "memory:read". Both are read
+only, and the user is asked in the approval card. A plugin can't write memory.
+
 ## Drawing over Tinkr and finding things on screen
 
 For anything that moves around the window (a pet, a ball, particles) or needs to know

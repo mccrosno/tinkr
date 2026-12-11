@@ -7,10 +7,15 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
-import { projectSummaries } from '../app/chatProjects'
+import { chatProjectFileNames, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { useMemory } from '../stores/memory'
+import { searchMemory } from './memorySearch'
 import { taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
+import { registerInline } from '../chat/inline/registry'
+import { registerCompletion } from '../chat/completions'
+import { registerTerminalLinks } from '../terminal/links'
 import { registerChartType } from '../chat/blocks/chartTypes'
 import { registerSkin } from '../chat/blocks/skins'
 import { registerPluginTemplate } from '../chat/templates/templates'
@@ -44,7 +49,7 @@ import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
-  ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
@@ -457,7 +462,13 @@ export function createApi(
 
     usage: needs('usage', 'usage', { ...usage }),
 
-    projects: needs('projects', 'projects', {
+    projects: {
+      // Apart from the rest: the files hold what the user wrote down, so they are asked about on their own.
+      ...needs('projects:files', 'projects', {
+        files: (projectId: string) => chatProjectFileNames(projectId),
+        readFile: (projectId: string, name: string) => readChatProjectFile(projectId, name),
+      }),
+      ...needs('projects', 'projects', {
       list: () => projectSummaries(),
       onDidChange(listener: (projects: ProjectSummary[]) => void) {
         const tell = guard('a projects.onDidChange listener', listener)
@@ -480,6 +491,15 @@ export function createApi(
           useProjectSections().add(entry)
           return { dispose: () => useProjectSections().remove(entry) }
         })
+      },
+      }),
+    },
+
+    memory: needs('memory:read', 'memory', {
+      async search(query?: string, limit?: number) {
+        const store = useMemory()
+        if (!store.loaded) await store.refresh()
+        return searchMemory(store.groups, query ?? '', limit)
       },
     }),
 
@@ -603,6 +623,12 @@ export function createApi(
         }
         return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
       },
+      registerInline(def: InlineDefinition) {
+        if (def?.claude && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerInline with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        return register(() => registerInline(plugin.name, def))
+      },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
       registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
       registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
@@ -716,6 +742,13 @@ export function createApi(
         // Not the user's own message, so `app.onDidSendMessage` isn't told: no loops.
         send: (text: string) => useChat().send(text, { byUser: false }),
         setDraft: (text: string) => useChat().setDraft(text),
+        insertText: (text: string) => useChat().insertDraft(String(text).slice(0, 20000)),
+        registerCompletion: (completion: CompletionDefinition) =>
+          register(() => {
+            // `suggest` runs while the user types: completions.ts catches a mistake in it.
+            const off = registerCompletion(plugin.name, completion)
+            return { dispose: off }
+          }),
         async attach(picture: Blob, name = 'picture.png') {
           if (!(picture instanceof Blob) || !picture.type.startsWith('image/')) throw new Error('agent.attach takes a picture as a Blob (what canvas.toBlob gives)')
           return !!(await useChat().putAttachment(new File([picture], name.slice(0, 120), { type: picture.type })))
@@ -773,6 +806,10 @@ export function createApi(
         onDidOutput(listener: (terminal: TerminalHandle, data: string) => void) {
           const tell = guard('a terminal.onDidOutput listener', listener)
           return listen(() => useTerminal().onDidOutput((from, text) => tell(readHandle(from), text)))
+        },
+        registerLinks(links: TerminalLinkDefinition) {
+          const onClick = guard('a terminal.registerLinks onClick', links?.onClick)
+          return register(() => ({ dispose: registerTerminalLinks(plugin.name, { ...links, onClick }) }))
         },
       }),
       // Apart from the rest: it has its own permission, which the user is asked about.

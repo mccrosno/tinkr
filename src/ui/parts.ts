@@ -86,7 +86,8 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.working.dots': { element: 'The three moving dots of the working line (each is an <i> inside)' },
   'chat.rewind': { element: "The popup asked before rewinding to a message" },
   'chat.toolGroup': { element: 'A run of tool calls folded into one line ("Read 3 files, ran 1 command"), which opens to the list', repeats: true, states: ['running', 'error'] },
-  'chat.block': { element: 'A block of a reply drawn by name (a chart, a checklist…), with its card if it has one', repeats: true, states: ['drawing', 'error'], attributes: { 'data-tk-kind': "the block's name: chart, table, stats, flow, steps, checklist, calc, map, graph, compare, form, timeline, tree, board, media, math or a plugin's" } },
+  'chat.block': { element: 'A block of a reply drawn by name (a chart, a checklist…), with its card if it has one', repeats: true, states: ['drawing', 'error'], attributes: { 'data-tk-kind': "the block's name: chart, table, stats, flow, steps, checklist, calc, map, graph, compare, form, timeline, tree, board, media, math, svg or a plugin's", 'data-tk-place': '"left" or "right" for a block beside the text (written name@right), missing for one between paragraphs' } },
+  'chat.inline': { element: "A plugin's inline mark inside a sentence (written `prefix:Value`)", repeats: true, attributes: { 'data-tk-inline': 'the prefix', 'data-tk-value': 'the value', 'data-tk-<name>': "any attributes the plugin's mark gives, such as data-tk-family" } },
   'chat.block.query': { element: 'In a database card not yet run: the query and its Run button', repeats: true },
   'chat.block.source': { element: 'Under a data card: the file it read and when', repeats: true },
   'chat.block.table': { element: 'The scrolling table of a table block', repeats: true },
@@ -117,6 +118,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'viewer.content': { element: 'The area inside the viewer that its content is drawn in' },
   'chat.queue': { element: 'Messages written while Claude works that are not read yet, above the message box (only while there are some)' },
   'chat.slashMenu': { element: 'The list of slash commands that opens above the message box when "/" is typed' },
+  'chat.completionMenu': { element: "The list a plugin's completion opens above the message box while its trigger character is being typed" },
   'chat.fileMenu': { element: 'The list of files that opens above the message box while "@" is being typed' },
   'chat.local': { element: "A slash command's output in the conversation (never sent to Claude)", repeats: true },
   tasks: { element: 'The Tasks panel: background tasks and sub-agents' },
@@ -233,6 +235,10 @@ Use \`~=\` (a word in the list), not \`=\`: an element can carry more than one n
 
 \`<html data-tk-activity>\` says what Claude is doing, for styles that react to it:
 \`idle\`, \`thinking\`, \`replying\`, \`tool\` or \`waiting\` (for the user's answer).
+
+\`<html data-tk-project>\` is the id of the chat project the chat on screen is in, and is
+missing for a chat that is in none (\`list_projects\`, or \`api.projects.list()\`, gives the
+ids). Limit a stylesheet to one project's chats with \`html[data-tk-project="<id>"] …\`.
 
 | Part | Element | States and attributes |
 |---|---|---|

@@ -4,9 +4,13 @@
 // name is drawn (ReplyBlock.vue) instead of shown as code. Web links open in the Browser
 // panel or the system browser (Ctrl or middle click) and links to the folder's files open in
 // the editor; every code block has a button that copies it, and a table's headings sort it.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
 import { blockFor } from '../chat/blocks/registry'
+import { hoverCardFor } from '../chat/blocks/hover'
+import { ask, type RenderEnv } from '../chat/inline/rule'
+import { inlineFor, inlineRevision } from '../chat/inline/registry'
+import { CHAT_SCOPE } from '../chat/renderScope'
 import { groupBlocks, splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { highlightRevision } from '../chat/highlight'
@@ -29,14 +33,25 @@ import ReplyBlock from './ReplyBlock.vue'
  * and pictures start from there.
  */
 const props = defineProps<{ text: string; streaming?: boolean; own?: boolean; base?: string }>()
+/** The chat these messages are in, when there is one (ChatView provides it). */
+const scope = inject(CHAT_SCOPE, null)
 const parts = computed(() => {
-  // Draw again when a language for code colors has loaded.
+  // Draw again when a language for code colors has loaded, or a plugin's inline mark came or went.
   void highlightRevision.value
+  void inlineRevision()
   const md = props.base !== undefined ? documentMarkdown : props.own ? userMarkdown : replyMarkdown
-  return splitReply(md, props.text, (name) => !props.own && props.base === undefined && !!blockFor(name))
+  const env: RenderEnv = { chat: scope?.value ?? null, surface: props.base !== undefined ? 'document' : props.own ? 'user' : 'reply' }
+  return splitReply(md, props.text, (name) => !props.own && props.base === undefined && !!blockFor(name), env)
 })
 
-const rows = computed(() => groupBlocks(parts.value, (name) => blockFor(name)?.def.frame !== 'none'))
+const rows = computed(() =>
+  groupBlocks(
+    parts.value,
+    (name) => blockFor(name)?.def.frame !== 'none',
+    // A block with no frame is part of the text already; a few others need the whole width.
+    (name) => blockFor(name)?.def.frame !== 'none' && blockFor(name)?.def.aside !== false,
+  ),
+)
 
 const root = ref<HTMLElement>()
 /** Which code block was just copied, counting from the top. */
@@ -139,8 +154,49 @@ function onPointerUp(e: PointerEvent) {
   if (button) void copyBlock(button)
 }
 
+// A plugin's inline marks (`tag:Fire`) are drawn as plain elements that carry no handlers, since
+// the HTML is replaced as a reply streams in. Hovering or pressing one is handled here for all
+// of them, and asks the plugin that registered the mark.
+const markAt = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>('[data-tk-part~="chat.inline"]') ?? null
+const markOf = (mark: HTMLElement) => {
+  const entry = inlineFor(mark.dataset.tkInline ?? '')
+  const value = mark.dataset.tkValue
+  return entry && value !== undefined ? { def: entry.def, value } : null
+}
+const markHover = hoverCardFor((cleanup) => onBeforeUnmount(cleanup))
+const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '')
+function showMark(e: Event) {
+  const mark = markAt(e)
+  const found = mark && markOf(mark)
+  if (!mark || !found?.def.hover) return
+  const content = ask(() => found.def.hover!(found.value, scope?.value ?? null))
+  if (!content || !Array.isArray(content.rows)) return markHover.hide()
+  const box = mark.getBoundingClientRect()
+  markHover.show(
+    { x: box.left, y: box.bottom + 4 },
+    {
+      title: text(content.title, 120) || undefined,
+      rows: content.rows.slice(0, 20).map((row) => ({ label: text(row?.label, 120), value: row?.value === undefined ? undefined : text(row.value, 200), color: typeof row?.color === 'string' ? row.color : undefined })),
+    },
+  )
+}
+function hideMark(e: Event) {
+  const mark = markAt(e)
+  // Moving within the same mark doesn't hide it.
+  if (mark && !((e as MouseEvent).relatedTarget instanceof Node && mark.contains((e as MouseEvent).relatedTarget as Node))) markHover.hide()
+}
+function pressMark(mark: HTMLElement) {
+  const found = markOf(mark)
+  if (found?.def.onClick) ask(() => found.def.onClick!(found.value, scope?.value ?? null))
+}
+
 const headingAt = (e: Event) => (e.target as Element).closest<HTMLTableCellElement>('.md-part th, .tkb-media-text th')
 function onKeydown(e: KeyboardEvent) {
+  const mark = (e.key === 'Enter' || e.key === ' ') && markAt(e)
+  if (mark && markOf(mark)?.def.onClick) {
+    e.preventDefault()
+    return pressMark(mark)
+  }
   const heading = (e.key === 'Enter' || e.key === ' ') && headingAt(e)
   if (!heading) return
   e.preventDefault()
@@ -148,6 +204,8 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 function onClick(e: MouseEvent) {
+  const mark = markAt(e)
+  if (mark && markOf(mark)?.def.onClick) return pressMark(mark)
   const heading = headingAt(e)
   // A link in a heading is followed, not sorted by.
   if (heading && !linkAt(e)) sortByHeading(heading)
@@ -174,7 +232,7 @@ function onAuxClick(e: MouseEvent) {
 </script>
 
 <template>
-  <div ref="root" class="md" :class="{ streaming }" :data-cursor="streaming ? prefs.replyCursor.get() : undefined" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown">
+  <div ref="root" class="md" :class="{ streaming, replies: !own && base === undefined }" :data-cursor="streaming ? prefs.replyCursor.get() : undefined" @click="onClick" @auxclick="onAuxClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown" @pointerover="showMark" @pointerout="hideMark" @focusin="showMark" @focusout="hideMark">
     <template v-for="row in rows" :key="row.key">
       <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
       <div v-if="row.kind === 'html'" class="md-part" v-html="row.html" />
@@ -185,6 +243,16 @@ function onAuxClick(e: MouseEvent) {
 </template>
 
 <style scoped>
+/* A reply can place a card beside its text (a float), and the chat's width decides whether
+   that has room (ReplyBlock.vue asks this box). Not the user's own bubbles, which shrink to
+   fit their text: this containment would give them no width. The box contains its floats. */
+.md.replies { container: md-reply / inline-size; }
+/* What a card beside the text must not be squeezed against: it clears it. A list is its own
+   block, so its bullets stay beside the text and not under the card. */
+.md.replies :deep(h1), .md.replies :deep(h2), .md.replies :deep(h3), .md.replies :deep(h4), .md.replies :deep(h5), .md.replies :deep(h6),
+.md.replies :deep(hr), .md.replies :deep(table), .md.replies :deep(.code-block), .md.replies :deep(.math-block) { clear: both; }
+.md.replies :deep(ul), .md.replies :deep(ol) { display: flow-root; }
+.md.replies > .card-gallery, .md.replies > .reply-block:not(.aside-left):not(.aside-right) { clear: both; }
 .md > .md-part:first-child :deep(> :first-child), .md > .reply-block:first-child, .md > .card-gallery:first-child { margin-top: 0; }
 .md > .md-part:last-child :deep(> :last-child), .md > .reply-block:last-child, .md > .card-gallery:last-child { margin-bottom: 0; }
 .md :deep(p), .md :deep(ul), .md :deep(ol), .md :deep(.code-block) { margin: 0.6em 0; }
@@ -215,6 +283,9 @@ function onAuxClick(e: MouseEvent) {
 .md :deep(.code-copy[data-copied] .check) { display: block; }
 .md :deep(:not(pre) > code) { background: var(--tk-code-bg); border-radius: min(4px, var(--tk-radius-sm)); padding: 1px 5px; }
 .md :deep(a) { color: var(--tk-accent); }
+/* A plugin's inline mark: it styles it (data-tk-part="chat.inline"); one with something to do is reachable. */
+.md :deep([data-tk-part~='chat.inline'][tabindex]) { cursor: pointer; }
+.md :deep([data-tk-part~='chat.inline']:focus-visible) { outline: 2px solid var(--tk-accent); outline-offset: 1px; border-radius: 3px; }
 .md :deep(blockquote) { margin: 0.6em 0; padding-left: 12px; border-left: 3px solid var(--tk-border); color: var(--tk-text-muted); }
 /* A table is a card like a reply block. Wider than the panel, it scrolls sideways instead
    of squeezing its columns. */

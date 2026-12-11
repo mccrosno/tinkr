@@ -56,6 +56,10 @@ export type Permission =
   | 'tasks'
   /** See the user's chat projects and add sections to their overviews (`api.projects`). Since 2.1.0. */
   | 'projects'
+  /** Read the files added to the user's chat projects (`api.projects.files`, `readFile`). Since 2.7.0. */
+  | 'projects:files'
+  /** Look up the shared memory notes: global and the open folder's (`api.memory.search`). Read only. Since 2.7.0. */
+  | 'memory:read'
   /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
@@ -198,12 +202,39 @@ export interface BackgroundApi {
   writeFile(task: string, file: BackgroundFile, content: string): Promise<void>
 }
 
+/** One column of a `table` setting. Since 2.7.0. */
+export interface TableColumn {
+  /** The name the value has in each row: a letter, then letters, digits or "_". */
+  key: string
+  label: string
+  /** A "select" lists `options`; a "number" may have `min` and `max`; a "color" is "#rrggbb". */
+  type: 'text' | 'number' | 'color' | 'boolean' | 'select'
+  /** What a new row has here; otherwise "" (text), the lowest allowed (number), "#000000" (color), false or the first option. */
+  default?: string | number | boolean
+  options?: string[]
+  min?: number
+  max?: number
+  placeholder?: string
+}
+
+/** One row of a `table` setting, by column key. Since 2.7.0. */
+export type TableRow = Record<string, string | number | boolean>
+
 /**
  * One entry of `settings` in plugin.json. `key` is the name to read it by with
  * `api.settings.get` (a letter, then letters, digits, `_`, `-` or `.`); `default` is its
  * value until the user changes it.
  */
 export type PluginSetting = { key: string; label: string; description?: string } & (
+  /**
+   * Rows the user adds, edits and removes, each with a value for every column: a palette (a
+   * name and a color a row), a list of names with options. `api.settings.get(key)` is the
+   * array of rows, each an object by column `key`; rows are checked and completed from the
+   * columns' defaults, so a plugin never sees a missing value, and are at most `maxRows`
+   * (default 100, at most 500). It can't be changed by Claude's `change_setting`; the user
+   * edits it in Settings. Not for a card template's `params`. Since 2.7.0.
+   */
+  | { type: 'table'; default: TableRow[]; columns: TableColumn[]; maxRows?: number }
   /** A color picker; the value is "#rrggbb". Since 2.5.0. */
   | { type: 'color'; default: string }
   /**
@@ -522,6 +553,7 @@ export type PartName =
   | 'chat.block.table'
   | 'chat.block.table.group'
   | 'chat.block.chart'
+  | 'chat.inline'
   | 'chat.block.stat'
   | 'chat.block.dashboard'
   | 'chat.block.input'
@@ -537,6 +569,7 @@ export type PartName =
   | 'hovercard'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
+  | 'chat.completionMenu'
   | 'chat.local'
   | 'tasks'
   | 'chat.permission'
@@ -1038,6 +1071,47 @@ export interface ToolRun extends Partial<TurnSource> {
   onScreen: boolean
 }
 
+/** A kind of link in what a terminal prints. Since 2.7.0. */
+export interface TerminalLinkDefinition {
+  /** A regular expression (the source of one, up to 300 characters), matched against each line. */
+  pattern: string
+  /** Shown when the pointer rests on a link. */
+  tooltip?: string
+  /** Ctrl+click (Cmd+click on a Mac) on a match. `groups` is the whole match, then its groups. */
+  onClick(text: string, groups: string[]): void
+}
+
+/** One thing offered while the user types a completion's trigger. Since 2.7.0. */
+export interface CompletionItem {
+  /** What the list shows. */
+  label: string
+  /** A smaller line after it. */
+  detail?: string
+  /** What goes in the message box in place of the trigger word. Defaults to `label`. */
+  insert?: string
+}
+
+/**
+ * Words offered in the message box after a trigger character, like "@" does for files.
+ * Needs "agent": `suggest` is told what the user has typed after the trigger. Since 2.7.0.
+ */
+export interface CompletionDefinition {
+  /** One character other than "/" and "@", typed at the start of a word, e.g. "#". */
+  trigger: string
+  /** Only in chats this says yes to (see `InlineDefinition.when`). Default: every chat. */
+  when?: (chat: ChatContext) => boolean
+  /** What to offer for what's typed so far (without the trigger). At most 30 are shown. */
+  suggest(query: string, chat: ChatContext): CompletionItem[]
+}
+
+/** Lines a tool call changed in one file. Since 2.7.0. */
+export interface FileEdit {
+  /** Absolute path. */
+  path: string
+  startLine: number
+  endLine: number
+}
+
 /** A chat in the Chats list or open now. Needs "agent". Since 2.5.0. */
 export interface ChatListing {
   /** `ChatContext.id` if the chat is open (on screen or running behind it), else null. */
@@ -1161,6 +1235,36 @@ export interface ProjectsApi {
   /** A project was made, changed or deleted, or chats moved in or out. */
   onDidChange(listener: (projects: ProjectSummary[]) => void): Disposable
   registerSection(section: ProjectSection): Disposable
+  /**
+   * The names of the files added to a project, and the files at the top of its own folder.
+   * Needs "projects:files" (not "projects"). Since 2.7.0.
+   */
+  files(projectId: string): Promise<string[]>
+  /**
+   * The text of one of them, up to 200,000 characters. Rejects for a name that isn't one of
+   * the project's files, or a file that isn't text. Needs "projects:files". Since 2.7.0.
+   */
+  readFile(projectId: string, name: string): Promise<string>
+}
+
+/** A shared memory note. Since 2.7.0. */
+export interface MemoryNote {
+  id: string
+  scope: 'global' | 'project'
+  title: string
+  description: string
+  /** Up to 4000 characters. */
+  body: string
+}
+
+/** Read only: a plugin can't write, change or delete memory. Needs "memory:read". Since 2.7.0. */
+export interface MemoryApi {
+  /**
+   * Notes with every word of `query` in the title, description or text (any case), newest
+   * first; without a query, the newest. 1 to 30 (default 10). Only the global notes and
+   * the open folder's: not other projects', and not notes marked as having read outside content.
+   */
+  search(query?: string, limit?: number): Promise<MemoryNote[]>
 }
 
 /** Read only: a plugin can't stop or change a task. */
@@ -1569,6 +1673,10 @@ export interface AgentApi {
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
   setDraft(text: string): void
+  /** Add text to the end of what's in the message box (keeping it) and focus it, without sending. Since 2.7.0. */
+  insertText(text: string): void
+  /** Offer words after a trigger character in the message box. Dispose to take it away. Since 2.7.0. */
+  registerCompletion(completion: CompletionDefinition): Disposable
   /**
    * Add a picture to the message box of the chat on screen, without sending. False if it
    * couldn't be added (the message box then says why). Since 2.2.0.
@@ -1580,8 +1688,12 @@ export interface AgentApi {
   busy(): boolean
   /** Claude's replies as they stream (`text`), and when each turn ends (`done`). */
   onDidReceive(listener: (event: AgentReply) => void): Disposable
-  /** `app.onDidRunTool`, with the short line the chat shows (a file, a command). Since 2.5.0. */
-  onDidRunTool(listener: (tool: ToolRun & { summary: string }) => void): Disposable
+  /**
+   * `app.onDidRunTool`, with the short line the chat shows (a file, a command). Since 2.5.0.
+   * When the call ends having changed files, `edits` (since 2.7.0) says which lines of each
+   * file it changed (1-based, inclusive; a file the call created or deleted is one range).
+   */
+  onDidRunTool(listener: (tool: ToolRun & { summary: string; edits?: FileEdit[] }) => void): Disposable
   /** The Chats list, and open chats not in it yet. Since 2.5.0. */
   chats(): ChatListing[]
   /** A chat appeared or went, or its title or status changed. Since 2.5.0. */
@@ -1784,6 +1896,12 @@ export interface TerminalApi {
    * "pty:read" (not "pty"). Since 2.5.0.
    */
   onDidOutput(listener: (terminal: TerminalHandle, data: string) => void): Disposable
+  /**
+   * Make text the terminals print clickable, like the links Tinkr already finds (a ticket
+   * number, a file and line). Ctrl+click (Cmd+click on a Mac) runs `onClick` with the text.
+   * It reads what the terminal prints, so it needs "pty:read" (not "pty"). Since 2.7.0.
+   */
+  registerLinks(links: TerminalLinkDefinition): Disposable
   /**
    * Apply to every terminal opened from now on, until disposed (unloading the plugin
    * does that). Terminals already open aren't affected. Since 0.4.0.
@@ -2284,6 +2402,20 @@ export interface ReplyBlockDefinition {
   /** "card" (the default) has a heading with Source and Copy buttons; "none" is part of the text. */
   frame?: 'card' | 'none'
   /**
+   * Whether a reply may put this block beside its text (```` ```name@right ````, or `@left`),
+   * with the paragraphs running past it, and how wide it is there. The default is a card
+   * 260px wide. `false` keeps it between the paragraphs, at full width, for a block that
+   * needs room (a wide table, a diagram whose labels must stay readable). Chats narrower
+   * than about 560px always draw it between the paragraphs. Since 2.7.0.
+   */
+  aside?: false | { width?: number }
+  /**
+   * Which chats Claude is told about this block (`claude`, `help`). Leave it out for every
+   * chat. Drawing isn't affected: a reply that uses the block shows it wherever it is.
+   * Throwing counts as no. Example: `(chat) => chat.projectId === myProjectId`. Since 2.7.0.
+   */
+  when?: (chat: ChatContext) => boolean
+  /**
    * One or two sentences telling Claude when to use the block and what goes in it, added
    * to its instructions with each message (at most 600 characters). Needs "agent:tools"
    * too. Leave it out to restyle a built-in block, or if the user tells Claude themselves.
@@ -2334,9 +2466,47 @@ export interface ChartTypeDefinition {
   draw(el: HTMLElement, chart: ChartInput): void | (() => void)
 }
 
+/**
+ * A word marked up inside a sentence: a reply that writes `` `tag:Fire` `` (a code span, a
+ * prefix, a colon and a value) has it drawn as `<span data-tk-part="chat.inline"
+ * data-tk-inline="tag" data-tk-value="Fire">Fire</span>` for the plugin's CSS to style. Tinkr
+ * builds the element; everything the functions here return is plain text, which is cut short
+ * and escaped, so a mark can't put markup in a reply. A code span whose prefix isn't
+ * registered (or isn't for this chat) stays ordinary code. Since 2.7.0.
+ */
+export interface InlineDefinition {
+  /** The word before the colon: lowercase letters, digits and "-", starting with a letter, at most 20 long. */
+  prefix: string
+  /** Where it is drawn: Claude's replies, the user's own messages, Markdown documents previewed in the editor. Default: replies and documents. */
+  surfaces?: ('reply' | 'user' | 'document')[]
+  /**
+   * Only in chats this says yes to, both when a reply is drawn and when Claude is told
+   * about the mark (`claude`). Leave it out for every chat. It is called often, so keep it
+   * quick; where no chat is known (an editor preview) a mark that has one is left off, and
+   * throwing counts as no. Example: `(chat) => chat.projectId === myProjectId`.
+   */
+  when?: (chat: ChatContext) => boolean
+  /** The text shown instead of the value (at most 120 characters). */
+  label?(value: string): string
+  /** Up to six `data-tk-<name>` attributes for CSS to select on, such as `{ family: 'fire' }`. Names: lowercase letters, digits and "-"; values at most 80 characters. */
+  attrs?(value: string): Record<string, string>
+  /** A card shown while the pointer is over the mark (and on keyboard focus). `chat` is the chat on screen, or null. */
+  hover?(value: string, chat: ChatContext | null): HoverContent | null
+  /** Runs when the mark is pressed (click or Enter). It is only called by the user pressing it. */
+  onClick?(value: string, chat: ChatContext | null): void
+  /**
+   * One or two sentences telling Claude how and when to write the mark (at most 600
+   * characters), added to its instructions with each message in chats `when` allows. Needs
+   * "agent:tools", as a block's `claude` does.
+   */
+  claude?: string
+}
+
 /** Needs the "ui" permission. Since 1.1.0. */
 export interface ChatApi {
   registerBlock(block: ReplyBlockDefinition): Disposable
+  /** Add a mark that a reply writes inside a sentence. Since 2.7.0. */
+  registerInline(mark: InlineDefinition): Disposable
   /**
    * Add a type to `chart` blocks. Claude isn't told about it by this: say so in a block's
    * `claude` line or ask the user to. Since 2.3.0.
@@ -2470,6 +2640,7 @@ export interface TinkrApi {
   tasks: TasksApi
   /** Throws unless plugin.json lists "projects" in `permissions`. Since 2.1.0. */
   projects: ProjectsApi
+  memory: MemoryApi
   /** `moveTo` throws unless plugin.json lists "pointer". Since 0.6.0. */
   pointer: PointerApi
   commands: {

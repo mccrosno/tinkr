@@ -3,12 +3,12 @@
 // test/cardTemplates.test.ts.
 
 import { STEPS } from '../../../shared/data/query'
-import type { PluginManifest, PluginSetting } from '../../plugins/api'
-import { declaredSettings, usableValue } from '../../plugins/settingsSchema'
+import type { PluginManifest } from '../../plugins/api'
+import { declaredSettings, usableValue, type ScalarSetting } from '../../plugins/settingsSchema'
 import { BLOCK_NAME } from '../blocks/registry'
 
 /** A setting of a template. `user`: it is also in the card's looks menu. */
-export type TemplateParam = PluginSetting & { user?: boolean }
+export type TemplateParam = ScalarSetting & { user?: boolean }
 export type ParamValue = boolean | string | number
 export type ParamValues = Record<string, ParamValue>
 
@@ -79,7 +79,7 @@ export function readManifest(json: unknown, folder: string): TemplateManifest {
     if (isRecord(p) && p.user !== undefined && typeof p.user !== 'boolean') throw new Error(`the "${key}" param's "user" should be true or false`)
   }
   // Checked as plugin settings are.
-  const { settings, problems } = declaredSettings({ settings: listed } as unknown as PluginManifest)
+  const { settings, problems } = declaredSettings({ settings: listed } as unknown as PluginManifest, { tables: false })
   if (problems.length) throw new Error(problems[0]!.replace(/^plugin\.json: setting/, 'param'))
 
   return {

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { CHAT_SCOPE } from '../chat/renderScope'
 import { listFiles } from '../app/paletteSearch'
 import { followAfterFold, followAfterScroll } from '../chat/follow'
 import { prefs } from '../app/preferences'
 import { submitComposer, refreshClaudeCommands } from '../app/composer'
 import { replyTexts } from '../chat/copy'
 import { applyMention, mentionAt, suggestFiles, type FileSuggestion } from '../chat/mention'
+import { applyCompletion, completionsFor, typingAt } from '../chat/completions'
+import type { CompletionItem } from '../plugins/api'
 import { turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
 import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
@@ -30,6 +33,7 @@ import AttachmentChip from './AttachmentChip.vue'
 import ChangesBar from './ChangesBar.vue'
 import CopyButton from './CopyButton.vue'
 import FileMenu from './FileMenu.vue'
+import CompletionMenu from './CompletionMenu.vue'
 import MemoryLine from './MemoryLine.vue'
 import MessageBody from './MessageBody.vue'
 import PermissionCard from './PermissionCard.vue'
@@ -61,6 +65,8 @@ import { useUiSlots } from '../stores/uiSlots'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const chat = useChat()
+// The messages below tell inline marks which chat they are in (a plugin may limit a mark to some chats).
+provide(CHAT_SCOPE, computed(() => chat.currentChat()))
 const uiSlots = useUiSlots()
 /** Asked once for the whole list: with no plugin using it, messages get nothing extra. */
 const belowMessages = computed(() => uiSlots.used('chat.belowMessage'))
@@ -209,6 +215,31 @@ function pickFile(file: FileSuggestion) {
   })
 }
 
+// Plugin completions: a trigger character a plugin registered, typed at the start of a word.
+const typing = computed(() => (focused.value && !mention.value ? typingAt(chat.draft, caret.value) : null))
+const completionItems = computed(() => (typing.value ? completionsFor(typing.value, chat.currentChat()) : []))
+const completionIndex = ref(0)
+const completionsDismissed = ref(false)
+watch(
+  () => `${typing.value?.start}:${typing.value?.query}`,
+  () => {
+    completionIndex.value = 0
+    completionsDismissed.value = false
+  },
+)
+const completionsOpen = computed(() => completionItems.value.length > 0 && !completionsDismissed.value)
+
+function pickCompletion(item: CompletionItem) {
+  if (!typing.value) return
+  const next = applyCompletion(chat.draft, typing.value, item.insert ?? item.label)
+  chat.draft = next.text
+  caret.value = next.caret
+  nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelection(next.caret)
+  })
+}
+
 /** Handle the new-line key inside a list item. False if it isn't one (or text is selected). */
 function continueListAtCaret(): boolean {
   const box = input.value
@@ -226,6 +257,25 @@ const sendKey = computed(() => (prefs.sendKey.get() === 'enter' ? 'Enter' : 'Ctr
 function onKeydown(e: KeyboardEvent) {
   // Ctrl+Enter sends either way; plain Enter only if Settings says so (else it's a new line).
   const sends = e.ctrlKey || e.metaKey || (prefs.sendKey.get() === 'enter' && !e.shiftKey)
+  if (completionsOpen.value && !e.isComposing) {
+    const n = completionItems.value.length
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      completionIndex.value = (completionIndex.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+      return
+    }
+    if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)) {
+      e.preventDefault()
+      const chosen = completionItems.value[completionIndex.value]
+      if (chosen) pickCompletion(chosen)
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      completionsDismissed.value = true
+      return
+    }
+  }
   if (filesOpen.value && !e.isComposing) {
     const n = fileItems.value.length
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -399,7 +449,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 </script>
 
 <template>
-  <div ref="root" class="chat" data-tk-part="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+  <div ref="root" class="chat" data-tk-part="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px`, '--tk-chat-width': `${prefs.chatWidth.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop files to attach them</div>
     <div ref="scroller" class="scroller" data-tk-part="chat.messages" @scroll.passive="onScroll" @click.capture="onFold">
       <div ref="column" class="column">
@@ -533,6 +583,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
     <form class="composer" :class="{ blocked: !!chat.blocker }" @submit.prevent="submit">
       <SlashMenu v-if="menuOpen" :entries="menuItems" :active="menuIndex" @pick="pickCommand" />
       <FileMenu v-else-if="filesOpen" :files="fileItems" :active="fileIndex" @pick="pickFile" />
+      <CompletionMenu v-else-if="completionsOpen" :items="completionItems" :active="completionIndex" @pick="pickCompletion" />
       <div v-if="chat.queue.length" class="queue" data-tk-part="chat.queue" data-testid="queue">
         <div v-for="q in chat.queue" :key="q.id" class="queued">
           <span class="label">{{ q.sent ? 'Next step' : chat.busy ? 'Queued' : 'Waiting' }}</span>
@@ -598,7 +649,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: calc(15px * var(--tk-text-scale)); opacity: 0.92; pointer-events: none; }
 .attach-error { margin: 0; color: var(--tk-danger); font-size: calc(12.5px * var(--tk-text-scale)); }
 .scroller { flex: 1; overflow-y: auto; }
-.column { max-width: 780px; margin: 0 auto; padding: 0 20px; }
+.column { max-width: var(--tk-chat-width, 780px); margin: 0 auto; padding: 0 20px; }
 .scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }
 .composer :deep(.composer-input) { font-size: var(--tk-chat-font-size); }
 .empty { text-align: center; margin-top: 18vh; color: var(--tk-text-muted); }
@@ -623,7 +674,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 @media (prefers-reduced-motion: reduce) { .tool-group .status.running { animation: none; } }
 .local { border-left: 2px solid var(--tk-border); padding-left: 10px; overflow-wrap: anywhere; }
 .local .command { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); margin-bottom: 2px; }
-.queue { display: flex; flex-direction: column; gap: 2px; max-width: 720px; margin: 0 auto 6px; padding: 0 6px; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.queue { display: flex; flex-direction: column; gap: 2px; max-width: calc(var(--tk-chat-width, 780px) - 60px); margin: 0 auto 6px; padding: 0 6px; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .queued { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; min-width: 0; }
 .queued .label { flex: none; font-size: calc(11.5px * var(--tk-text-scale)); }
 .queued .text { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); }
@@ -646,7 +697,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .error-box { background: var(--tk-danger-bg); color: var(--tk-danger); border-radius: var(--tk-radius-sm); padding: 8px 12px; white-space: pre-wrap; }
 .thinking { color: var(--tk-text-muted); font-style: italic; }
 .composer { position: relative; padding: 0 12px 12px; container-type: inline-size; }
-.box { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
+.box { display: flex; flex-direction: column; gap: 6px; max-width: calc(var(--tk-chat-width, 780px) - 60px); margin: 0 auto; padding: 8px 8px 8px 10px; background: var(--tk-surface); border: 1px solid var(--tk-composer-border); border-radius: var(--tk-radius-card); }
 .box:focus-within { border-color: var(--tk-composer-border-focus); }
 /* The hint stays on one line; the reason a chat can't be used is shown whole. */
 .composer:not(.blocked) :deep(.cm-placeholder) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }

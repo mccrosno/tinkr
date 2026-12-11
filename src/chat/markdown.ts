@@ -7,6 +7,7 @@ import MarkdownIt from 'markdown-it'
 import { UI_ICONS } from '../builtins/icons'
 import { highlightHtml } from './highlight'
 import { linkRemoteImages } from './images'
+import { inlineMarks } from './inline/rule'
 import { linkFullAddressesOnly } from './links'
 import { mathPlugin } from './math'
 
@@ -22,6 +23,8 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
   linkRemoteImages(md)
   linkFullAddressesOnly(md)
   mathPlugin(md)
+  // A code span written `prefix:Value` is a plugin's inline mark, if one is registered for it.
+  inlineMarks(md)
   // Both kinds of code block: fenced (```) and indented.
   for (const kind of ['fence', 'code_block'] as const) {
     const render = md.renderer.rules[kind]!

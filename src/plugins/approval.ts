@@ -33,6 +33,8 @@ const MEANS: Record<string, string> = {
   usage: "see your agents' plans (Claude, Codex and the others), how much of their limits you've used, and each open chat's context size, tokens and estimated cost",
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
   projects: 'see your chat projects (their names, folders and which chats are in them, not what they say) and add sections to their overviews',
+  'projects:files': "read the files you added to your chat projects, and the files at the top of a project's own folder, including what is written in them",
+  'memory:read': "read your saved memory notes (the global ones and the open folder's), including what is written in them. It can't change or delete them",
   tasks: 'see which sub-agents, background commands and plugin tasks are running, with their short titles, in every chat (not what they are asked or say)',
   pointer: "move your mouse pointer inside Tinkr whenever Tinkr is in front, hold it in an area while you drag something of the plugin's, and see how you move the mouse during that drag",
 }

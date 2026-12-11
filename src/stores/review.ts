@@ -47,6 +47,20 @@ export function lineStats(before: string | null, after: string | null) {
   return { added, removed }
 }
 
+/**
+ * The lines of `after` that differ from `before`, as 1-based inclusive ranges. A chunk that
+ * only removed lines is the one line where they were (or the last line, at the end).
+ */
+export function changedLines(before: string | null, after: string | null): { startLine: number; endLine: number }[] {
+  const a = toText(before)
+  const b = toText(after)
+  return Chunk.build(a, b).map((c) => {
+    const first = b.lineAt(Math.min(c.fromB, b.length)).number
+    const last = c.toB > c.fromB ? b.lineAt(c.endB).number : first
+    return { startLine: first, endLine: Math.max(first, last) }
+  })
+}
+
 export const useReview = defineStore('review', () => {
   const files = ref<ReviewFile[]>([])
   /** Baselines announced by `fileWillChange` whose edit hasn't finished yet. */

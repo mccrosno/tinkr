@@ -3,11 +3,13 @@
 // settings.json under "plugin"; the plugin is told when one changes.
 import { open } from '@tauri-apps/plugin-dialog'
 import { computed } from 'vue'
-import type { PluginSetting } from '../../plugins/api'
-import { browseOptions, choicesOf, settingValue, usableValue } from '../../plugins/settingsSchema'
+import { UI_ICONS } from '../../builtins/icons'
+import type { PluginSetting, TableRow } from '../../plugins/api'
+import { browseOptions, choicesOf, maxRowsOf, newRow, sameValue, settingValue, usableValue, type TableSetting } from '../../plugins/settingsSchema'
 import { usePlugins } from '../../stores/plugins'
 import { useSettingOptions } from '../../stores/settingOptions'
 import { useSettings } from '../../stores/settings'
+import AppIcon from '../AppIcon.vue'
 import ColorPicker from './ColorPicker.vue'
 import SettingRow from './SettingRow.vue'
 
@@ -33,14 +35,20 @@ async function browse(s: Extract<PluginSetting, { type: 'file' | 'folder' }>) {
 }
 
 const valueOf = (s: PluginSetting) => settingValue(s, store.pluginValue<unknown>(props.plugin, s.key, undefined))
-const changed = (s: PluginSetting) => valueOf(s) !== s.default
+const changed = (s: PluginSetting) => !sameValue(valueOf(s), s.default)
 const anyChanged = computed(() => shown.value.some(changed))
 
 /** As with Tinkr's own settings, the default isn't written down. */
 function set(s: PluginSetting, value: unknown) {
   const usable = usableValue(s, value) ?? s.default
-  store.setPluginValue(props.plugin, s.key, usable === s.default ? undefined : usable)
+  store.setPluginValue(props.plugin, s.key, sameValue(usable, s.default) ? undefined : usable)
 }
+
+// A table setting: rows the user adds, edits and removes. Each edit saves the whole table, which is checked as a whole.
+const rowsOf = (s: TableSetting) => valueOf(s) as TableRow[]
+const setCell = (s: TableSetting, r: number, key: string, value: unknown) => set(s, rowsOf(s).map((row, i) => (i === r ? { ...row, [key]: value } : row)))
+const addRow = (s: TableSetting) => set(s, [...rowsOf(s), newRow(s)])
+const removeRow = (s: TableSetting, r: number) => set(s, rowsOf(s).filter((_, i) => i !== r))
 const reset = (s: PluginSetting) => store.setPluginValue(props.plugin, s.key, undefined)
 const resetAll = () => shown.value.filter(changed).forEach(reset)
 
@@ -68,6 +76,23 @@ function setNumber(s: PluginSetting, e: Event) {
         <select v-else-if="s.type === 'select'" v-bind="bind" :data-setting="s.key" :value="valueOf(s)" @change="set(s, input($event).value)">
           <option v-for="c in choices(s)" :key="c.value" :value="c.value">{{ c.label }}</option>
         </select>
+        <div v-else-if="s.type === 'table'" class="table" role="group" :aria-label="s.label" :data-setting="s.key">
+          <div v-for="(row, r) in rowsOf(s)" :key="r" class="table-row" data-testid="table-row">
+            <template v-for="c in s.columns" :key="c.key">
+              <input v-if="c.type === 'text'" type="text" class="cell" spellcheck="false" :aria-label="`${c.label}, row ${r + 1}`" :placeholder="c.placeholder ?? c.label" :value="row[c.key]" @change="setCell(s, r, c.key, input($event).value)" />
+              <input v-else-if="c.type === 'number'" type="number" class="cell" :aria-label="`${c.label}, row ${r + 1}`" :min="c.min" :max="c.max" :value="row[c.key]" @change="setCell(s, r, c.key, Number(input($event).value))" />
+              <ColorPicker v-else-if="c.type === 'color'" :label="`${c.label}, row ${r + 1}`" :value="String(row[c.key])" @pick="setCell(s, r, c.key, $event)" />
+              <input v-else-if="c.type === 'boolean'" type="checkbox" class="tk-switch" :aria-label="`${c.label}, row ${r + 1}`" :title="c.label" :checked="row[c.key] === true" @change="setCell(s, r, c.key, input($event).checked)" />
+              <select v-else class="cell" :aria-label="`${c.label}, row ${r + 1}`" :value="row[c.key]" @change="setCell(s, r, c.key, input($event).value)">
+                <option v-for="o in c.options" :key="o" :value="o">{{ o }}</option>
+              </select>
+            </template>
+            <button type="button" class="tk-icon-button" :title="`Remove row ${r + 1}`" :aria-label="`Remove row ${r + 1}`" @click="removeRow(s, r)">
+              <AppIcon :icon="{ path: UI_ICONS.close }" :size="14" />
+            </button>
+          </div>
+          <button type="button" class="tk-button add" :disabled="rowsOf(s).length >= maxRowsOf(s)" @click="addRow(s)">Add row</button>
+        </div>
       </SettingRow>
     </div>
     <button type="button" class="quiet" data-testid="reset-plugin-settings" :disabled="!anyChanged" @click="resetAll">Reset all</button>
@@ -78,5 +103,11 @@ function setNumber(s: PluginSetting, e: Event) {
 .form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .quiet { padding: 0; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .quiet:hover:enabled { color: var(--tk-text); }
+/* A table is its own line below the name; its rows wrap in a narrow panel. */
+.table { flex: 1 1 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+/* Boxed, so a row that wraps in a narrow panel still reads as one row. */
+.table-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 6px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); }
+.table-row > .cell.cell { flex: 1 1 110px; width: auto; min-width: 0; }
+.add { align-self: flex-start; }
 .group { align-self: stretch; max-width: 640px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 </style>

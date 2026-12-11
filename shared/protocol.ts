@@ -33,6 +33,8 @@ export interface BlockNote {
   use: string
   /** A card template: only its name goes in the instructions. */
   template?: boolean
+  /** An inline mark, written `name` + a value in a code span, not a fenced block. */
+  inline?: boolean
 }
 
 // ---------------------------------------------------------------------------

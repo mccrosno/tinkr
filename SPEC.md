@@ -244,6 +244,10 @@ Asked for by the author so that a chat can be seen working in a panel (Pixel Stu
 - Floating a panel by dragging its tab, and a float with several tabs: the menu does the first, and several floats can be open.
 - Floats outside the window (separate OS windows).
 
+## Following the end of a chat (2.6.0)
+- While the user is at the end, the chat stays there as its height or the room for it changes (`chat/follow.ts`, a `ResizeObserver` in `ChatView.vue`). Before, only new text and new messages moved it, so tool results, cards, late pictures and a growing message box left it short.
+- Any scroll up stops it; coming back to the end, or within 40 pixels of it, starts it again. Opening something folded stops it too, so what was clicked stays put.
+
 ## Interface (Milestone 9)
 Decided 2026-11-27 from interactive mockups: floating panels with a pinned-panel rail. It replaces the text buttons in the titlebar and the status bar, which took up too much room, and makes a new panel (a plugin's included) look and behave like any built-in one.
 

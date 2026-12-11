@@ -425,6 +425,8 @@ export type PartName =
   | 'tour.spotlight'
   | 'whatsNew'
   | 'whatsNew.hero'
+  | 'whatsNew.block'
+  | 'whatsNew.logo'
   | 'whatsNew.versions'
   | 'whatsNew.section'
   | 'titlebar.actions'

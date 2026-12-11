@@ -93,7 +93,7 @@ export const RELEASES: Release[] = [
       'One approval to add several project files',
       'Plugin file settings can filter by file type',
       'Checks for new versions every hour, not only at startup',
-      'Long chats use less memory: previews far off screen unload',
+      'Long chats use less memory: off-screen previews unload',
     ],
     fixes: ['A chat stays at the bottom while it loads', 'Chats whose saved file is gone can be deleted'],
     tour: tour260,

@@ -36,6 +36,8 @@ export const PARTS: Record<PartName, PartInfo> = {
   'tour.spotlight': { element: 'The outline around what a tour step points at; its shadow dims the rest' },
   whatsNew: { element: 'The card shown after an update, offering the tour' },
   'whatsNew.hero': { element: "The picture area at the top of the What's new card" },
+  'whatsNew.block': { element: "One of the moving blocks behind the logo on the What's new card", repeats: true },
+  'whatsNew.logo': { element: "The logo that puts itself together on the What's new card" },
   'whatsNew.versions': { element: "The version chooser on the What's new card, with its older and newer arrows" },
   'whatsNew.section': { element: "A list on the What's new card", repeats: true, attributes: { 'data-tk-kind': 'features, enhancements or fixes' } },
   git: { element: 'The Changes panel' },

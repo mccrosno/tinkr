@@ -59,3 +59,17 @@ test('a placed block at the start of a reply is not a leading card', () => {
   // An ordinary one still is.
   expect(leadingBlocks(replyMarkdown, fence('stats Heat') + '\nText.\n', (name) => known.includes(name)).blocks).toHaveLength(1)
 })
+
+test('cards placed on the same side with nothing between them stack in one column', () => {
+  const rows = groupBlocks(parts(fence('stats@right') + '\n' + fence('chart@right') + '\n' + fence('table@right')), () => true, () => true)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ kind: 'asides', place: 'right' })
+  expect(rows[0]!.kind === 'asides' && rows[0]!.blocks.map((b) => b.name)).toEqual(['stats', 'chart', 'table'])
+})
+
+test('a paragraph, or the other side, starts a new column', () => {
+  const split = groupBlocks(parts(fence('stats@right') + '\nwords\n\n' + fence('chart@right')), () => true, () => true)
+  expect(split.map((r) => r.kind)).toEqual(['block', 'html', 'block'])
+  const sides = groupBlocks(parts(fence('stats@right') + '\n' + fence('chart@left')), () => true, () => true)
+  expect(sides.map((r) => r.kind)).toEqual(['block', 'block'])
+})

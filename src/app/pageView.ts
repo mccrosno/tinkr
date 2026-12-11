@@ -50,9 +50,9 @@ const tokenStyle = ({ tokens }: ScrollColors) => (tokens ? `<style>:root{${token
 // Height is told once, on load: a page sized by the window would otherwise grow without end.
 const MEASURE = `addEventListener('load',function(){var b=document.body,h=0;for(var e of b.children){var r=e.getBoundingClientRect();if(r.height)h=Math.max(h,r.bottom+scrollY)}h=h?h+parseFloat(getComputedStyle(b).marginBottom):b.scrollHeight;parent.postMessage({tkPage:'height',value:Math.ceil(h)},'*')})`
 
-const ZOOMING = `var z=1;function set(v){z=Math.min(${ZOOM.max},Math.max(${ZOOM.min},v));document.documentElement.style.zoom=z;parent.postMessage({tkPage:'zoom',value:z},'*')}
-addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.tkPage==='setZoom')set(e.data.value)})
-addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();set(e.deltaY<0?z*${ZOOM.step}:z/${ZOOM.step})},{passive:false})
+const ZOOMING = `var z=1;function set(v,px,py){var n=Math.min(${ZOOM.max},Math.max(${ZOOM.min},v));if(px==null){px=innerWidth/2;py=innerHeight/2}var k=n/z;var sx=(scrollX+px)*k-px,sy=(scrollY+py)*k-py;z=n;document.documentElement.style.zoom=z;scrollTo(sx,sy);parent.postMessage({tkPage:'zoom',value:z},'*')}
+addEventListener('message',function(e){var d=e.source===parent&&e.data;if(!d)return;if(d.tkPage==='setZoom')set(d.value,d.x,d.y);else if(d.tkPage==='scrollBy')scrollBy(d.dx,d.dy)})
+addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();set(e.deltaY<0?z*${ZOOM.step}:z/${ZOOM.step},e.clientX,e.clientY)},{passive:false})
 addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage({tkPage:'close'},'*')})`
 
 // Messages pass through the outer frame: the page's own to Tinkr, and Tinkr's to the page.
@@ -118,12 +118,55 @@ export function mountPage(el: HTMLElement, html: string, title: string, close: (
   const button = (text: string, label: string, to: () => number) => {
     const b = bar.appendChild(document.createElement('button'))
     b.type = 'button'
-    b.className = 'tk-button'
+    b.className = 'tk-icon-button'
     b.textContent = text
+    b.title = label
     b.setAttribute('aria-label', label)
     b.onclick = () => frame.contentWindow?.postMessage({ tkPage: 'setZoom', value: clampZoom(to()) }, '*')
     return b
   }
+  // The page swallows the wheel and drags, so "Move" lays a clear sheet over it: the wheel
+  // then zooms where the pointer is and a drag scrolls the page, as with a picture.
+  const sheet = document.createElement('div')
+  sheet.className = 'tk-page-sheet'
+  sheet.hidden = true
+  const move = bar.appendChild(document.createElement('button'))
+  move.type = 'button'
+  move.className = 'tk-icon-button'
+  move.innerHTML =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>'
+  move.setAttribute('aria-label', 'Move: drag to pan, scroll to zoom, instead of using the page')
+  move.title = 'Move: drag to pan, scroll to zoom, instead of using the page'
+  move.setAttribute('aria-pressed', 'false')
+  move.onclick = () => {
+    sheet.hidden = !sheet.hidden
+    move.setAttribute('aria-pressed', String(!sheet.hidden))
+    sheet.style.cursor = 'grab'
+  }
+  const tell = (m: object) => frame.contentWindow?.postMessage({ tkPage: '', ...m }, '*')
+  sheet.addEventListener('wheel', (e) => {
+    e.preventDefault()
+    const box = sheet.getBoundingClientRect()
+    const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016))
+    tell({ tkPage: 'setZoom', value: clampZoom(zoom * factor), x: e.clientX - box.left, y: e.clientY - box.top })
+  }, { passive: false })
+  let last: { x: number; y: number } | null = null
+  sheet.addEventListener('pointerdown', (e) => {
+    last = { x: e.clientX, y: e.clientY }
+    sheet.setPointerCapture(e.pointerId)
+    sheet.style.cursor = 'grabbing'
+  })
+  sheet.addEventListener('pointermove', (e) => {
+    if (!last) return
+    tell({ tkPage: 'scrollBy', dx: (last.x - e.clientX) / zoom, dy: (last.y - e.clientY) / zoom })
+    last = { x: e.clientX, y: e.clientY }
+  })
+  const drop = () => {
+    last = null
+    sheet.style.cursor = 'grab'
+  }
+  sheet.addEventListener('pointerup', drop)
+  sheet.addEventListener('pointercancel', drop)
   button('−', 'Zoom out', () => zoom / ZOOM.step)
   const level = button('100%', 'Actual size', () => 1)
   button('+', 'Zoom in', () => zoom * ZOOM.step)
@@ -136,7 +179,7 @@ export function mountPage(el: HTMLElement, html: string, title: string, close: (
     }
   }
   window.addEventListener('message', heard)
-  el.append(frame, bar)
+  el.append(frame, sheet, bar)
   return () => {
     window.removeEventListener('message', heard)
     el.replaceChildren()

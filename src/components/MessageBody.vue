@@ -11,7 +11,7 @@ import { hoverCardFor } from '../chat/blocks/hover'
 import { ask, type RenderEnv } from '../chat/inline/rule'
 import { inlineFor, inlineRevision } from '../chat/inline/registry'
 import { CHAT_SCOPE } from '../chat/renderScope'
-import { groupBlocks, splitReply } from '../chat/blocks/split'
+import { asideWidthOf, groupBlocks, splitReply } from '../chat/blocks/split'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { highlightRevision } from '../chat/highlight'
 import { replyLink } from '../chat/links'
@@ -52,6 +52,9 @@ const rows = computed(() =>
     (name) => blockFor(name)?.def.frame !== 'none' && blockFor(name)?.def.aside !== false,
   ),
 )
+
+/** A column of cards is as wide as the widest one asks. */
+const stackWidth = (blocks: { name: string }[]) => Math.max(...blocks.map((b) => asideWidthOf((() => { const a = blockFor(b.name)?.def.aside; return a ? a.width : undefined })())))
 
 const root = ref<HTMLElement>()
 /** Which code block was just copied, counting from the top. */
@@ -237,6 +240,15 @@ function onAuxClick(e: MouseEvent) {
       <!-- eslint-disable-next-line vue/no-v-html -- safe: markdown-it escapes HTML (html: false) -->
       <div v-if="row.kind === 'html'" class="md-part" v-html="row.html" />
       <CardGallery v-else-if="row.kind === 'cards'" :cards="row.cards" :streaming="streaming" />
+      <div
+        v-else-if="row.kind === 'asides'"
+        class="aside-stack"
+        :class="row.place"
+        data-tk-part="chat.aside-stack"
+        :style="{ '--tk-aside-width': `${stackWidth(row.blocks)}px` }"
+      >
+        <ReplyBlock v-for="(b, i) in row.blocks" :key="i" v-bind="b" :streaming="streaming" stacked />
+      </div>
       <ReplyBlock v-else v-bind="row.block" :streaming="streaming" />
     </template>
   </div>
@@ -252,6 +264,12 @@ function onAuxClick(e: MouseEvent) {
 .md.replies :deep(h1), .md.replies :deep(h2), .md.replies :deep(h3), .md.replies :deep(h4), .md.replies :deep(h5), .md.replies :deep(h6),
 .md.replies :deep(hr), .md.replies :deep(table), .md.replies :deep(.code-block), .md.replies :deep(.math-block) { clear: both; }
 .md.replies :deep(ul), .md.replies :deep(ol) { display: flow-root; }
+.aside-stack { display: flex; flex-direction: column; gap: 0.6em; width: min(var(--tk-aside-width, 260px), 45%); margin-top: 0.3em; margin-bottom: 0.6em; }
+.aside-stack.right { float: right; margin-left: 1em; }
+.aside-stack.left { float: left; margin-right: 1em; }
+@container md-reply (max-width: 560px) {
+  .aside-stack { float: none !important; width: auto; margin: 0.8em 0; }
+}
 .md.replies > .card-gallery, .md.replies > .reply-block:not(.aside-left):not(.aside-right) { clear: both; }
 .md > .md-part:first-child :deep(> :first-child), .md > .reply-block:first-child, .md > .card-gallery:first-child { margin-top: 0; }
 .md > .md-part:last-child :deep(> :last-child), .md > .reply-block:last-child, .md > .card-gallery:last-child { margin-bottom: 0; }

@@ -86,6 +86,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.working.dots': { element: 'The three moving dots of the working line (each is an <i> inside)' },
   'chat.rewind': { element: "The popup asked before rewinding to a message" },
   'chat.toolGroup': { element: 'A run of tool calls folded into one line ("Read 3 files, ran 1 command"), which opens to the list', repeats: true, states: ['running', 'error'] },
+  'chat.aside-stack': { element: 'Two or more cards placed on the same side with nothing between them: one column beside the text', repeats: true },
   'chat.block': { element: 'A block of a reply drawn by name (a chart, a checklist…), with its card if it has one', repeats: true, states: ['drawing', 'error'], attributes: { 'data-tk-kind': "the block's name: chart, table, stats, flow, steps, checklist, calc, map, graph, compare, form, timeline, tree, board, media, math, svg or a plugin's", 'data-tk-place': '"left" or "right" for a block beside the text (written name@right), missing for one between paragraphs' } },
   'chat.inline': { element: "A plugin's inline mark inside a sentence (written `prefix:Value`)", repeats: true, attributes: { 'data-tk-inline': 'the prefix', 'data-tk-value': 'the value', 'data-tk-<name>': "any attributes the plugin's mark gives, such as data-tk-family" } },
   'chat.block.query': { element: 'In a database card not yet run: the query and its Run button', repeats: true },

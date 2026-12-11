@@ -48,6 +48,11 @@ export function splitReply(md: MarkdownIt, text: string, isBlock: (name: string)
   return parts
 }
 
+/** How wide a card beside the text is, in pixels, for the width its block asks for. */
+export const ASIDE_WIDTH = { fallback: 260, min: 120, max: 480 }
+export const asideWidthOf = (wanted: unknown) =>
+  Math.min(ASIDE_WIDTH.max, Math.max(ASIDE_WIDTH.min, typeof wanted === 'number' && Number.isFinite(wanted) ? wanted : ASIDE_WIDTH.fallback))
+
 export type BlockPart = Extract<ReplyPart, { kind: 'block' }>
 
 export type ReplyRow =
@@ -55,6 +60,8 @@ export type ReplyRow =
   | { kind: 'block'; key: number; block: BlockPart }
   /** Framed cards with only blank lines between them: one gallery, even while there is one. */
   | { kind: 'cards'; key: number; cards: BlockPart[] }
+  /** Two or more cards placed on the same side with nothing between them: one column beside the text. */
+  | { kind: 'asides'; key: number; place: Place; blocks: BlockPart[] }
 
 /**
  * Cards next to each other share a gallery, as the cards tools make do (../gallery.ts).
@@ -68,7 +75,14 @@ export function groupBlocks(parts: ReplyPart[], framed: (name: string) => boolea
   parts.forEach((raw, key) => {
     const part = raw.kind === 'block' && raw.place && !floats(raw.name) ? { ...raw, place: undefined } : raw
     if (part.kind === 'html') return void rows.push({ kind: 'html', key, html: part.html })
-    if (part.place || !framed(part.name)) return void rows.push({ kind: 'block', key, block: part })
+    if (part.place) {
+      const last = rows.at(-1)
+      if (last?.kind === 'asides' && last.place === part.place) return void last.blocks.push(part)
+      if (last?.kind === 'block' && last.block.place === part.place) rows[rows.length - 1] = { kind: 'asides', key: last.key, place: part.place, blocks: [last.block, part] }
+      else rows.push({ kind: 'block', key, block: part })
+      return
+    }
+    if (!framed(part.name)) return void rows.push({ kind: 'block', key, block: part })
     const last = rows.at(-1)
     if (last?.kind === 'cards') last.cards.push(part)
     else rows.push({ kind: 'cards', key, cards: [part] })

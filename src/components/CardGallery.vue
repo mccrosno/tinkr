@@ -34,7 +34,7 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <div class="card-gallery" data-tk-part="chat.gallery" @keydown="onKeydown">
-    <ReplyBlock v-for="(card, i) in cards" :key="i" v-bind="card" :streaming="streaming" class="card" :class="{ away: i !== index }" :aria-hidden="i !== index || undefined">
+    <ReplyBlock v-for="(card, i) in cards" :key="i" v-bind="card" :siblings="cards" :streaming="streaming" class="card" :class="{ away: i !== index }" :aria-hidden="i !== index || undefined">
       <template v-if="cards.length > 1" #nav>
         <button type="button" class="tk-icon-button nav" title="Previous card (←)" aria-label="Previous card" :aria-disabled="index === 0" @click="go(index - 1)">
           <AppIcon :icon="{ path: UI_ICONS.chevronLeft }" :size="14" />

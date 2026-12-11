@@ -14,6 +14,9 @@ export class ContextUsage {
   /** The chat was compacted and no message has said how big it is now. */
   private compacted = false
 
+  /** The Autocompact size, when the user set one: the chat is full there, not at the model's window. */
+  constructor(private readonly autoCompactWindow?: number) {}
+
   take(m: SDKMessage) {
     if (m.type === 'assistant' && m.parent_tool_use_id === null) {
       const u = m.message.usage
@@ -32,7 +35,7 @@ export class ContextUsage {
   }
 
   /**
-   * The share of the window in use, 0 to 100. Null means what was known is out of date (a
+   * The share of the room in use, 0 to 100. Null means what was known is out of date (a
    * compaction), and undefined that this turn said nothing about it.
    */
   get percent(): number | null | undefined {
@@ -40,6 +43,8 @@ export class ContextUsage {
     const { model, tokens } = this.last
     // The window can be listed under a longer name than the message gives (a "[1m]" suffix).
     const window = this.windows[model] ?? Object.entries(this.windows).find(([name]) => name.startsWith(`${model}[`))?.[1]
-    return window ? Math.min(100, Math.round((tokens / window) * 100)) : undefined
+    if (!window) return undefined
+    const room = Math.min(window, this.autoCompactWindow || window)
+    return Math.min(100, Math.round((tokens / room) * 100))
   }
 }

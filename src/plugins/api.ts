@@ -1700,7 +1700,10 @@ export interface UsageApi {
 export interface ChatUsage {
   chatId: string
   sessionId: string | null
-  /** How full the context was after the last turn, 0 to 100; null if the agent doesn't say. */
+  /**
+   * How full the context was after the last turn, 0 to 100; null if the agent doesn't say.
+   * Measured against `compactsAt` when that is smaller than the model's window.
+   */
   contextPercent: number | null
   /** Claude's estimate for the turns counted; null if none gave one. */
   costUsd: number | null

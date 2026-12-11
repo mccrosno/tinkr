@@ -59,7 +59,7 @@ const ARTICLES: Record<string, Article> = {
     body: (key) => [
       `- New chat: ${key('chat.new')}. Past chats are in the Chats panel, where they can be reopened; the ··· button on a chat (or a right click) pins, renames or deletes it (a chat that is still working is stopped first), and the magnifier above searches (with more than a few chats). They are shared with the Claude Code CLI.`,
       `- A chat can have a project folder or none. Open a folder: ${key('workspace.openFolder')}, or the project menu in the title bar.`,
-      '- Under the message box: attach files, pick the mode, and pick the model and effort (one button) for this chat. The ring shows how full the context is. In a narrow panel these are all behind one "…" button. Defaults for new chats are in Settings, Chat.',
+      '- Under the message box: attach files, pick the mode, and pick the model and effort (one button) for this chat. The ring shows how full the context is, against the Autocompact size if you set one. In a narrow panel these are all behind one "…" button. Defaults for new chats are in Settings, Chat.',
       '- Settings, Chat has two cursor styles: Reply cursor (the block at the end of a reply being written) and Message box cursor. Each can Blink (the default), Pulse, fade Smooth, stay Steady or be Off.',
       '- Files an agent changed wait above the message box: Accept, or the undo arrow. With several, click "N files" to answer them one at a time.',
       '- While a chat is being compacted the line under the reply says "Compacting…", and afterwards a note says how many tokens it went from and to. Settings, Chat has "Autocompact size": the size at which Claude compacts a chat itself, for every model and chat (0 = whatever Claude Code picks).',

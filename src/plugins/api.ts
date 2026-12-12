@@ -1660,6 +1660,46 @@ export interface ClaudeToolDefinition {
   readOnly?: boolean
 }
 
+/** What a job tool's `run` is given. Since 2.7.0. */
+export interface JobContext {
+  /** The job's id, as the agent sees it ("j1"). */
+  readonly id: string
+  /** Say what it's doing now (one line). The agent reads the latest when it asks; a changed line also ends a wait. */
+  progress(text: string): void
+  /** Aborted when the agent cancels the job, or the plugin unloads. Stop the work (kill the process) when it is. */
+  readonly signal: AbortSignal
+  /** The chat that started it (may be null). */
+  readonly chat: ClaudeToolCaller | null
+}
+
+/**
+ * A long job for Claude, offered as three tools so the agent never has to guess how long
+ * to wait: `<name>_start` returns at once with an id, `<name>_status` (with `wait_seconds`)
+ * answers when something changes or the wait ends, and `<name>_cancel` stops it. Since 2.7.0.
+ */
+export interface JobToolsDefinition {
+  /** Lowercase letters, digits and "_", starting with a letter; the tools are `<name>_start`, `_status` and `_cancel`. */
+  name: string
+  /** What the job does and when to start one, for Claude. At most 1500 characters. */
+  description: string
+  /** The inputs of `<name>_start`. */
+  input?: Record<string, ClaudeToolInput>
+  /**
+   * The work. Resolve with the text the agent should get when it's done (or `{ ok: false, message }`);
+   * throwing marks the job failed with the message. Keep the process's own output out of memory:
+   * report `progress` lines and return a summary.
+   */
+  run(input: Record<string, any>, job: JobContext): Promise<string | ClaudeToolResult>
+  /** How many may run at once; a start beyond it is refused and names the running one. 1 unless set, at most 4. */
+  concurrency?: number
+  /** The longest one `_status` call waits, in seconds. 25 unless set, at most 55. */
+  maxWaitSeconds?: number
+  /** Finished jobs remembered for `_status`. 5 unless set, at most 20. */
+  keepFinished?: number
+  /** The longest result text. As `ClaudeToolDefinition.maxResultChars`. */
+  maxResultChars?: number
+}
+
 export interface AgentApi {
   /**
    * Run Claude apart from the chat, for tasks declared in plugin.json's `backgroundTasks`.
@@ -1673,6 +1713,12 @@ export interface AgentApi {
    * away. At most 50 per plugin. Since 0.7.0.
    */
   registerTool(tool: ClaudeToolDefinition): Disposable
+  /**
+   * Offer Claude a long job as `<name>_start`, `<name>_status` and `<name>_cancel` (see
+   * `JobToolsDefinition`). Needs "agent:tools". Dispose to take them away and stop what's
+   * running. Since 2.7.0.
+   */
+  registerJobTools(job: JobToolsDefinition): Disposable
   /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
@@ -2053,6 +2099,38 @@ export interface SettingsApi {
    * The ones in plugin.json come back when the plugin unloads. Since 2.5.0.
    */
   setOptions(key: string, options: (string | { value: string; label: string })[]): void
+  /**
+   * The plugin's own data (panel state, last-used options) with writes batched: `set`
+   * changes the value and tells listeners at once, and settings.json is written when the
+   * changes pause (about 0.4 s, at most 2.5 s after the first), and on unload. Use it
+   * instead of `settings.set` for anything that changes while the user types or drags.
+   * Kept under the key `store.<name>`. The same name twice gives the same store. Since 2.7.0.
+   */
+  store<T extends Record<string, unknown>>(name: string, defaults: T): SettingsStore<T>
+}
+
+/** See `SettingsApi.store`. Since 2.7.0. */
+export interface SettingsStore<T extends Record<string, unknown>> {
+  /** The values now: the defaults with what was saved over them. Don't change it; use `set`. */
+  get(): Readonly<T>
+  /** Change some values (JSON data). Listeners hear at once; the file is written soon. */
+  set(patch: Partial<T>): void
+  /** Back to the defaults. */
+  reset(): void
+  /** Write now. Resolves when it has been saved. */
+  flush(): Promise<void>
+  /** Called after `set` or `reset`, and when settings.json is edited by hand, with the keys that changed. */
+  onDidChange(listener: (value: Readonly<T>, changed: string[]) => void): Disposable
+}
+
+/** How long parts of a plugin take. Since 2.7.0. */
+export interface PerfApi {
+  /** Run `fn`, record how long it took under `label` (an async one until it settles), and return its result. */
+  measure<T>(label: string, fn: () => T): T
+  /** For code that can't be wrapped: `const stop = perf.start('draw'); …; stop()`. */
+  start(label: string): () => void
+  /** What's been measured, slowest total first. Claude sees it in `plugin_status`; a call over 200 ms is noted once in the Console. */
+  report(): { label: string; calls: number; totalMs: number; maxMs: number; lastMs: number; p95Ms: number }[]
 }
 
 export interface NotificationAction {
@@ -2867,6 +2945,8 @@ export interface TinkrApi {
   styles: StylesApi
   /** The shared component library. Since 2.7.0. */
   components: ComponentsApi
+  /** Timing of parts of the plugin, shown to Claude in `plugin_status`. Since 2.7.0. */
+  perf: PerfApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi
   /** Throws unless plugin.json lists "ui" in `permissions`. Since 1.1.0. */

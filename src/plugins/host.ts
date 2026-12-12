@@ -44,13 +44,16 @@ import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
 import { createComponentsApi } from '../kit/api'
+import { registerJobTools } from './jobTools'
+import { createPerf, forgetPerf } from './perf'
+import { createStore, type SettingsStore as StoreImpl } from './settingsStore'
 import { detached } from './detached'
 import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
-  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
@@ -320,6 +323,33 @@ export function createApi(
   }
   /** The settings whose options `setOptions` has replaced (once each, to put them back). */
   const replacedOptions = new Set<string>()
+
+  /** `settings.store`: one store per name, written in batches (see settingsStore.ts). */
+  const stores = new Map<string, StoreImpl<Record<string, unknown>> & { dispose(): void }>()
+  function settingsStore(name: string, defaults: Record<string, unknown>) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,60}$/.test(name)) throw new Error('settings.store: the name is letters, digits, "-" and "_"')
+    const known = stores.get(name)
+    if (known) return known
+    if (disposed) {
+      log('warn')('the api was used after the plugin was unloaded; the store was not made')
+      return createStore(`store.${name}`, defaults, { read: () => undefined, write: async () => {}, onExternal: () => nothing, setTimer: () => 0, clearTimer: () => {}, now: () => 0, warn: () => {} })
+    }
+    const key = `store.${name}`
+    const made = createStore(key, defaults, {
+      read: (k) => useSettings().pluginValue<unknown>(plugin.name, k, undefined),
+      write: async (k, value) => void useSettings().setPluginValue(plugin.name, k, value),
+      onExternal: (k, listener) => ({ dispose: useSettings().onPluginValueChange((p, changed) => void (p === plugin.name && changed === k && listener())) }),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
+      warn: (m) => log('warn')(m),
+    })
+    stores.set(name, made)
+    // Saves what's waiting when the plugin unloads.
+    disposables.push({ dispose: () => made.dispose() })
+    return made
+  }
+  const perf = createPerf(plugin.name, (m) => log('warn')(m), () => disposed)
 
   /** What `api.ui` and `api.app` need from here. */
   const scope: PluginScope = {
@@ -626,6 +656,7 @@ export function createApi(
     },
 
     components: components.api,
+    perf,
 
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),
 
@@ -789,6 +820,7 @@ export function createApi(
       // Apart from the rest: a plugin offering tools needn't read the conversation.
       ...needs('agent:tools', 'agent', {
         registerTool: (definition: ClaudeToolDefinition) => register(() => registerClaudeTool(plugin.name, definition)),
+        registerJobTools: (definition: JobToolsDefinition) => register(() => registerJobTools(definition, (tool) => registerClaudeTool(plugin.name, tool))),
       }),
     },
 
@@ -861,6 +893,7 @@ export function createApi(
 
     settings: {
       get: getSetting as SettingsApi['get'],
+      store: ((name: string, defaults: Record<string, unknown>) => settingsStore(name, defaults)) as unknown as SettingsApi['store'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
       setOptions(key, options) {
         if (declared.get(key)?.type !== 'select') throw new Error(`settings.setOptions: plugin.json lists no "select" setting called "${key}"`)
@@ -934,6 +967,7 @@ export function createApi(
     for (const session of [...captures]) session.stop()
     cancelRuns(plugin.name)
     components.disposeLive()
+    forgetPerf(plugin.name)
     sounds.stopAll()
     notifications.close()
     alerts.close()

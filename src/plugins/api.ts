@@ -2706,7 +2706,7 @@ export interface ComponentDefinition {
   props?: Record<string, PropSpec>
   /** Events `ctx.emit` may fire. Each is also a prop `on<Event>`, and a `tk-<event>` DOM event. */
   events?: string[]
-  /** The parts the component carries: `{ root: 'The control', option: 'One button' }` → `data-tk-part="component.<id>.<piece>"`. */
+  /** The parts the component carries: `{ root: 'The control', option: 'One button' }` → the part `component.<id>.<piece>`. */
   parts?: Record<string, string>
   /** CSS variables a theme may set to restyle it, with what each does. */
   tokens?: Record<string, string>

@@ -190,11 +190,12 @@ export class Binding {
   private paintMissing(why: string) {
     this.host.setAttribute('data-tk-state', this.state)
     if (this.mode !== 'element') return
-    const note = makeH('span.tk-component-missing', { 'data-tk-part': 'component.missing', text: this.id, title: `${this.id}: ${this.kit.env.explain(this.id) || why}` })
+    const note = makeH('span.tk-component-missing', { text: this.id, title: `${this.id}: ${this.kit.env.explain(this.id) || why}` })
+    note.dataset.tkPart = 'component.missing'
     this.host.replaceChildren(note)
   }
 
-  /** The root carries the parts every component has. */
+  /** The root carries the parts every component has: data-tk-part="component" and component.<id>. */
   private mark(el: HTMLElement, r: Resolved) {
     const have = el.getAttribute('data-tk-part')
     const parts = ['component', `component.${this.id}`]

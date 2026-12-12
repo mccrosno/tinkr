@@ -38,6 +38,7 @@ import { usePlugins } from '../stores/plugins'
 import { useSchedules } from '../stores/schedules'
 import { useSettingsView } from '../stores/settingsView'
 import { useWorkspace } from '../stores/workspace'
+import { components } from './components'
 import { core } from './core'
 import { PANEL_ICONS as icon } from './icons'
 import { themes } from './themes'
@@ -51,6 +52,8 @@ const builtIn = (name: string, displayName: string, activate: (api: TinkrApi) =>
 export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,
   themes,
+  // Before the plugins that draw with its components.
+  components,
   builtIn('chat', 'Chat', (api) => {
     for (const block of BUILT_IN_BLOCKS) api.chat.registerBlock(block)
     for (const type of BUILT_IN_CHART_TYPES) api.chat.registerChartType(type)

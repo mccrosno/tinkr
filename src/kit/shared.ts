@@ -77,7 +77,7 @@ let layer: HTMLElement | null = null
 export function popupLayer(): HTMLElement {
   if (!layer) {
     layer = document.createElement('div')
-    layer.setAttribute('data-tk-part', 'component.layer')
+    layer.dataset.tkPart = 'component.layer'
     layer.className = 'tk-layer'
     document.body.append(layer)
   }

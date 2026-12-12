@@ -58,7 +58,8 @@ api.commands.register({ id: 'refresh', title: 'Build status: refresh', keybindin
 
 `record` saves a few seconds of the window (`.webp`, `.gif`, `.mp4` or `.webm`) for something that
 moves, and shows you frames from it.
-`screenshot` takes a picture of Tinkr's window (or one panel with `panel`; show it first) and
+`screenshot` takes a picture of Tinkr's window (or one panel with `panel`; show it first, or an exact
+rectangle with `region: {x, y, width, height}` in CSS pixels, from the window's corner or the panel's) and
 shows it to the user and you; `save_to: "docs/x.png"` also saves it in the project, for a
 README. The user is asked each time. `show` puts a project picture or a small HTML page in the
 chat for the user (no asking).

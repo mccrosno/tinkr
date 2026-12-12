@@ -260,7 +260,10 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'The user may be asked first. Only change what the user asked for.',
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
-    '"files" or "notes.panel"), only that panel, which must be on screen. The user is asked first, and the picture is also ' +
+    '"files" or "notes.panel"), only that panel, which must be on screen. With `region` (`x`, `y`, `width`, `height` in CSS ' +
+    'pixels, the same window coordinates `inspect_ui` and `move_pointer` use), only that rectangle: from the window\u2019s top-left ' +
+    'corner, or from the panel\u2019s when `panel` is given too (then it is cut to the panel). Use it to look closely at one ' +
+    'element or area. The user is asked first, and the picture is also ' +
     'shown to them in the chat. With `save_to` (a .png path inside the project or the chat project’s folder, e.g. "docs/notes.png"), the picture is saved ' +
     'there too: use it for a README. Set the window up first (open the panel, load the plugin, pick the layout), and wait for ' +
     'a plugin to load with reload_plugin before taking the picture.',
@@ -426,11 +429,20 @@ export function pluginTools(
       DESCRIPTIONS.screenshot,
       {
         panel: z.string().optional().describe('A panel id, to capture just that panel'),
+        region: z
+          .object({
+            x: z.number().finite().describe('CSS pixels from the left edge of the window (or of the panel, if `panel` is given)'),
+            y: z.number().finite().describe('CSS pixels from the top edge of the window (or of the panel, if `panel` is given)'),
+            width: z.number().finite().positive().describe('Width in CSS pixels'),
+            height: z.number().finite().positive().describe('Height in CSS pixels'),
+          })
+          .optional()
+          .describe('Capture just this rectangle, in the same pixels as inspect_ui and move_pointer'),
         save_to: z.string().optional().describe('A .png path inside the project (or the chat project’s folder) to save the picture to, e.g. "docs/screenshot.png"'),
         title: z.string().optional().describe('What the picture shows, as a caption in the chat'),
         group: groupArg,
       },
-      async ({ panel, save_to, title, group }) => {
+      async ({ panel, region, save_to, title, group }) => {
         // Check the place to save before asking the app to capture anything.
         let savedTo: string | undefined
         try {
@@ -438,14 +450,14 @@ export function pluginTools(
         } catch (e) {
           return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
         }
-        const report = await ask({ action: 'screenshot', panel })
+        const report = await ask({ action: 'screenshot', panel, ...(region ? { region } : {}) })
         if (report.isError || !report.image) return { content: [{ type: 'text' as const, text: report.text }], isError: true }
         try {
           if (save_to) savedTo = await savePicture(save_to, report.image.data, env.roots)
         } catch (e) {
           return { content: [{ type: 'text' as const, text: `The picture was taken but not saved: ${e instanceof Error ? e.message : String(e)}` }], isError: true }
         }
-        env.show({ id: `s${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (panel ? `The ${panel} panel` : "Tinkr's window"), mediaType: report.image.mediaType, data: report.image.data, ...(savedTo ? { savedTo } : {}), ...grouped(group) })
+        env.show({ id: `s${++shown}-${Date.now().toString(36)}`, kind: 'image', title: title ?? (region ? `A region of ${panel ? `the ${panel} panel` : "Tinkr's window"}` : panel ? `The ${panel} panel` : "Tinkr's window"), mediaType: report.image.mediaType, data: report.image.data, ...(savedTo ? { savedTo } : {}), ...grouped(group) })
         return {
           content: [
             { type: 'text' as const, text: `${report.text}${savedTo ? ` Saved as ${savedTo}.` : ''} It is shown to the user in the chat.` },

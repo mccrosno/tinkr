@@ -43,6 +43,7 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
+import { createComponentsApi } from '../kit/api'
 import { detached } from './detached'
 import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
@@ -258,6 +259,17 @@ export function createApi(
   const fileUrl = (path: string) => plugin.fileUrl?.(path) ?? path
 
   const log = (level: 'info' | 'warn' | 'error') => (...parts: unknown[]) => registry.addLog(plugin.name, level, format(parts))
+  const components = createComponentsApi({
+    name: plugin.name,
+    builtIn: !!plugin.builtIn,
+    register,
+    listen,
+    isDisposed: () => disposed,
+    warnLate: () => {
+      if (!warnedLate) log('warn')('the api was used after the plugin was unloaded (a timer or a slow activate?); nothing was added')
+      warnedLate = true
+    },
+  })
   const sounds = createSounds({
     out: audio,
     settings: { enabled: () => prefs.soundEnabled.get(), volume: () => prefs.soundVolume.get() / 100 },
@@ -613,6 +625,8 @@ export function createApi(
       add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },
 
+    components: components.api,
+
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),
 
     chat: needs('ui', 'chat', {
@@ -919,6 +933,7 @@ export function createApi(
     removeClaudeTools(plugin.name)
     for (const session of [...captures]) session.stop()
     cancelRuns(plugin.name)
+    components.disposeLive()
     sounds.stopAll()
     notifications.close()
     alerts.close()

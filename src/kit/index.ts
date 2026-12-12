@@ -1,0 +1,68 @@
+// The window's one component kit, and how it learns about plugins (for Console lines and
+// for explaining why a component is missing).
+
+import { usePlugins } from '../stores/plugins'
+import type { ComponentInfo } from '../plugins/api'
+import { Kit } from './runtime'
+
+const STATE_WORDS: Record<string, string> = {
+  disabled: 'is turned off',
+  error: 'failed to load',
+  blocked: "can't start (a plugin it needs isn't running)",
+  paused: 'is paused by safe mode',
+  'awaiting-approval': 'is waiting for your approval',
+  loading: 'is still loading',
+  active: 'is running but hasn\'t registered it',
+}
+
+/** The plugins that say, in plugin.json, that they provide `id`. */
+function declaring(id: string) {
+  return usePlugins().plugins.filter((p) => p.manifest.contributes?.components?.includes(id))
+}
+
+export const kit = new Kit({
+  log(plugin, level, message) {
+    try {
+      usePlugins().addLog(plugin, level, message)
+    } catch {
+      // Pinia isn't up yet (very early): the browser console line from warnOnce is enough.
+    }
+  },
+  explain(id) {
+    const providers = declaring(id)
+    if (!providers.length) return 'no plugin provides it'
+    return providers.map((p) => `plugin "${p.name}" ${STATE_WORDS[p.state] ?? p.state}`).join('; ')
+  },
+})
+
+/**
+ * Everything the library knows: registered components, plus those plugins declare in
+ * `contributes.components` that aren't loaded (marked `off`, so tools can say what to turn on).
+ */
+export function listComponents(): ComponentInfo[] {
+  const loaded = kit.registry.infos()
+  const have = new Set(loaded.map((c) => c.id))
+  const off: ComponentInfo[] = []
+  for (const p of usePlugins().plugins) {
+    for (const id of p.manifest.contributes?.components ?? []) {
+      if (have.has(id)) continue
+      have.add(id)
+      off.push({
+        id,
+        version: '',
+        provider: p.name,
+        status: 'off',
+        kind: 'element',
+        docs: `Provided by plugin "${p.name}", which ${STATE_WORDS[p.state] ?? p.state}.`,
+        display: 'contents',
+        props: {},
+        events: [],
+        parts: {},
+        tokens: {},
+        example: null,
+        extends: null,
+      })
+    }
+  }
+  return [...loaded, ...off].sort((a, b) => (a.provider === 'tk' ? 0 : 1) - (b.provider === 'tk' ? 0 : 1) || a.id.localeCompare(b.id))
+}

@@ -1,0 +1,17 @@
+/* The shared component library (src/kit): what every component's host and root need.
+   Each component's own CSS is registered with it (`css`) and lives in @layer tinkr.components. */
+
+/* A component's host (`<tk-segmented>` or the span api.components.create makes) has no box of its own. */
+[data-tk-component] { display: contents; }
+[data-tk-component][data-tk-display='block'] { display: block; }
+[data-tk-component][data-tk-display='inline'] { display: inline; }
+
+/* Roots: sized by their own width, contained so a change inside doesn't re-lay-out the panel. */
+.tk-c { box-sizing: border-box; min-width: 0; contain: layout style; }
+
+.tk-component-missing { display: inline-block; max-width: 100%; padding: 0 6px; overflow: hidden; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-control); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.tk-component-missing::before { content: '\26A0\00a0'; }
+
+/* The popup layer: above panels and the dock, passes clicks through except on what's in it. */
+.tk-layer { position: fixed; inset: 0; z-index: 2147482000; pointer-events: none; }
+.tk-layer > * { pointer-events: auto; }

@@ -19,7 +19,7 @@ interface Hooks {
 
 function dead(id: string): ComponentHandle {
   const el = document.createElement('span')
-  return { id, el, state: 'missing', update() {}, props: () => ({}), dispose() {} }
+  return { id, el, state: 'missing', update() {}, props: () => ({}), slot: () => document.createElement('div'), dispose() {} }
 }
 
 export function createComponentsApi(hooks: Hooks): { api: ComponentsApi; disposeLive(): void } {
@@ -49,6 +49,7 @@ export function createComponentsApi(hooks: Hooks): { api: ComponentsApi; dispose
         },
         update: (patch) => handle.update(patch),
         props: () => handle.props(),
+        slot: (name) => handle.slot(name),
         dispose() {
           live.delete(entry)
           handle.dispose()

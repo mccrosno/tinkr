@@ -34,7 +34,9 @@ type Mode = 'element' | 'behavior'
 export class Binding {
   state: 'ready' | 'missing' | 'failed' = 'missing'
   private resolved: Resolved | null = null
-  private instance: { el?: HTMLElement; update?: AttachInstance['update']; dispose?: AttachInstance['dispose'] } | null = null
+  private instance: { el?: HTMLElement; slots?: Record<string, HTMLElement>; update?: AttachInstance['update']; dispose?: AttachInstance['dispose'] } | null = null
+  /** Boxes handed out by `slot()` while the component isn't there; their content moves in when it is. */
+  private fallbackSlots = new Map<string, HTMLElement>()
   private props: Record<string, unknown> = {}
   private cleanups: (() => void)[] = []
   private abort: AbortController | null = null
@@ -89,6 +91,7 @@ export class Binding {
         this.instance = made
         this.mark(made.el, r)
         this.host.replaceChildren(made.el)
+        this.adoptFallbackSlots(made.slots)
       } else {
         this.instance = maker.attach!(this.host, this.props, ctx) ?? {}
       }
@@ -127,6 +130,31 @@ export class Binding {
       this.instance?.update?.(this.props, prev)
     } catch (e) {
       this.kit.log(this.consumer, 'error', `component ${this.id}: update failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
+    }
+  }
+
+  /** A slot's element: the component's, or a stand-in box until it is there. */
+  slot(name: string): HTMLElement {
+    const real = this.instance?.slots?.[name]
+    if (real) return real
+    let box = this.fallbackSlots.get(name)
+    if (!box) {
+      box = makeH('div.tk-component-slot')
+      this.fallbackSlots.set(name, box)
+      if (this.state !== 'ready') this.host.append(box)
+    }
+    return box
+  }
+
+  /** Content put in stand-in boxes goes into the component's own slots. */
+  private adoptFallbackSlots(slots: Record<string, HTMLElement> | undefined) {
+    for (const [name, box] of this.fallbackSlots) {
+      const real = slots?.[name]
+      if (real) {
+        real.append(...box.childNodes)
+        box.remove()
+        this.fallbackSlots.delete(name)
+      }
     }
   }
 
@@ -192,7 +220,7 @@ export class Binding {
     if (this.mode !== 'element') return
     const note = makeH('span.tk-component-missing', { text: this.id, title: `${this.id}: ${this.kit.env.explain(this.id) || why}` })
     note.dataset.tkPart = 'component.missing'
-    this.host.replaceChildren(note)
+    this.host.replaceChildren(note, ...this.fallbackSlots.values())
   }
 
   /** The root carries the parts every component has: data-tk-part="component" and component.<id>. */
@@ -360,6 +388,7 @@ export class Kit {
       },
       update: (patch) => binding.update(patch ?? {}),
       props: () => binding.current(),
+      slot: (name) => binding.slot(String(name)),
       dispose: () => binding.dispose(),
     }
   }
@@ -445,6 +474,11 @@ export class Kit {
 
       get props() {
         return this.binding?.current() ?? {}
+      }
+
+      /** A place for your own elements, as `ComponentHandle.slot`. */
+      getSlot(name: string) {
+        return this.binding ? this.binding.slot(name) : document.createElement('div')
       }
     }
     try {

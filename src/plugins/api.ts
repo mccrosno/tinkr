@@ -2639,6 +2639,11 @@ export interface ComponentInstance {
   update?(next: Record<string, unknown>, prev: Record<string, unknown>): void
   /** Remove what the component added elsewhere (listeners on `window`, observers). `ctx` things are removed for you. */
   dispose?(): void
+  /**
+   * Places the consumer may put its own elements in (a panel shell's body, a section's
+   * content), by name. Consumers reach them with `handle.slot(name)`.
+   */
+  slots?: Record<string, HTMLElement>
 }
 
 /** What `attach` hands back: a behaviour added to elements that already exist (a hover card). */
@@ -2746,6 +2751,12 @@ export interface ComponentHandle {
   update(patch: Record<string, unknown>): void
   /** The props now in use, with defaults. */
   props(): Record<string, unknown>
+  /**
+   * A place for your own elements (`slot('body')`), by the name the component gives it.
+   * Never null: while the component is missing it's a plain box shown under the
+   * placeholder, and what you put in it moves into the real slot when the component appears.
+   */
+  slot(name: string): HTMLElement
   dispose(): void
 }
 

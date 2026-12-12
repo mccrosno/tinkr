@@ -15,3 +15,6 @@
 /* The popup layer: above panels and the dock, passes clicks through except on what's in it. */
 .tk-layer { position: fixed; inset: 0; z-index: 2147482000; pointer-events: none; }
 .tk-layer > * { pointer-events: auto; }
+
+/* Where a consumer's content waits while its component is missing. */
+.tk-component-slot { display: block; min-width: 0; }

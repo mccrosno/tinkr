@@ -627,8 +627,12 @@ export type PluginAsk =
   | { action: 'cardHelp'; name?: string }
   /** How to use Tinkr: one help topic, or without one the list of them. */
   | { action: 'help'; topic?: string }
-  /** Take a picture of Tinkr's window, or with `panel` just that panel. The user has said yes already. */
-  | { action: 'screenshot'; panel?: string }
+  /**
+   * Take a picture of Tinkr's window, or with `panel` just that panel. With `region`, just that
+   * rectangle (CSS pixels from the window's top-left corner, or the panel's when `panel` is given).
+   * The user has said yes already.
+   */
+  | { action: 'screenshot'; panel?: string; region?: { x: number; y: number; width: number; height: number } }
   /**
    * Record the window, or one panel, for `seconds` after waiting `delay` seconds, aiming
    * for `fps` frames a second, and hand back `stills` of the frames. The user has said yes already.

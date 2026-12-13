@@ -92,6 +92,7 @@ export const RELEASES: Release[] = [
       'On a narrow chat, a picture beside the text drops between paragraphs',
       'Plugins can read your memory notes and project files, if you allow it',
       'Plugins hear which lines of a file Claude changed',
+      'Claude can take a picture of just one area of the window, not only a whole panel',
     ],
     fixes: [],
   },

@@ -137,6 +137,18 @@ describe('the tools', () => {
     expect(result.isError).toBeUndefined()
   })
 
+  test('region is passed to the app, with or without a panel', async () => {
+    const t = tools(taken)
+    await t.call('screenshot', { region: { x: 10, y: 20, width: 300, height: 120 } })
+    await t.call('screenshot', { panel: 'files', region: { x: 0, y: 0, width: 50, height: 50 } })
+    expect(t.asked).toEqual([
+      { action: 'screenshot', panel: undefined, region: { x: 10, y: 20, width: 300, height: 120 } },
+      { action: 'screenshot', panel: 'files', region: { x: 0, y: 0, width: 50, height: 50 } },
+    ])
+    expect(t.shown[0]).toMatchObject({ title: "A region of Tinkr's window" })
+    expect(t.shown[1]).toMatchObject({ title: 'A region of the files panel' })
+  })
+
   test('save_to saves the file and says where', async () => {
     const t = tools(taken)
     const result = await t.call('screenshot', { save_to: 'docs/readme/notes.png' })

@@ -1,4 +1,4 @@
-// Programs plugins start with `api.programs.spawn` (since 2.7.0). The jobs are kept here,
+// Programs plugins start with `api.programs.spawn` (since 3.0.0). The jobs are kept here,
 // outside any plugin's API object, so a plugin that reloads can find one it started with
 // `surviveReload` again (`attach`). Rust starts and stops the processes
 // (src-tauri/src/programs.rs) through a `ProgramRunner` (programs.ts), which tests fake.

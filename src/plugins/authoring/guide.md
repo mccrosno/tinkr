@@ -181,14 +181,14 @@ fluid in both width and height: comfortable from about 200px, and not broken bel
 - **Check it.** `inspect_ui` with `{ "panel": "notes.panel" }` shows the sizes at this
   moment only. Ask the user to try it narrow, and docked along the bottom.
 
-## Shared components (2.7.0)
+## Shared components (3.0.0)
 
 Tinkr has a library of small interface pieces that every plugin can use: segmented
 buttons, tabs, switches, hover cards, empty states and more, and plugins add their own.
 **Before you write a control by hand, call `list_components`** (or look in the Components
 panel, which shows each one live). A component already has the theme's colors and shapes,
 the keyboard, screen reader labels and narrow-panel behaviour right, and a theme that
-restyles it restyles it in every plugin at once. It needs `"minTinkr": "2.7.0"` and no
+restyles it restyles it in every plugin at once. It needs `"minTinkr": "3.0.0"` and no
 permission.
 
 ### Using one
@@ -522,9 +522,9 @@ api.chat.registerBlock({
   the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use
   `registerBlock` when the card needs the plugin's own powers.
 
-## Beside the words, marks in a reply, and more (2.7.0)
+## Beside the words, marks in a reply, and more (3.0.0)
 
-All of this is since 2.7.0, so `"minTinkr": "2.7.0"`.
+All of this is since 3.0.0, so `"minTinkr": "3.0.0"`.
 
 **Cards beside the text.** Claude writes `stats@right` or `chart@left` after the fence
 language and the card floats beside the paragraph that follows it (not for tables,
@@ -1377,7 +1377,7 @@ api.terminal.registerStartup({
 ## Long-running programs
 
 `api.programs.run` waits for a program to end. For a build, a server or a simulation, use
-`api.programs.spawn` (`"minTinkr": "2.7.0"`): same `"run:<program>"` permission, no shell,
+`api.programs.spawn` (`"minTinkr": "3.0.0"`): same `"run:<program>"` permission, no shell,
 same `cwd` rules, but it returns at once and streams what the program prints.
 
 ```js

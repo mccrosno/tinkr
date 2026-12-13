@@ -79,21 +79,10 @@ function tour260(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '3.0.0',
-    headline: 'A new engine under the same Tinkr',
+    headline: 'Pictures beside the words, shared plugin parts, and a new engine',
     features: [
       'Tinkr now runs on Electron, which bundles Chromium, so it looks and behaves the same on Windows, macOS and Linux',
       'On Linux the window follows your monitor\'s refresh rate instead of stopping at 60 frames a second',
-    ],
-    enhancements: [
-      'The Browser panel, terminals, programs, map tiles and pictures of the window were rebuilt for the new engine with the same checks and limits',
-      'Claude can read this list with tinkr_help (topic: releases), to say what changed in a version',
-    ],
-    fixes: [],
-  },
-  {
-    version: '2.7.0',
-    headline: 'Replies with pictures beside the words',
-    features: [
       'Claude can put a chart, stats, steps or a small picture beside the text it explains',
       'A setting for how wide the chat is, for large panels',
       'Plugins can mark up words in replies, scoped to one project',
@@ -103,6 +92,8 @@ export const RELEASES: Release[] = [
       'Plugins can run a program, follow its output as it runs, and cancel everything it started',
     ],
     enhancements: [
+      'The Browser panel, terminals, programs, map tiles and pictures of the window were rebuilt for the new engine with the same checks and limits',
+      'Claude can read this list with tinkr_help (topic: releases), to say what changed in a version',
       'Claude can draw small pictures (SVG) in a reply; scripts and links in them are removed',
       'On a narrow chat, a picture beside the text drops between paragraphs',
       'Plugins can read your memory notes and project files, if you allow it',

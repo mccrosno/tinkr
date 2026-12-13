@@ -56,9 +56,9 @@ export type Permission =
   | 'tasks'
   /** See the user's chat projects and add sections to their overviews (`api.projects`). Since 2.1.0. */
   | 'projects'
-  /** Read the files added to the user's chat projects (`api.projects.files`, `readFile`). Since 2.7.0. */
+  /** Read the files added to the user's chat projects (`api.projects.files`, `readFile`). Since 3.0.0. */
   | 'projects:files'
-  /** Look up the shared memory notes: global and the open folder's (`api.memory.search`). Read only. Since 2.7.0. */
+  /** Look up the shared memory notes: global and the open folder's (`api.memory.search`). Read only. Since 3.0.0. */
   | 'memory:read'
   /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
@@ -202,7 +202,7 @@ export interface BackgroundApi {
   writeFile(task: string, file: BackgroundFile, content: string): Promise<void>
 }
 
-/** One column of a `table` setting. Since 2.7.0. */
+/** One column of a `table` setting. Since 3.0.0. */
 export interface TableColumn {
   /** The name the value has in each row: a letter, then letters, digits or "_". */
   key: string
@@ -217,7 +217,7 @@ export interface TableColumn {
   placeholder?: string
 }
 
-/** One row of a `table` setting, by column key. Since 2.7.0. */
+/** One row of a `table` setting, by column key. Since 3.0.0. */
 export type TableRow = Record<string, string | number | boolean>
 
 /**
@@ -232,7 +232,7 @@ export type PluginSetting = { key: string; label: string; description?: string }
    * array of rows, each an object by column `key`; rows are checked and completed from the
    * columns' defaults, so a plugin never sees a missing value, and are at most `maxRows`
    * (default 100, at most 500). It can't be changed by Claude's `change_setting`; the user
-   * edits it in Settings. Not for a card template's `params`. Since 2.7.0.
+   * edits it in Settings. Not for a card template's `params`. Since 3.0.0.
    */
   | { type: 'table'; default: TableRow[]; columns: TableColumn[]; maxRows?: number }
   /** A color picker; the value is "#rrggbb". Since 2.5.0. */
@@ -1075,7 +1075,7 @@ export interface ToolRun extends Partial<TurnSource> {
   onScreen: boolean
 }
 
-/** A kind of link in what a terminal prints. Since 2.7.0. */
+/** A kind of link in what a terminal prints. Since 3.0.0. */
 export interface TerminalLinkDefinition {
   /** A regular expression (the source of one, up to 300 characters), matched against each line. */
   pattern: string
@@ -1085,7 +1085,7 @@ export interface TerminalLinkDefinition {
   onClick(text: string, groups: string[]): void
 }
 
-/** One thing offered while the user types a completion's trigger. Since 2.7.0. */
+/** One thing offered while the user types a completion's trigger. Since 3.0.0. */
 export interface CompletionItem {
   /** What the list shows. */
   label: string
@@ -1097,7 +1097,7 @@ export interface CompletionItem {
 
 /**
  * Words offered in the message box after a trigger character, like "@" does for files.
- * Needs "agent": `suggest` is told what the user has typed after the trigger. Since 2.7.0.
+ * Needs "agent": `suggest` is told what the user has typed after the trigger. Since 3.0.0.
  */
 export interface CompletionDefinition {
   /** One character other than "/" and "@", typed at the start of a word, e.g. "#". */
@@ -1108,7 +1108,7 @@ export interface CompletionDefinition {
   suggest(query: string, chat: ChatContext): CompletionItem[]
 }
 
-/** Lines a tool call changed in one file. Since 2.7.0. */
+/** Lines a tool call changed in one file. Since 3.0.0. */
 export interface FileEdit {
   /** Absolute path. */
   path: string
@@ -1241,17 +1241,17 @@ export interface ProjectsApi {
   registerSection(section: ProjectSection): Disposable
   /**
    * The names of the files added to a project, and the files at the top of its own folder.
-   * Needs "projects:files" (not "projects"). Since 2.7.0.
+   * Needs "projects:files" (not "projects"). Since 3.0.0.
    */
   files(projectId: string): Promise<string[]>
   /**
    * The text of one of them, up to 200,000 characters. Rejects for a name that isn't one of
-   * the project's files, or a file that isn't text. Needs "projects:files". Since 2.7.0.
+   * the project's files, or a file that isn't text. Needs "projects:files". Since 3.0.0.
    */
   readFile(projectId: string, name: string): Promise<string>
 }
 
-/** A shared memory note. Since 2.7.0. */
+/** A shared memory note. Since 3.0.0. */
 export interface MemoryNote {
   id: string
   scope: 'global' | 'project'
@@ -1261,7 +1261,7 @@ export interface MemoryNote {
   body: string
 }
 
-/** Read only: a plugin can't write, change or delete memory. Needs "memory:read". Since 2.7.0. */
+/** Read only: a plugin can't write, change or delete memory. Needs "memory:read". Since 3.0.0. */
 export interface MemoryApi {
   /**
    * Notes with every word of `query` in the title, description or text (any case), newest
@@ -1660,7 +1660,7 @@ export interface ClaudeToolDefinition {
   readOnly?: boolean
 }
 
-/** What a job tool's `run` is given. Since 2.7.0. */
+/** What a job tool's `run` is given. Since 3.0.0. */
 export interface JobContext {
   /** The job's id, as the agent sees it ("j1"). */
   readonly id: string
@@ -1675,7 +1675,7 @@ export interface JobContext {
 /**
  * A long job for Claude, offered as three tools so the agent never has to guess how long
  * to wait: `<name>_start` returns at once with an id, `<name>_status` (with `wait_seconds`)
- * answers when something changes or the wait ends, and `<name>_cancel` stops it. Since 2.7.0.
+ * answers when something changes or the wait ends, and `<name>_cancel` stops it. Since 3.0.0.
  */
 export interface JobToolsDefinition {
   /** Lowercase letters, digits and "_", starting with a letter; the tools are `<name>_start`, `_status` and `_cancel`. */
@@ -1716,16 +1716,16 @@ export interface AgentApi {
   /**
    * Offer Claude a long job as `<name>_start`, `<name>_status` and `<name>_cancel` (see
    * `JobToolsDefinition`). Needs "agent:tools". Dispose to take them away and stop what's
-   * running. Since 2.7.0.
+   * running. Since 3.0.0.
    */
   registerJobTools(job: JobToolsDefinition): Disposable
   /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
   setDraft(text: string): void
-  /** Add text to the end of what's in the message box (keeping it) and focus it, without sending. Since 2.7.0. */
+  /** Add text to the end of what's in the message box (keeping it) and focus it, without sending. Since 3.0.0. */
   insertText(text: string): void
-  /** Offer words after a trigger character in the message box. Dispose to take it away. Since 2.7.0. */
+  /** Offer words after a trigger character in the message box. Dispose to take it away. Since 3.0.0. */
   registerCompletion(completion: CompletionDefinition): Disposable
   /**
    * Add a picture to the message box of the chat on screen, without sending. False if it
@@ -1740,7 +1740,7 @@ export interface AgentApi {
   onDidReceive(listener: (event: AgentReply) => void): Disposable
   /**
    * `app.onDidRunTool`, with the short line the chat shows (a file, a command). Since 2.5.0.
-   * When the call ends having changed files, `edits` (since 2.7.0) says which lines of each
+   * When the call ends having changed files, `edits` (since 3.0.0) says which lines of each
    * file it changed (1-based, inclusive; a file the call created or deleted is one range).
    */
   onDidRunTool(listener: (tool: ToolRun & { summary: string; edits?: FileEdit[] }) => void): Disposable
@@ -1949,7 +1949,7 @@ export interface TerminalApi {
   /**
    * Make text the terminals print clickable, like the links Tinkr already finds (a ticket
    * number, a file and line). Ctrl+click (Cmd+click on a Mac) runs `onClick` with the text.
-   * It reads what the terminal prints, so it needs "pty:read" (not "pty"). Since 2.7.0.
+   * It reads what the terminal prints, so it needs "pty:read" (not "pty"). Since 3.0.0.
    */
   registerLinks(links: TerminalLinkDefinition): Disposable
   /**
@@ -2028,14 +2028,14 @@ export interface ProgramResult {
   truncated: boolean
 }
 
-/** A piece of what a spawned program printed (`api.programs.spawn`). Since 2.7.0. */
+/** A piece of what a spawned program printed (`api.programs.spawn`). Since 3.0.0. */
 export interface ProgramOutput {
   stream: 'stdout' | 'stderr'
   /** UTF-8 text; a character is never split between two pieces. */
   text: string
 }
 
-/** How a spawned program ended. Since 2.7.0. */
+/** How a spawned program ended. Since 3.0.0. */
 export interface ProgramExit {
   /** The exit code; null if a signal ended it or it couldn't start. */
   code: number | null
@@ -2051,7 +2051,7 @@ export interface ProgramExit {
 
 /**
  * What `job.done` resolves with: the exit, and the last 10 MB of each output
- * (`truncated` if more was printed). Empty outputs with `keepOutput: false`. Since 2.7.0.
+ * (`truncated` if more was printed). Empty outputs with `keepOutput: false`. Since 3.0.0.
  */
 export interface ProgramJobResult extends ProgramResult {
   signal?: string
@@ -2059,7 +2059,7 @@ export interface ProgramJobResult extends ProgramResult {
   timedOut: boolean
 }
 
-/** Options for `api.programs.spawn`. Since 2.7.0. */
+/** Options for `api.programs.spawn`. Since 3.0.0. */
 export interface SpawnOptions {
   /** Folder to run in: the open folder or one inside it. Default: the home folder. */
   cwd?: string
@@ -2078,7 +2078,7 @@ export interface SpawnOptions {
   keepOutput?: boolean
 }
 
-/** A program started with `api.programs.spawn`, or found again with `attach`. Since 2.7.0. */
+/** A program started with `api.programs.spawn`, or found again with `attach`. Since 3.0.0. */
 export interface ProgramJob {
   /** Tinkr's number for it, for `attach` after a reload. */
   readonly id: number
@@ -2104,7 +2104,7 @@ export interface ProgramJob {
   readonly done: Promise<ProgramJobResult>
 }
 
-/** A spawned program, as `api.programs.list()` shows it. Since 2.7.0. */
+/** A spawned program, as `api.programs.list()` shows it. Since 3.0.0. */
 export interface ProgramJobInfo {
   id: number
   program: string
@@ -2145,12 +2145,12 @@ export interface ProgramsApi {
    * rules as `run`: the same "run:<program>" permission, no shell, the same folders.
    * Returns at once (attach listeners straight away and nothing is missed); throws at
    * once without the permission. Stopped when the plugin unloads, unless
-   * `surviveReload`. Needs `"minTinkr": "2.7.0"`. Since 2.7.0.
+   * `surviveReload`. Needs `"minTinkr": "3.0.0"`. Since 3.0.0.
    */
   spawn(program: string, args?: string[], options?: SpawnOptions): ProgramJob
-  /** This plugin's program `id`, running or ended in the last 10 minutes, or null. For finding a `surviveReload` job again after a reload. Since 2.7.0. */
+  /** This plugin's program `id`, running or ended in the last 10 minutes, or null. For finding a `surviveReload` job again after a reload. Since 3.0.0. */
   attach(id: number): ProgramJob | null
-  /** This plugin's spawned programs: running ones, and those that ended in the last 10 minutes. Since 2.7.0. */
+  /** This plugin's spawned programs: running ones, and those that ended in the last 10 minutes. Since 3.0.0. */
   list(): ProgramJobInfo[]
 }
 
@@ -2206,12 +2206,12 @@ export interface SettingsApi {
    * changes the value and tells listeners at once, and settings.json is written when the
    * changes pause (about 0.4 s, at most 2.5 s after the first), and on unload. Use it
    * instead of `settings.set` for anything that changes while the user types or drags.
-   * Kept under the key `store.<name>`. The same name twice gives the same store. Since 2.7.0.
+   * Kept under the key `store.<name>`. The same name twice gives the same store. Since 3.0.0.
    */
   store<T extends Record<string, unknown>>(name: string, defaults: T): SettingsStore<T>
 }
 
-/** See `SettingsApi.store`. Since 2.7.0. */
+/** See `SettingsApi.store`. Since 3.0.0. */
 export interface SettingsStore<T extends Record<string, unknown>> {
   /** The values now: the defaults with what was saved over them. Don't change it; use `set`. */
   get(): Readonly<T>
@@ -2225,7 +2225,7 @@ export interface SettingsStore<T extends Record<string, unknown>> {
   onDidChange(listener: (value: Readonly<T>, changed: string[]) => void): Disposable
 }
 
-/** How long parts of a plugin take. Since 2.7.0. */
+/** How long parts of a plugin take. Since 3.0.0. */
 export interface PerfApi {
   /** Run `fn`, record how long it took under `label` (an async one until it settles), and return its result. */
   measure<T>(label: string, fn: () => T): T
@@ -2590,13 +2590,13 @@ export interface ReplyBlockDefinition {
    * with the paragraphs running past it, and how wide it is there. The default is a card
    * 260px wide. `false` keeps it between the paragraphs, at full width, for a block that
    * needs room (a wide table, a diagram whose labels must stay readable). Chats narrower
-   * than about 560px always draw it between the paragraphs. Since 2.7.0.
+   * than about 560px always draw it between the paragraphs. Since 3.0.0.
    */
   aside?: false | { width?: number }
   /**
    * Which chats Claude is told about this block (`claude`, `help`). Leave it out for every
    * chat. Drawing isn't affected: a reply that uses the block shows it wherever it is.
-   * Throwing counts as no. Example: `(chat) => chat.projectId === myProjectId`. Since 2.7.0.
+   * Throwing counts as no. Example: `(chat) => chat.projectId === myProjectId`. Since 3.0.0.
    */
   when?: (chat: ChatContext) => boolean
   /**
@@ -2656,7 +2656,7 @@ export interface ChartTypeDefinition {
  * data-tk-inline="tag" data-tk-value="Fire">Fire</span>` for the plugin's CSS to style. Tinkr
  * builds the element; everything the functions here return is plain text, which is cut short
  * and escaped, so a mark can't put markup in a reply. A code span whose prefix isn't
- * registered (or isn't for this chat) stays ordinary code. Since 2.7.0.
+ * registered (or isn't for this chat) stays ordinary code. Since 3.0.0.
  */
 export interface InlineDefinition {
   /** The word before the colon: lowercase letters, digits and "-", starting with a letter, at most 20 long. */
@@ -2689,7 +2689,7 @@ export interface InlineDefinition {
 /** Needs the "ui" permission. Since 1.1.0. */
 export interface ChatApi {
   registerBlock(block: ReplyBlockDefinition): Disposable
-  /** Add a mark that a reply writes inside a sentence. Since 2.7.0. */
+  /** Add a mark that a reply writes inside a sentence. Since 3.0.0. */
   registerInline(mark: InlineDefinition): Disposable
   /**
    * Add a type to `chart` blocks. Claude isn't told about it by this: say so in a block's
@@ -2791,7 +2791,7 @@ export interface CaptureApi {
 }
 
 // ---------------------------------------------------------------------------
-// Components: a shared library of small interface pieces (Since 2.7.0)
+// Components: a shared library of small interface pieces (Since 3.0.0)
 // ---------------------------------------------------------------------------
 
 /** What a prop holds. `enum` takes its choices from `values`. */
@@ -2915,7 +2915,7 @@ export interface ComponentDefinition {
   attach?(root: HTMLElement, props: Record<string, unknown>, ctx: ComponentContext): AttachInstance
   /**
    * Build on another component (Tinkr's "tk-table" or a plugin's): props and parts are
-   * merged over its, and `create` gets it as `ctx.base`. Since 2.7.0.
+   * merged over its, and `create` gets it as `ctx.base`. Since 3.0.0.
    */
   extends?: string
 }
@@ -2970,7 +2970,7 @@ export interface ComponentInfo {
 
 /**
  * The shared component library. No permission needed: a component draws only inside its
- * own element. Since 2.7.0 (`"minTinkr": "2.7.0"`).
+ * own element. Since 3.0.0 (`"minTinkr": "3.0.0"`).
  */
 export interface ComponentsApi {
   /** Add a component other plugins can use. Removed when this plugin unloads. A taken id throws. */
@@ -3045,9 +3045,9 @@ export interface TinkrApi {
   /** Replace the Files tree's icons. A set registered later wins. Since 2.0.0. */
   fileIcons: { register(set: FileIconSet): Disposable }
   styles: StylesApi
-  /** The shared component library. Since 2.7.0. */
+  /** The shared component library. Since 3.0.0. */
   components: ComponentsApi
-  /** Timing of parts of the plugin, shown to Claude in `plugin_status`. Since 2.7.0. */
+  /** Timing of parts of the plugin, shown to Claude in `plugin_status`. Since 3.0.0. */
   perf: PerfApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi

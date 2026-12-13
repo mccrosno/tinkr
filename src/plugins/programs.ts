@@ -1,6 +1,6 @@
 // Running programs for plugins (`api.programs`). The work is done in Rust
 // (src-tauri/src/programs.rs); host.ts takes a `ProgramRunner` so tests can fake it.
-// Spawned programs (since 2.7.0) are kept in programJobs.ts.
+// Spawned programs (since 3.0.0) are kept in programJobs.ts.
 
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { ProgramResult } from './api'

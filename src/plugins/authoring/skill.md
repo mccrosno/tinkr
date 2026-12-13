@@ -45,7 +45,7 @@ api.panels.register({
 ## Shared components
 
 For controls in a panel (segmented buttons, tabs, switches, hover cards...), call
-`list_components` first and use what's there (`"minTinkr": "2.7.0"`, no permission). They
+`list_components` first and use what's there (`"minTinkr": "3.0.0"`, no permission). They
 follow the theme and the keyboard. Read "Shared components" in `CLAUDE.md`.
 
 ```js
@@ -366,7 +366,7 @@ folder unless you pass `{ cwd: api.workspace.root() }`; `input` and `timeoutMs` 
 other options. It rejects if the program isn't installed or takes too long.
 
 For something long (a build, a server, a simulation), `spawn` streams the output and can
-stop the program with everything it started (`"minTinkr": "2.7.0"`, same permission). It's
+stop the program with everything it started (`"minTinkr": "3.0.0"`, same permission). It's
 stopped when the plugin unloads unless `surviveReload: true`; then `api.programs.list()` and
 `attach(id)` find it after a reload. Read "Long-running programs" in `CLAUDE.md`.
 

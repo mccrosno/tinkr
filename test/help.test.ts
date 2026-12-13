@@ -35,9 +35,9 @@ describe('tinkr_help', () => {
 
   test('lists the release notes, newest first, from the same list as the What\'s new card', () => {
     const text = tinkrHelp('releases').text
-    expect(text).toContain('Tinkr 2.7.0: Replies with pictures beside the words')
+    expect(text).toContain('Tinkr 3.0.0: Pictures beside the words, shared plugin parts, and a new engine')
     expect(text).toContain('Plugins can run a program, follow its output')
-    expect(text.indexOf('Tinkr 2.7.0')).toBeLessThan(text.indexOf('Tinkr 2.6.0'))
+    expect(text.indexOf('Tinkr 3.0.0')).toBeLessThan(text.indexOf('Tinkr 2.6.0'))
   })
 
   test('every topic has an article', () => {

@@ -89,7 +89,7 @@ test('the sidecar is the compiled exe when given, else the source run with bun',
 
 test('the window is see-through unless TINKR_OPAQUE=1', async () => {
   // @ts-ignore plain CommonJS
-  const { windowIsOpaque } = await import('../src/window.cjs')
+  const { windowIsOpaque } = await import('../src/effects.cjs')
   expect(windowIsOpaque('linux', {})).toBe(false)
   expect(windowIsOpaque('linux', { TINKR_OPAQUE: '1' })).toBe(true)
   expect(windowIsOpaque('win32', {})).toBe(false)

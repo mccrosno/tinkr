@@ -32,4 +32,9 @@ function permits(permission, origin, devOrigin = null) {
   return APP_PERMISSIONS.includes(permission) && (origin === 'tinkr-app://localhost' || (!!devOrigin && origin === devOrigin))
 }
 
-module.exports = { materialOf, themeSource, permits, originOf, APP_PERMISSIONS }
+/** Is the window solid rather than see-through? See-through (the compositor or the system blurs behind it) unless TINKR_OPAQUE=1. */
+function windowIsOpaque(platform, env) {
+  return env.TINKR_OPAQUE === '1'
+}
+
+module.exports = { windowIsOpaque, materialOf, themeSource, permits, originOf, APP_PERMISSIONS }

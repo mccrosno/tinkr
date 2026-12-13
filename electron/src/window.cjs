@@ -9,11 +9,6 @@ const path = require('node:path')
 const DRAGGABLE = '[data-tauri-drag-region],[data-tk-part="titlebar"]'
 const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(button,input,a,select,textarea,[role=button],[data-tk-nodrag]){-webkit-app-region:no-drag}`
 
-/** Is the window solid rather than see-through? See-through (the compositor or the system blurs behind it) unless TINKR_OPAQUE=1. */
-function windowIsOpaque(platform, env) {
-  return env.TINKR_OPAQUE === '1'
-}
-
 function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   let saved = {}
   try { saved = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { /* first run */ }
@@ -44,4 +39,4 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   if (devtools) win.webContents.openDevTools({ mode: 'detach' })
   return { win, state }
 }
-module.exports = { createWindow, windowIsOpaque }
+module.exports = { createWindow }

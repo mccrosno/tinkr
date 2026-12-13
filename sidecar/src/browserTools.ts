@@ -23,6 +23,8 @@ const NAMES = BROWSER_TOOL_NAMES
 const fullName = (name: BrowserToolName) => `mcp__tinkr__${name}`
 export const BROWSER_TOOLS = new Set<string>(NAMES.map(fullName))
 export const BROWSER_OPEN_TOOL = fullName('browser_open')
+/** The one that shows a picture in the chat; the chat's cards are put back after the call that made them. */
+export const BROWSER_SCREENSHOT_TOOL = fullName('browser_screenshot')
 
 /** How long the app gets to say where the browser is. */
 const PAGE_TIMEOUT_MS = 10_000
@@ -204,6 +206,8 @@ export async function gateBrowser(name: BrowserToolName, input: Record<string, u
 }
 
 let shown = 0
+/** The title of the picture the chat gets from `browser_screenshot`; history uses it to find older ones that were saved with no tool call. */
+export const BROWSER_PICTURE_TITLE = 'The page in the Browser panel'
 const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
 export { failed as browserFailure }
 
@@ -213,7 +217,7 @@ export async function runBrowser(ask: BrowserAsk, askApp: Gate['askApp'], show: 
   if (report.isError) return failed(report.text)
   const text = { type: 'text' as const, text: report.text }
   if (!report.image) return { content: [text] }
-  show({ id: `b${++shown}-${Date.now().toString(36)}`, kind: 'image', title: 'The page in the Browser panel', mediaType: report.image.mediaType, data: report.image.data })
+  show({ id: `b${++shown}-${Date.now().toString(36)}`, kind: 'image', title: BROWSER_PICTURE_TITLE, mediaType: report.image.mediaType, data: report.image.data })
   return { content: [text, { type: 'image' as const, data: report.image.data, mimeType: report.image.mediaType }] }
 }
 

@@ -1,6 +1,6 @@
 //! Running a program for a plugin (SPEC.md Rust core module 5, host API):
 //! `api.programs.run('gh', ['api', 'user'])` waits for it and returns what it printed,
-//! and since 2.7.0 `api.programs.spawn(...)` streams what it prints and can stop it along
+//! and since 3.0.0 `api.programs.spawn(...)` streams what it prints and can stop it along
 //! with every program it started (see "Streaming programs" below, and in SPEC.md).
 //!
 //! Unlike the terminal (pty.rs), there's no shell and no screen: the program is started
@@ -398,7 +398,7 @@ impl Capture {
 }
 
 // ---------------------------------------------------------------------------------------
-// Streaming programs: `api.programs.spawn` (since 2.7.0)
+// Streaming programs: `api.programs.spawn` (since 3.0.0)
 //
 // A spawned program runs in the background. What it prints goes to the webview in
 // batches over a `Channel` (as a terminal's output does, see pty.rs), then one message

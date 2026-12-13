@@ -14,7 +14,7 @@ import { ChatStore } from '../src/acp/chatStore'
 import type { Transport } from '../src/acp/connection'
 import { AcpRunner } from '../src/acp/runner'
 import { Agent } from '../src/agent'
-import { BROWSER_TOOLS, BROWSER_TOOL_NAMES, browserTools, describeBrowserCall } from '../src/browserTools'
+import { BROWSER_SCREENSHOT_TOOL, BROWSER_TOOLS, BROWSER_TOOL_NAMES, browserTools, describeBrowserCall } from '../src/browserTools'
 import { decide } from '../src/tools'
 
 const PLUGINS = '/home/me/.config/tinkr/plugins'
@@ -279,4 +279,9 @@ describe('the other agents', () => {
     expect(t.events.filter((e) => e.type === 'artifact')).toHaveLength(2)
     expect(t.saved!.items.filter((i) => i.kind === 'artifact')).toHaveLength(2)
   })
+})
+
+test("the browser screenshot is the tool the agent notes as showing a picture, so a reopened chat puts it back after the call", () => {
+  expect(BROWSER_SCREENSHOT_TOOL).toBe('mcp__tinkr__browser_screenshot')
+  expect(BROWSER_TOOLS.has(BROWSER_SCREENSHOT_TOOL)).toBe(true)
 })

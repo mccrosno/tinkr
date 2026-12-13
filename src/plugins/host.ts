@@ -892,7 +892,7 @@ export function createApi(
 
     programs: {
       run: runProgram,
-      // Since 2.7.0: programs that stream their output (programJobs.ts).
+      // Since 3.0.0: programs that stream their output (programJobs.ts).
       ...createSpawnApi({ plugin: plugin.name, runner, checkProgram, folder: projectPath, register, guard, warn: log('warn'), gone: () => disposed }),
     },
 

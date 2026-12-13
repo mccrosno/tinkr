@@ -53,7 +53,7 @@ describe('list_components', () => {
     const { text, isError } = listComponentsTool({}, ALL, states({ weather: 'active' }))
     expect(isError).toBe(false)
     expect(text).toStartWith('5 components.')
-    expect(text).toContain('"minTinkr": "2.7.0"')
+    expect(text).toContain('"minTinkr": "3.0.0"')
     expect(text).toContain("Tinkr's:\n- tk-hover 1.0.0 (attach): A card on hover.")
     expect(text).toContain('- tk-segmented 1.0.0: One choice from a few options, as a row of buttons. Props: options: array (required), size: s|m = "m". Events: change.')
     expect(text).toContain('From plugin "weather":\n- weather-gauge 2.0.0: A dial. Props: value: number 0..100.')

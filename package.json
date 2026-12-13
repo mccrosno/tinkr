@@ -1,7 +1,7 @@
 {
   "name": "tinkr",
   "private": true,
-  "version": "2.7.0",
+  "version": "3.0.0",
   "type": "module",
   "workspaces": ["sidecar"],
   "scripts": {
@@ -13,7 +13,9 @@
     "test": "bun test",
     "e2e": "bun e2e/chat.e2e.ts",
     "build:sidecar": "bun run --cwd sidecar build",
-    "release": "bun run build:sidecar && tauri build --config src-tauri/tauri.release.conf.json"
+    "release": "bun run build:sidecar && tauri build --config src-tauri/tauri.release.conf.json",
+    "app:electron": "bun electron/scripts/dev.ts",
+    "release:electron": "bun electron/scripts/dist.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

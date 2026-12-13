@@ -76,11 +76,67 @@ function tour260(): RunningTour {
   }
 }
 
+function tour300(): RunningTour {
+  const layout = useLayout()
+  // The steps that point at a panel open it if it was closed, and close it again when
+  // the tour moves on or ends. A panel the user already had is theirs and is left alone.
+  const opened = new Set<'browser' | 'components'>()
+  const open = (id: 'browser' | 'components') => {
+    if (layout.state(id) === 'closed') opened.add(id)
+    layout.show(id)
+  }
+  const putBack = () => {
+    for (const id of opened) layout.close(id)
+    opened.clear()
+  }
+
+  return {
+    onEnd: putBack,
+    steps: [
+      {
+        title: 'Tinkr now runs on Electron',
+        text: 'Tinkr is built on Electron now, which brings its own Chromium. It looks and behaves the same on Windows, macOS and Linux, and on Linux the window follows your monitor\'s refresh rate instead of stopping at 60 frames a second.\n\nThe Browser panel, terminals, programs, map tiles and window pictures were rebuilt for it, with the same checks and limits.',
+      },
+      {
+        title: 'Pictures beside the words',
+        text: 'Claude can put a chart, stats, steps or a small picture beside the text it explains, and draw small pictures (SVG) of its own. On a narrow chat, the picture drops between paragraphs.\n\nSettings has a new chat width, for large panels.',
+        target: 'chat',
+        before: putBack,
+      },
+      {
+        title: 'The Browser panel, rebuilt',
+        text: 'This is the Browser panel on the new engine. Claude can open a page here, read it, and click and type in it, asking you first.',
+        target: { part: 'panel', panel: 'browser' },
+        before() {
+          putBack()
+          open('browser')
+        },
+      },
+      {
+        title: 'Ready-made parts for plugins',
+        text: 'The Components panel shows 27 parts a plugin can use: switches, tabs, tables, charts and more, each with code to paste. Claude looks them up when it writes a plugin.\n\nPlugins can also run a program and follow its output, mark up words in replies, and offer completions in the message box.',
+        target: { part: 'panel', panel: 'components' },
+        before() {
+          putBack()
+          open('components')
+        },
+      },
+      {
+        title: 'And a few smaller things',
+        text: 'Claude can read what changed in any version with tinkr_help (topic: releases), and take a picture of just one area of the window.\n\nPlugins can keep a table of rows in their settings, and read your memory notes and project files, if you allow it.',
+        before: putBack,
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
   {
-    version: '2.7.0',
-    headline: 'Replies with pictures beside the words',
+    version: '3.0.0',
+    headline: 'Pictures beside the words, shared plugin parts, and a new engine',
     features: [
+      'Tinkr now runs on Electron, which bundles Chromium, so it looks and behaves the same on Windows, macOS and Linux',
+      'On Linux the window follows your monitor\'s refresh rate instead of stopping at 60 frames a second',
       'Claude can put a chart, stats, steps or a small picture beside the text it explains',
       'A setting for how wide the chat is, for large panels',
       'Plugins can mark up words in replies, scoped to one project',
@@ -90,6 +146,8 @@ export const RELEASES: Release[] = [
       'Plugins can run a program, follow its output as it runs, and cancel everything it started',
     ],
     enhancements: [
+      'The Browser panel, terminals, programs, map tiles and pictures of the window were rebuilt for the new engine with the same checks and limits',
+      'Claude can read this list with tinkr_help (topic: releases), to say what changed in a version',
       'Claude can draw small pictures (SVG) in a reply; scripts and links in them are removed',
       'On a narrow chat, a picture beside the text drops between paragraphs',
       'Plugins can read your memory notes and project files, if you allow it',
@@ -98,6 +156,7 @@ export const RELEASES: Release[] = [
       'Claude can take a picture of just one area of the window, not only a whole panel',
     ],
     fixes: [],
+    tour: tour300,
   },
   {
     version: '2.6.0',

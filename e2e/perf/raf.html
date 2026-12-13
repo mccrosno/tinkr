@@ -1,0 +1,29 @@
+<!doctype html><meta charset=utf-8><title>raf</title>
+<body style="margin:0;background:#111"><canvas id=c style="position:fixed;inset:0;width:100%;height:100%"></canvas>
+<script>
+// Bare requestAnimationFrame cadence, once with nothing drawn and once with a full-window canvas redraw each frame
+// (what an overlay plugin does). Posts p50/p99 and fps to the sink at /result.
+const c = document.getElementById('c'), g = c.getContext('2d')
+const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))]
+function run(ms, draw) {
+  return new Promise((done) => {
+    const gaps = []; let last = 0, t0 = 0
+    const tick = (now) => {
+      if (!t0) t0 = now; else gaps.push(now - last)
+      last = now
+      if (draw) { c.width = innerWidth; c.height = innerHeight; const gr = g.createLinearGradient(0, 0, c.width, c.height); gr.addColorStop(0, '#400'); gr.addColorStop(1, '#004'); g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height) }
+      if (now - t0 < ms) requestAnimationFrame(tick); else { gaps.sort((a, b) => a - b); done({ fps: +(gaps.length / (ms / 1000)).toFixed(1), p50: +pct(gaps, .5).toFixed(2), p99: +pct(gaps, .99).toFixed(2), max: +gaps[gaps.length - 1].toFixed(1) }) }
+    }
+    requestAnimationFrame(tick)
+  })
+}
+const poll = async () => {
+  const cmd = await (await fetch('/cmd')).json()
+  if (cmd) {
+    const bare = await run(8000, false), canvas = await run(8000, true)
+    await fetch('/result', { method: 'POST', body: JSON.stringify({ name: 'raf', ua: navigator.userAgent, size: [innerWidth, innerHeight], dpr: devicePixelRatio, bare, canvas }) })
+  }
+  setTimeout(poll, 500)
+}
+poll()
+</script>

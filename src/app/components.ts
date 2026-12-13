@@ -137,7 +137,7 @@ export function listComponentsTool(
   const order = (c: ComponentInfo) => (isTinkr(c.provider) ? '' : c.provider)
   const sorted = [...chosen].sort((a, b) => order(a).localeCompare(order(b)) || a.id.localeCompare(b.id))
   const lines = [
-    `${chosen.length} components${scope}. Plugins use them through api.components ("minTinkr": "2.7.0"); list_components with \`id\` gives one with its parts, tokens and code to paste. Docs are written by whoever provides a component.`,
+    `${chosen.length} components${scope}. Plugins use them through api.components ("minTinkr": "3.0.0"); list_components with \`id\` gives one with its parts, tokens and code to paste. Docs are written by whoever provides a component.`,
   ]
   // Stop at a count or a length, whichever comes first, and say how many were left out.
   let size = lines[0]!.length

@@ -32,12 +32,10 @@ import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useBrowser } from '../stores/browser'
 import { useChat } from '../stores/chat'
-import { useEditor } from '../stores/editor'
 import { useGit } from '../stores/git'
 import { usePlugins } from '../stores/plugins'
 import { useSchedules } from '../stores/schedules'
 import { useSettingsView } from '../stores/settingsView'
-import { useWorkspace } from '../stores/workspace'
 import { components } from './components'
 import { core } from './core'
 import { PANEL_ICONS as icon } from './icons'
@@ -100,12 +98,10 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
     api.commands.register({ id: 'view.replace', title: 'View: Replace in files', keybinding: 'Ctrl+Shift+H', run: (query) => open(query, true) })
   }),
   builtIn('editor', 'Editor and review', (api) => {
-    const isEnabled = () => useEditor().tabs.length > 0
-    api.panels.register({ id: 'editor', title: 'Editor', location: 'right', icon: icon.editor, isEnabled, mount: vueMount(EditorPanel) })
+    api.panels.register({ id: 'editor', title: 'Editor', location: 'right', icon: icon.editor, mount: vueMount(EditorPanel) })
   }),
   builtIn('terminal', 'Terminal', (api) => {
-    const isEnabled = () => !!useWorkspace().root
-    api.panels.register({ id: 'terminal', title: 'Terminal', location: 'bottom', icon: icon.terminal, isEnabled, mount: vueMount(TerminalPanel) })
+    api.panels.register({ id: 'terminal', title: 'Terminal', location: 'bottom', icon: icon.terminal, mount: vueMount(TerminalPanel) })
   }),
   builtIn('browser', 'Browser', (api) => {
     api.panels.register({

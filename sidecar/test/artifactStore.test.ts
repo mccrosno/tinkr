@@ -88,6 +88,22 @@ describe('putting cards back into a chat', () => {
     expect(items.map((i) => (i.kind === 'artifact' ? `card:${i.artifact.id}` : i.kind === 'tool' ? `tool:${i.toolUseId}` : i.kind))).toEqual(['user', 'tool:t1', 'card:i', 'assistant', 'tool:t2', 'card:p', 'card:lost', 'card:unknown'])
   })
 
+  test('browser pictures saved with no tool call go back after the calls that took them, in order', () => {
+    const shot = (id: string) => ({ ...image(id), title: 'The page in the Browser panel' })
+    const call = (id: string) => entry('assistant', [{ type: 'tool_use', id, name: 'mcp__tinkr__browser_screenshot', input: {} }])
+    const failed = (id: string) => entry('user', [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'no' }])
+    const items = toHistory(
+      [call('a'), entry('assistant', [{ type: 'text', text: 'one' }]), call('bad'), failed('bad'), call('b'), entry('assistant', [{ type: 'text', text: 'two' }])],
+      undefined,
+      [
+        { after: null, artifact: shot('first') },
+        { after: null, artifact: shot('second') },
+        { after: null, artifact: image('other') },
+      ],
+    )
+    expect(items.map((i) => (i.kind === 'artifact' ? `card:${i.artifact.id}` : i.kind === 'tool' ? `tool:${i.toolUseId}` : i.kind))).toEqual(['tool:a', 'card:first', 'assistant', 'tool:bad', 'tool:b', 'card:second', 'assistant', 'card:other'])
+  })
+
   test('no cards: the rows are as they were', () => {
     expect(toHistory([entry('assistant', [{ type: 'text', text: 'hi' }])], undefined, [])).toEqual([{ kind: 'assistant', text: 'hi' }])
   })

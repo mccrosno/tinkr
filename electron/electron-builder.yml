@@ -1,0 +1,23 @@
+# Installers for the Electron shell (docs/electron-migration.md), built beside Tauri's: `bun run release:electron`.
+# The page (../dist) and the compiled sidecar (stage/, put there by scripts/dist.ts) are plain files next to the app, not inside the archive.
+appId: io.github.mccrosno.tinkr
+productName: Tinkr
+executableName: tinkr
+copyright: MIT
+directories: { output: out, buildResources: ../src-tauri/icons } # icon.ico, icon.icns and icon.png are found by name
+files: [main.cjs, preload.cjs, "src/**", package.json]
+extraResources:
+  - { from: ../dist, to: ui }
+  - { from: stage, to: ., filter: ["tinkr-sidecar*"] }
+asar: true
+asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
+electronLanguages: [en-US]
+win: { target: [nsis, msi] }
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true }
+mac: { target: [dmg], category: public.app-category.developer-tools, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
+linux:
+  target: [AppImage, deb, rpm]
+  category: Development
+  maintainer: Matthew Crosno <mccrosno@gmail.com>
+  files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] # Win32 calls only (pointer, job object)
+deb: { depends: [libgtk-3-0, libnss3, libxss1, libasound2t64 | libasound2] }

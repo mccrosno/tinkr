@@ -1,4 +1,4 @@
-// `api.programs.spawn` (since 2.7.0) with a fake runner standing in for Rust: streaming,
+// `api.programs.spawn` (since 3.0.0) with a fake runner standing in for Rust: streaming,
 // cancelling, unloading, surviving a reload, permissions and the output limits.
 
 import { beforeEach, describe, expect, test } from 'bun:test'

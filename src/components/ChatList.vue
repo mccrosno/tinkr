@@ -734,7 +734,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
     <p v-if="!everything.length && !projects.length && !chat.chatsError" class="empty">
       {{ chat.allFolders ? 'No chats yet.' : ws.root ? 'No chats in this folder yet.' : 'No chats without a folder yet.' }}
     </p>
-    <p v-else-if="!shown.length" class="empty">No chat matches “{{ filter }}”.</p>
+    <p v-else-if="searching && !shown.length" class="empty">No chat matches “{{ filter }}”.</p>
     <PluginSlot name="chat.list.bottom" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
     <ConfirmDialog v-if="deleting" :title="deleting.title" :text="deleting.text" :choices="deleting.choices" ok-label="Delete" @ok="confirmDelete" @cancel="deleting = null" />

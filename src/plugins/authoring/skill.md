@@ -42,6 +42,30 @@ api.panels.register({
 })
 ```
 
+## Shared components
+
+For controls in a panel (segmented buttons, tabs, switches, hover cards...), call
+`list_components` first and use what's there (`"minTinkr": "2.7.0"`, no permission). They
+follow the theme and the keyboard. Read "Shared components" in `CLAUDE.md`.
+
+```js
+const range = api.components.create('tk-segmented', {
+  options: ['Today', 'Week'], value: 'Today', label: 'Range',
+  onChange: (value) => show(value), // also a bubbling `tk-change` DOM event
+})
+el.append(range.el) // a placeholder if nothing provides it; it fills in later
+range.update({ value: 'Week' })
+api.components.attach('tk-hover', chart, { selector: '.bar', resolve: (bar) => bar.dataset.tip })
+// A component of your own: id "<plugin>-gauge", also listed in plugin.json
+// ("contributes": { "components": ["<plugin>-gauge"] }).
+api.components.register({ name: 'gauge', version: '1.0.0', docs: 'A number in a box.',
+  props: { value: { type: 'number', default: 0 } }, example: { value: 64 },
+  create(props, ctx) {
+    const el = ctx.h('div.myplugin-gauge', { text: String(props.value) })
+    return { el, update: (next) => void (el.textContent = String(next.value)) }
+  } })
+```
+
 ## Commands
 
 Listed in the command palette (Ctrl+Shift+P). `keybinding` is only the default: the user
@@ -340,6 +364,18 @@ const user = JSON.parse(r.stdout)
 There's no shell: each array item is one argument exactly as written. It runs in the home
 folder unless you pass `{ cwd: api.workspace.root() }`; `input` and `timeoutMs` are the
 other options. It rejects if the program isn't installed or takes too long.
+
+For something long (a build, a server, a simulation), `spawn` streams the output and can
+stop the program with everything it started (`"minTinkr": "2.7.0"`, same permission). It's
+stopped when the plugin unloads unless `surviveReload: true`; then `api.programs.list()` and
+`attach(id)` find it after a reload. Read "Long-running programs" in `CLAUDE.md`.
+
+```js
+const job = api.programs.spawn('godot', ['--headless'], { cwd: 'game' })
+job.onOutput(({ stream, text }) => show(text))
+job.onExit(({ code, cancelled }) => done(code, cancelled))
+// later: await job.cancel()
+```
 
 ## Using the app
 

@@ -123,7 +123,7 @@ export interface PluginManifest {
    */
   backgroundTasks?: BackgroundTask[]
   /** Informational list of what the plugin adds (shown in the Plugins panel). */
-  contributes?: { panels?: string[]; commands?: string[]; actions?: string[]; themes?: string[]; layouts?: string[] }
+  contributes?: { panels?: string[]; commands?: string[]; actions?: string[]; themes?: string[]; layouts?: string[]; components?: string[] }
 }
 
 /** One entry of `backgroundTasks` in plugin.json. */
@@ -548,6 +548,9 @@ export type PartName =
   | 'capture.view'
   | 'chat.artifact'
   | 'chat.block'
+  | 'component'
+  | 'component.missing'
+  | 'component.layer'
   | 'chat.block.query'
   | 'chat.block.source'
   | 'chat.block.table'
@@ -1657,6 +1660,46 @@ export interface ClaudeToolDefinition {
   readOnly?: boolean
 }
 
+/** What a job tool's `run` is given. Since 2.7.0. */
+export interface JobContext {
+  /** The job's id, as the agent sees it ("j1"). */
+  readonly id: string
+  /** Say what it's doing now (one line). The agent reads the latest when it asks; a changed line also ends a wait. */
+  progress(text: string): void
+  /** Aborted when the agent cancels the job, or the plugin unloads. Stop the work (kill the process) when it is. */
+  readonly signal: AbortSignal
+  /** The chat that started it (may be null). */
+  readonly chat: ClaudeToolCaller | null
+}
+
+/**
+ * A long job for Claude, offered as three tools so the agent never has to guess how long
+ * to wait: `<name>_start` returns at once with an id, `<name>_status` (with `wait_seconds`)
+ * answers when something changes or the wait ends, and `<name>_cancel` stops it. Since 2.7.0.
+ */
+export interface JobToolsDefinition {
+  /** Lowercase letters, digits and "_", starting with a letter; the tools are `<name>_start`, `_status` and `_cancel`. */
+  name: string
+  /** What the job does and when to start one, for Claude. At most 1500 characters. */
+  description: string
+  /** The inputs of `<name>_start`. */
+  input?: Record<string, ClaudeToolInput>
+  /**
+   * The work. Resolve with the text the agent should get when it's done (or `{ ok: false, message }`);
+   * throwing marks the job failed with the message. Keep the process's own output out of memory:
+   * report `progress` lines and return a summary.
+   */
+  run(input: Record<string, any>, job: JobContext): Promise<string | ClaudeToolResult>
+  /** How many may run at once; a start beyond it is refused and names the running one. 1 unless set, at most 4. */
+  concurrency?: number
+  /** The longest one `_status` call waits, in seconds. 25 unless set, at most 55. */
+  maxWaitSeconds?: number
+  /** Finished jobs remembered for `_status`. 5 unless set, at most 20. */
+  keepFinished?: number
+  /** The longest result text. As `ClaudeToolDefinition.maxResultChars`. */
+  maxResultChars?: number
+}
+
 export interface AgentApi {
   /**
    * Run Claude apart from the chat, for tasks declared in plugin.json's `backgroundTasks`.
@@ -1670,6 +1713,12 @@ export interface AgentApi {
    * away. At most 50 per plugin. Since 0.7.0.
    */
   registerTool(tool: ClaudeToolDefinition): Disposable
+  /**
+   * Offer Claude a long job as `<name>_start`, `<name>_status` and `<name>_cancel` (see
+   * `JobToolsDefinition`). Needs "agent:tools". Dispose to take them away and stop what's
+   * running. Since 2.7.0.
+   */
+  registerJobTools(job: JobToolsDefinition): Disposable
   /** Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready). */
   send(text: string): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
@@ -1979,6 +2028,96 @@ export interface ProgramResult {
   truncated: boolean
 }
 
+/** A piece of what a spawned program printed (`api.programs.spawn`). Since 2.7.0. */
+export interface ProgramOutput {
+  stream: 'stdout' | 'stderr'
+  /** UTF-8 text; a character is never split between two pieces. */
+  text: string
+}
+
+/** How a spawned program ended. Since 2.7.0. */
+export interface ProgramExit {
+  /** The exit code; null if a signal ended it or it couldn't start. */
+  code: number | null
+  /** Linux and macOS: the signal that ended it, e.g. "SIGTERM" or "SIGKILL". */
+  signal?: string
+  /** Stopped on purpose: `cancel()`, `timeoutMs`, its plugin unloading, the window reloading or Tinkr closing. */
+  cancelled: boolean
+  /** Stopped because `timeoutMs` passed (`cancelled` is true too). */
+  timedOut: boolean
+  /** Why it couldn't start (not installed, a folder that doesn't exist...). Then nothing ran. */
+  error?: string
+}
+
+/**
+ * What `job.done` resolves with: the exit, and the last 10 MB of each output
+ * (`truncated` if more was printed). Empty outputs with `keepOutput: false`. Since 2.7.0.
+ */
+export interface ProgramJobResult extends ProgramResult {
+  signal?: string
+  cancelled: boolean
+  timedOut: boolean
+}
+
+/** Options for `api.programs.spawn`. Since 2.7.0. */
+export interface SpawnOptions {
+  /** Folder to run in: the open folder or one inside it. Default: the home folder. */
+  cwd?: string
+  /** Text for the program's standard input. */
+  input?: string
+  /** Stop it, and what it started, after this long. Default: no limit. At most 86400000 (24 hours). */
+  timeoutMs?: number
+  /**
+   * Keep it running when the plugin reloads (its files changed, or Reload); the reloaded
+   * plugin finds it with `list()` and `attach(id)`. It's still stopped when the plugin is
+   * turned off or removed, in safe mode, when the window reloads and when Tinkr closes.
+   * Default false: it's stopped when the plugin unloads.
+   */
+  surviveReload?: boolean
+  /** Keep what it prints for `done` (the last 10 MB of each output). Default true; turn it off for a long, chatty program whose output you only stream. */
+  keepOutput?: boolean
+}
+
+/** A program started with `api.programs.spawn`, or found again with `attach`. Since 2.7.0. */
+export interface ProgramJob {
+  /** Tinkr's number for it, for `attach` after a reload. */
+  readonly id: number
+  readonly program: string
+  readonly args: string[]
+  /** Its process id, once it has started; null until then, or if it couldn't start. */
+  readonly pid: number | null
+  /** True until it has ended (or failed to start). */
+  readonly running: boolean
+  /** What it prints, as it comes (batched about every 50 ms), stdout and stderr in the order printed. */
+  onOutput(listener: (chunk: ProgramOutput) => void): Disposable
+  /** Called once when it ends, after the last output; soon after you call this if it already has. */
+  onExit(listener: (exit: ProgramExit) => void): Disposable
+  /** The last 256 KB or so of output, oldest first: what a plugin that attached after a reload missed. */
+  recent(): ProgramOutput[]
+  /**
+   * Stop it and every program it started, even ones that left its process group or
+   * whose parent has ended. Linux and macOS: SIGTERM, then SIGKILL after 2 seconds;
+   * Windows: at once. Resolves once it has ended. Nothing happens if it already has.
+   */
+  cancel(): Promise<void>
+  /** Resolves when it ends, for any exit code and when cancelled; rejects only if it couldn't start. */
+  readonly done: Promise<ProgramJobResult>
+}
+
+/** A spawned program, as `api.programs.list()` shows it. Since 2.7.0. */
+export interface ProgramJobInfo {
+  id: number
+  program: string
+  args: string[]
+  pid: number | null
+  running: boolean
+  surviveReload: boolean
+  /** When it was started (`Date.now()`). */
+  startedAt: number
+  /** How it ended; null while it runs. */
+  exit: ProgramExit | null
+}
+
 /** Running programs installed on the computer. Needs "run:<program>" for each one. */
 export interface ProgramsApi {
   /**
@@ -2001,6 +2140,18 @@ export interface ProgramsApi {
       timeoutMs?: number
     },
   ): Promise<ProgramResult>
+  /**
+   * Start a program that runs in the background, and get its output as it comes. Same
+   * rules as `run`: the same "run:<program>" permission, no shell, the same folders.
+   * Returns at once (attach listeners straight away and nothing is missed); throws at
+   * once without the permission. Stopped when the plugin unloads, unless
+   * `surviveReload`. Needs `"minTinkr": "2.7.0"`. Since 2.7.0.
+   */
+  spawn(program: string, args?: string[], options?: SpawnOptions): ProgramJob
+  /** This plugin's program `id`, running or ended in the last 10 minutes, or null. For finding a `surviveReload` job again after a reload. Since 2.7.0. */
+  attach(id: number): ProgramJob | null
+  /** This plugin's spawned programs: running ones, and those that ended in the last 10 minutes. Since 2.7.0. */
+  list(): ProgramJobInfo[]
 }
 
 export interface LayoutApi {
@@ -2050,6 +2201,38 @@ export interface SettingsApi {
    * The ones in plugin.json come back when the plugin unloads. Since 2.5.0.
    */
   setOptions(key: string, options: (string | { value: string; label: string })[]): void
+  /**
+   * The plugin's own data (panel state, last-used options) with writes batched: `set`
+   * changes the value and tells listeners at once, and settings.json is written when the
+   * changes pause (about 0.4 s, at most 2.5 s after the first), and on unload. Use it
+   * instead of `settings.set` for anything that changes while the user types or drags.
+   * Kept under the key `store.<name>`. The same name twice gives the same store. Since 2.7.0.
+   */
+  store<T extends Record<string, unknown>>(name: string, defaults: T): SettingsStore<T>
+}
+
+/** See `SettingsApi.store`. Since 2.7.0. */
+export interface SettingsStore<T extends Record<string, unknown>> {
+  /** The values now: the defaults with what was saved over them. Don't change it; use `set`. */
+  get(): Readonly<T>
+  /** Change some values (JSON data). Listeners hear at once; the file is written soon. */
+  set(patch: Partial<T>): void
+  /** Back to the defaults. */
+  reset(): void
+  /** Write now. Resolves when it has been saved. */
+  flush(): Promise<void>
+  /** Called after `set` or `reset`, and when settings.json is edited by hand, with the keys that changed. */
+  onDidChange(listener: (value: Readonly<T>, changed: string[]) => void): Disposable
+}
+
+/** How long parts of a plugin take. Since 2.7.0. */
+export interface PerfApi {
+  /** Run `fn`, record how long it took under `label` (an async one until it settles), and return its result. */
+  measure<T>(label: string, fn: () => T): T
+  /** For code that can't be wrapped: `const stop = perf.start('draw'); …; stop()`. */
+  start(label: string): () => void
+  /** What's been measured, slowest total first. Claude sees it in `plugin_status`; a call over 200 ms is noted once in the Console. */
+  report(): { label: string; calls: number; totalMs: number; maxMs: number; lastMs: number; p95Ms: number }[]
 }
 
 export interface NotificationAction {
@@ -2607,6 +2790,209 @@ export interface CaptureApi {
   pickWindow(): Promise<CaptureSession | null>
 }
 
+// ---------------------------------------------------------------------------
+// Components: a shared library of small interface pieces (Since 2.7.0)
+// ---------------------------------------------------------------------------
+
+/** What a prop holds. `enum` takes its choices from `values`. */
+export type PropType = 'string' | 'number' | 'boolean' | 'enum' | 'array' | 'object' | 'function' | 'any'
+
+/** One prop of a component. Checked when the component is created and updated. */
+export interface PropSpec {
+  type: PropType
+  /** Used when the prop is left out (or can't be used, with a warning). */
+  default?: unknown
+  required?: boolean
+  /** The choices of an `enum`. */
+  values?: string[]
+  /** For a `number`: values outside are brought inside. */
+  min?: number
+  max?: number
+  description?: string
+}
+
+/** What `create` hands back. */
+export interface ComponentInstance {
+  /** The component's root element. Give it `contain: layout style` and `data-tk-part` parts. */
+  el: HTMLElement
+  /** Called with all the props after a change (`next`) and before it (`prev`). Don't rebuild what didn't change. */
+  update?(next: Record<string, unknown>, prev: Record<string, unknown>): void
+  /** Remove what the component added elsewhere (listeners on `window`, observers). `ctx` things are removed for you. */
+  dispose?(): void
+  /**
+   * Places the consumer may put its own elements in (a panel shell's body, a section's
+   * content), by name. Consumers reach them with `handle.slot(name)`.
+   */
+  slots?: Record<string, HTMLElement>
+}
+
+/** What `attach` hands back: a behaviour added to elements that already exist (a hover card). */
+export interface AttachInstance {
+  update?(next: Record<string, unknown>, prev: Record<string, unknown>): void
+  dispose?(): void
+}
+
+/** `h('div.card#id', { text, class, style, onclick, 'aria-label': … }, ...kids)`. Text only ever goes in as text. */
+export type ElementHelper = <K extends keyof HTMLElementTagNameMap = 'div'>(
+  spec: K | `${K}.${string}` | `${K}#${string}` | string,
+  props?: Record<string, unknown> | null,
+  ...kids: unknown[]
+) => HTMLElementTagNameMap[K]
+
+/** The same for SVG: `svg('path', { d, fill })`, with children as the last arguments. */
+export type SvgHelper = (tag: string, attrs?: Record<string, unknown> | null, ...kids: unknown[]) => SVGElement
+
+/** What a component's `create` and `attach` are given besides its props. */
+export interface ComponentContext {
+  /** The component's id, such as "tk-segmented" or "myplugin-gauge". */
+  readonly id: string
+  /** The plugin that registered it ("tk" for Tinkr's own). */
+  readonly plugin: string
+  readonly h: ElementHelper
+  readonly svg: SvgHelper
+  /**
+   * Say something happened: calls the prop `on<Event>` (`emit('change', v)` calls `onChange`)
+   * and fires a bubbling `tk-<event>` CustomEvent on the element, with `detail` as given.
+   * Only the names in the definition's `events` are accepted.
+   */
+  emit(event: string, detail?: unknown): void
+  /** Run when the component is disposed, newest first. */
+  onDispose(fn: () => void): void
+  /** Aborted on dispose: pass it to `addEventListener` and `fetch`. */
+  readonly signal: AbortSignal
+  /** Call `fn(width, height)` when `el` changes size (one shared observer for the window). Stops on dispose. */
+  observeSize(el: Element, fn: (width: number, height: number) => void): void
+  /** Run `fn` on the next animation frame (the same call replaces a queued one with the same `fn`). Returns a cancel function. */
+  frame(fn: () => void): () => void
+  /**
+   * Put `el` in Tinkr's popup layer (above panels, menus and the dock) for a list or a card,
+   * and remove it on dispose. Don't append to `document.body` yourself.
+   */
+  layer(el: HTMLElement): { remove(): void }
+  /** Make another component, disposed with this one. A missing component shows its placeholder. */
+  use(id: string, props?: Record<string, unknown>, options?: { minVersion?: string }): ComponentHandle
+  /** The component's host element (the `<tk-…>` tag around `el`; for `attach`, the element attached to). */
+  readonly host: HTMLElement
+  /** The component this one `extends`: `ctx.base.create(props)` builds it, for you to wrap or change. */
+  readonly base?: { create(props?: Record<string, unknown>): ComponentInstance }
+  /** A line in the Console, under the plugin that registered the component. */
+  log(level: 'info' | 'warn' | 'error', message: string): void
+}
+
+export interface ComponentDefinition {
+  /**
+   * Lowercase letters and digits, with single "-" between words. The id becomes
+   * "<plugin>-<name>" (Tinkr's own are "tk-<name>"), so `name: 'gauge'` in `myplugin` is
+   * "myplugin-gauge", which is also the tag `<myplugin-gauge>`.
+   */
+  name: string
+  /** "1.0.0". Props are only added within a major version; a breaking change is a new name. */
+  version: string
+  props?: Record<string, PropSpec>
+  /** Events `ctx.emit` may fire. Each is also a prop `on<Event>`, and a `tk-<event>` DOM event. */
+  events?: string[]
+  /** The parts the component carries: `{ root: 'The control', option: 'One button' }` → the part `component.<id>.<piece>`. */
+  parts?: Record<string, string>
+  /** CSS variables a theme may set to restyle it, with what each does. */
+  tokens?: Record<string, string>
+  /**
+   * The component's CSS. Prefix every selector with a class of your own (`.myplugin-gauge`).
+   * It goes in a cascade layer below theme and plugin CSS, once, and is removed with the component.
+   */
+  css?: string
+  /** One or two sentences: what it's for. Shown in the Components panel and to Claude. */
+  docs?: string
+  /** Props for a live example in the Components panel (data, never code). */
+  example?: Record<string, unknown>
+  /**
+   * How the tag `<id>` lays out: `contents` (the default, the element has no box of its
+   * own), `block` or `inline`.
+   */
+  display?: 'contents' | 'block' | 'inline'
+  /** Build the element. Throwing shows the placeholder with the message. */
+  create?(props: Record<string, unknown>, ctx: ComponentContext): ComponentInstance
+  /** Instead of `create`: add behaviour to an element that exists (`api.components.attach(id, root, props)`). */
+  attach?(root: HTMLElement, props: Record<string, unknown>, ctx: ComponentContext): AttachInstance
+  /**
+   * Build on another component (Tinkr's "tk-table" or a plugin's): props and parts are
+   * merged over its, and `create` gets it as `ctx.base`. Since 2.7.0.
+   */
+  extends?: string
+}
+
+/** A component made with `api.components.create` (or `ctx.use`). `el` stays the same element for the handle's life. */
+export interface ComponentHandle {
+  readonly id: string
+  /** The host element: put it in the page. It shows the placeholder while nothing provides the component. */
+  readonly el: HTMLElement
+  /** `ready`; `missing` (nothing provides it, or too old); or `failed` (it threw: see the Console). */
+  readonly state: 'ready' | 'missing' | 'failed'
+  /** Change some props; the rest stay. */
+  update(patch: Record<string, unknown>): void
+  /** The props now in use, with defaults. */
+  props(): Record<string, unknown>
+  /**
+   * A place for your own elements (`slot('body')`), by the name the component gives it.
+   * Never null: while the component is missing it's a plain box shown under the
+   * placeholder, and what you put in it moves into the real slot when the component appears.
+   */
+  slot(name: string): HTMLElement
+  dispose(): void
+}
+
+/** What `attach` returns. */
+export interface AttachHandle {
+  readonly id: string
+  readonly state: 'ready' | 'missing' | 'failed'
+  update(patch: Record<string, unknown>): void
+  dispose(): void
+}
+
+/** One component, as `list()` shows it. */
+export interface ComponentInfo {
+  id: string
+  version: string
+  /** "tk" for Tinkr's own, otherwise the plugin's name. */
+  provider: string
+  /** `ready`; `off` for one a plugin declared in `contributes.components` that isn't loaded; `broken` if what it builds on is missing (see `problem`). */
+  status: 'ready' | 'off' | 'broken'
+  problem?: string
+  kind: 'element' | 'behavior'
+  docs: string
+  display: 'contents' | 'block' | 'inline'
+  props: Record<string, PropSpec>
+  events: string[]
+  parts: Record<string, string>
+  tokens: Record<string, string>
+  example: Record<string, unknown> | null
+  extends: string | null
+}
+
+/**
+ * The shared component library. No permission needed: a component draws only inside its
+ * own element. Since 2.7.0 (`"minTinkr": "2.7.0"`).
+ */
+export interface ComponentsApi {
+  /** Add a component other plugins can use. Removed when this plugin unloads. A taken id throws. */
+  register(def: ComponentDefinition): Disposable
+  /**
+   * Make a component. It never throws for a missing one: you get a handle whose element
+   * shows a placeholder (and a warning in the Console) and fills in when the component
+   * appears. `options.minVersion` is the oldest version that will do.
+   */
+  create(id: string, props?: Record<string, unknown>, options?: { minVersion?: string }): ComponentHandle
+  /** Add a behaviour component to `root` (and what's inside it). */
+  attach(id: string, root: HTMLElement, props?: Record<string, unknown>, options?: { minVersion?: string }): AttachHandle
+  /** Is the component there (and at least `minVersion`)? */
+  has(id: string, minVersion?: string): boolean
+  list(): ComponentInfo[]
+  /** A component was added, changed or removed. */
+  onDidChange(listener: () => void): Disposable
+  /** The DOM helpers components use, for plugins that need no component: `h('div.a', { text: 'hi' })`. */
+  h: ElementHelper
+  svg: SvgHelper
+}
+
 export interface TinkrApi {
   /** The API's version; bumped when something changes incompatibly. */
   readonly version: 1
@@ -2659,6 +3045,10 @@ export interface TinkrApi {
   /** Replace the Files tree's icons. A set registered later wins. Since 2.0.0. */
   fileIcons: { register(set: FileIconSet): Disposable }
   styles: StylesApi
+  /** The shared component library. Since 2.7.0. */
+  components: ComponentsApi
+  /** Timing of parts of the plugin, shown to Claude in `plugin_status`. Since 2.7.0. */
+  perf: PerfApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */
   ui: UiApi
   /** Throws unless plugin.json lists "ui" in `permissions`. Since 1.1.0. */

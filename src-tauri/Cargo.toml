@@ -39,6 +39,11 @@ version = "=0.57.3"
 default-features = false
 features = ["os-webview"]
 
+# Linux and macOS: starting a spawned program in a session of its own and signalling the
+# programs it started (`programs.rs`). Already in Cargo.lock through Tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # WebView2 and Win32 calls `browser.rs` makes beyond what wry offers (wry's versions).
 webview2-com = "0.39"

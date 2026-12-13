@@ -82,6 +82,8 @@ describe('Claude’s tools', () => {
     ['mcp__tinkr__list_plugin_tools', {}, false],
     ['mcp__tinkr__plugin_status', {}, false],
     ['mcp__tinkr__reload_plugin', {}, false],
+    // Components' docs come from installed plugins, as their descriptions in list_plugins do.
+    ['mcp__tinkr__list_components', { provider: 'weather' }, false],
     // What a plugin's own tool returns is whatever its code says.
     ['mcp__tinkr__call_plugin_tool', {}, true],
     ['mcp__tinkr__chats_search', {}, true],

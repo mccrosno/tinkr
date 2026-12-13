@@ -12,6 +12,7 @@ import { takeScreenshot, type Region } from '../app/screenshot'
 import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
+import { listComponentsTool } from '../app/components'
 import { movePointer } from '../app/pointerTool'
 import { openFileTool } from '../app/openFileTool'
 import { useEditor } from '../stores/editor'
@@ -24,6 +25,8 @@ import { livePage, type PageView } from '../ui/inspectPage'
 import { callPluginTool, cancelPluginTool, checkPluginTool, listPluginTools, toolsOf, type Caller } from './claudeTools'
 import { isPluginName, type PluginLoader } from './loader'
 import { declaredSettings } from './settingsSchema'
+import { perfLines } from './perf'
+import { kit } from '../kit'
 
 /** After a reload, how long to wait for errors from code that runs on later (a failed request, a timer). */
 const SETTLE_MS = 500
@@ -62,6 +65,7 @@ function registered(name: string) {
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
     ['terminal startup', useTerminal().startupSummary(name)],
     ['tools for Claude', toolsOf(name)],
+    ['components', kit.registry.all().filter((c) => c.plugin === name).map((c) => c.id)],
   ] as const
   return parts.flatMap(([what, ids]) => (ids.length ? [`${what}: ${ids.join(', ')}`] : [])).join('; ') || 'nothing'
 }
@@ -110,6 +114,7 @@ export async function reportPlugin(
     // "Registered nothing" would read as a failure above a list of what it has on screen.
     ...(record.state === 'active' && !(onScreen.lines.length && registered(name) === 'nothing') ? [`Registered ${registered(name)}`] : []),
     ...onScreen.lines,
+    ...perfLines(name),
     log.length ? `\n${action === 'reload' ? 'Logged during this load' : 'Recent log'}:` : '\nNothing logged.',
     ...lines(log),
   ].join('\n')
@@ -199,6 +204,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return listPlugins()
     case 'listPanels':
       return listPanels()
+    case 'listComponents':
+      return listComponentsTool({ id: ask.id, provider: ask.provider, query: ask.query })
     case 'changeLayout':
       return changeLayout(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'movePointer':

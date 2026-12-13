@@ -7,7 +7,7 @@ export const CFG = process.env.PERF_CFG!
 const seen = new Map<string, number>()
 const writes = new Map<string, Uint8Array>()
 const json = (v: unknown) => Response.json(v ?? null, { headers: { 'access-control-allow-origin': '*' } })
-const bytes = (b: Uint8Array) => new Response(b, { headers: { 'access-control-allow-origin': '*', 'x-kind': 'bytes', 'access-control-expose-headers': 'x-kind' } })
+const bytes = (b: Uint8Array) => new Response(b as unknown as BodyInit, { headers: { 'access-control-allow-origin': '*', 'x-kind': 'bytes', 'access-control-expose-headers': 'x-kind' } })
 const real = (p: string) => (p.startsWith(CFG) ? p : null)
 const fail = (m: string) => new Response(m, { status: 404, headers: { 'access-control-allow-origin': '*' } })
 

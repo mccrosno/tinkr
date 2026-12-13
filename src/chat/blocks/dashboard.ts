@@ -5,7 +5,7 @@
 import { DataError, formatValue, type Table, type Value } from '../../../shared/data/table'
 import type { ReplyBlockContext } from '../../plugins/api'
 import { packSections, columnsAt, growth, type CardSize } from './dashboardLayout'
-import { el, GROW } from './dom'
+import { el, GROW, iconButton } from './dom'
 
 export const MAX_SECTIONS = 12
 export const MAX_FILTERS = 4
@@ -256,7 +256,7 @@ export function drawDashboard(root: HTMLElement, block: ReplyBlockContext) {
         select.addEventListener('change', () => apply(true))
         return { column, values, select }
       })
-      const clear = el('button', { type: 'button', class: 'tk-button' }, 'Clear')
+      const clear = iconButton('Clear the filters', 'close')
       clear.addEventListener('click', () => {
         for (const s of selects) s.select.value = ''
         apply(true)

@@ -110,6 +110,7 @@ Run from the repo root:
 | `bun run app:electron` | The Electron shell (branch `electron/3.0`, `docs/electron-migration.md`) with hot reload; needs `npm ci --prefix electron` once. `bun test electron` tests its modules |
 | `bun run release:electron` | Installers with Electron, beside Tauri's (`.github/workflows/electron.yml`); `--dir` for an unpacked app only |
 | `bun run --cwd sidecar gen` | Regenerate `sdkVersion.generated.ts` after upgrading the Agent SDK (a test fails until you do) |
+| `bun scripts/genTkTypes.ts` | Regenerate `src/kit/tk.generated.ts` (the `<Tk>` prop types) after changing a built-in component's props, events or `vmodel` (a test fails until you do) |
 
 `e2e`, `editor.e2e.ts`, `review.e2e.ts`, `history.e2e.ts`, `authoring.e2e.ts`, `mode-smoke`, `plugin-smoke` and `smoke` use the real Claude Code login and cost money (cents, more for the review check). The e2e scripts drive the window the author may be using: ask before running them, and don't run them while the author is in the app. After changing sidecar code, restart the sidecar (the agent status dot's menu, or `chat.restart()` over CDP): Vite hot-reloads the UI, but the running sidecar keeps the old code. For Rust: `cargo build` / `cargo clippy` in `src-tauri/`.
 
@@ -179,4 +180,4 @@ Run from the repo root:
 - Floating panels and chats' own layouts (2.6.0): `layout/floats.ts` (a float's box, no DOM), `layout/chatRecords.ts` (what each chat keeps), `components/FloatingPanel.vue`, `stores/layout.ts`. Floating never edits the dock tree (`Dock.setAway`), so docking puts a panel back. Tests: `test/floatingPanels.test.ts`.
 - Run e2e scripts one at a time. Ask before running any, and check the script itself before calling it free. The temporary folders they open stay in the user's recent-folders list and can push real ones out.
 - e2e scripts read store objects as JSON (`JSON.stringify(...)` in the page): CDP returns a Vue reactive proxy as `{}`. They delete the chats they create (`deleteTestChats` in `e2e/cdp.ts`) and close their temporary folders.
-- Dev-only window hooks for e2e: `window.__tinkr.pinia`, `window.__tinkrOpenFolder(path)`, `window.__tinkrDock` (the `Dock`: `view()`, `panelIds()`, `drop()`, `resizePanel()`).
+- Dev-only window hooks for e2e: `window.__tinkr.pinia`, `window.__tinkrOpenFolder(path)`, `window.__tinkrDock` (the `Dock`: `view()`, `panelIds()`, `drop()`, `resizePanel()`). `window.__tinkrSkins` (skins before themes carry them, `src/kit/skin/devHook.ts`): `apply(variant)`, `reset()`, `stop(variant?)` (a synthetic Stop), `status()`, `check()`, `engine()`, `bench(n)`.

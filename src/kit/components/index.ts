@@ -9,6 +9,8 @@ import { DATA_COMPONENTS } from './data'
 import { DISPLAY_COMPONENTS } from './display'
 import { INPUT_COMPONENTS } from './inputs'
 import { LAYOUT_COMPONENTS } from './layout'
+import { dockTab } from './dockTab'
+import { iconButton } from './iconButton'
 import { segmented } from './segmented'
 
-export const BUILT_IN_COMPONENTS: ComponentDefinition[] = [segmented, ...DISPLAY_COMPONENTS, ...INPUT_COMPONENTS, ...LAYOUT_COMPONENTS, ...CHART_COMPONENTS, ...DATA_COMPONENTS]
+export const BUILT_IN_COMPONENTS: ComponentDefinition[] = [segmented, iconButton, dockTab, ...DISPLAY_COMPONENTS, ...INPUT_COMPONENTS, ...LAYOUT_COMPONENTS, ...CHART_COMPONENTS, ...DATA_COMPONENTS]

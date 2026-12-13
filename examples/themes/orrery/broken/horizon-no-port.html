@@ -1,0 +1,27 @@
+<header class="orr-horizon" tk-bind="root" tk-attr:data-platform="platform">
+  <div class="orr-sky" tk-bind="drag"></div>
+  <div class="orr-west">
+    <button class="orr-plain" tk-bind="railToggle.button"><tk-icon tk-bind="railToggle.icon"></tk-icon></button>
+    <tk-port name="collapsedRail"></tk-port>
+    <button class="orr-plain orr-folder" tk-bind="folder.button">{{ folder.name }}<tk-icon tk-bind="folder.chevron"></tk-icon></button>
+    <button tk-if="branch" class="orr-plain orr-branch" tk-bind="branch.button">
+      <tk-icon tk-bind="branch.icon"></tk-icon>{{ branch.name }}
+      <span tk-if="branch.changed > 0" class="orr-dot" aria-hidden="true"></span>
+    </button>
+  </div>
+  <div class="orr-zenith">
+    <button class="orr-sun" tk-bind="logo.button">
+      <tk-port name="logoMark"></tk-port>
+      <span tk-if="logo.updateAvailable" class="orr-flare" aria-hidden="true"></span>
+    </button>
+    <button class="orr-search" tk-bind="search.button">{{ search.placeholder }}<kbd tk-if="search.shortcut">{{ search.shortcut }}</kbd></button>
+  </div>
+  <div class="orr-east" tk-bind="actionsArea">
+    <tk-port name="run"></tk-port><tk-port name="actions"></tk-port><tk-port name="layout"></tk-port>
+    <div tk-if="window" class="orr-planets" tk-bind="window.area">
+      <button class="orr-planet orr-min" tk-bind="window.minimize"></button>
+      <button class="orr-planet orr-max" tk-bind="window.maximize"></button>
+      <button class="orr-planet orr-close" tk-bind="window.close"></button>
+    </div>
+  </div>
+</header>

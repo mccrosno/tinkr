@@ -3,7 +3,7 @@
 // neighbours, and a node can be dragged, which is kept.
 
 import { cardIcon } from './cardIcons'
-import { atWidth, el, svg } from './dom'
+import { atWidth, el, iconButton, svg } from './dom'
 import { DASHES } from './flowLayout'
 import { LABEL_HEIGHT, labelWidth, layoutGraph, NAME_CHAR, parseGraph, within, type Graph, type GraphEdge, type GraphLayout, type GraphLink, type GraphNode } from './graphLayout'
 import type { HoverCard } from './hover'
@@ -199,7 +199,7 @@ export function drawGraph(host: HTMLElement, block: BuiltInContext) {
   }
 
   const area = el('div', { class: 'tkb-plot tkb-graph-plot' })
-  const reset = el('button', { type: 'button', class: 'tk-button tkb-graph-reset' }, 'Reset layout')
+  const reset = iconButton('Reset layout', 'rewind', 'tkb-graph-reset')
   host.append(area, reset)
 
   let pins = readPins(graph, state?.get())

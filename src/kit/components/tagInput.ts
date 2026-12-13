@@ -97,6 +97,7 @@ export const tagInput: ComponentDefinition = {
     disabled: { type: 'boolean', default: false },
   },
   events: ['change', 'add', 'remove'],
+  vmodel: { prop: 'tags', event: 'change' },
   parts: {
     root: 'The box around the chips and the field (data-full when `max` is reached); the chips are tk-chip and the field tk-combobox, with their own parts',
   },

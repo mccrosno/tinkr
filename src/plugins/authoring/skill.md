@@ -48,6 +48,14 @@ For controls in a panel (segmented buttons, tabs, switches, hover cards...), cal
 `list_components` first and use what's there (`"minTinkr": "3.0.0"`, no permission). They
 follow the theme and the keyboard. Read "Shared components" in `CLAUDE.md`.
 
+Tinkr is icon-first: prefer icons to words. Give each `tk-tabs` tab and `tk-segmented`
+option an `icon` (path data on a 24x24 grid, like a panel's) and a `title` (its tooltip and
+screen reader name) instead of a text label; keep text only for a view's one main action or
+when an icon can't say it. Icon buttons elsewhere are `tk-icon-button` with a `title`.
+Icons may be names (`icon: 'rewind'`; `api.icons.register({...})` adds or redraws names, a
+theme's `icons` does too) as well as path data, and `iconActive`, `tone` and `iconPosition`
+refine them. The user's "controls show" setting may add names beside icons.
+
 ```js
 const range = api.components.create('tk-segmented', {
   options: ['Today', 'Week'], value: 'Today', label: 'Range',
@@ -284,6 +292,21 @@ theme in the Appearance panel.
 A theme can replace Tinkr's logo and taskbar icon with `"icon": "img/coin.png"` (since
 2.6.0): square, readable at 16px, with a transparent background or a tile of its own. For
 pixel art add `"iconPixelated": true` and draw it small (16 by 16), so it stays sharp.
+
+To draw a control or part of the window differently, not just recolour it, give the theme
+`skins` (the guide's "Skins"): by target, a template file with its CSS, colours only, or the id
+of a skin a plugin offers. Templates need no code; `api.skins.targets()` lists what can be
+skinned and what each template is given.
+
+```json
+"skins": {
+  "tk-segmented": { "contract": "1", "templateFile": "ring.html", "cssFile": "ring.css" },
+  "card:*": { "colors": { "accent": "#d9a441" } }
+}
+```
+
+Tinkr checks a skin where it's drawn and falls back to its own look for that control if it
+fails, saying why in the Console: check `plugin_status` after reloading.
 
 From code, the same call returns a handle, so a theme built from settings can change in
 place (`"minTinkr": "0.4.0"`):

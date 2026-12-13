@@ -3,6 +3,7 @@
 // gets here, the sidecar has asked the user wherever Tinkr's rules say to (see
 // `decide` and `describeChange` in sidecar/src/tools.ts).
 
+import { skinRegistry } from '../kit/skin/registry'
 import { GUARDED_SETTINGS, type ReportAttachment, type ReportImage, ReportStill, type SettingValue } from '@shared/protocol'
 import type { PluginSetting } from '../plugins/api'
 import { permissionsOf } from '../plugins/approval'
@@ -12,7 +13,7 @@ import { useAppearance } from '../stores/appearance'
 import { usePlugins, type PluginRecord, type PluginState } from '../stores/plugins'
 import { useSettingOptions } from '../stores/settingOptions'
 import { useSettings } from '../stores/settings'
-import { PANEL_PREFIX, catalogSettings, describeAccepts, findSetting, problemWith, type Accepts } from './settingsCatalog'
+import { PANEL_PREFIX, SKIN_PREFIX, catalogSettings, describeAccepts, findSetting, problemWith, type Accepts } from './settingsCatalog'
 
 export interface Report {
   text: string
@@ -114,6 +115,7 @@ export function listSettings(plugin?: string): Report {
       ...lines,
       '',
       `One panel's see-through amount is "${PANEL_PREFIX}<panel id>" (0 to 0.9). Panel ids: ${panels}.`,
+      `Which skin draws a control, reply card or part of the window is "${SKIN_PREFIX}<target>" ("default" for Tinkr's look). Targets: ${skinRegistry.targetIds().join(', ')}, card:* (every reply card) and card:<kind>.`,
       'A plugin\'s own settings: call list_settings with its name.',
       'The settings of Tinkr\'s own themes (gap, corners, colors): call list_settings with "themes". Keys are "<theme id>.<name>".',
     ].join('\n'),

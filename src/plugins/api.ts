@@ -78,6 +78,16 @@ export type Permission =
    * name. The user is asked to approve each program, with any arguments.
    */
   | `run:${string}`
+  /**
+   * Redraw controls and parts of the window in your own way: `api.skins.register` with
+   * `mount` (code), and `api.skins.use`. Templates and colour-only skins don't need it. Since 3.1.0.
+   */
+  | 'skins'
+  /**
+   * With "skins": also redraw, with code, the cards where Claude asks permission or a
+   * question, and the Stop button. Tinkr still checks them and writes their words. Since 3.1.0.
+   */
+  | 'skins:prompts'
 
 /** The contents of plugin.json. */
 export interface PluginManifest {
@@ -551,6 +561,7 @@ export type PartName =
   | 'component'
   | 'component.missing'
   | 'component.layer'
+  | 'chat.block.action'
   | 'chat.block.query'
   | 'chat.block.source'
   | 'chat.block.table'
@@ -1359,6 +1370,12 @@ export interface ThemeDefinition {
    * least 5px, which follows the window's own corners).
    */
   tokens?: Record<string, string>
+  /**
+   * Icons by name, drawn wherever a component or a card's button asks for that name
+   * (`icon: "rewind"`) in place of Tinkr's own: SVG path data on a 24x24 grid, drawn as a
+   * line in the text color. Only while the theme is on.
+   */
+  icons?: Record<string, string>
   background?: ThemeBackground
   /**
    * A picture used instead of Tinkr's mark while the theme is on: the title bar's logo
@@ -1398,12 +1415,48 @@ export interface ThemeDefinition {
   blur?: number
   /** Extra CSS, applied while the theme is on. Use the tokens (var(--tk-...)) for colors. */
   css?: string
+  /**
+   * Hosts the theme's CSS loads files from, such as `["fonts.googleapis.com", "fonts.gstatic.com"]`
+   * ("*.example.com" includes its subdomains). Without them a theme's CSS and tokens load only
+   * the theme's own files ("./"), inline `data:` and Tinkr's own files; a URL on an unlisted
+   * host stops the theme loading, with a Console line naming the host. (`background` and
+   * `icon` are single pictures and may be any URL.)
+   * Appearance shows the list, and Tinkr says so the first time the theme is used.
+   */
+  remote?: string[]
+  /**
+   * How this theme draws controls, reply cards and parts of the window, by target
+   * ("tk-segmented", "view:titlebar", "card:*"): the id of a skin a plugin offers
+   * ("orrery.ring"), "default" for Tinkr's, or a skin written here. Used while the theme is on,
+   * unless the user picked another look in Appearance. `api.skins.targets()` lists the targets. Since 3.1.0.
+   */
+  skins?: Record<string, string | ThemeSkin>
 }
 
-/** A theme as a JSON file (listed in plugin.json `themes`): like ThemeDefinition, but CSS can come from a file. */
-export type ThemeFile = Omit<ThemeDefinition, 'css'> & {
+/** A skin written in a theme: a template (with CSS), or colours only. Since 3.1.0. */
+export interface ThemeSkin {
+  /** What Appearance > Skins calls it, at most 40 characters; the theme's name when left out. */
+  label?: string
+  /** The contract major the template was written for ("1"). Needed with a template. */
+  contract?: string
+  /** A template (`<tk-…>` elements, `tk-bind`, `tk-if`, `tk-for`): see the plugin guide's "Skins". */
+  template?: string
+  /** Scoped to the skin. url() only for the theme's own files ("./") and the hosts in `remote`. */
+  css?: string
+  colors?: SkinDefinition['colors']
+  font?: string
+  scheme?: 'light' | 'dark'
+  variants?: string[]
+  /** The template may draw Tinkr's own look inside itself with `<tk-base/>`. Not for protected targets. */
+  base?: boolean
+}
+
+/** A theme as a JSON file (listed in plugin.json `themes`): like ThemeDefinition, but CSS and templates can come from files. */
+export type ThemeFile = Omit<ThemeDefinition, 'css' | 'skins'> & {
   /** Path of a CSS file inside the plugin's folder. */
   cssFile?: string
+  /** As ThemeDefinition's, and a skin's template and CSS can be files: `templateFile`, `cssFile` (paths inside the folder). */
+  skins?: Record<string, string | (ThemeSkin & { templateFile?: string; cssFile?: string })>
 }
 
 // ---------------------------------------------------------------------------
@@ -2696,7 +2749,11 @@ export interface ChatApi {
    * `claude` line or ask the user to. Since 2.3.0.
    */
   registerChartType(type: ChartTypeDefinition): Disposable
-  /** Add a look a card can ask for with `skin: <name>`. Since 2.4.0. */
+  /**
+   * Add a look a card can ask for with `skin: <name>`. Since 2.4.0.
+   * @deprecated Use `api.skins.register({ target: 'card:*', name, colors })`: the same
+   * colour-only skin, which themes and the user can also pick. Removed in 3.2.0.
+   */
   registerSkin(skin: SkinDefinition): Disposable
   /**
    * Ship a card template: a page drawn in a sandbox when a reply has a block of its name.
@@ -2708,7 +2765,10 @@ export interface ChatApi {
   registerDataSource(source: DataSourceDefinition): Disposable
 }
 
-/** A look for one card: the theme's colors changed, and CSS if wanted. Since 2.4.0. */
+/**
+ * A look for one card: the theme's colors changed, and CSS if wanted. Since 2.4.0.
+ * @deprecated A colour-only `Skin` for "card:*" (`api.skins.register`).
+ */
 export interface SkinDefinition {
   /** Lowercase letters, digits and "-". The built-in names are taken. */
   name: string
@@ -2719,6 +2779,124 @@ export interface SkinDefinition {
   scheme?: 'light' | 'dark'
   /** Applied inside the card only, as a card's `css:` section is. It can't load anything. */
   css?: string
+}
+
+/** Skins: how a control, a reply card or a part of the window is drawn. Since 3.1.0. */
+export interface SkinsApi {
+  /**
+   * Offer a skin. It is used when a theme names it (`skins`), the user picks it in
+   * Appearance, `use` is called, or one control asks for it (`skin` prop). A template or
+   * colour-only skin needs no permission; `mount` needs "skins" ("skins:prompts" too for
+   * "tk-stop" and the permission and question cards). Throws on a mistake (a template's
+   * with its line and column).
+   */
+  register(skin: Skin): Disposable
+  /**
+   * Use a skin for a target, as if the user had picked it in Appearance ("default" for
+   * Tinkr's; the id is "<plugin>.<name>"). Needs "skins". The latest call wins, and each
+   * one is noted in the Console.
+   */
+  use(target: string, id: string): void
+  /** Every skin offered, by target, with who offers it and whether it draws now. */
+  list(): SkinInfo[]
+  /** What can be skinned: each target's contract, ports and an example view-model. */
+  targets(): SkinTargetInfo[]
+  /** Run the structural checks on a skin with every fixture of its target, without using it. [] when it passes. */
+  check(id: string): Promise<SkinProblemInfo[]>
+  /** The skin in use changed for some target (a theme, the user, `use`, a fallback). */
+  onDidChange(listener: () => void): Disposable
+}
+
+/** A skin for one target. Give exactly one of `template`, `mount`, or colours (`colors`, `font`, `scheme`). */
+export interface Skin {
+  /** "tk-segmented", "view:titlebar", "tk-stop", "card:chart" or "card:*" (every reply card). */
+  target: string
+  /** Lowercase letters, digits and "-": the skin's id is "<plugin>.<name>". */
+  name: string
+  /** What Appearance > Skins calls it ("Pact"), at most 40 characters; the id when left out. */
+  label?: string
+  /** The contract major it was written for ("1"). Needed with `template` or `mount`. */
+  contract?: string
+  variants?: string[]
+  /** Draws Tinkr's own look inside itself (`<tk-base/>`, `ctx.base`). Not for protected targets. */
+  base?: boolean
+  /** Scoped to the skin's root. url() only for the plugin's own files ("./") and inline data. */
+  css?: string
+  /** Colour-only: the theme's colours changed under Tinkr's own markup (what card skins were). */
+  colors?: SkinDefinition['colors']
+  font?: string
+  scheme?: 'light' | 'dark'
+  /** A template: see the plugin guide's "Skins". */
+  template?: string
+  /**
+   * Code: build the elements into `host` from `vm`, placing each bundle with `ctx.bind`.
+   * Needs "skins". Tinkr checks the result and falls back to its own look if it's wrong.
+   */
+  mount?(host: HTMLElement, vm: unknown, ctx: SkinContextApi): SkinInstanceApi
+}
+
+/** What a code skin is given. */
+export interface SkinContextApi {
+  /** Make an element: h('button.my-class', { type: 'button' }, children). */
+  h(tag: string, attrs?: Record<string, unknown>, ...children: unknown[]): HTMLElement
+  svg(tag: string, attrs?: Record<string, unknown>, ...children: unknown[]): SVGElement
+  /** Put a bundle on an element: its attributes now, and its handlers through the root. */
+  bind(el: Element, bundle: unknown): void
+  /** Draw a view-model's icon as Tinkr's line icon. */
+  icon(ref: unknown, className?: string): SVGElement
+  /** A view's port by name: an element to place once, which Tinkr fills. */
+  port(name: string): HTMLElement
+  /** Tinkr's own look, to draw inside this one (with `base: true`). */
+  readonly base?: { mount(host: HTMLElement, vm: unknown): SkinInstanceApi }
+  /** Another skin for this target, to draw with (one level only). */
+  skin(id: string): { mount(host: HTMLElement, vm: unknown): SkinInstanceApi } | null
+  skins(): string[]
+  /** Aborted when this drawing ends. */
+  readonly signal: AbortSignal
+  frame(fn: () => void): () => void
+}
+
+/** A code skin's drawing. */
+export interface SkinInstanceApi {
+  readonly el: HTMLElement
+  update(vm: unknown, prev: unknown): void
+  dispose?(): void
+}
+
+export interface SkinInfo {
+  id: string
+  target: string
+  /** "tinkr", "plugin <name>" or "theme <id>". */
+  provider: string
+  /** What Appearance calls it, if it was given one. */
+  label?: string
+  kind: 'template' | 'code' | 'colors'
+  /** Whether it is what the target is drawn with now (before any one control asks for another). */
+  active: boolean
+}
+
+export interface SkinTargetInfo {
+  target: string
+  /** "1"; "0.x" is experimental and may change in any minor release. */
+  version: string
+  experimental: boolean
+  /** Permission cards, questions and Stop: no words of the skin's own, checked where they are drawn. */
+  protected: boolean
+  /** The view-model, as JSON Schema; bundles are objects with `key` (to `tk-bind` or `ctx.bind`). */
+  vm: Record<string, unknown>
+  ports: string[]
+  optionalPorts: string[]
+  example: unknown
+}
+
+export interface SkinProblemInfo {
+  /** Which check: "missing", "duplicate", "needs-button", "port", "threw"… */
+  check: string
+  /** The bundle's key, when it is about one. */
+  key: string | null
+  message: string
+  /** Which fixture (0 is the example). */
+  fixture: number
 }
 
 /** A source of rows for data cards, named in `from: <name>:…`. Since 2.3.0. */
@@ -2891,6 +3069,12 @@ export interface ComponentDefinition {
   props?: Record<string, PropSpec>
   /** Events `ctx.emit` may fire. Each is also a prop `on<Event>`, and a `tk-<event>` DOM event. */
   events?: string[]
+  /**
+   * Which prop holds the component's value and which event reports a new one, so a Vue view
+   * can write `<Tk name="segmented" v-model="x">`: `{ prop: 'value', event: 'change' }`.
+   * The event's detail is the new value.
+   */
+  vmodel?: { prop: string; event: string }
   /** The parts the component carries: `{ root: 'The control', option: 'One button' }` → the part `component.<id>.<piece>`. */
   parts?: Record<string, string>
   /** CSS variables a theme may set to restyle it, with what each does. */
@@ -3044,9 +3228,17 @@ export interface TinkrApi {
   themes: ThemesApi
   /** Replace the Files tree's icons. A set registered later wins. Since 2.0.0. */
   fileIcons: { register(set: FileIconSet): Disposable }
+  /**
+   * Icons by name: `icon: "rewind"` in a component (tk-tabs, tk-segmented...) or a card's
+   * button draws the one registered here, else Tinkr's own. Path data on a 24x24 grid, so a
+   * plugin can add names of its own or redraw Tinkr's. A set registered later wins.
+   */
+  icons: { register(set: Record<string, string>): Disposable }
   styles: StylesApi
   /** The shared component library. Since 3.0.0. */
   components: ComponentsApi
+  /** How controls, reply cards and parts of the window are drawn. */
+  skins: SkinsApi
   /** Timing of parts of the plugin, shown to Claude in `plugin_status`. Since 3.0.0. */
   perf: PerfApi
   /** Throws unless plugin.json lists "ui" in `permissions`. */

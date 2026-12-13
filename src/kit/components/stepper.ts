@@ -119,6 +119,7 @@ export const numberStepper: ComponentDefinition = {
     disabled: { type: 'boolean', default: false },
   },
   events: ['change', 'input'],
+  vmodel: { prop: 'value', event: 'change' },
   parts: {
     root: 'The control',
     input: 'The text field (role="spinbutton")',

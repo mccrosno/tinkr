@@ -8,6 +8,7 @@ import type { Change } from '../../git/parse'
 import { useBranchReview } from '../../stores/branchReview'
 import { useGit } from '../../stores/git'
 import AppIcon from '../AppIcon.vue'
+import IconButton from '../IconButton.vue'
 import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
 import BranchReview from './BranchReview.vue'
 import Conflicts from './Conflicts.vue'
@@ -151,9 +152,7 @@ async function force() {
             {{ g.title }}
           </button>
           <span class="acts">
-            <button type="button" class="tk-icon-button" :title="g.staged ? 'Unstage all' : 'Stage all'" :disabled="git.busy" @click="stage(g.files, !g.staged)">
-              <AppIcon :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" />
-            </button>
+            <IconButton :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" :label="g.staged ? 'Unstage all' : 'Stage all'" :disabled="git.busy" @click="stage(g.files, !g.staged)" />
           </span>
           <span class="count">{{ g.files.length }}</span>
         </div>
@@ -164,15 +163,9 @@ async function force() {
               <span class="folder">{{ folder(c.path) }}</span>
             </button>
             <span class="acts">
-              <button type="button" class="tk-icon-button" title="Open file" :disabled="c.kind === 'D'" @click="git.openFile(c.path)">
-                <AppIcon :icon="{ path: UI_ICONS.rename }" :size="13" />
-              </button>
-              <button v-if="!g.staged" type="button" class="tk-icon-button" title="Discard changes" :disabled="git.busy" @click="doomed = c">
-                <AppIcon :icon="{ path: UI_ICONS.rewind }" :size="13" />
-              </button>
-              <button type="button" class="tk-icon-button" :title="g.staged ? 'Unstage' : 'Stage'" :disabled="git.busy" @click="stage([c], !g.staged)">
-                <AppIcon :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" />
-              </button>
+              <IconButton :icon="{ path: UI_ICONS.rename }" :size="13" :label="`Open ${base(c.path)}`" title="Open file" :disabled="c.kind === 'D'" @click="git.openFile(c.path)" />
+              <IconButton v-if="!g.staged" :icon="{ path: UI_ICONS.rewind }" :size="13" :label="`Discard changes to ${base(c.path)}`" title="Discard changes" :disabled="git.busy" @click="doomed = c" />
+              <IconButton :icon="{ path: g.staged ? UI_ICONS.minus : UI_ICONS.plus }" :size="14" :label="`${g.staged ? 'Unstage' : 'Stage'} ${base(c.path)}`" :title="g.staged ? 'Unstage' : 'Stage'" :disabled="git.busy" @click="stage([c], !g.staged)" />
             </span>
             <span class="letter" :class="c.kind" :title="letters[c.kind]">{{ c.kind }}</span>
           </div>

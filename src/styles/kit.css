@@ -18,3 +18,8 @@
 
 /* Where a consumer's content waits while its component is missing. */
 .tk-component-slot { display: block; min-width: 0; }
+
+/* Skins (src/kit/skin): a skin's scope element, the default drawn inside a skin (<tk-base>),
+   and a view's ports have no box of their own; what's in them lays out as if they weren't there. */
+.tk-skin, .tk-skin-base, .tk-port { display: contents; }
+.tk-skin-icon { flex: none; width: 16px; height: 16px; }

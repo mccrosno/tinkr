@@ -7,9 +7,9 @@
 import type { Modification, Target } from '../plugins/api'
 import { parseTarget, type Query } from './targets'
 
-/** The cards where Claude asks the user something. Plugins don't move or change them. */
-export const CARDS = '[data-tk-part~="chat.permission"]'
-export const PENDING_CARDS = `${CARDS}[data-tk-state~="pending"]`
+// The cards where Claude asks the user something: plugins don't move or change them.
+import { CARDS } from './protected'
+export { CARDS, PENDING_CARDS } from './protected'
 
 /**
  * Is this a card or inside one, or does it hold a card that's waiting? The second covers

@@ -13,7 +13,7 @@ import { pluginMenuItems } from '../plugins/menu'
 import { declaredSettings } from '../plugins/settingsSchema'
 import { openPluginFolder } from '../plugins/folder'
 import { isThemePlugin } from '../plugins/themePlugins'
-import { useAppearance } from '../stores/appearance'
+import { useAppearance, type ControlLabels } from '../stores/appearance'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { usePlugins, type PluginRecord } from '../stores/plugins'
@@ -30,10 +30,17 @@ import PluginFromGit from './PluginFromGit.vue'
 import PluginSettingsForm from './settings/PluginSettingsForm.vue'
 import ThemeRules from './ThemeRules.vue'
 import ThemeScope from './ThemeScope.vue'
+import Tk from './Tk'
+import SkinsSection from './SkinsSection.vue'
 import type { ThemeScope as Scope } from '../theme/scoped'
 import TransparencySettings from './TransparencySettings.vue'
 
 const appearance = useAppearance()
+const CONTROL_CHOICES: { value: ControlLabels; label: string }[] = [
+  { value: 'icons', label: 'Icons' },
+  { value: 'both', label: 'Icons and names' },
+  { value: 'text', label: 'Names' },
+]
 const settings = useSettings()
 const editor = useEditor()
 const layout = useLayout()
@@ -109,8 +116,10 @@ function showFolder() {
 }
 
 const source = (t: ResolvedTheme) => {
-  if (t.id.startsWith(USER_PREFIX)) return `${t.name} (themes/${t.id.slice(USER_PREFIX.length)}.json)`
-  return t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`
+  let where = t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`
+  if (t.id.startsWith(USER_PREFIX)) where = `${t.name} (themes/${t.id.slice(USER_PREFIX.length)}.json)`
+  // The hosts it may load files from (its "remote" list), so the user can see them before picking it.
+  return t.remote?.length ? `${where}. Loads files from ${t.remote.join(', ')}.` : where
 }
 
 // --- Theme plugins ---------------------------------------------------------------
@@ -215,7 +224,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
 </script>
 
 <template>
-  <section class="appearance" data-tk-part="appearance" data-testid="appearance">
+  <section class="appearance" data-tk-part="appearance" data-testid="appearance" data-tk-skins="off">
     <div v-if="editing" class="scroll theme-settings" data-testid="theme-settings">
       <header>
         <button ref="back" type="button" class="tk-icon-button" title="Appearance" aria-label="Back to Appearance" data-action="back" @click="view.theme = null"><AppIcon :icon="{ path: UI_ICONS.back }" :size="16" /></button>
@@ -253,7 +262,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             </span>
             <span v-else class="swatch unloaded">No preview yet</span>
             <span class="name">{{ c.theme ? c.theme.name : titleOf(c.plugin!) }}</span>
-            <span v-if="c.theme" class="kind">{{ c.theme.kind ? (c.theme.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ c.theme.background ? ' · picture' : '' }}{{ c.theme.backdrop ? ' · see-through' : '' }}{{ c.theme.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}</span>
+            <span v-if="c.theme" class="kind">{{ c.theme.kind ? (c.theme.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ c.theme.background ? ' · picture' : '' }}{{ c.theme.backdrop ? ' · see-through' : '' }}{{ c.theme.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}{{ c.theme.remote?.length ? ' · loads from the web' : '' }}</span>
             <span v-else class="kind">{{ UNLOADED[c.plugin!.state] }}</span>
           </button>
           <button
@@ -306,6 +315,20 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
           <small v-if="!probe && usesBlur && appearance.probing">Measuring how fast blur draws here…</small>
         </span>
       </label>
+
+      <h2>Controls</h2>
+      <Tk
+        name="segmented"
+        label="Controls show"
+        data-testid="control-labels"
+        :options="CONTROL_CHOICES"
+        :model-value="appearance.controlLabels"
+        @update:model-value="(v: string) => appearance.setControlLabels(v as ControlLabels)"
+      />
+      <p class="note">What tabs, toggles and card buttons that have an icon show.</p>
+
+      <h2>Skins</h2>
+      <SkinsSection />
     </div>
     <ContextMenu v-if="menu && menuItems.length" :x="menu.x" :y="menu.y" :anchor="menu.anchor" :items="menuItems" @close="menu = null" />
   </section>

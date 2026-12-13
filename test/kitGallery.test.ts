@@ -333,7 +333,8 @@ describe('the Components panel', () => {
     FakeIO.show(t.stage('tk-segmented'))
     const buttons = t.stage('tk-segmented').querySelectorAll('button')
     ;(buttons[1] as HTMLButtonElement).click()
-    expect(t.entry('tk-segmented').querySelector('.tk-gal-event')!.textContent).toBe('tk-change "b"')
+    // The second option of the component's own example, whatever that example is.
+    expect(t.entry('tk-segmented').querySelector('.tk-gal-event')!.textContent).toBe(`tk-change "${(buttons[1] as HTMLButtonElement).dataset.value}"`)
     t.gallery.dispose()
   })
 

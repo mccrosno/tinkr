@@ -29,6 +29,14 @@ describe('tinkr_help', () => {
     expect(tinkrHelp('plugins').text).toContain('components topic')
   })
 
+  test('covers skins: who picks, the setting, fallback and safe mode', () => {
+    const text = tinkrHelp('skins').text
+    expect(text).toContain('appearance.skins.<target>')
+    expect(text).toContain('data-tk-skin-fallback')
+    expect(text).toContain('safe mode')
+    expect(tinkrHelp('settings').text).toContain('skins topic')
+  })
+
   test("says when plugins' background programs are stopped", () => {
     expect(tinkrHelp('plugins').text).toContain('when the window reloads and when Tinkr closes')
   })

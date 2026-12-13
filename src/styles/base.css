@@ -93,8 +93,10 @@ code, pre, kbd { font-family: var(--tk-font-mono); font-size: 0.92em; }
 .tk-icon-button { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: min(7px, var(--tk-radius-control)); background: none; color: var(--tk-text-muted); }
 .tk-icon-button:hover:not(:disabled) { background: var(--tk-surface-2); color: var(--tk-text); }
 .tk-icon-button[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
-.tk-icon-button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
-.tk-icon-button[aria-disabled='true']:hover { background: none; color: var(--tk-text-muted); }
+/* Not while a protected action is being checked (data-tk-state="checking", kit/skin/protect.ts):
+   that aria-disabled is the gate, and fading the button would fail the check it is waiting for. */
+.tk-icon-button[aria-disabled='true']:not([data-tk-state~='checking']) { opacity: 0.4; cursor: default; }
+.tk-icon-button[aria-disabled='true']:not([data-tk-state~='checking']):hover { background: none; color: var(--tk-text-muted); }
 
 /* A text field or search box. */
 .tk-input { min-width: 0; min-height: var(--tk-control-height); padding: 3px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-surface); color: var(--tk-text); }
@@ -185,3 +187,12 @@ button.tk-chip[aria-pressed='true'] { border-color: var(--tk-border); color: var
 .tk-page-zoom { position: absolute; left: 50%; bottom: 8px; translate: -50% 0; display: flex; align-items: center; gap: 1px; padding: 2px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); box-shadow: var(--tk-shadow); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-page-zoom .tk-icon-button { height: 22px; min-width: 22px; font-size: calc(14px * var(--tk-text-scale)); font-variant-numeric: tabular-nums; }
 .tk-page-zoom .tk-icon-button[aria-label='Actual size'] { min-width: 44px; font-size: calc(12px * var(--tk-text-scale)); }
+
+/* "Controls show" (Appearance): a panel header's icon buttons, and any button marked data-tk-label (its value, else its aria-label, is the name), may show it beside the icon, or instead of it. */
+[data-tk-controls='both'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label]::after,
+[data-tk-controls='text'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label]::after { content: attr(aria-label); margin-left: 5px; font-size: calc(11px * var(--tk-text-scale)); white-space: nowrap; }
+[data-tk-controls='both'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label],
+[data-tk-controls='text'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label] { width: auto; padding: 0 8px; }
+[data-tk-controls='text'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label] > svg { display: none; }
+[data-tk-controls='text'] .tk-icon-button:is([data-tk-label], :is(.tk-card-header, .tk-float-header, [data-tk-part$='.header'], [data-tk-part$='.toolbar']) *)[aria-label]::after { margin-left: 0; }
+[data-tk-controls='both'] .tk-icon-button[data-tk-label]:not([data-tk-label=''])::after, [data-tk-controls='text'] .tk-icon-button[data-tk-label]:not([data-tk-label=''])::after { content: attr(data-tk-label); }

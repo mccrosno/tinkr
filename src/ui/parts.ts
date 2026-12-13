@@ -92,6 +92,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'component.layer': { element: "The layer above panels where components' popups (lists, cards) are drawn" },
   'chat.block': { element: 'A block of a reply drawn by name (a chart, a checklist…), with its card if it has one', repeats: true, states: ['drawing', 'error'], attributes: { 'data-tk-kind': "the block's name: chart, table, stats, flow, steps, checklist, calc, map, graph, compare, form, timeline, tree, board, media, math, svg or a plugin's", 'data-tk-place': '"left" or "right" for a block beside the text (written name@right), missing for one between paragraphs' } },
   'chat.inline': { element: "A plugin's inline mark inside a sentence (written `prefix:Value`)", repeats: true, attributes: { 'data-tk-inline': 'the prefix', 'data-tk-value': 'the value', 'data-tk-<name>': "any attributes the plugin's mark gives, such as data-tk-family" } },
+  'chat.block.action': { element: 'A small icon button of a card (reset the layout, clear the filters, the next rows); its name shows beside the icon when the user asks for names', repeats: true },
   'chat.block.query': { element: 'In a database card not yet run: the query and its Run button', repeats: true },
   'chat.block.source': { element: 'Under a data card: the file it read and when', repeats: true },
   'chat.block.table': { element: 'The scrolling table of a table block', repeats: true },

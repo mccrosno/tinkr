@@ -2,20 +2,27 @@
 // The row under the message box: attach, the pickers and plugins' buttons on the left, how
 // full the context is and Send/Stop on the right. When the left side doesn't fit it isn't
 // squeezed: one "…" button takes its place, with all of it in a menu.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import { EFFORT_LABELS, modelLabel, modelPickerOptions } from '../chat/models'
 import { UI_ICONS } from '../builtins/icons'
 import { checkAction, runAction } from '../plugins/actions'
 import { CHAT_MODES, offersMode, useChat } from '../stores/chat'
+import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useSettingsView } from '../stores/settingsView'
 import type { AgentId, ChatMode, EffortLevel } from '../agent/types'
 import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
+import IconButton from './IconButton.vue'
 import GrantsMenu from './GrantsMenu.vue'
 import PickerMenu, { type PickerOption } from './PickerMenu.vue'
 import WorktreeToggle from './WorktreeToggle.vue'
+import SkinnedView from './SkinnedView'
+import { useSkinned } from './skinned'
+import { composerVM, type ComposerActions, type ComposerVM } from '../kit/skin/targets/composer'
+import { stopVM } from '../kit/skin/targets/stop'
+import { composerInput } from '../views/composer/input'
 import { useWorktrees } from '../stores/worktrees'
 
 const props = defineProps<{ canSubmit: boolean; sendKey: string; newLineKey: string }>()
@@ -23,6 +30,12 @@ const emit = defineEmits<{ attach: [] }>()
 const chat = useChat()
 const plugins = usePlugins()
 const worktrees = useWorktrees()
+const appearance = useAppearance()
+
+const stopSkinned = useSkinned('tk-stop')
+// Drawn by a skin only once one is chosen for view:composer; the same state as the markup below.
+const skinned = useSkinned('view:composer')
+const stopVm = computed(() => stopVM({ hint: 'Stop (Esc)', quiet: props.canSubmit }, () => chat.stop()))
 
 /** What a mode means in this chat: each agent's Manual and Auto work its own way. */
 function describeMode(mode: ChatMode): string {
@@ -141,26 +154,94 @@ const slotEl = ref<HTMLElement>()
 const controls = ref<HTMLElement>()
 const collapsed = ref(false)
 let watcher: ResizeObserver | undefined
+// Both are only there under Tinkr's own markup: a skin draws its own, which doesn't fold.
+function observe() {
+  watcher?.disconnect()
+  if (slotEl.value && controls.value) {
+    watcher?.observe(slotEl.value)
+    watcher?.observe(controls.value)
+  }
+}
 onMounted(() => {
   watcher = new ResizeObserver(() => {
     // A hidden panel measures 0 and keeps what it had.
     if (slotEl.value?.clientWidth && controls.value) collapsed.value = controls.value.offsetWidth > slotEl.value.clientWidth
   })
-  watcher.observe(slotEl.value!)
-  watcher.observe(controls.value!)
+  observe()
 })
+// Tinkr's own markup comes back when the skin is switched off: measure it again.
+watch([slotEl, controls], observe, { flush: 'post' })
 onBeforeUnmount(() => watcher?.disconnect())
 
 const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for a new line`)
+
+// The toolbar as a view-model (kit/skin/targets/composer.ts): made once, each reads when called.
+const composerActions: ComposerActions = { attach: () => emit('attach') }
+let lastVm: ComposerVM | null = null
+const composerVm = computed<ComposerVM | null>(() => {
+  if (!skinned.value) return (lastVm = null)
+  return (lastVm = composerVM(
+    composerInput({
+      blocker: chat.blocker,
+      busy: chat.busy,
+      canSubmit: props.canSubmit,
+      agentId: chat.agentId,
+      agentLabel: chat.agentLabel,
+      canChangeAgent: chat.canChangeAgent,
+      steering: !!chat.features.steering,
+      contextPercent: chat.contextPercent,
+      sendKey: props.sendKey,
+      newLineKey: props.newLineKey,
+      labels: appearance.controlLabels,
+    }),
+    composerActions,
+    lastVm,
+  ))
+})
 </script>
 
 <template>
-  <div class="row" data-tk-part="chat.toolbar">
+  <!-- Drawn by a skin: the buttons are its bundles, the pickers and Stop are teleported into its ports. -->
+  <SkinnedView v-if="skinned && composerVm" target="view:composer" :vm="composerVm">
+    <template #default="{ ports }">
+      <Teleport :to="ports.controls">
+        <PickerMenu
+          v-if="chat.canChangeAgent"
+          label="Agent"
+          fixed
+          title="Which agent this chat talks to. It can't change after the first message."
+          :value="chat.agentId"
+          :options="agentOptions"
+          @pick="pickAgent"
+        />
+        <PickerMenu label="Mode" fixed :title="modeDescription" :value="chat.mode" :options="modeOptions" @pick="chat.setMode($event as ChatMode)" />
+        <GrantsMenu v-if="chat.grants.length" />
+        <PickerMenu
+          v-if="modelOptions.length"
+          label="Model"
+          fixed
+          :title="chat.modelOption?.description"
+          :text="modelText"
+          :value="chat.modelOption?.value ?? ''"
+          :options="modelOptions"
+          @pick="pickModel"
+        />
+        <WorktreeToggle />
+        <ActionSlot slot-name="chat-toolbar" />
+      </Teleport>
+      <!-- Stop is its own protected target (tk-stop): this port only holds whatever draws it. -->
+      <Teleport :to="ports.stop">
+        <SkinnedView v-if="chat.busy && stopSkinned" target="tk-stop" :vm="stopVm" />
+        <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
+          <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
+        </button>
+      </Teleport>
+    </template>
+  </SkinnedView>
+  <div v-else class="row" data-tk-part="chat.toolbar">
     <div ref="slotEl" class="slot">
       <div ref="controls" class="controls" :class="{ collapsed }">
-        <button type="button" class="tk-icon-button" aria-label="Attach files" title="Attach any file" data-testid="attach" data-tk-part="chat.attach" :disabled="!!chat.blocker" @click="emit('attach')">
-          <AppIcon :icon="{ path: UI_ICONS.attach }" />
-        </button>
+        <IconButton :icon="{ path: UI_ICONS.attach }" label="Attach files" title="Attach any file" data-testid="attach" data-tk-part="chat.attach" :disabled="!!chat.blocker" @click="emit('attach')" />
         <PickerMenu
           v-if="chat.canChangeAgent"
           label="Agent"
@@ -209,7 +290,9 @@ const sendTip = computed(() => `Send (${props.sendKey})\n${props.newLineKey} for
       >
         <span class="ring" :style="{ '--used': `${chat.contextPercent}%` }" />
       </span>
-      <button v-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
+      <!-- Drawn by a skin when one is chosen for tk-stop (protected: armed only once it is checked visible). -->
+      <SkinnedView v-if="chat.busy && stopSkinned" target="tk-stop" :vm="stopVm" />
+      <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
         <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
       </button>
       <button

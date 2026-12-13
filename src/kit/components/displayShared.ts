@@ -6,6 +6,7 @@
 // selectors with its own class; these are pasted into those rules.
 
 import type { SvgHelper } from '../../plugins/api'
+import { iconPath, isPathData } from '../icons'
 
 /** A text size that follows the user's text scale. */
 export const fontSize = (px: number) => `calc(${px}px * var(--tk-text-scale))`
@@ -109,18 +110,60 @@ export function formatNumber(n: number): string {
 
 // ---- icons -----------------------------------------------------------------------
 
-/** SVG path data, as a plugin's `icon` gives it: a "move to" then a number, and only path characters. */
-const PATH_DATA = /^\s*[Mm]\s*[-+.\d][-+.\deE,\sMmLlHhVvCcSsQqTtAaZz]*$/
-
-/** Is `d` path data for a 24x24 line icon? Anything else (a URL, markup) is refused. */
-export const isPathData = (d: unknown): d is string => typeof d === 'string' && d.length <= 4000 && PATH_DATA.test(d)
+// `isPathData` lives with the named icons (../icons.ts); components import it from here as before.
+export { isPathData }
 
 /**
  * A line icon as Tinkr draws a panel's icon (AppIcon.vue): one path on a 24x24 grid,
  * stroked in the text colour. Hidden from screen readers; say what it means elsewhere.
+ * The line's weight is `--tk-icon-stroke` (1.6 when a theme leaves it alone).
  */
 export function lineIcon(svg: SvgHelper, d: string, cls: string, part: string): { icon: SVGElement; path: SVGElement } {
   const path = svg('path', { d })
-  const icon = svg('svg', { class: cls, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', 'data-tk-part': part }, path)
+  const icon = svg('svg', { class: cls, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', style: 'stroke-width: var(--tk-icon-stroke, 1.6)', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', 'data-tk-part': part }, path)
   return { icon, path }
+}
+
+/** A component's one icon, kept in step with its prop: drawn, changed in place or removed, never rebuilt for the same one. */
+export interface IconSlot {
+  /** The drawing while there is one. */
+  readonly el: SVGElement | null
+  /**
+   * Show the icon `value` stands for (a name or path data), as the first child of `parent`
+   * or before `before`; nothing (or an unusable value) removes it. Returns the path drawn.
+   */
+  set(parent: Element, value: unknown, before?: Node | null): string | undefined
+}
+
+export function iconSlot(svg: SvgHelper, cls: string, part: string): IconSlot {
+  let drawn: { icon: SVGElement; path: SVGElement } | null = null
+  return {
+    get el() {
+      return drawn?.icon ?? null
+    },
+    set(parent, value, before) {
+      const d = iconPath(value)
+      if (d === undefined) {
+        drawn?.icon.remove()
+        drawn = null
+        return undefined
+      }
+      if (!drawn) {
+        drawn = lineIcon(svg, d, cls, part)
+        parent.insertBefore(drawn.icon, before === undefined ? parent.firstChild : before)
+      } else {
+        if (drawn.path.getAttribute('d') !== d) drawn.path.setAttribute('d', d)
+        // Its parent may have been emptied or replaced since (a heading that moved its children).
+        if (drawn.icon.parentNode !== parent) parent.insertBefore(drawn.icon, before === undefined ? parent.firstChild : before)
+      }
+      return d
+    },
+  }
+}
+
+/** The `icon` prop every component with an icon shares, so each describes it the same way. */
+export const ICON_PROP = {
+  type: 'string' as const,
+  default: '',
+  description: 'An icon: the name of one ("rewind", "close"; see the icon names Tinkr and plugins offer) or SVG path data on a 24x24 grid ("M4 6h16M4 12h16"). Drawn as a line in the text color. A plugin or theme can redraw a name everywhere it is used (`api.icons.register`).',
 }

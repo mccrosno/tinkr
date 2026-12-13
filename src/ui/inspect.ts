@@ -21,6 +21,9 @@ export const ATTRIBUTES = [
   'data-tk-slot',
   // Marks the copy of a grabbed word (its text isn't read).
   'data-tk-grab',
+  // Which skin draws it, and why Tinkr's look is shown instead (kit/skin/host.ts).
+  'data-tk-skin',
+  'data-tk-skin-fallback',
   'role',
   'type',
   'disabled',

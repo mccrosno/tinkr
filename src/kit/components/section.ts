@@ -5,18 +5,22 @@
 // in height, and what the consumer put in the body stays in the page (its state, scroll
 // positions and listeners survive). Opening may fade the body in, which costs nothing when
 // `--tk-motion` is 0.
+//
+// Split in two like tk-segmented (docs/design/skins-3.1.0.md §1): src/kit/model/section.ts keeps
+// whether it is open and what the heading shows, and Tinkr's own skin, which builds the
+// elements, is in src/kit/skin/targets/section.ts. The two slots are ports: elements this
+// file makes once, which whatever skin draws the section places.
 
 import type { ComponentDefinition } from '../../plugins/api'
+import { ICON_PROP } from './displayShared'
+import { createBinder } from '../model/bundle'
+import { modelContext } from '../model/context'
+import { countText, sectionModel } from '../model/section'
+import { hostSkin, type SkinHost } from '../skin/host'
+import { skinRegistry } from '../skin/registry'
+import '../skin/targets'
 
-/** A count prop → its text, or null for none. Numbers and non-empty text are shown. */
-export function countText(raw: unknown): string | null {
-  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw)
-  if (typeof raw === 'string' && raw !== '') return raw
-  return null
-}
-
-// Ids for aria-controls and aria-labelledby, unique in the page.
-let seq = 0
+export { countText }
 
 export const section: ComponentDefinition = {
   name: 'section',
@@ -25,11 +29,13 @@ export const section: ComponentDefinition = {
   props: {
     title: { type: 'string', description: 'The heading.' },
     subtitle: { type: 'string', description: 'A line under the heading.' },
+    icon: ICON_PROP,
     count: { type: 'any', description: 'A number or short text in a badge beside the heading.' },
     collapsible: { type: 'boolean', default: false, description: 'The heading becomes a button that shows and hides the body.' },
     open: { type: 'boolean', default: true, description: 'Whether a collapsible section is open. Changing it doesn\'t fire toggle.' },
     density: { type: 'enum', values: ['normal', 'compact'], default: 'normal', description: 'Compact uses smaller text and spacing.' },
     level: { type: 'number', default: 3, min: 1, max: 6, description: 'The heading level screen readers announce (1 to 6).' },
+    skin: { type: 'string', description: 'A skin to draw this one control with ("orrery.ring"), whatever the theme and the user picked. An unknown name is ignored.' },
   },
   events: ['toggle'],
   parts: {
@@ -37,6 +43,7 @@ export const section: ComponentDefinition = {
     head: 'The row with the heading and the actions',
     heading: 'The heading: title and count, inside the toggle when collapsible',
     toggle: 'The button that opens and closes a collapsible section (aria-expanded)',
+    icon: 'The icon before the title',
     title: 'The title text',
     count: 'The count badge',
     subtitle: 'The line under the title',
@@ -47,8 +54,9 @@ export const section: ComponentDefinition = {
     '--tk-section-gap': 'Space between the head and the body',
     '--tk-section-title-size': 'Size of the title text',
     '--tk-section-count-bg': 'Background of the count badge',
+    '--tk-icon-stroke': 'Line weight of every icon (1.6)',
   },
-  example: { title: 'Recent runs', subtitle: 'The last 24 hours', count: 4, collapsible: true, open: true },
+  example: { title: 'Recent runs', icon: 'files', subtitle: 'The last 24 hours', count: 4, collapsible: true, open: true },
   // The toggle button takes its font and colour from the heading: Tinkr's base CSS gives
   // buttons `font: inherit; color: inherit` in a layer above this one. Child combinators
   // keep a section's rules off sections nested in its body.
@@ -64,6 +72,7 @@ export const section: ComponentDefinition = {
 .tk-section-toggle:focus-visible { outline: 2px solid var(--tk-focus, var(--tk-accent)); }
 .tk-section-chevron { flex: none; width: 10px; height: 10px; fill: none; stroke: var(--tk-text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform calc(0.12s * var(--tk-motion)); }
 .tk-section-toggle[aria-expanded='true'] > .tk-section-chevron { transform: rotate(90deg); }
+.tk-section-icon { flex: none; width: 1.15em; height: 1.15em; color: var(--tk-text-muted); }
 .tk-section-title { min-width: 0; overflow-wrap: anywhere; }
 .tk-section-count { flex: none; padding: 0 6px; border-radius: min(999px, var(--tk-radius-control)); background: var(--tk-section-count-bg, color-mix(in srgb, var(--tk-text) 10%, transparent)); color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 16px; }
 .tk-section-count[hidden], .tk-section-subtitle[hidden] { display: none; }
@@ -82,83 +91,19 @@ export const section: ComponentDefinition = {
 .tk-section[data-density='compact'] > .tk-section-body { padding-bottom: 4px; }
 `,
   create(props, ctx) {
-    const n = ++seq
-    const titleId = `tk-section-${n}-title`
-    const bodyId = `tk-section-${n}-body`
-    let open = props.open !== false
-
-    const title = ctx.h('span.tk-section-title', { id: titleId, 'data-tk-part': 'component.tk-section.title' })
-    const count = ctx.h('span.tk-section-count', { 'data-tk-part': 'component.tk-section.count' })
-    const chevron = ctx.svg('svg', { class: 'tk-section-chevron', viewBox: '0 0 10 10', 'aria-hidden': 'true', focusable: 'false' }, ctx.svg('path', { d: 'M3.5 2 7 5 3.5 8' }))
-    const toggle = ctx.h('button.tk-section-toggle', { type: 'button', 'aria-controls': bodyId, 'data-tk-part': 'component.tk-section.toggle' }) as HTMLButtonElement
-    const heading = ctx.h('div.tk-section-heading', { role: 'heading', 'data-tk-part': 'component.tk-section.heading' })
-    const subtitle = ctx.h('div.tk-section-subtitle', { 'data-tk-part': 'component.tk-section.subtitle' })
-    const actions = ctx.h('div.tk-section-actions', { 'data-tk-part': 'component.tk-section.actions' })
-    const head = ctx.h('div.tk-section-head', { 'data-tk-part': 'component.tk-section.head' }, ctx.h('div.tk-section-main', null, heading, subtitle), actions)
-    const body = ctx.h('div.tk-section-body', { id: bodyId, 'data-tk-part': 'component.tk-section.body' })
-    const root = ctx.h('div.tk-section', { role: 'group', 'data-tk-part': 'component.tk-section.root' }, head, body)
-
-    /** Title, count and subtitle text; the heading's shape (a button or not) follows `collapsible`. */
-    function drawHead() {
-      const text = typeof props.title === 'string' ? props.title : ''
-      if (title.textContent !== text) title.textContent = text
-      const c = countText(props.count)
-      count.hidden = c === null
-      if (c !== null && count.textContent !== c) count.textContent = c
-      const sub = typeof props.subtitle === 'string' ? props.subtitle : ''
-      subtitle.hidden = !sub
-      if (subtitle.textContent !== sub) subtitle.textContent = sub
-      heading.setAttribute('aria-level', String(Math.round(Number(props.level) || 3)))
-
-      const collapsible = props.collapsible === true
-      // The same title and count elements move between the heading and the button.
-      const holder = collapsible ? toggle : heading
-      if (title.parentElement !== holder) {
-        if (collapsible) {
-          toggle.replaceChildren(chevron, title, count)
-          heading.replaceChildren(toggle)
-        } else heading.replaceChildren(title, count)
-      }
-      // A toggle with no title still needs a name.
-      if (collapsible && !text) toggle.setAttribute('aria-label', 'Show or hide')
-      else toggle.removeAttribute('aria-label')
-      heading.hidden = !text && c === null && !collapsible
-      if (text) root.setAttribute('aria-labelledby', titleId)
-      else root.removeAttribute('aria-labelledby')
-      root.toggleAttribute('data-bare', heading.hidden && !sub)
-      root.setAttribute('data-collapsible', String(collapsible))
-      root.setAttribute('data-density', String(props.density))
-    }
-
-    /** Show or hide the body. A section that can't collapse is always open. */
-    function paint() {
-      const shown = open || props.collapsible !== true
-      body.hidden = !shown
-      toggle.setAttribute('aria-expanded', String(shown))
-      root.setAttribute('data-open', String(shown))
-    }
-
-    toggle.addEventListener('click', () => {
-      if (props.collapsible !== true) return
-      open = !open
-      // Fade only after the user has toggled, so a panel doesn't fade every section in on open.
-      root.setAttribute('data-faded', '')
-      paint()
-      ctx.emit('toggle', open)
-    }, { signal: ctx.signal })
-
-    drawHead()
-    paint()
-
+    // The consumer's places, made once and kept for the life of the section, whatever skin draws it.
+    const body = ctx.h('div')
+    const actions = ctx.h('div')
+    const binder = createBinder()
+    let host: SkinHost | null = null
+    const model = sectionModel(props, modelContext(ctx, binder, { changed: () => host?.patch(), root: () => host?.el ?? null }))
+    // Tinkr's skin, unless a theme, the user or this instance's `skin` prop picks another (src/kit/skin/registry.ts).
+    host = hostSkin({ registry: skinRegistry, target: 'tk-section', vm: () => model.vm, binder, at: ctx.host, ports: { body, actions }, instance: typeof props.skin === 'string' ? props.skin : null, signal: ctx.signal, frame: ctx.frame })
     return {
-      el: root,
+      el: host.el,
       slots: { body, actions },
       update(next, prev) {
-        props = next
-        // Like a selection, `open` follows the prop only when the prop changes.
-        if (next.open !== prev.open) open = next.open !== false
-        drawHead()
-        paint()
+        model.update(next, prev)
       },
     }
   },

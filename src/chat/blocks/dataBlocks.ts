@@ -8,12 +8,11 @@ import { cardIcon } from './cardIcons'
 import type { BuiltInContext } from './nextCard'
 import { countUp } from './dom'
 import { looksFor, rowMark } from './styling'
-import { UI_ICONS } from '../../builtins/icons'
 import { fetchSource, onFetched, sourceKey } from '../../data/gated'
 import type { BlockData, ReplyBlockContext } from '../../plugins/api'
 import { inUnit } from './chartModel'
 import { sourceLine } from './dataChart'
-import { el, svg } from './dom'
+import { el, icon, svg } from './dom'
 import { openMenu } from './menu'
 import { STATS_OPTIONS, statsFromData, type StatTile } from './statsData'
 import { groupChoices, groupColumn, pickedText, tableView, totalColumns, type Heading, type TableState } from './tableView'
@@ -56,7 +55,7 @@ export function whenLoaded(host: HTMLElement, block: ReplyBlockContext, options:
 }
 
 function runAgain(block: ReplyBlockContext, from: string, query: string | undefined) {
-  const button = el('button', { type: 'button', class: 'tk-icon-button', title: 'Run the query again', 'aria-label': 'Run the query again' }, icon(UI_ICONS.refresh))
+  const button = el('button', { type: 'button', class: 'tk-icon-button', title: 'Run the query again', 'aria-label': 'Run the query again' }, icon('refresh'))
   button.addEventListener('click', () => {
     button.disabled = true
     fetchSource(from, query).catch((e) => block.fail(e))
@@ -69,12 +68,6 @@ export function sourceNote(data: BlockData, notes: string[] = []) {
   const line = el('div', { class: 'tkb-source' }, [sourceLine(data), ...notes].join(' · '))
   line.dataset.tkPart = 'chat.block.source'
   return line
-}
-
-const icon = (path: string) => {
-  const mark = svg('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: path }))
-  mark.classList.add('tkb-icon')
-  return mark
 }
 
 export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
@@ -112,8 +105,8 @@ export function drawTable(host: HTMLElement, block: ReplyBlockContext) {
       })
       return button
     }
-    const back = step(-1, 'Previous rows', UI_ICONS.chevronLeft)
-    const next = step(1, 'Next rows', UI_ICONS.chevronRight)
+    const back = step(-1, 'Previous rows', 'chevronLeft')
+    const next = step(1, 'Next rows', 'chevronRight')
 
     const tell = el('button', { type: 'button', class: 'tk-button tkb-tell', title: 'Add the picked rows to your next message', hidden: true })
     tell.addEventListener('click', () => block.tell(pickedText(data, data.rows.filter((row) => picked.has(row)))))

@@ -5,7 +5,7 @@
 
 import { Window } from 'happy-dom'
 
-const NAMES = ['window', 'document', 'HTMLElement', 'Element', 'Node', 'SVGElement', 'customElements', 'CustomEvent', 'Event', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver', 'getComputedStyle'] as const
+const NAMES = ['window', 'document', 'HTMLElement', 'Element', 'Node', 'SVGElement', 'customElements', 'CustomEvent', 'Event', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver', 'getComputedStyle', 'MutationObserver'] as const
 
 export class FakeResizeObserver {
   static all = new Set<FakeResizeObserver>()

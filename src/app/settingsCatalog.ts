@@ -8,6 +8,7 @@
 
 import { SAFE_MODE_KEYS, setSafeMode } from '../plugins/safeMode'
 import { useAppearance } from '../stores/appearance'
+import { skinRegistry } from '../kit/skin/registry'
 import { AGENT_IDS } from '@shared/agents'
 import type { AgentId } from '../agent/types'
 import { CHAT_MODES, KEY_DEFAULT_AGENT, KEY_DEFAULT_MODE, useChat } from '../stores/chat'
@@ -133,6 +134,15 @@ function fixedSettings(): CatalogSetting[] {
       changed: () => saved('appearance.reduceEffects'),
       set: (v) => appearance.setReduceEffects(v as boolean),
       reset: () => forget('appearance.reduceEffects'),
+    },
+    {
+      key: 'appearance.controlLabels',
+      label: 'What tabs, toggles and card buttons with an icon show: icons, both (icon and name), or text',
+      accepts: { kind: 'choice', options: ['icons', 'both', 'text'] },
+      value: () => appearance.controlLabels,
+      changed: () => saved('appearance.controlLabels'),
+      set: (v) => appearance.setControlLabels(v as never),
+      reset: () => forget('appearance.controlLabels'),
     },
     {
       key: 'appearance.backdrop',
@@ -317,6 +327,33 @@ function panelAmount(panel: string): CatalogSetting {
   }
 }
 
+/**
+ * The skin a target is drawn with: an ordinary setting, so Claude's change_setting follows
+ * the chat's permission mode (docs/design/skins-3.1.0.md D7). null follows the theme.
+ */
+function skinChoice(target: string): CatalogSetting {
+  const appearance = useAppearance()
+  const offered = () => skinRegistry.allSkins().filter((d) => d.target === target).map((d) => d.id)
+  return {
+    key: `${SKIN_PREFIX}${target}`,
+    label: `Which skin draws ${target} ("default" is Tinkr's look; null follows the theme)`,
+    accepts: { kind: 'choice', options: ['default', ...offered()] },
+    value: () => appearance.skinChoices[target] ?? null,
+    changed: () => appearance.skinChoices[target] !== undefined,
+    set: (v) => {
+      if (v !== 'default' && !offered().includes(v as string)) throw new Error(`no skin "${String(v)}" is offered for ${target}`)
+      appearance.setSkin(target, v as string)
+    },
+    reset: () => appearance.setSkin(target, undefined),
+  }
+}
+
+/** Targets worth listing: those with a skin besides Tinkr's, or a choice already made. */
+function skinTargets(): string[] {
+  const chosen = Object.keys(useAppearance().skinChoices)
+  return [...new Set([...skinRegistry.allSkins().map((d) => d.target), ...chosen])].sort()
+}
+
 /** Names a key can end in, besides a single character and F1 to F24. */
 const NAMED_KEYS = /^(enter|escape|tab|space|plus|backspace|delete|insert|home|end|pageup|pagedown|arrow(up|down|left|right)|f([1-9]|1[0-9]|2[0-4]))$/
 
@@ -361,12 +398,14 @@ function shortcut(id: string, title: string): CatalogSetting {
 
 export const PANEL_PREFIX = 'appearance.panelTranslucency.'
 export const SHORTCUT_PREFIX = 'keybindings.'
+export const SKIN_PREFIX = 'appearance.skins.'
 
 /** Every setting to list: single panels only where an amount was chosen. */
 export function catalogSettings(): CatalogSetting[] {
   return [
     ...fixedSettings(),
     ...Object.keys(useAppearance().choices.panel).map(panelAmount),
+    ...skinTargets().map(skinChoice),
     ...useKeybindings().shortcuts.map((s) => shortcut(s.id, s.title)),
   ]
 }
@@ -378,6 +417,11 @@ export function findSetting(key: string): CatalogSetting | null {
     // A panel whose plugin is off can still have its amount reset.
     const known = usePlugins().panels.has(panel) || Object.hasOwn(useAppearance().choices.panel, panel)
     return known ? panelAmount(panel) : null
+  }
+  if (key.startsWith(SKIN_PREFIX)) {
+    const target = key.slice(SKIN_PREFIX.length)
+    const known = !!skinRegistry.target(target) || /^card:(\*|[a-z][a-z0-9-]*)$/.test(target) || Object.hasOwn(useAppearance().skinChoices, target)
+    return known ? skinChoice(target) : null
   }
   return catalogSettings().find((s) => s.key === key) ?? null
 }

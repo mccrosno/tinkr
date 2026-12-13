@@ -231,6 +231,7 @@ export const combobox: ComponentDefinition = {
     emptyText: { type: 'string', default: 'No matches', description: 'Shown when typing matches nothing; empty to show nothing.' },
   },
   events: ['input', 'select', 'change'],
+  vmodel: { prop: 'value', event: 'change' },
   parts: {
     root: 'The field and its clear button (data-tk-state="open" or "closed")',
     input: 'The text field (role="combobox")',

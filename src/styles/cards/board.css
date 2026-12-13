@@ -15,7 +15,7 @@
 .tkb-board-moving, .tkb-board-moving .tkb-board-item { cursor: grabbing; }
 .tkb-board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
 .tkb-board-hint { font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); }
-.tkb-board-reset { min-height: 24px; margin-left: auto; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
+.tkb-board-reset { min-width: 24px; height: 24px; margin-left: auto; }
 .tkb-board-reset[hidden] { display: none; }
 /* Said to screen readers only. */
 .tkb-board-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -1,5 +1,5 @@
-# Publishes a release of what is on `main`: checks, builds the installers (build.yml),
-# then tags v<version> and publishes them. Raise the version and merge first. Run it with
+# Publishes a release of what is on `main`: checks (build.yml, whose Tauri installers are built as a check and not
+# published), builds the Electron installers (electron.yml), then tags v<version> and publishes those. Raise the version and merge first. Run it with
 # the release notes in a file:
 #
 #   gh workflow run release.yml --ref main -F notes=@notes.md
@@ -57,18 +57,23 @@ jobs:
     needs: version
     uses: ./.github/workflows/build.yml
 
+  # The installers that are published (Tinkr runs on Electron from 3.0.0; Tauri's are built above only to check them).
+  electron:
+    needs: version
+    uses: ./.github/workflows/electron.yml
+
   publish:
     name: Publish
-    needs: [version, build]
+    needs: [version, build, electron]
     # Spelled out: a job skipped inside build.yml mustn't skip this one too.
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success' && needs.electron.result == 'success' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: tinkr-*
+          pattern: tinkr-electron-*
           path: installers
       - name: Publish the release
         env:

@@ -1,5 +1,5 @@
-# Installers for the Electron shell (docs/electron-migration.md), beside Tauri's (build.yml). Runs when the Electron files change, or by hand;
-# publishes nothing. Releasing still goes through release.yml and Tauri until the author says otherwise.
+# Installers for the Electron shell (docs/electron-migration.md). Runs when the Electron files change, by hand, and from release.yml,
+# which publishes these installers (Tinkr 3.0.0 on). This workflow itself publishes nothing.
 
 name: Electron
 
@@ -9,6 +9,7 @@ on:
       - electron/**
       - .github/workflows/electron.yml
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: electron-${{ github.ref }}

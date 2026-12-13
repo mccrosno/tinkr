@@ -190,7 +190,7 @@ Caveats: two runs, one machine, other applications running, dev build for Tauri'
 ## Port status (branch `electron/3.0`, started after the author's go-ahead)
 The spike became `electron/`, with `main.cjs` only wiring modules in `electron/src/` (plain CommonJS, so Bun can test them).
 The whole Rust core has an Electron counterpart. It is packaged by `bun run release:electron` and `.github/workflows/electron.yml`,
-**beside** Tauri: `src-tauri/`, `release.yml` and the Tauri installers are untouched, nothing is published, and the version number is unchanged.
+**beside** Tauri: `src-tauri/` and the Tauri build stay in the repository (and are built as a check). From 3.0.0, `release.yml` publishes the Electron installers (`electron.yml`, called from it); Tauri's are not published.
 `src/` has no changes.
 
 | Rust file | Electron module | State |

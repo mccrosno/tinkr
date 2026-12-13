@@ -196,7 +196,8 @@ The whole Rust core has an Electron counterpart. It is packaged by `bun run rele
 | Rust file | Electron module | State |
 |---|---|---|
 | `plugins.rs` (scheme) | `src/pluginScheme.cjs` | Ported with its rules and tests |
-| `programs.rs` | `src/programs.cjs`, `src/hostEnv.cjs` | Ported: bare names only, folder check, timeout error, output cap, stdin, AppImage variable fixes; tests ported |
+| `programs.rs` | `src/programs.cjs`, `src/hostEnv.cjs` | Ported: bare names only, folder check, timeout error, output cap, stdin, AppImage variable fixes, and (2.7.0) the macOS login-shell PATH; tests ported. The macOS PATH was not run on a Mac |
+| `programs.rs` (`program_spawn`, `program_cancel`, 2.7.0) | `src/programJobs.cjs` | Ported: batched output with backpressure, the exit last, a time limit, and stopping the whole tree (own session, process tracker, `/proc` marks, SIGTERM then SIGKILL after the grace; a Job Object on Windows). Stopped on a page reload and on quit. Tests ported, including the grandchild that leaves its session; checked live through the page's channel. macOS (`ps`) and Windows (Job Object) not run |
 | `pty.rs` | `src/pty.cjs` | Ported: shell choice, plugins' `.sh` / `.ps1` startup scripts, ordered output then exit; a live shell checked by hand |
 | `sidecar.rs` | `src/sidecar.cjs`, `src/jobWin32.cjs` | Ported (spawn, line relay, restart). The Windows kill-on-close job object is written with koffi and **not run on Windows** |
 | `config.rs` (config.json, scope, `close_project`) | `src/config.cjs`, `src/scope.cjs`, `src/fsHost.cjs` | Ported: last/recent projects, fs scope, errors as plain strings. File watching uses `fs.watch` (recursive, works on Linux in Node 24); `@parcel/watcher` was not added, since nothing showed `fs.watch` failing |
@@ -212,8 +213,8 @@ The whole Rust core has an Electron counterpart. It is packaged by `bun run rele
 | `capabilities/default.json`, notification plugin | `main.cjs` (permission handlers) | Only the app's own page is granted notifications, display capture, clipboard and fullscreen |
 | `plugin:window` effects and theme | `main.cjs`, `src/effects.cjs` | `setBackgroundMaterial` on Windows (blur becomes acrylic); `nativeTheme` for the theme. Elsewhere the compositor blurs behind the transparent window |
 
-`bun test electron` runs 76 tests (one `todo`: whether a symlink inside an opened folder may point outside it; Tauri follows it today).
-`bun run typecheck` and the whole `bun test` (2463 tests) pass.
+`bun test electron` runs 91 tests (one `todo`: whether a symlink inside an opened folder may point outside it; Tauri follows it today).
+`bun run typecheck` and the whole `bun test` (2932 tests) pass.
 Checked in the running app on Linux (Hyprland, Wayland): the UI boots with Lutrosis (6 canvases), the PTY echoes, `run_program` and the
 sidecar answer, an outside path is refused with the same plain-string error, the Browser panel works, a sandboxed frame has no
 `RTCPeerConnection` and no bridge, notifications are granted, and the unpacked installer build runs with its own compiled sidecar.

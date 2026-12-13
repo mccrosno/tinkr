@@ -33,4 +33,27 @@ function adopt(pid) {
     return ok ? null : 'could not add sidecar to job object'
   } catch (e) { return String(e && e.message ? e.message : e) }
 }
-module.exports = { adopt }
+/**
+ * A Job Object of its own for a spawned program (src/programJobs.cjs): everything the program starts joins it, `close()` ends them
+ * all at once, and `letGo()` closes it without ending anything (the program ended by itself). Null if it could not be made.
+ */
+function create(pid) {
+  try {
+    const handle = CreateJobObjectW(null, null)
+    if (!handle) return null
+    const info = Buffer.alloc(EXTENDED_LIMIT_SIZE)
+    info.writeUInt32LE(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 16)
+    if (!SetInformationJobObject(handle, JobObjectExtendedLimitInformation, info, EXTENDED_LIMIT_SIZE)) { CloseHandle(handle); return null }
+    const process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid)
+    if (!process) { CloseHandle(handle); return null }
+    const ok = AssignProcessToJobObject(handle, process)
+    CloseHandle(process)
+    if (!ok) { CloseHandle(handle); return null }
+    return {
+      close() { CloseHandle(handle) },
+      letGo() { SetInformationJobObject(handle, JobObjectExtendedLimitInformation, Buffer.alloc(EXTENDED_LIMIT_SIZE), EXTENDED_LIMIT_SIZE); CloseHandle(handle) },
+    }
+  } catch { return null }
+}
+
+module.exports = { adopt, create }

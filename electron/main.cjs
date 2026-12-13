@@ -15,6 +15,8 @@ const { createFsHost } = require('./src/fsHost.cjs')
 const { createTerminals } = require('./src/pty.cjs')
 const { createSidecar } = require('./src/sidecar.cjs')
 const { runProgram } = require('./src/programs.cjs')
+const { createProgramJobs } = require('./src/programJobs.cjs')
+const { loginShellPath, mergePaths } = require('./src/hostEnv.cjs')
 const { createConfig, isDir } = require('./src/config.cjs')
 const { createWindow } = require('./src/window.cjs')
 const { createBrowser } = require('./src/browser.cjs')
@@ -52,6 +54,7 @@ const fsHost = createFsHost(scope, channel)
 const terminals = createTerminals(channel)
 const sidecar = createSidecar({ repoRoot: REPO, env: { ...process.env, TINKR_CONFIG_DIR: CFG }, emit })
 const config = createConfig(APP_CFG)
+const programJobs = createProgramJobs({ send: channel, group: process.platform === 'win32' ? require('./src/jobWin32.cjs') : null })
 const browser = createBrowser({ electron, getWindow: () => main?.win, emit: (payload) => emit('browser://event', payload) })
 const mapTile = createMapTiles({ cacheDir: path.join(CFG, '.cache', 'map-tiles') })
 // The Win32 calls are loaded only on Windows (koffi is a native module); elsewhere holding the pointer is "not supported".
@@ -91,6 +94,8 @@ const commands = {
   folder_exists: ({ path: p }) => isDir(p),
   plugins_dir_path: () => path.join(CFG, 'plugins'),
   run_program: (a) => runProgram(a),
+  program_spawn: ({ onEvent, ...request }) => programJobs.spawn({ ...request, channel: chan(onEvent) }),
+  program_cancel: ({ id }) => programJobs.cancel(id),
   // terminals
   pty_spawn: (a) => terminals.spawn(a),
   pty_write: ({ id, data }) => terminals.write(id, data),
@@ -199,9 +204,18 @@ app.whenReady().then(() => {
     preload: path.join(__dirname, 'preload.cjs'), stateFile: path.join(APP_CFG, 'window-state.json'),
     url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS,
   })
-  sidecar.start()
+  // A page that starts loading (a reload) knows nothing of the programs plugins in the last one spawned, so nothing could stop them later: stop them now.
+  main.win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) void programJobs.stopAll() })
+  // macOS: the login shell's PATH, for everything Tinkr starts (programs, terminals, the sidecar), before the sidecar does.
+  const shellPath = process.platform === 'darwin' ? loginShellPath(process.env.SHELL || '/bin/zsh') : Promise.resolve(null)
+  shellPath.then((login) => { if (login) process.env.PATH = mergePaths(login, process.env.PATH || '') }).finally(() => sidecar.start())
   if (process.env.TINKR_UNKNOWN_LOG) setInterval(() => fs.writeFileSync(process.env.TINKR_UNKNOWN_LOG, JSON.stringify([...unknown])), 2000)
 })
 app.on('second-instance', () => { const w = main?.win; if (w) { if (w.isMinimized()) w.restore(); w.focus() } })
-app.on('before-quit', () => { pointer.releaseAll(); browser.close(); sidecar.stop(); terminals.stopAll(); fsHost.closeAll() })
+let quitting = false
+app.on('before-quit', (e) => {
+  // Spawned programs get half a second to end on their own, then are killed; quitting carries on once they have.
+  if (!quitting && programJobs.count() > 0) { e.preventDefault(); quitting = true; programJobs.stopAll(500).finally(() => app.quit()); return }
+  pointer.releaseAll(); browser.close(); sidecar.stop(); terminals.stopAll(); fsHost.closeAll()
+})
 app.on('window-all-closed', () => app.quit())

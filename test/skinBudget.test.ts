@@ -15,7 +15,7 @@ const walk = (dir: string) => {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) walk(path)
-    else files[relative(ROOT, path)] = readFileSync(path, 'utf8')
+    else files[relative(ROOT, path).replaceAll('\\', '/')] = readFileSync(path, 'utf8')
   }
 }
 walk(ROOT)

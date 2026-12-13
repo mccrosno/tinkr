@@ -27,7 +27,7 @@ function readAll(dir: string, out: Record<string, string> = {}): Record<string, 
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) readAll(path, out)
-    else out[relative(ROOT, path)] = readFileSync(path, 'utf8')
+    else out[relative(ROOT, path).replaceAll('\\', '/')] = readFileSync(path, 'utf8')
   }
   return out
 }

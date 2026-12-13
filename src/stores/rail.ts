@@ -24,6 +24,11 @@ export const useRail = defineStore('rail', () => {
   function pin(id: PanelId) {
     if (!isPinned(id)) settings.setAppValue('rail.pins', [...pins.value, id])
   }
+  /** Pin a panel, or move its pin, so it comes just before `before` (at the end for null). */
+  function pinBefore(id: PanelId, before: PanelId | null) {
+    const next = placePin(pins.value, id, before)
+    if (next.join('\n') !== pins.value.join('\n')) settings.setAppValue('rail.pins', next)
+  }
   function unpin(id: PanelId) {
     if (isPinned(id)) settings.setAppValue('rail.pins', pins.value.filter((p) => p !== id))
   }
@@ -35,5 +40,15 @@ export const useRail = defineStore('rail', () => {
     settings.setAppValue('rail.collapsed', collapsed.value ? undefined : true)
   }
 
-  return { pins, collapsed, isPinned, pin, unpin, togglePin, toggleCollapsed }
+  return { pins, collapsed, isPinned, pin, pinBefore, unpin, togglePin, toggleCollapsed }
 })
+
+/** `pins` with `id` taken out and put back just before `before` (at the end when it's null or not pinned). */
+export function placePin(pins: readonly PanelId[], id: PanelId, before: PanelId | null): PanelId[] {
+  // Dropped just before itself: it stays where it is.
+  if (before === id) return pins.includes(id) ? [...pins] : [...pins, id]
+  const rest = pins.filter((p) => p !== id)
+  const at = before === null ? -1 : rest.indexOf(before)
+  rest.splice(at < 0 ? rest.length : at, 0, id)
+  return rest
+}

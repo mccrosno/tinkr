@@ -60,3 +60,24 @@ describe('the main folder', () => {
     expect(mainFolder(p('/removed'))).toBe('/a')
   })
 })
+
+describe('reordering projects', () => {
+  test('a dragged project goes before another, or last; dropping it where it is saves nothing', async () => {
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useSettings } = await import('../src/stores/settings')
+    const { chatProjects } = await import('../src/app/chatProjects')
+    setActivePinia(createPinia())
+    const settings = useSettings()
+    settings.data = { app: { 'chat.projects': [project('a'), project('b'), project('c')] } }
+    const ids = () => chatProjects.all().map((p) => p.id)
+    chatProjects.moveBefore('c', 'a')
+    expect(ids()).toEqual(['c', 'a', 'b'])
+    chatProjects.moveBefore('c', null)
+    expect(ids()).toEqual(['a', 'b', 'c'])
+    const saved = settings.data.app?.['chat.projects']
+    chatProjects.moveBefore('b', 'c')
+    chatProjects.moveBefore('b', 'b')
+    chatProjects.moveBefore('gone', 'a')
+    expect(settings.data.app?.['chat.projects']).toBe(saved)
+  })
+})

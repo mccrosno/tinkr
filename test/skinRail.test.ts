@@ -16,7 +16,7 @@ afterAll(() => dom.uninstall())
 
 function recorder() {
   const calls: string[] = []
-  const act: RailActions = { press: (id) => void calls.push(`press ${id}`), toggleList: (el) => void calls.push(`list ${el.tagName}`), collapse: () => void calls.push('collapse') }
+  const act: RailActions = { press: (id) => void calls.push(`press ${id}`), toggleList: (el) => void calls.push(`list ${el.tagName}`), collapse: () => void calls.push('collapse'), grab: (_e, id) => void calls.push(`grab ${id}`) }
   return { calls, act }
 }
 

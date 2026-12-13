@@ -7,7 +7,7 @@
 // Panels come from the plugin registry; presets and floats from the layout store.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Dock, type CardView, type DockView } from '../layout/dock'
-import { overPinTarget } from '../layout/drag'
+import { overPinTarget, pinBefore, pinDropBefore, startPanelDrag } from '../layout/drag'
 import { floatBox, movedBox, resizedBox, type Edges } from '../layout/floats'
 import { navBox, navHeight } from '../layout/nav'
 import { fluidResize } from '../layout/fluid'
@@ -124,6 +124,7 @@ onMounted(async () => {
   measure()
   // Dev only: the e2e scripts inspect the layout.
   if (import.meta.env.DEV) Object.assign(window, { __tinkrDock: dock })
+  startPanelDrag.value = (e, panel, title) => startDrag(e, { panel }, title, { fromRail: true })
   // Lay out the saved arrangement once the panels it mentions are registered.
   await pluginsReady()
   layout.attach(dock)
@@ -133,6 +134,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   conversationObserver?.disconnect()
   endGesture?.()
+  startPanelDrag.value = null
 })
 
 // --- Right-click menu ---------------------------------------------------------
@@ -220,6 +222,7 @@ function follow(handlers: { move: (e: PointerEvent) => void; up?: (e: PointerEve
     dragging.value = null
     resizing.value = []
     overPinTarget.value = false
+    pinDropBefore.value = undefined
     lifted.value = null
     endGesture = null
   }
@@ -249,10 +252,19 @@ interface Drag {
 }
 const dragging = ref<Drag | null>(null)
 
-/** What a drop at the pointer would do: pin the panel, or move it; null for nothing. */
-function targetAt(e: PointerEvent, source: DragSource): { pin: string } | { target: DropTarget; line: Box | null } | null {
+/** What a drop at the pointer would do: pin the panel (before another pin, or last), or move it; null for nothing. */
+function targetAt(e: PointerEvent, source: DragSource, options: { fromRail?: boolean } = {}): { pin: string; before: string | null } | { target: DropTarget; line: Box | null } | null {
   const under = document.elementFromPoint(e.clientX, e.clientY)
-  if ('panel' in source && under?.closest('[data-pin-target]')) return { pin: source.panel }
+  const rail = under?.closest('[data-pin-target]')
+  if ('panel' in source && rail) {
+    const pins = [...rail.querySelectorAll<HTMLElement>('[data-pin]')].map((p) => {
+      const box = p.getBoundingClientRect()
+      return { id: p.dataset.pin!, top: box.top, height: box.height }
+    })
+    return { pin: source.panel, before: pinBefore(e.clientY, pins) }
+  }
+  // A floating panel stays floating: from the rail it can only be reordered.
+  if (options.fromRail && 'panel' in source && layout.floatOf(source.panel)) return null
   const el = root.value!
   if (!under || !el.contains(under)) return null
   const bounds = el.getBoundingClientRect()
@@ -277,16 +289,19 @@ function targetAt(e: PointerEvent, source: DragSource): { pin: string } | { targ
   return target && { target, line: null }
 }
 
-function startDrag(e: PointerEvent, source: DragSource, title: string) {
+/** `fromRail`: started on a rail icon, which a click still presses until the pointer moves. */
+function startDrag(e: PointerEvent, source: DragSource, title: string, options: { fromRail?: boolean } = {}) {
   const from = { x: e.clientX, y: e.clientY }
   let started = false
   follow({
     move(e) {
       if (!started && Math.hypot(e.clientX - from.x, e.clientY - from.y) < DRAG_START) return
       started = true
+      e.preventDefault()
       document.body.style.cursor = 'grabbing'
-      const found = targetAt(e, source)
+      const found = targetAt(e, source, options)
       overPinTarget.value = !!found && 'pin' in found
+      pinDropBefore.value = found && 'pin' in found ? found.before : undefined
       let preview: Box | null = null
       let line: Box | null = null
       if (found && 'target' in found) {
@@ -299,11 +314,23 @@ function startDrag(e: PointerEvent, source: DragSource, title: string) {
     },
     up(e) {
       if (!started) return
-      const found = targetAt(e, source)
-      if (found && 'pin' in found) rail.pin(found.pin)
+      // The click that follows letting go on a rail icon isn't a press of it.
+      if (options.fromRail) swallowClick()
+      const found = targetAt(e, source, options)
+      if (found && 'pin' in found) rail.pinBefore(found.pin, found.before)
       else if (found) dock.drop(source, found.target)
     },
   })
+}
+
+/** Ignore the next click, if it comes at once (it does, when the pointer was let go on a button). */
+function swallowClick() {
+  const stop = (e: MouseEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  window.addEventListener('click', stop, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', stop, { capture: true }))
 }
 
 /**

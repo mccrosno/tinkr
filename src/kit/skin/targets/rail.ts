@@ -143,6 +143,8 @@ export interface RailActions {
   /** Open or close the "All panels" list beside the "+" button. */
   toggleList(anchor: HTMLElement): void
   collapse(): void
+  /** A press on a pin, which becomes a drag (to reorder the pins, or into the dock) if the pointer moves. */
+  grab(e: PointerEvent, id: string): void
 }
 
 const ref = (d: string, name: string): IconRef => Object.freeze({ d, name })
@@ -185,7 +187,7 @@ export function railVM(input: RailInput, act: RailActions, prev?: RailVM | null)
           'data-tk-panel': p.id,
           'data-tk-state': p.shown ? 'active' : null,
         },
-        { click: () => act.press(p.id) },
+        { click: () => act.press(p.id), pointerdown: (e) => act.grab(e as PointerEvent, p.id) },
         { needs: 'button' },
       ),
       active: p.shown,
@@ -218,7 +220,7 @@ export function railVM(input: RailInput, act: RailActions, prev?: RailVM | null)
   return share(prev, next)
 }
 
-const inert: RailActions = { press() {}, toggleList() {}, collapse() {} }
+const inert: RailActions = { press() {}, toggleList() {}, collapse() {}, grab() {} }
 
 const PANELS = {
   chat: { title: 'Chat', iconPath: 'M21 12a8 8 0 0 1-11.5 7.2L4 20.5l1.4-4.8A8 8 0 1 1 21 12z' },
@@ -326,5 +328,5 @@ export const railDefaultSkin: SkinDef<RailVM> = {
 export const railTarget: SkinTarget<RailVM> = {
   contract: railContract,
   defaultSkin: railDefaultSkin,
-  events: ['click'],
+  events: ['click', 'pointerdown'],
 }

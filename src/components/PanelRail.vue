@@ -2,11 +2,11 @@
 // The narrow strip left of the dock: icons of the pinned panels (click to show one, or
 // to hide the card it's on), "+" for every panel, plugins' "statusbar" buttons, the
 // button that collapses the rail, volume, Settings and the agent status dot. Drag a panel's tab onto it
-// to pin the panel.
+// to pin the panel; drag an icon to reorder the pins, or out into the dock to put the panel there.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
-import { overPinTarget } from '../layout/drag'
+import { overPinTarget, pinDropBefore, startPanelDrag } from '../layout/drag'
 import { navBox, navHeight } from '../layout/nav'
 import { redrawn } from '../kit/icons'
 import { railVM, type RailActions, type RailVM } from '../kit/skin/targets/rail'
@@ -45,6 +45,13 @@ const pinned = computed(() =>
 function press(p: { id: PanelId; enabled: boolean; shown: boolean }) {
   if (p.shown) layout.hide(p.id)
   else if (p.enabled) layout.show(p.id)
+}
+
+/** A press on an icon that may become a drag: the dock follows it (DockLayout.vue). A click still presses the icon. */
+function grab(e: PointerEvent, id: PanelId) {
+  if (e.button !== 0) return
+  const p = pinned.value.find((q) => q.id === id)
+  if (p) startPanelDrag.value?.(e, id, p.title)
 }
 
 // --- The labelled form --------------------------------------------------------------
@@ -111,6 +118,7 @@ const actions: RailActions = {
   },
   toggleList: (el) => toggleList(el),
   collapse: () => rail.toggleCollapsed(),
+  grab,
 }
 let last: RailVM | null = null
 const railVm = computed<RailVM | null>(() => {
@@ -152,6 +160,7 @@ watch([skinned, railVm], () => void nextTick(watchFoot))
         v-for="p in pinned"
         :key="p.id"
         class="pin"
+        :class="{ 'drop-before': pinDropBefore === p.id }"
         :icon="p.icon"
         :size="stacked ? 17 : 19"
         :label="p.badge ? `${p.title}, needs attention` : p.title"
@@ -163,12 +172,13 @@ watch([skinned, railVm], () => void nextTick(watchFoot))
         :data-tk-panel="p.id"
         :data-tk-state="p.shown ? 'active' : undefined"
         @click="press(p)"
+        @pointerdown="grab($event, p.id)"
       >
         <span v-if="stacked" class="label">{{ p.title }}</span>
         <span v-if="p.badge" class="badge" data-testid="rail-badge" />
       </IconButton>
       <div v-if="!stacked" class="divider" role="separator" />
-      <IconButton ref="addButton" class="add" :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" label="All panels" haspopup="dialog" :expanded="!!list" data-testid="all-panels" @click="toggleList">
+      <IconButton ref="addButton" class="add" :class="{ 'drop-before': pinDropBefore === null }" :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" label="All panels" haspopup="dialog" :expanded="!!list" data-testid="all-panels" @click="toggleList">
         <span v-if="stacked" class="label">All panels</span>
       </IconButton>
     </div>
@@ -205,4 +215,6 @@ watch([skinned, railVm], () => void nextTick(watchFoot))
 .stacked .spacer { display: none; }
 .stacked .foot { display: flex; flex: none; flex-wrap: wrap; gap: 2px; padding: 5px 6px; border-top: 1px solid var(--tk-border); }
 .rail.over { border: 1px dashed var(--tk-accent); background: var(--tk-selection); }
+/* Where a dragged panel would be pinned: a line above the icon it would come before. */
+.rail :deep(.drop-before) { box-shadow: 0 -3px 0 -1px var(--tk-accent); }
 </style>

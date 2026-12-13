@@ -61,6 +61,16 @@ export const chatProjects = {
     this.save([...list, project])
     return project
   },
+  /** Move a project so it's listed just before `before` (last for null). */
+  moveBefore(id: string, before: string | null) {
+    const list = this.all()
+    const moving = list.find((p) => p.id === id)
+    if (!moving || before === id) return
+    const rest = list.filter((p) => p.id !== id)
+    const at = before === null ? -1 : rest.findIndex((p) => p.id === before)
+    rest.splice(at < 0 ? rest.length : at, 0, moving)
+    if (rest.some((p, i) => p.id !== list[i]!.id)) this.save(rest)
+  },
   change(id: string, changes: Partial<Omit<ChatProject, 'id'>>) {
     this.save(this.all().map((p) => (p.id === id ? { ...p, ...changes } : p)))
   },

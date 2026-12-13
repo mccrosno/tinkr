@@ -23,6 +23,13 @@ function createConfig(appConfigDir) {
       fs.mkdirSync(appConfigDir, { recursive: true })
       fs.writeFileSync(file, JSON.stringify(c, null, 2))
     },
+    /** `close_project`: forget the last project; it stays in the recent list. */
+    forget() {
+      const c = load()
+      c.lastProject = null
+      fs.mkdirSync(appConfigDir, { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(c, null, 2))
+    },
   }
 }
 module.exports = { createConfig, isDir }

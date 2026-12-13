@@ -3,7 +3,8 @@
 // (the names are the ones the Rust core's commands had, so src/ is unchanged; see preload.cjs).
 //
 //   TINKR_CONFIG_DIR=<dir> [TINKR_UI=<dist folder>] [TINKR_DEV_URL=http://localhost:1420] electron .
-const { app, ipcMain, protocol, net, shell, dialog, screen } = require('electron')
+const electron = require('electron')
+const { app, ipcMain, protocol, net, shell, dialog, screen, session, nativeImage, nativeTheme, desktopCapturer, Menu } = electron
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
@@ -16,6 +17,12 @@ const { createSidecar } = require('./src/sidecar.cjs')
 const { runProgram } = require('./src/programs.cjs')
 const { createConfig, isDir } = require('./src/config.cjs')
 const { createWindow } = require('./src/window.cjs')
+const { createBrowser } = require('./src/browser.cjs')
+const { createMapTiles } = require('./src/mapTiles.cjs')
+const { readDataFile, newExport } = require('./src/files.cjs')
+const { iconSide, rgbaToBgra, rawFrame } = require('./src/images.cjs')
+const { createPointer } = require('./src/pointer.cjs')
+const { materialOf, themeSource, permits } = require('./src/effects.cjs')
 
 // `electron .` from a checkout sets `defaultApp`; an installed build does not. (`app.isPackaged` is not used: it was true for a checkout here.)
 const installed = !process.defaultApp
@@ -43,8 +50,27 @@ const fsHost = createFsHost(scope, channel)
 const terminals = createTerminals(channel)
 const sidecar = createSidecar({ repoRoot: REPO, env: { ...process.env, TINKR_CONFIG_DIR: CFG }, emit })
 const config = createConfig(APP_CFG)
+const browser = createBrowser({ electron, getWindow: () => main?.win, emit: (payload) => emit('browser://event', payload) })
+const mapTile = createMapTiles({ cacheDir: path.join(CFG, '.cache', 'map-tiles') })
+// The Win32 calls are loaded only on Windows (koffi is a native module); elsewhere holding the pointer is "not supported".
+const pointer = createPointer({
+  win32: process.platform === 'win32' ? require('./src/pointerWin32.cjs') : null,
+  hwndOf: () => { const b = main.win.getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)) },
+})
+let pointerIndex = 0 // numbers the messages of the pointer's channel, which the page reads in order
 const unknown = new Map() // commands nothing handles yet (written to TINKR_UNKNOWN_LOG, to see what a port is missing)
 const chan = (v) => Number(String(v).split(':')[1])
+
+/** A picture of the window's page. */
+async function grab() {
+  const w = main?.win
+  if (!w || w.isDestroyed() || w.isMinimized() || !w.isVisible()) throw "Tinkr's window is minimized or hidden, so there is nothing to capture."
+  return w.webContents.capturePage()
+}
+function setIcon(bgra, side) {
+  const image = nativeImage.createFromBitmap(bgra, { width: side, height: side })
+  main.win.setIcon(image)
+}
 
 // Every command the page can invoke. Each one validates its own arguments: this table replaces capabilities/default.json.
 const commands = {
@@ -56,7 +82,7 @@ const commands = {
   // config and scope
   get_config: () => config.get(),
   open_project: ({ path: p }) => { if (!isDir(p)) throw `not a folder: ${p}`; scope.allowDir(p); config.remember(p); return p },
-  close_project: () => null,
+  close_project: () => config.forget(),
   allow_file: ({ path: p }) => { scope.allowFile(p) },
   allow_folder: ({ path: p, create }) => { if (create) fs.mkdirSync(p, { recursive: true }); scope.allowDir(p) },
   path_info: ({ path: p }) => { try { const s = fs.statSync(p); return { isDirectory: s.isDirectory(), isFile: s.isFile(), size: s.size } } catch { return null } },
@@ -68,9 +94,34 @@ const commands = {
   pty_write: ({ id, data }) => terminals.write(id, data),
   pty_resize: ({ id, cols, rows }) => terminals.resize(id, cols, rows),
   pty_kill: ({ id }) => terminals.kill(id),
-  // features not ported yet: answers the page already handles ("not available")
-  pointer_supported: () => false, browser_supported: () => false, capture_native: () => false,
-  start_window_drag: () => null, set_window_icon: () => null,
+  read_data_file: ({ folder, file }) => readDataFile(scope, folder, file),
+  new_export: ({ path: p }) => newExport(scope, p),
+  map_tile: (a) => mapTile(a),
+  // pictures of the window: `capturePage` draws what the page shows, not what the system draws behind it (docs/electron-migration.md)
+  capture_window: async () => (await grab()).toPNG(),
+  capture_frame: async () => { const image = await grab(); const { width, height } = image.getSize(); return rawFrame(width, height, image.toBitmap()) },
+  capture_native: () => false, // the page then uses `getDisplayMedia`, answered by the handler below
+  set_window_icon: ({ small, big }) => { iconSide(small); const side = iconSide(big); setIcon(rgbaToBgra(big), side) },
+  start_window_drag: () => null, // the title bar is a CSS drag region (window.cjs)
+  // the Browser panel
+  browser_supported: () => browser.supported(),
+  browser_open: ({ url, bounds }) => browser.open(url, bounds),
+  browser_place: ({ bounds, holes, visible }) => browser.place(bounds, holes, visible),
+  browser_navigate: ({ url }) => browser.navigate(url),
+  browser_action: ({ action }) => browser.action(action),
+  browser_keys: ({ chords }) => browser.keys(chords),
+  browser_close: () => browser.close(),
+  browser_text: () => browser.text(),
+  browser_devtools: ({ method, params }) => browser.devtools(method, params),
+  browser_snapshot: () => browser.snapshot(),
+  browser_console_capture: ({ enabled }) => browser.consoleCapture(enabled),
+  // holding and moving the mouse pointer (Windows only)
+  pointer_supported: () => pointer.supported(),
+  pointer_hold: ({ area, scale, onEvent }) => { const id = chan(onEvent); return pointer.hold({ area, scale, events: (m) => channel(id, pointerIndex++, m) }) },
+  pointer_area: (a) => pointer.area(a),
+  pointer_alive: (a) => pointer.alive(a),
+  pointer_release: (a) => pointer.release(a),
+  pointer_move: (a) => pointer.move(a),
   // plugin:fs
   'plugin:fs|exists': ({ path: p }) => fsHost.exists(p),
   'plugin:fs|read_dir': ({ path: p }) => fsHost.readDir(p),
@@ -103,10 +154,26 @@ const commands = {
   'plugin:window|is_maximized': () => main.win.isMaximized(),
   'plugin:window|is_focused': () => main.win.isFocused(),
   'plugin:window|scale_factor': () => screen.getDisplayMatching(main.win.getBounds()).scaleFactor,
-  'plugin:window|set_effects': () => null, 'plugin:window|set_theme': () => null, // the compositor blurs behind a transparent window by itself
+  // What shows behind the window: Windows 11 materials. Elsewhere the compositor blurs behind a transparent window by itself.
+  'plugin:window|set_effects': ({ value }) => { if (process.platform === 'win32') main.win.setBackgroundMaterial(materialOf(value)) },
+  'plugin:window|set_theme': ({ value }) => { nativeTheme.themeSource = themeSource(value) },
 }
 
 app.whenReady().then(() => {
+  // The app's page may use notifications, sharing a window or screen, and the clipboard; no page may use anything else.
+  const ses = session.defaultSession
+  const DEV_ORIGIN = process.env.TINKR_DEV_URL ? new URL(process.env.TINKR_DEV_URL).origin : null
+  const originOf = (u) => { try { return new URL(u).origin } catch { return '' } }
+  ses.setPermissionRequestHandler((_wc, permission, cb, details) => cb(permits(permission, originOf(details.requestingUrl), DEV_ORIGIN)))
+  ses.setPermissionCheckHandler((_wc, permission, origin) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN) })
+  // `getDisplayMedia` (recording a window or screen): one source is taken as is (the system portal on Wayland has already asked), several are offered in a menu.
+  ses.setDisplayMediaRequestHandler(async (_req, cb) => {
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] }).catch(() => [])
+    if (sources.length <= 1) return cb(sources.length ? { video: sources[0] } : {})
+    const menu = Menu.buildFromTemplate([...sources.map((s) => ({ label: s.name, click: () => cb({ video: s }) })), { type: 'separator' }, { label: 'Cancel', click: () => cb({}) }])
+    menu.once('menu-will-close', () => setTimeout(() => cb({}), 200)) // a second answer is ignored once one was given
+    menu.popup({ window: main?.win })
+  })
   protocol.handle('tinkr-app', (req) => {
     let p = decodeURIComponent(new URL(req.url).pathname)
     if (p === '/' || !path.extname(p)) p = '/index.html'
@@ -129,5 +196,5 @@ app.whenReady().then(() => {
   if (process.env.TINKR_UNKNOWN_LOG) setInterval(() => fs.writeFileSync(process.env.TINKR_UNKNOWN_LOG, JSON.stringify([...unknown])), 2000)
 })
 app.on('second-instance', () => { const w = main?.win; if (w) { if (w.isMinimized()) w.restore(); w.focus() } })
-app.on('before-quit', () => { sidecar.stop(); terminals.stopAll(); fsHost.closeAll() })
+app.on('before-quit', () => { pointer.releaseAll(); browser.close(); sidecar.stop(); terminals.stopAll(); fsHost.closeAll() })
 app.on('window-all-closed', () => app.quit())

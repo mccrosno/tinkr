@@ -4,8 +4,10 @@ const { BrowserWindow, screen } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same.
-const DRAG_CSS = '[data-tauri-drag-region]{-webkit-app-region:drag}[data-tauri-drag-region] :is(button,input,a,select,textarea,[role=button]){-webkit-app-region:no-drag}'
+// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same. Where the title bar has no such attribute (Windows,
+// which asks `start_window_drag` instead), the title bar itself is the handle. Anything that can be clicked is not.
+const DRAGGABLE = '[data-tauri-drag-region],[data-tk-part="titlebar"]'
+const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(button,input,a,select,textarea,[role=button],[data-tk-nodrag]){-webkit-app-region:no-drag}`
 
 function createWindow({ preload, stateFile, url, noFocus, devtools }) {
   let saved = {}
@@ -15,7 +17,8 @@ function createWindow({ preload, stateFile, url, noFocus, devtools }) {
   const win = new BrowserWindow({
     width: saved.width ?? 1100, height: saved.height ?? 760, ...(visible ? { x: saved.x, y: saved.y } : {}), minWidth: 480, minHeight: 360,
     frame: false, transparent: true, backgroundColor: '#00000000', show: false,
-    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
+    // `nodeIntegrationInSubFrames` only makes the preload run in frames too, where it does nothing but the sandbox rule (preload.cjs)
+    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true },
   })
   if (saved.maximized) win.maximize()
   const state = { closeHandler: false, destroying: false }

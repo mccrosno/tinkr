@@ -1,0 +1,30 @@
+// What shows behind the window (`plugin:window|set_effects`), and the choice of a screen to share. The page sends Tauri's payload:
+// `{ effects: ['blur' | 'acrylic' | 'mica'] }`, or null to clear.
+
+/**
+ * The Windows 11 material for the effects asked for: Electron has "acrylic" and "mica", and no plain blur, so "blur" becomes acrylic
+ * (a stronger tint than the Rust build's undocumented blur; docs/electron-migration.md). Nothing asked for = 'none'.
+ */
+function materialOf(value) {
+  const list = value && Array.isArray(value.effects) ? value.effects : []
+  for (const e of list) {
+    if (e === 'mica') return 'mica'
+    if (e === 'acrylic' || e === 'blur') return 'acrylic'
+  }
+  return 'none'
+}
+
+/** 'dark' | 'light' | null (follow the system), as `nativeTheme.themeSource`. */
+function themeSource(value) {
+  return value === 'dark' || value === 'light' ? value : 'system'
+}
+
+/** The permissions the app's own page may be granted. Everything else, and every other page, is refused. */
+const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media']
+/** `devOrigin` is the dev server's, when the app is run from one. */
+function permits(permission, origin, devOrigin = null) {
+  origin = String(origin ?? '').replace(/\/$/, '') // Electron gives "tinkr-app://localhost/"
+  return APP_PERMISSIONS.includes(permission) && (origin === 'tinkr-app://localhost' || (!!devOrigin && origin === devOrigin))
+}
+
+module.exports = { materialOf, themeSource, permits, APP_PERMISSIONS }

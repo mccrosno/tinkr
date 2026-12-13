@@ -8,6 +8,17 @@
 //    string "__CHANNEL__:<id>" through its toJSON, exactly as Tauri's own code does.
 const { contextBridge, ipcRenderer, webFrame } = require('electron')
 
+// A frame inside the page (an HTML card in a chat, say) never gets the bridge: it is not the app. In one with no origin of its own
+// the page also loses `RTCPeerConnection`, which would be a way to send data out (port of src-tauri/src/sandbox.js).
+if (!process.isMainFrame) {
+  let top = false
+  try { top = window === window.top } catch { /* a cross-origin top is still not this window */ }
+  if (!top && window.origin === 'null') {
+    webFrame.executeJavaScript(`for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false })`)
+  }
+  return
+}
+
 let pushHandler = null
 ipcRenderer.on('tk:push', (_e, kind, a, b, c) => pushHandler && pushHandler(kind, a, b, c))
 

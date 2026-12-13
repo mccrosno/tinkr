@@ -1,7 +1,7 @@
 // Tiny CDP helper for the spike: bun spikes/electron/cdp.ts <port> '<js expression>' [shot.png]
 const [port, expr, shot] = process.argv.slice(2)
 const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
-const t = targets.find((x: any) => x.type === 'page')
+const t = targets.find((x: any) => x.type === 'page' && /^(tinkr-app:|http:\/\/localhost:1420)/.test(x.url)) ?? targets.find((x: any) => x.type === 'page')
 const ws = new WebSocket(t.webSocketDebuggerUrl)
 await new Promise((r) => (ws.onopen = r))
 let id = 0; const pending = new Map<number, (v: any) => void>()

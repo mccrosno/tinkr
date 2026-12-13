@@ -184,7 +184,10 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString())
   })
   protocol.handle('tinkr-plugin', (req) => serve(path.join(CFG, 'plugins'), path.join(CFG, 'themes'), req.url))
-  ipcMain.handle('tk:invoke', async (_e, cmd, json, bytes, headers) => {
+  ipcMain.handle('tk:invoke', async (e, cmd, json, bytes, headers) => {
+    // Only the app's own top page may ask: not a frame inside it, and not another window (a popup the Browser panel opened).
+    const from = e.senderFrame
+    if (!main || e.sender !== main.win.webContents || !from || from.parent) return { e: 'not allowed from here' }
     const fn = commands[cmd]
     if (!fn) { unknown.set(cmd, (unknown.get(cmd) ?? 0) + 1); return { v: null } }
     // The answer travels in an envelope: a rejected `invoke` would be logged by Electron as an error each time, and these are ordinary

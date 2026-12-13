@@ -223,6 +223,6 @@ sidecar answer, an outside path is refused with the same plain-string error, the
 - **Window pictures** (`screenshot`, `record`) leave out the backdrop on Windows and macOS (see the table).
 - **Blur** becomes acrylic on Windows 11. Windows 10 gets nothing behind the window.
 - **Windows and macOS are unverified.** Neither was run; the koffi calls, the job object, the materials, `nsis`/`msi`/`dmg` packaging and signing are written from documentation. CI builds them but does not run the app.
-- **The bridge is not a boundary against the page.** It lets the app's own page call every command, as Tauri's capabilities did; the checks that matter are in the commands (scope, programs, addresses).
+- **The bridge is not a boundary against the page.** It lets the app's own page call every command, as Tauri's capabilities did; the checks that matter are in the commands (scope, programs, addresses). Only the main window's top frame is answered, so a frame inside the page or a popup cannot call them.
 - **Size.** About 125 MB for the AppImage before the sidecar was added; the unpacked app is 380 MB.
 - **`src-tauri/` stays.** `SPEC.md` and `CLAUDE.md` still describe the Rust core, since this branch does not replace it. They change when the author decides to.

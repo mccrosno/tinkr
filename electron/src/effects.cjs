@@ -20,7 +20,7 @@ function themeSource(value) {
 }
 
 /** The permissions the app's own page may be granted. Everything else, and every other page, is refused. */
-const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media']
+const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']
 /** `devOrigin` is the dev server's, when the app is run from one. */
 function permits(permission, origin, devOrigin = null) {
   origin = String(origin ?? '').replace(/\/$/, '') // Electron gives "tinkr-app://localhost/"

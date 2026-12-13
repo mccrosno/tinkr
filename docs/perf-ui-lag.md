@@ -22,11 +22,13 @@ recorded (the inspector server speaks WebKit's own protocol, which wasn't script
 | Hyprland blur | `hyprctl eval` blur off vs on, 2 runs each | web CPU 28% vs 28%; frames identical | Not the cause for the web process (GPU cost not measured) |
 | `WEBKIT_DISABLE_DMABUF_RENDERER=1` | idle + panels | web process 100% of a core, 48-51 fps | Worse. Drop |
 | `WEBKIT_DISABLE_COMPOSITING_MODE=1` | idle + panels | web CPU 37-42% (vs 17-25%), one 330 ms frame | Worse. Drop |
+| Chromium vs WebKitGTK frame rate | `e2e/perf/raf.html`, bare rAF and full-window canvas redraw, window visible on the 144 Hz monitor (workspace 4) | Chrome 147: 144 fps, p99 7.1 ms on Wayland and on XWayland. WebKitGTK MiniBrowser 2.54.4: 60-62 fps, p99 17-18 ms | WebKitGTK is capped at 60 fps; Chromium follows the monitor. Real Tinkr UI under Chromium not yet tested |
 | `__GL_SYNC_TO_VBLANK=0` (control) | idle + panels | same as base (window possibly hidden) | No effect; rerun to be sure |
 | `GDK_BACKEND=x11` | - | run failed (tooling); not measured | Open |
 | Open-files limit | fd count of the web process over 15-20 s | 74-89 (dev copy), 393 (running app), flat; limit is 524288 now | No leak seen; the 1024 limit isn't present in this launch |
 | Lutrosis `backdrop-filter: blur(6px)` on cards, title bar, rail | inject `backdrop-filter: none`, window 987x998 visible, control-A-control | idle web CPU 8.8% vs 13.2 / 11.3; panels 17.7% vs 19.2 / 19.2 | At most a small gain, near the noise. Inconclusive at this window size |
 
 ## Decision (provisional)
-No evidence yet that the engine is the cause, and no Chromium number exists. A migration is not supported by anything
-measured so far. The next measurement that would matter is Chromium's frame rate and CPU on the same monitor.
+On a bare page, Chromium runs at the monitor's rate (144 fps) and WebKitGTK at 60. Whether the real UI is also smoother
+under Chromium, and whether the hover and panel hitches go away, is not yet measured (needs the app served with Tauri
+faked). A migration is not yet justified.

@@ -16,6 +16,7 @@ Bun.serve({
   async fetch(req) {
     const url = new URL(req.url)
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors })
+    if (url.pathname === '/raf.html') return new Response(Bun.file(import.meta.dir + '/raf.html'), { headers: { 'content-type': 'text/html' } })
     if (url.pathname === '/cmd') return Response.json(queue.shift() ?? null, { headers: cors })
     if (url.pathname === '/queue') { queue.push({ id: nextId++, name: url.searchParams.get('name')!, secs: Number(url.searchParams.get('secs') ?? 10) }); return new Response('ok') }
     if (url.pathname === '/result') {

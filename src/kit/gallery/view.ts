@@ -79,7 +79,7 @@ const CSS = `
 .tk-gal-docs, .tk-gal-problem { margin: 0; overflow-wrap: anywhere; }
 .tk-gal-problem { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-gal-scroll { min-width: 0; overflow-x: auto; }
-.tk-gal-stage { box-sizing: border-box; width: var(--tk-gal-width, 100%); min-height: 32px; padding: 12px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-control); background: var(--tk-bg); color: var(--tk-text); }
+.tk-gal-stage { box-sizing: border-box; width: var(--tk-gal-width, 100%); min-height: 32px; padding: 12px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-bg); color: var(--tk-text); }
 .tk-gal-wait { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-gal-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .tk-gal-event { margin: 0; color: var(--tk-text-muted); font-family: var(--tk-font-mono); font-size: calc(11px * var(--tk-text-scale)); overflow-wrap: anywhere; }
@@ -93,7 +93,7 @@ const CSS = `
 .tk-gal-sub { margin: 8px 0 2px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); font-weight: 600; }
 .tk-gal-refs { margin: 0; padding-left: 18px; font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .tk-gal-code-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-.tk-gal-code { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; overflow-x: auto; border-radius: var(--tk-radius-control); background: var(--tk-code-bg); font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
+.tk-gal-code { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; overflow-x: auto; border-radius: var(--tk-radius-sm); background: var(--tk-code-bg); font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); }
 .tk-gal-copy { flex: none; min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--tk-text-scale)); }
 .tk-gal-empty { margin: 16px 0; color: var(--tk-text-muted); text-align: center; }
 `

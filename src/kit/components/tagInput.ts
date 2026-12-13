@@ -109,7 +109,7 @@ export const tagInput: ComponentDefinition = {
   // The field inside the box loses its own border and background (those of tk-combobox),
   // so the box looks like one field.
   css: `
-.tk-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tk-tags-gap, 4px); min-width: 0; min-height: var(--tk-control-height); padding: 3px 4px 3px 5px; border: 1px solid var(--tk-border); border-radius: var(--tk-tags-radius, min(var(--tk-radius-control), 15px)); background: var(--tk-tags-bg, var(--tk-surface)); color: var(--tk-text); font-size: calc(13px * var(--tk-text-scale)); cursor: text; transition: border-color calc(0.1s * var(--tk-motion)); }
+.tk-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tk-tags-gap, 4px); min-width: 0; min-height: var(--tk-control-height); padding: 3px 4px 3px 5px; border: 1px solid var(--tk-border); border-radius: var(--tk-tags-radius, min(min(var(--tk-radius-control), 16px), 15px)); background: var(--tk-tags-bg, var(--tk-surface)); color: var(--tk-text); font-size: calc(13px * var(--tk-text-scale)); cursor: text; transition: border-color calc(0.1s * var(--tk-motion)); }
 .tk-tags:hover:not([data-disabled]) { border-color: var(--tk-text-muted); }
 .tk-tags:focus-within { border-color: var(--tk-accent); }
 .tk-tags[data-disabled] { cursor: default; opacity: 0.6; }

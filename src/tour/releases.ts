@@ -95,6 +95,7 @@ export const RELEASES: Release[] = [
       'Plugins can read your memory notes and project files, if you allow it',
       'Plugins hear which lines of a file Claude changed',
       'Plugins can time parts of themselves, save settings in batches, and offer Claude long jobs with start, status and cancel',
+      'Claude can take a picture of just one area of the window, not only a whole panel',
     ],
     fixes: [],
   },

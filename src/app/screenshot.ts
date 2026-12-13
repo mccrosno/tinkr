@@ -1,5 +1,5 @@
 // Claude's `screenshot` tool, app side: ask Rust for a picture of Tinkr's window, cut out
-// one panel if that's what was asked, and hand the PNG back as base64. The sidecar has
+// one panel or a rectangle if that's what was asked, and hand the PNG back as base64. The sidecar has
 // already asked the user; this only does the capturing.
 
 import { invoke } from '@tauri-apps/api/core'
@@ -10,6 +10,40 @@ export interface Box {
   y: number
   w: number
   h: number
+}
+
+/** A part of the window in CSS pixels, the same units `inspect_ui` and `move_pointer` use. */
+export interface Region {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface Rect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * Where a requested region is on the page. `x` and `y` count from the window's top-left
+ * corner, or from `within`'s (the panel's) when a panel is given, and the result is cut
+ * to `within`. Returns null if nothing of the region is left.
+ */
+export function regionRect(region: Region, within?: Rect): Rect | null {
+  let left = (within?.left ?? 0) + region.x
+  let top = (within?.top ?? 0) + region.y
+  let right = left + region.width
+  let bottom = top + region.height
+  if (within) {
+    left = Math.max(left, within.left)
+    top = Math.max(top, within.top)
+    right = Math.min(right, within.left + within.width)
+    bottom = Math.min(bottom, within.top + within.height)
+  }
+  return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null
 }
 
 /**
@@ -46,9 +80,12 @@ export interface Shot {
   height: number
 }
 
-/** A picture of the window, or of the panel with this id (which must be on screen). Throws with a message Claude can act on. */
-export async function takeScreenshot(panel?: string): Promise<Shot> {
-  // Check the panel first: nothing is captured for a panel that can't be found.
+/**
+ * A picture of the window, of the panel with this id (which must be on screen), or of a
+ * `region` of either. Throws with a message Claude can act on.
+ */
+export async function takeScreenshot(panel?: string, region?: Region): Promise<Shot> {
+  // Check the panel and the region first: nothing is captured for ones that can't be found.
   const element = panel ? document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`) : null
   if (panel) {
     const rect = element?.getBoundingClientRect()
@@ -56,24 +93,32 @@ export async function takeScreenshot(panel?: string): Promise<Shot> {
       throw new Error(`The panel "${panel}" isn't on screen. Show it first (the panel list or the layout), then try again.`)
     }
   }
+  if (region && !(Number.isFinite(region.x) && Number.isFinite(region.y) && region.width > 0 && region.height > 0 && Number.isFinite(region.width) && Number.isFinite(region.height))) {
+    throw new Error('The region needs numbers for x and y, and a width and height above 0 (CSS pixels, from the top-left corner).')
+  }
   await painted()
+  const target = region ? regionRect(region, element?.getBoundingClientRect()) : null
+  if (region && !target) {
+    const of = panel ? `the "${panel}" panel` : 'the window'
+    throw new Error(`The region is outside ${of}. x and y count from ${of === 'the window' ? "the window's" : "the panel's"} top-left corner, in CSS pixels.`)
+  }
   let bytes: Uint8Array
   try {
     bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
   } catch (e) {
     throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
   }
-  if (!panel) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
+  if (!panel && !region) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
 
-  const cut = await cropped(bytes, element!, `The panel "${panel}" is outside the window.`)
+  const cut = await cropped(bytes, target ?? element!.getBoundingClientRect(), region ? 'The region is outside the window.' : `The panel "${panel}" is outside the window.`)
   return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await cut.blob.arrayBuffer())) }, width: cut.width, height: cut.height }
 }
 
-/** The part of a picture of the window where `element` is. */
-async function cropped(bytes: Uint8Array, element: Element, outside: string) {
+/** The part of a picture of the window inside `rect` (CSS pixels). */
+async function cropped(bytes: Uint8Array, rect: Rect, outside: string) {
   const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }))
   try {
-    const box = cropBox(bitmap, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, element.getBoundingClientRect())
+    const box = cropBox(bitmap, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, rect)
     if (!box) throw new Error(outside)
     const canvas = document.createElement('canvas')
     canvas.width = box.w
@@ -95,7 +140,7 @@ export async function pictureOf(element: Element): Promise<Blob> {
   element.scrollIntoView({ block: 'nearest' })
   await painted()
   const bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
-  return (await cropped(bytes, element, "It isn't on screen.")).blob
+  return (await cropped(bytes, element.getBoundingClientRect(), "It isn't on screen.")).blob
 }
 
 /** A PNG's size, read from its header (width and height are the two numbers after "IHDR"). */

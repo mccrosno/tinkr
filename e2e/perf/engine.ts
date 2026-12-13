@@ -12,7 +12,6 @@ const secs = Number(secsArg)
 const HZ = 100
 const comm = (p: number) => { try { return readFileSync(`/proc/${p}/comm`, 'utf8').trim() } catch { return '' } }
 const ticks = (p: number) => { try { const s = readFileSync(`/proc/${p}/stat`, 'utf8'); const f = s.slice(s.lastIndexOf(')') + 2).split(' '); return Number(f[11]) + Number(f[12]) } catch { return 0 } }
-const kids = (p: number): number[] => { try { return readFileSync(`/proc/${p}/task/${p}/children`, 'utf8').trim().split(' ').filter(Boolean).map(Number) } catch { return [] } }
 // Threads can have children too, so look at every thread of every process.
 const tree = (p: number): number[] => {
   const out: number[] = [p]

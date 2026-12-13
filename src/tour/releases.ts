@@ -76,6 +76,37 @@ function tour260(): RunningTour {
   }
 }
 
+function tour270(): RunningTour {
+  const layout = useLayout()
+  return {
+    steps: [
+      {
+        title: 'Ready-made parts for plugins',
+        text: 'Plugins used to each draw their own switches, tabs, tables and charts. Tinkr now ships them: 27 small components (tk-switch, tk-tabs, tk-table, tk-line-chart...) that every plugin can use, and that follow your theme, light or dark.\n\nThis tour shows where to see them.',
+      },
+      {
+        title: 'The Components panel',
+        text: 'Every component, live. Each one has an example you can click, its settings, the parts a theme can restyle, and a snippet to copy.\n\nOpen it any time from the command palette: "View: Components".',
+        target: { part: 'panel', panel: 'components' },
+        before: () => layout.show('components'),
+      },
+      {
+        title: 'Try it at different sizes',
+        text: 'At the top of the panel, pick a width (200, 400, 800 or Fill) to see how a component copes in a narrow panel, and Light or Dark to check it in both.\n\nPlugins that are off, or missing a component they need, are listed too, with the reason.',
+        target: { part: 'panel', panel: 'components' },
+      },
+      {
+        title: 'Claude knows about them',
+        text: 'When you ask Claude to write a plugin, it can look the components up (a "list_components" tool) and use them instead of drawing its own, so new plugins look and behave like the rest of Tinkr.',
+      },
+      {
+        title: 'And for plugin authors',
+        text: 'Plugins can also start a program and read its output as it runs, with a Cancel that stops everything it started (api.programs.spawn), time parts of themselves (api.perf), save settings in batches (api.settings.store), and offer Claude a long job with start, status and cancel tools.',
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
   {
     version: '2.7.0',
@@ -86,6 +117,8 @@ export const RELEASES: Release[] = [
       'Plugins can mark up words in replies, scoped to one project',
       'Plugins can offer completions in the message box and links in the terminal',
       'Plugins can keep a table of rows in their settings',
+      'A Components panel and 27 ready-made parts for plugins: switches, tabs, tables, charts and more',
+      'Plugins can run a program, stream its output and cancel it, including everything it started',
     ],
     enhancements: [
       'Claude can draw small pictures (SVG) in a reply; scripts and links in them are removed',
@@ -94,6 +127,7 @@ export const RELEASES: Release[] = [
       'Plugins hear which lines of a file Claude changed',
     ],
     fixes: [],
+    tour: tour270,
   },
   {
     version: '2.6.0',

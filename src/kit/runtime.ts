@@ -188,6 +188,15 @@ export class Binding {
     this.abort = null
     const inst = this.instance
     this.instance = null
+    // The consumer's slot content outlives a rebuild: park it in stand-in boxes until the next mount.
+    if (inst?.slots && !this.disposed) {
+      for (const [name, real] of Object.entries(inst.slots)) {
+        if (!real.firstChild) continue
+        let box = this.fallbackSlots.get(name)
+        if (!box) this.fallbackSlots.set(name, (box = makeH('div.tk-component-slot')))
+        box.append(...real.childNodes)
+      }
+    }
     const cleanups = this.cleanups.splice(0).reverse()
     for (const fn of cleanups) this.guard('cleanup', fn)
     if (inst) this.guard('dispose', () => inst.dispose?.())
@@ -241,6 +250,10 @@ export class Binding {
     const kit = this.kit
     const track = (fn: () => void) => void this.cleanups.push(fn)
     const stale = () => this.disposed || signal.aborted
+    const frames = new Map<() => void, () => void>()
+    track(() => {
+      for (const cancel of [...frames.values()]) cancel()
+    })
     return {
       id,
       plugin: r.entry.plugin,
@@ -258,8 +271,18 @@ export class Binding {
       onDispose: (fn) => track(fn),
       observeSize: (el, fn) => track(observeSize(el, (w, hgt) => !stale() && fn(w, hgt))),
       frame: (fn) => {
-        const cancel = frame(() => !stale() && fn())
-        track(cancel)
+        // The same function queued twice before the frame runs once.
+        const queued = frames.get(fn)
+        if (queued) return queued
+        const cancel = () => {
+          frames.delete(fn)
+          cancelShared()
+        }
+        const cancelShared = frame(() => {
+          frames.delete(fn)
+          if (!stale()) fn()
+        })
+        frames.set(fn, cancel)
         return cancel
       },
       layer: (el) => {
@@ -364,7 +387,7 @@ export class Kit {
       this.sheets.set(id, el)
     }
     // Below the theme's CSS and plugins' (which are outside any layer), above nothing of Tinkr's.
-    el.textContent = `@layer tinkr.components {\n${css}\n}`
+    el.textContent = `@layer tinkr-components {\n${css}\n}`
   }
 
   private removeCss(id: string) {

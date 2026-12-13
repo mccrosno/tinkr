@@ -1,8 +1,8 @@
 /* The shared component library (src/kit): what every component's host and root need.
-   Each component's own CSS is registered with it (`css`) and lives in @layer tinkr.components. */
+   Each component's own CSS is registered with it (`css`) and lives in @layer tinkr-components (a layer after `tinkr`, so Tinkr's base rules for buttons and focus don't beat it). */
 
 /* A component's host (`<tk-segmented>` or the span api.components.create makes) has no box of its own. */
-[data-tk-component] { display: contents; }
+[data-tk-component]:not(.tk-c) { display: contents; }
 [data-tk-component][data-tk-display='block'] { display: block; }
 [data-tk-component][data-tk-display='inline'] { display: inline; }
 

@@ -292,7 +292,7 @@ describe('instances', () => {
   test('css goes in a layer and leaves with the component', () => {
     const reg = kit.register('tk', true, base('styled', { css: '.t { color: red }' }))
     const style = document.querySelector('style[data-tk-component-css="tk-styled"]')!
-    expect(style.textContent).toContain('@layer tinkr.components')
+    expect(style.textContent).toContain('@layer tinkr-components')
     reg.dispose()
     expect(document.querySelector('style[data-tk-component-css="tk-styled"]')).toBeNull()
   })
@@ -382,5 +382,58 @@ describe('instances', () => {
     FakeResizeObserver.resize(root, 80, 40)
     expect(sizes).toEqual([120])
     expect(FakeResizeObserver.all.size).toBe(0)
+  })
+})
+
+describe('rebuilds and frames', () => {
+  let dom: ReturnType<typeof installDom>
+  beforeAll(() => void (dom = installDom()))
+  afterAll(() => dom.uninstall())
+
+  const slotted: ComponentDefinition = {
+    name: 'box',
+    version: '1.0.0',
+    create(_p, ctx) {
+      const body = ctx.h('div.body')
+      return { el: ctx.h('div', {}, body), slots: { body } }
+    },
+  } as ComponentDefinition
+
+  test('slot content survives the provider being replaced', () => {
+    const kit = new Kit({ log: () => {}, explain: () => '' })
+    const first = kit.register('tk', true, slotted)
+    const handle = kit.create('tk-box', {}, 'test')
+    document.body.append(handle.el)
+    const mine = document.createElement('span')
+    handle.slot('body').append(mine)
+    expect(mine.isConnected).toBe(true)
+    first.dispose() // provider gone: the component is rebuilt as a placeholder
+    expect(handle.state).toBe('missing')
+    expect(handle.slot('body').contains(mine)).toBe(true)
+    kit.register('tk', true, slotted) // and back
+    expect(handle.state).toBe('ready')
+    expect(handle.slot('body').contains(mine)).toBe(true)
+    expect(mine.isConnected).toBe(true)
+    handle.el.remove()
+  })
+
+  test('ctx.frame runs the same function once per frame', async () => {
+    let runs = 0
+    let ctxRef!: { frame(fn: () => void): () => void }
+    const kit = new Kit({ log: () => {}, explain: () => '' })
+    kit.register('tk', true, {
+      name: 'tick',
+      version: '1.0.0',
+      create(_p, ctx) {
+        ctxRef = ctx
+        return { el: ctx.h('div') }
+      },
+    } as ComponentDefinition)
+    kit.create('tk-tick', {}, 'test')
+    const fn = () => void runs++
+    ctxRef.frame(fn)
+    ctxRef.frame(fn)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(runs).toBe(1)
   })
 })

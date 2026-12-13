@@ -12,6 +12,7 @@ import { prefs } from '../app/preferences'
 import { useAppearance } from '../stores/appearance'
 import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
+import { linksIn } from '../terminal/links'
 import { terminalColors, terminalFont } from '../terminal/theme'
 
 const props = defineProps<{ tabKey: number; active: boolean }>()
@@ -76,6 +77,26 @@ onMounted(async () => {
   t.loadAddon(new WebLinksAddon((_event, uri) => openWebLink(uri).catch(() => {})))
   t.attachCustomKeyEventHandler(onKey)
   t.open(host.value!)
+  // Links plugins asked for. The registry is read on every line, so a plugin added later works too.
+  const linker = t.registerLinkProvider({
+    provideLinks(y, done) {
+      const line = t.buffer.active.getLine(y - 1)
+      const found = line ? linksIn(line.translateToString(true)) : []
+      done(
+        found.length
+          ? found.map((l) => ({
+              range: { start: { x: l.from + 1, y }, end: { x: l.to, y } },
+              text: l.text,
+              decorations: { pointerCursor: true, underline: true },
+              hover: (_e: MouseEvent, _text: string) => {},
+              // Like web links, only with Ctrl or Cmd held.
+              activate: (e: MouseEvent) => (e.ctrlKey || e.metaKey) && l.click(),
+            }))
+          : undefined,
+      )
+    },
+  })
+  cleanups.push(() => linker.dispose())
 
   // Keystrokes and pastes go to the shell; size changes tell the shell to redraw.
   const input = t.onData((data) => store.write(props.tabKey, data))

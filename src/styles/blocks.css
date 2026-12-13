@@ -71,6 +71,11 @@
 .tkb-check span { min-width: 0; overflow-wrap: anywhere; }
 .tkb-check input:checked + span { text-decoration: line-through; color: var(--tk-text-muted); }
 
+/* The svg block: the card sizes the picture (its own viewBox sets the shape), and its text follows the card's. */
+.tkb-svg svg { display: block; width: 100%; height: auto; max-height: 70vh; margin: 0 auto; overflow: visible; font-family: inherit; }
+/* Beside text the picture is a sidekick: a tall one must not run far past its paragraph. */
+[data-tk-place] .tkb-svg svg { max-height: 220px; }
+
 .tkb-steps { margin: 0; padding: 0; list-style: none; }
 .tkb-steps li { display: flex; gap: 10px; }
 .tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-accent); }

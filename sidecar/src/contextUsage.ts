@@ -9,7 +9,8 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
 export class ContextUsage {
-  private last: { model: string; tokens: number } | null = null
+  /** `model` is null when only a compaction has spoken: its size is measured against the window we know. */
+  private last: { model: string | null; tokens: number } | null = null
   private windows: Record<string, number> = {}
   /** The chat was compacted and no message has said how big it is now. */
   private compacted = false
@@ -27,8 +28,16 @@ export class ContextUsage {
         this.compacted = false
       }
     } else if (m.type === 'system' && m.subtype === 'compact_boundary') {
-      this.last = null
-      this.compacted = true
+      // Claude Code says how big the chat is after compacting, so the ring can show it at once.
+      // Older versions don't: then the figure is unknown until Claude reads the chat again.
+      const after = m.compact_metadata?.post_tokens
+      if (after && after > 0) {
+        this.last = { model: this.last?.model ?? null, tokens: after }
+        this.compacted = false
+      } else {
+        this.last = null
+        this.compacted = true
+      }
     } else if (m.type === 'result') {
       for (const [model, usage] of Object.entries(m.modelUsage ?? {})) this.windows[model] = usage.contextWindow
     }
@@ -42,7 +51,9 @@ export class ContextUsage {
     if (!this.last) return this.compacted ? null : undefined
     const { model, tokens } = this.last
     // The window can be listed under a longer name than the message gives (a "[1m]" suffix).
-    const window = this.windows[model] ?? Object.entries(this.windows).find(([name]) => name.startsWith(`${model}[`))?.[1]
+    const window = model
+      ? (this.windows[model] ?? Object.entries(this.windows).find(([name]) => name.startsWith(`${model}[`))?.[1])
+      : Object.values(this.windows)[0]
     if (!window) return undefined
     const room = Math.min(window, this.autoCompactWindow || window)
     return Math.min(100, Math.round((tokens / room) * 100))

@@ -4,9 +4,11 @@
 // brings the built-in one back.
 
 import { shallowRef } from 'vue'
-import type { ReplyBlockDefinition } from '../../plugins/api'
+import type { ChatContext, ReplyBlockDefinition } from '../../plugins/api'
 import type { BlockNote } from '../../../shared/protocol'
 import { MAX_BLOCK_NOTE_CHARS } from '../../../shared/protocol'
+import { appliesTo } from '../appliesTo'
+import { inlineNotes } from '../inline/registry'
 
 export interface RegisteredBlock {
   plugin: string
@@ -60,17 +62,20 @@ export function blockFor(name: string): RegisteredBlock | undefined {
 export const blockNames = () => [...byName.keys()].sort()
 
 /**
- * What plugins want Claude told about their blocks (Tinkr's own are already in its
- * prompt). Sent with each message, in a fixed order so an unchanged set reads the same.
+ * What plugins want Claude told about their blocks and inline marks (Tinkr's own are
+ * already in its prompt), for the chat the message goes to: one a plugin limited with
+ * `when` is left out of other chats. Sent with each message, in a fixed order so an
+ * unchanged set reads the same.
  */
-export function blockNotes(): BlockNote[] {
-  return [...byName.keys()]
+export function blockNotes(chat: ChatContext | null = null): BlockNote[] {
+  const blocks = [...byName.keys()]
     .sort()
-    .flatMap((name) => {
+    .flatMap((name): BlockNote[] => {
       const { plugin, builtIn, def } = byName.get(name)!.at(-1)!
       // Of a card template the agent is told the name only (card_help has the rest).
       if ('template' in def) return [{ name, plugin, use: '', template: true as const }]
       const use = def.claude?.replace(/\s+/g, ' ').trim()
-      return builtIn || !use ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
+      return builtIn || !use || !appliesTo(def.when, chat) ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
     })
+  return [...blocks, ...inlineNotes(chat)]
 }

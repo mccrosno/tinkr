@@ -39,6 +39,8 @@ const LANGUAGES: Record<string, Load> = {
 }
 
 const parsers = new Map<string, Parser | 'loading'>()
+/** The parsers being loaded, so code drawn outside Vue can wait for one (`highlighterReady`). */
+const loads = new Map<string, Promise<void>>()
 let mounted = false
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -50,13 +52,14 @@ export function highlightHtml(code: string, language: string): string {
   const parser = parsers.get(name)
   if (parser === undefined) {
     parsers.set(name, 'loading')
-    LANGUAGES[name]!().then(
+    const load = LANGUAGES[name]!().then(
       (loaded) => {
         parsers.set(name, loaded)
         highlightRevision.value++
       },
       () => {},
     )
+    loads.set(name, load)
   }
   if (!parser || parser === 'loading') return ''
   // The style's classes are only in the page once an editor has opened; put them there.
@@ -71,4 +74,43 @@ export function highlightHtml(code: string, language: string): string {
     () => (html += '\n'),
   )
   return html
+}
+
+// ---- for components (src/kit), which draw with textContent and don't use Vue ----------
+
+/** Whether code in `language` can be coloured now, is waiting for its parser, or never can be. */
+export function highlighterState(language: string): 'ready' | 'loading' | 'none' {
+  const name = language.toLowerCase()
+  if (!Object.hasOwn(LANGUAGES, name)) return 'none'
+  const parser = parsers.get(name)
+  return parser && parser !== 'loading' ? 'ready' : 'loading'
+}
+
+/**
+ * Start loading `language`'s parser if it isn't yet, and settle when it is there (true) or
+ * can't be (false: no parser, or it failed to load).
+ */
+export async function highlighterReady(language: string): Promise<boolean> {
+  const name = language.toLowerCase()
+  if (!Object.hasOwn(LANGUAGES, name)) return false
+  if (!parsers.has(name)) highlightHtml('', name)
+  await loads.get(name)
+  return highlighterState(name) === 'ready'
+}
+
+/**
+ * The colouring `highlightHtml` gives, as pieces of text and their classes, so it can be
+ * drawn with `textContent` instead of as HTML. `piece` gets each run of text on a line
+ * (`classes` is '' for uncoloured text) and `lineBreak` each line break. False, with
+ * nothing called, when the code stays plain: an unknown language, longer than replies
+ * colour, or a parser still loading (see `highlighterReady`).
+ */
+export function highlightPieces(code: string, language: string, piece: (text: string, classes: string) => void, lineBreak: () => void): boolean {
+  const name = language.toLowerCase()
+  if (code.length > MAX_CHARS || highlighterState(name) !== 'ready') return false
+  const parser = parsers.get(name) as Parser
+  if (!mounted && highlight.module && typeof document !== 'undefined') StyleModule.mount(document, highlight.module)
+  mounted = true
+  highlightCode(code, parser.parse(code), highlight, piece, lineBreak)
+  return true
 }

@@ -132,6 +132,13 @@ function tour300(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.1.1',
+    headline: 'Plugins load again on Windows',
+    features: [],
+    enhancements: [],
+    fixes: ['On Windows no plugin loaded (the Appearance and panel pickers stayed empty): Tinkr asked for plugin files at an address only the old Tauri build answered'],
+  },
+  {
     version: '3.1.0',
     headline: 'Skins, and a side bar you can rearrange by dragging',
     features: [

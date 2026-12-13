@@ -9,8 +9,14 @@ import { joinPath, parentOf, tauriFs } from '../workspace/fs'
 import type { PluginManifest, PluginModule } from './api'
 import type { PluginSource } from './loader'
 
-/** Custom schemes look like http://<scheme>.localhost on Windows (WebView2) and <scheme>://localhost elsewhere. */
-export function pluginBaseUrl(windows = /Windows/i.test(navigator.userAgent)) {
+/**
+ * Custom schemes look like http://<scheme>.localhost on Windows under Tauri (WebView2) and <scheme>://localhost
+ * elsewhere. Electron (it has `__tkBridge`) serves <scheme>://localhost on every platform, so Windows must not
+ * use the .localhost form there: no plugin would load.
+ */
+export function pluginBaseUrl(
+  windows = /Windows/i.test(navigator.userAgent) && !(globalThis as { __tkBridge?: unknown }).__tkBridge,
+) {
   return windows ? 'http://tinkr-plugin.localhost' : 'tinkr-plugin://localhost'
 }
 

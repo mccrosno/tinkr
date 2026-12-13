@@ -9,6 +9,15 @@ const path = require('node:path')
 const DRAGGABLE = '[data-tauri-drag-region],[data-tk-part="titlebar"]'
 const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(button,input,a,select,textarea,[role=button],[data-tk-nodrag]){-webkit-app-region:no-drag}`
 
+/**
+ * Is the window solid rather than see-through? On Linux it is, unless TINKR_TRANSPARENT=1: a see-through window goes fullscreen with an
+ * alpha surface, which turned the monitors off and on for a moment on Hyprland with an NVIDIA card (the Tauri window did not). Elsewhere it is
+ * see-through (the compositor or the system blurs behind it), unless TINKR_OPAQUE=1.
+ */
+function windowIsOpaque(platform, env) {
+  return platform === 'linux' ? env.TINKR_TRANSPARENT !== '1' : env.TINKR_OPAQUE === '1'
+}
+
 function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   let saved = {}
   try { saved = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { /* first run */ }
@@ -16,7 +25,6 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   const visible = saved.x !== undefined && screen.getAllDisplays().some((d) => saved.x < d.bounds.x + d.bounds.width && saved.x + saved.width > d.bounds.x && saved.y < d.bounds.y + d.bounds.height && saved.y + saved.height > d.bounds.y)
   const win = new BrowserWindow({
     width: saved.width ?? 1100, height: saved.height ?? 760, ...(visible ? { x: saved.x, y: saved.y } : {}), minWidth: 480, minHeight: 360,
-    // `opaque` (TINKR_OPAQUE=1) is for finding out whether a see-through window is why a system's screens blank when it goes fullscreen
     frame: false, transparent: !opaque, backgroundColor: opaque ? '#000000' : '#00000000', show: false,
     // `nodeIntegrationInSubFrames` only makes the preload run in frames too, where it does nothing but the sandbox rule (preload.cjs)
     webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true },
@@ -40,4 +48,4 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   if (devtools) win.webContents.openDevTools({ mode: 'detach' })
   return { win, state }
 }
-module.exports = { createWindow }
+module.exports = { createWindow, windowIsOpaque }

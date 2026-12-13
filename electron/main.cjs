@@ -18,7 +18,7 @@ const { runProgram } = require('./src/programs.cjs')
 const { createProgramJobs } = require('./src/programJobs.cjs')
 const { loginShellPath, mergePaths } = require('./src/hostEnv.cjs')
 const { createConfig, isDir } = require('./src/config.cjs')
-const { createWindow } = require('./src/window.cjs')
+const { createWindow, windowIsOpaque } = require('./src/window.cjs')
 const { createBrowser } = require('./src/browser.cjs')
 const { createMapTiles } = require('./src/mapTiles.cjs')
 const { readDataFile, newExport } = require('./src/files.cjs')
@@ -202,7 +202,7 @@ app.whenReady().then(() => {
   })
   main = createWindow({
     preload: path.join(__dirname, 'preload.cjs'), stateFile: path.join(APP_CFG, 'window-state.json'),
-    url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS, opaque: process.env.TINKR_OPAQUE === '1',
+    url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS, opaque: windowIsOpaque(process.platform, process.env),
   })
   // A page that starts loading (a reload) knows nothing of the programs plugins in the last one spawned, so nothing could stop them later: stop them now.
   main.win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) void programJobs.stopAll() })

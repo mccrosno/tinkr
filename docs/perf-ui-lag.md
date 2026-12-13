@@ -32,3 +32,31 @@ recorded (the inspector server speaks WebKit's own protocol, which wasn't script
 On a bare page, Chromium runs at the monitor's rate (144 fps) and WebKitGTK at 60. Whether the real UI is also smoother
 under Chromium, and whether the hover and panel hitches go away, is not yet measured (needs the app served with Tauri
 faked). A migration is not yet justified.
+
+## Real UI in Chrome vs WebKitGTK (faked Tauri)
+The real UI served by vite with Tauri's calls answered by `e2e/perf/fakeIpc.ts` (real plugin and settings files from
+the scratch config; agent, terminal and window calls are stand-ins; the page reports a Windows user-agent so
+plugins load from `tinkr-plugin.localhost`). Chrome 147 on Wayland, floating 987x999 window on the 144 Hz monitor,
+Lutrosis theme (same 6 canvases, 3 overlays):
+
+| Case | WebKitGTK | Chrome |
+|---|---|---|
+| idle | 60 fps, web process 9-13% CPU | 143 fps, p99 7.1 ms, renderer 9% CPU |
+| panel switching | 60 fps, slowest frame 37-59 ms, web 18-19% | 144 fps, slowest frame 7 ms, renderer 12% |
+| system theme, panel switching | 60 fps, slowest frame 87 ms (bigger window) | 144 fps, slowest frame 35 ms |
+Only CPU was measured; GPU load was not (add `nvidia-smi` sampling). Not tested: X11, 240 Hz, hover, streaming.
+
+## Decision memo (draft: options costed, nothing built)
+Chromium is clearly smoother on this machine for the same page and plugins, so the engine matters. Options, checked
+2026-12-12 (sources: Tauri v3 CEF docs, crates.io `tauri-runtime-cef`, Tauri Verso blog, electron-builder docs):
+
+| Option | What it is | Status | Cost |
+|---|---|---|---|
+| (a) Stay on WebKitGTK + page fixes | Tauri 2, system webview | Works; capped at 60 fps here | Smallest. Fixes would also help Windows. Does not give 144/240 fps |
+| (b) Tauri 3 with the CEF runtime | Bundles Chromium; runtime chosen per build, so Windows/macOS can stay on wry | Alpha (3.0.0-alpha.x, since Sept 2026), APIs may change | Move Tauri 2 -> 3; rewrite `browser.rs` (built on wry child webviews and WebView2 calls); recheck `capture.rs`, window effects/transparency, `tinkr-plugin` URI scheme, fs scope and the plugins (dialog, fs, notification, opener, single-instance, window-state). Bundle grows by Chromium (order of 100+ MB; not measured). CI must build and cache CEF |
+| (b2) Tauri 2 + tauri-runtime-verso | Servo-based | Experimental | Not a Chromium path; not suitable |
+| (c) Electron | Bundles Chromium on every platform | Mature; Wayland on by default from Electron 38.2; electron-updater works with AppImage | Rewrite the Rust core in Node/native addons: `pty.rs`, `programs.rs`, `pointer.rs` (Win32), `browser.rs` (becomes a `WebContentsView`), `capture.rs`, window/config, sidecar manager, `tinkr-plugin` scheme (`protocol.handle`), fs scope. Windows and macOS change too (bigger installers, new update/signing flow). Largest and riskiest |
+
+Recommendation: do not migrate Windows or macOS (Windows is already Chromium). For Linux, prototype (b) on a separate
+branch as a Linux-only build, since it keeps the Rust core and the other platforms; fall back to (c) only if CEF is not
+workable. Do the page fixes regardless. Nothing here changes what ships until the author says so.

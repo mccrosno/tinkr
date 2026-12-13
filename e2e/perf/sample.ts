@@ -22,6 +22,24 @@ const children = (p: number): number[] => {
 }
 const descendants = (p: number): number[] => children(p).flatMap((c) => [c, ...descendants(c)])
 
+// CHROME_PROFILE=<dir>: sample a Chrome started with that --user-data-dir instead.
+// "web" = its renderer processes, "tinkr" = the browser and GPU processes.
+if (process.env.CHROME_PROFILE) {
+  const mine = () => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(Number).filter((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(process.env.CHROME_PROFILE!) } catch { return false } })
+  const kind = (p: number) => (readFileSync(`/proc/${p}/cmdline`, 'utf8').match(/--type=([a-z-]+)/)?.[1] ?? 'browser')
+  const sum = (ps: number[]) => ps.reduce((t, p) => { try { return t + ticks(p) } catch { return t } }, 0)
+  const group = () => { const all = mine(); return { web: all.filter((p) => kind(p) === 'renderer'), other: all.filter((p) => kind(p) !== 'renderer') } }
+  const s: Record<string, number[]> = { tinkr: [], web: [] }
+  let g = group(); let last = { web: sum(g.web), tinkr: sum(g.other) }
+  for (let i = 0; i < Number(secs); i++) {
+    await Bun.sleep(1000)
+    g = group(); const now = { web: sum(g.web), tinkr: sum(g.other) }
+    s.web.push(Math.max(0, now.web - last.web) * 100 / HZ); s.tinkr.push(Math.max(0, now.tinkr - last.tinkr) * 100 / HZ); last = now
+  }
+  const st = (a: number[]) => ({ mean: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1), max: Math.max(...a) })
+  console.log(JSON.stringify({ label, secs: Number(secs), tinkr: st(s.tinkr), web: st(s.web), webFds: [0, 0] }))
+  process.exit(0)
+}
 const root = rootArg ? Number(rootArg) : Number(execSync('pgrep -n -x tinkr').toString().trim())
 const web = descendants(root).find((p) => comm(p).startsWith('WebKitWebProces'))
 if (!web) throw new Error('no WebKitWebProcess under ' + root)

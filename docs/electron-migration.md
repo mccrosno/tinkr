@@ -1,6 +1,6 @@
 # Moving Tinkr's shell from Tauri to Electron (decision memo and spike results, 2026-12-12)
 
-Branch `perf/ui-lag`. Nothing here touches `main` or the shipped build. The spike is `spikes/electron/` (throwaway);
+Branch `perf/ui-lag`. Nothing here touches `main` or the shipped build. The spike is `electron/` (throwaway);
 the measuring tools are `e2e/perf/engine.ts`, `startup.ts` and `place.sh`. Background and earlier numbers:
 [perf-ui-lag.md](perf-ui-lag.md).
 
@@ -56,7 +56,7 @@ streaming. **Nothing that changes what ships has been done.** The next step need
 `plugin-dialog` (21), `plugin-opener` (16), `api/path` (5), `api/window` (4) and `api/event` (2). All of them end in one function,
 `window.__TAURI_INTERNALS__.invoke(command, args)`, with callbacks through `transformCallback`. **So the layer is that object.**
 
-`spikes/electron/preload.cjs` defines it (about 60 lines; the same idea `src/perf/fakeTauriBoot.ts` used in Chrome):
+`electron/preload.cjs` defines it (about 60 lines; the same idea `src/perf/fakeTauriBoot.ts` used in Chrome):
 - `invoke` goes to the main process over `ipcRenderer.invoke`; the main process is one `switch` on the command name (`handle()` in `main.cjs`).
 - A `Channel` becomes the string `__CHANNEL__:<id>` (Tauri's own `toJSON`), and the main process pushes `{ index, message }` to it.
   Output bytes come back as `ArrayBuffer`, and the PTY's final `{ exitCode }` arrives after all output, as the UI expects.
@@ -107,9 +107,9 @@ Differences: pointer code moves to `koffi`, `set_effects` maps to `setBackground
 WKWebView for Chromium; the Browser panel gains the abilities it lacks today. Neither was run in this spike.
 
 ## The spike
-`spikes/electron/` (`main.cjs`, `preload.cjs`, `cdp.ts`, `electron-builder.yml`). Start it with:
+`electron/` (`main.cjs`, `preload.cjs`, `cdp.ts`, `electron-builder.yml`). Start it with:
 ```
-cd spikes/electron && npm install
+cd electron && npm install
 TINKR_CONFIG_DIR=/some/copy/of/.config/tinkr TINKR_UI=../../dist ./node_modules/.bin/electron .
 ```
 (`TINKR_DEV_URL=http://localhost:1420` loads a vite dev server instead; `TINKR_NO_FOCUS=1` shows the window without focusing it.)
@@ -186,3 +186,21 @@ Caveats: two runs, one machine, other applications running, dev build for Tauri'
 2. Port in this order: window and config, fs and watching, PTY, programs, sidecar, plugin scheme, Browser panel, capture, pointer.
 3. Package Linux AppImage/deb/rpm with electron-builder, add the CI job beside the Tauri one, run both for a release.
 4. Decide on Windows and macOS after a pre-release; delete the Rust core only when all three have run on Electron.
+
+## Port status (branch `electron/3.0`, started after the author's go-ahead)
+The spike became `electron/`, with `main.cjs` only wiring modules in `electron/src/` (plain CommonJS, so Bun can test them).
+Nothing is packaged, signed or shipped, and `src-tauri/` is untouched; the Tauri app still builds as before.
+
+| Rust file | Electron module | State |
+|---|---|---|
+| `plugins.rs` (scheme) | `src/pluginScheme.cjs` | Ported with its rules and tests |
+| `programs.rs` | `src/programs.cjs`, `src/hostEnv.cjs` | Ported: bare names only, folder check, timeout error, output cap, stdin, AppImage variable fixes; tests ported |
+| `pty.rs` | `src/pty.cjs` | Ported: shell choice, plugins' `.sh` / `.ps1` startup scripts, ordered output then exit; tests for the shell and scripts (a live shell is checked by hand) |
+| `sidecar.rs` | `src/sidecar.cjs` | Ported (spawn, line relay, restart); Windows kill-on-close **not yet** |
+| `config.rs` (config.json, scope) | `src/config.cjs`, `src/scope.cjs`, `src/fsHost.cjs` | Ported: last/recent projects, fs scope, errors as plain strings. File watching still uses `fs.watch` (to replace with `@parcel/watcher`) |
+| `lib.rs` (window state, single instance) | `src/window.cjs`, `main.cjs` | Ported; window state keeps a position only while a display still shows it |
+| `browser.rs`, `capture.rs`, `pointer.rs`, `window_icon.rs`, `map_tiles.rs`, `config.rs` (`read_data_file`, `new_export`, window capture) | - | Not started; the commands answer "not available" |
+
+`bun test electron` runs 22 tests (one `todo`: whether a symlink inside an opened folder may point outside it; Tauri follows it today).
+Checked in the running app: the UI boots with Lutrosis (6 canvases), the PTY echoes, `run_program` and the sidecar answer, and an
+outside path is refused with the same plain-string error the Tauri build gave.

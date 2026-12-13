@@ -52,7 +52,10 @@ const SHIM = `(() => {
       }
       if (cmd === 'plugin:event|emit' || cmd === 'plugin:event|emit_to') return
       const bytes = args instanceof Uint8Array || args instanceof ArrayBuffer ? args : null
-      const r = await b.invoke(cmd, bytes ? '' : JSON.stringify(args ?? {}), bytes, options?.headers ?? null)
+      let r
+      try { r = await b.invoke(cmd, bytes ? '' : JSON.stringify(args ?? {}), bytes, options?.headers ?? null) }
+      // Tauri rejects with the plain message; Electron wraps it as an Error with a prefix. Give the page the plain message.
+      catch (e) { throw String(e && e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }
       return r instanceof Uint8Array ? r.slice().buffer : r
     },
   }

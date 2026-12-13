@@ -243,6 +243,7 @@ const ARTICLES: Record<string, Article> = {
       '- Ask Claude to add or change something in Tinkr and it can write a plugin.',
       '- Plugins can add items to the right-click menus of files, editor tabs, chat messages and chats, and content under the message box, under messages, under the Chats list and in the title bar. A plugin that wants to open a folder of its own choosing is asked about first, and reading the terminal needs a permission of its own.',
       '- A card for a plugin\'s tool can allow just that tool for the chat (double tick) or all of that plugin\'s tools (plug icon), until the plugin reloads. In Plan mode only tools that say they change nothing can run.',
+      '- Plugins run only the programs the user approved for them ("run:<program>"). A program a plugin starts in the background (a build, a server) is stopped, with everything it started, when the plugin is turned off, removed or reloaded (unless it asked to survive a reload), in safe mode, when the window reloads and when Tinkr closes.',
       '- If a plugin breaks the window, press Ctrl+Alt+Shift+S for safe mode, which turns plugins off.',
     ],
   },

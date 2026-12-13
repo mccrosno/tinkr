@@ -1212,6 +1212,44 @@ api.terminal.registerStartup({
 - Shells in Tinkr have `TERM_PROGRAM=tinkr` set, so a script the user runs from their own
   profile can tell where it is.
 
+## Long-running programs
+
+`api.programs.run` waits for a program to end. For a build, a server or a simulation, use
+`api.programs.spawn` (`"minTinkr": "2.7.0"`): same `"run:<program>"` permission, no shell,
+same `cwd` rules, but it returns at once and streams what the program prints.
+
+```js
+const job = api.programs.spawn('godot', ['--headless', '--script', 'sim.gd'], { cwd: 'game' })
+job.onOutput(({ stream, text }) => appendToLog(text, stream === 'stderr'))
+job.onExit(({ code, signal, cancelled }) => setStatus(cancelled ? 'stopped' : `ended with ${code ?? signal}`))
+stopButton.onclick = () => job.cancel() // the program and everything it started
+const { code, stdout } = await job.done // resolves however it ends
+```
+
+- Attach listeners straight after `spawn`: nothing is missed then. Output comes in pieces
+  about every 50 ms, stdout and stderr in the order printed, never splitting a character.
+- `cancel()` stops the whole tree, including workers that started their own session and
+  whose parent has ended. On Linux and macOS they get SIGTERM, then SIGKILL after 2
+  seconds; on Windows they end at once. It resolves once they have.
+- `job.done` keeps the last 10 MB of each output; pass `keepOutput: false` for a chatty
+  program you only stream. `job.recent()` has the last 256 KB or so. `timeoutMs` has no
+  default (24 hours at most); `spawn` throws at once without the permission.
+- The program is stopped when the plugin unloads. With `surviveReload: true` it keeps
+  running across a reload (you saving the plugin's files), and the reloaded plugin finds it:
+
+```js
+for (const info of api.programs.list()) {
+  if (!info.running) continue
+  const job = api.programs.attach(info.id) // null if it's gone, or not this plugin's
+  for (const chunk of job.recent()) appendToLog(chunk.text) // what was missed
+  job.onOutput(({ text }) => appendToLog(text))
+}
+```
+
+  Surviving programs are still stopped when the plugin is turned off or removed, in safe
+  mode, when the window reloads and when Tinkr closes. The program sees a
+  `TINKR_PROGRAM_JOB` variable, which is how Tinkr finds what it started.
+
 ## Other plugins
 
 `api.plugins.list()` names the installed plugins and their state, and
@@ -1307,7 +1345,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
   needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.projects` needs `"projects"`, `api.pointer` and
-  `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` needs `"run:gh"`
+  `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` (or `spawn`) needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.
 - **To use a service the user is signed in to, run its command-line tool** with

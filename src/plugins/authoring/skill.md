@@ -340,6 +340,18 @@ There's no shell: each array item is one argument exactly as written. It runs in
 folder unless you pass `{ cwd: api.workspace.root() }`; `input` and `timeoutMs` are the
 other options. It rejects if the program isn't installed or takes too long.
 
+For something long (a build, a server, a simulation), `spawn` streams the output and can
+stop the program with everything it started (`"minTinkr": "2.7.0"`, same permission). It's
+stopped when the plugin unloads unless `surviveReload: true`; then `api.programs.list()` and
+`attach(id)` find it after a reload. Read "Long-running programs" in `CLAUDE.md`.
+
+```js
+const job = api.programs.spawn('godot', ['--headless'], { cwd: 'game' })
+job.onOutput(({ stream, text }) => show(text))
+job.onExit(({ code, cancelled }) => done(code, cancelled))
+// later: await job.cancel()
+```
+
 ## Using the app
 
 ```js

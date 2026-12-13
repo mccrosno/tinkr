@@ -1,6 +1,6 @@
 # Project folders, living documents and an opt-in Gallery
 
-Design for the next release (2.4). Built; the permission rules have tests but haven't yet been tried in real turns in the running app.
+The design behind project folders, which shipped in 2.4.0. Since then a project also has a main folder (2.6.0; see "Main folder and moving a chat" in `SPEC.md`), which this document doesn't cover.
 
 ## What's wrong today
 

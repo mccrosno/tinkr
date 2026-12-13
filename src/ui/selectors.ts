@@ -132,10 +132,13 @@ export function withoutStates(selector: string): string | null {
 
 const PART_ATTRIBUTE = /\[\s*data-tk-part\s*~?=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))/g
 
+/** Components carry parts named from their ids (`component.tk-segmented.option`), which can't be listed here. */
+const isComponentPart = (name: string) => name.startsWith('component.')
+
 /** The part names a selector asks for that Tinkr doesn't have. */
 export function unknownParts(selector: string) {
   return [...selector.matchAll(PART_ATTRIBUTE)].flatMap((m) =>
-    (m[1] ?? m[2] ?? m[3] ?? '').split(/\s+/).filter((name) => name && !Object.hasOwn(PARTS, name)),
+    (m[1] ?? m[2] ?? m[3] ?? '').split(/\s+/).filter((name) => name && !Object.hasOwn(PARTS, name) && !isComponentPart(name)),
   )
 }
 

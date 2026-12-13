@@ -41,6 +41,7 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
 import './styles/blocks.css'
+import './styles/kit.css'
 import './styles/cards/compare.css'
 import './styles/cards/form.css'
 import './styles/cards/timeline.css'
@@ -166,7 +167,12 @@ watch(
     const { id, sessionId, projectId, folder } = chatOnScreen.currentChat()
     return { chatKey: id, sessionId, projectId, folder, sourceFolder: recordFor(folder)?.source }
   },
-  (place) => (useAppearance().place = place),
+  (place) => {
+    useAppearance().place = place
+    // The chat project the chat on screen is in, on <html>, so a stylesheet can be limited to its chats.
+    if (place.projectId) document.documentElement.dataset.tkProject = place.projectId
+    else delete document.documentElement.dataset.tkProject
+  },
   { immediate: true },
 )
 // The theme: once settings.json is read and the plugins' themes are registered.

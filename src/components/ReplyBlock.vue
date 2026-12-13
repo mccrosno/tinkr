@@ -9,6 +9,7 @@ import { blockContext } from '../chat/blocks/context'
 import { noteCardError } from '../chat/blocks/errorNotes'
 import { blockFor } from '../chat/blocks/registry'
 import { runBox } from '../chat/blocks/runBox'
+import { asideWidthOf, type Place } from '../chat/blocks/split'
 import { replyLink } from '../chat/links'
 import { NeedsApproval, sourceTitle } from '../data/gated'
 import { gatedFrom } from '../../shared/data/sources'
@@ -21,6 +22,7 @@ import type { FrameHost } from '../chat/blocks/nextCard'
 import { templateOf } from '../chat/templates/templates'
 import { copyCsv, saveCsv, savePicture } from '../app/cardActions'
 import { openInEditor, openOutsideFile } from '../app/openFile'
+import { openCard } from '../app/cardView'
 import { pinCard } from '../app/pinnedCards'
 import { useChat } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
@@ -35,6 +37,12 @@ const props = defineProps<{
   source: string
   closed: boolean
   streaming?: boolean
+  /** Floats beside the text instead of sitting between paragraphs (groupBlocks has already checked the block may). */
+  place?: Place
+  /** One of several in a gallery beside the text (AsideGallery.vue floats the gallery, not this card). */
+  stacked?: boolean
+  /** The cards of the gallery this one is in (Expand pages through them). */
+  siblings?: { name: string; title: string; source: string }[]
   /** In a Card panel: the folder its data is read in, and no card around it. */
   pinned?: { folder: string | null }
   /** Counts up to draw again, when the file it reads has changed. */
@@ -46,6 +54,9 @@ const block = computed(() => blockFor(props.name))
 const template = computed(() => templateOf(block.value?.def))
 const framed = computed(() => block.value?.def.frame !== 'none' && !props.pinned)
 const heading = computed(() => props.title || block.value?.def.title || '')
+/** Beside the text: only where it makes sense (not in a Card panel). */
+const placed = computed(() => (props.pinned ? undefined : props.place))
+const asideWidth = computed(() => asideWidthOf(block.value?.def.aside ? block.value.def.aside.width : undefined))
 /** Still being written: nothing to draw yet. */
 const waiting = computed(() => !props.closed && !!props.streaming)
 /** The data file named on the card's own lines. */
@@ -207,7 +218,9 @@ function openLooks(event: MouseEvent) {
 const items = computed<MenuItem[]>(() => {
   const name = heading.value || props.name
   const root = props.pinned ? props.pinned.folder : useWorkspace().root
-  const list: MenuItem[] = [{ label: showSource.value ? 'Hide source' : 'Show source', action: 'source', run: () => (showSource.value = !showSource.value) }]
+  const list: MenuItem[] = []
+  if (!props.pinned && !waiting.value && !error.value) list.push({ label: 'Expand', action: 'expand', run: expand })
+  list.push({ label: showSource.value ? 'Hide source' : 'Show source', action: 'source', run: () => (showSource.value = !showSource.value) })
   if (dataFile.value && root) list.push({ label: 'Open data file', action: 'open-data', run: () => openData(root) })
   list.push({
     label: 'Tell the agent about this',
@@ -231,17 +244,39 @@ function openData(root: string) {
   else if (link.kind === 'outside') void openOutsideFile(link.path, null)
 }
 
+/** Show the card large over the panels, with the cards it stands with if it is in a gallery. */
+function expand() {
+  const own = { name: props.name, title: heading.value, source: props.source }
+  const all = props.siblings?.length ? props.siblings.map((c) => ({ name: c.name, title: c.title || blockFor(c.name)?.def.title || '', source: c.source })) : [own]
+  const at = Math.max(0, all.findIndex((c) => c.source === props.source && c.name === props.name))
+  openCard(all, at, useWorkspace().root)
+}
+
 const pin = () => pinCard({ name: props.name, title: heading.value || props.name, source: props.source })
 defineExpose({ items })
 </script>
 
 <template>
-  <section ref="card" class="reply-block" :class="{ framed }" data-tk-part="chat.block" :data-tk-kind="name" :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined">
+  <section
+    ref="card"
+    class="reply-block"
+    :class="[{ framed }, placed && !stacked ? `aside-${placed}` : '', placed && stacked ? 'aside-in-gallery' : '']"
+    data-tk-part="chat.block"
+    :data-tk-kind="name"
+    :data-tk-state="waiting ? 'drawing' : error ? 'error' : undefined"
+    :data-tk-place="placed"
+    :role="placed ? 'figure' : undefined"
+    :aria-label="placed ? heading || name : undefined"
+    :style="placed ? { '--tk-aside-width': `${asideWidth}px` } : undefined"
+  >
     <header v-if="framed">
       <span class="title">{{ heading || name }}</span>
       <span class="spacer" />
       <span v-if="runsOn" class="runs-on">{{ runsOn }}</span>
       <slot name="nav" />
+      <button type="button" class="tk-icon-button small" title="Expand" aria-label="Expand" :disabled="waiting || !!error" @click="expand">
+        <AppIcon :icon="{ path: UI_ICONS.expand }" :size="14" />
+      </button>
       <button type="button" class="tk-icon-button small" title="Card looks" aria-label="Card looks" aria-haspopup="dialog" :aria-expanded="!!looks" :disabled="waiting || !!error || !written" @click="openLooks">
         <AppIcon :icon="{ path: PANEL_ICONS.settings }" :size="14" />
       </button>
@@ -269,6 +304,20 @@ defineExpose({ items })
 
 <style scoped>
 .reply-block { margin: 0.8em 0; min-width: 0; }
+/* Beside the text: the paragraphs after it run past, so it is a float. A table, a code block, a
+   heading or another card clears it (MessageBody.vue), so nothing is squeezed into a sliver. */
+.aside-left, .aside-right { width: min(var(--tk-aside-width, 260px), 45%); margin-top: 0.3em; margin-bottom: 0.6em; }
+.aside-in-gallery { margin: 0; }
+.aside-right { float: right; margin-left: 1em; }
+.aside-left { float: left; margin-right: 1em; }
+/* Room for the heading and the menu only while it floats; the rest is in the menu. */
+@container md-reply (min-width: 561px) {
+  .aside-left header .tk-icon-button:not([aria-haspopup='menu']), .aside-in-gallery header .tk-icon-button:not([aria-haspopup='menu']), .aside-right header .tk-icon-button:not([aria-haspopup='menu']) { display: none; }
+}
+/* A narrow chat has no room for a column beside the text: the card goes between the paragraphs. */
+@container md-reply (max-width: 560px) {
+  .aside-left, .aside-right { float: none; width: auto; margin: 0.8em 0; }
+}
 .framed { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
 header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); font-weight: 600; }

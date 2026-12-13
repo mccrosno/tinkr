@@ -7,10 +7,15 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
-import { projectSummaries } from '../app/chatProjects'
+import { chatProjectFileNames, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { useMemory } from '../stores/memory'
+import { searchMemory } from './memorySearch'
 import { taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
+import { registerInline } from '../chat/inline/registry'
+import { registerCompletion } from '../chat/completions'
+import { registerTerminalLinks } from '../terminal/links'
 import { registerChartType } from '../chat/blocks/chartTypes'
 import { registerSkin } from '../chat/blocks/skins'
 import { registerPluginTemplate } from '../chat/templates/templates'
@@ -38,18 +43,24 @@ import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
+import { createComponentsApi } from '../kit/api'
+import { declaredComponents } from '../kit/declared'
+import { registerJobTools } from './jobTools'
+import { createPerf, forgetPerf } from './perf'
+import { createStore, type SettingsStore as StoreImpl } from './settingsStore'
 import { detached } from './detached'
 import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
-  ReplyBlockDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
 import { tauriRunner, type ProgramRunner } from './programs'
+import { createSpawnApi } from './programJobs'
 import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
 import { currentCursor, currentSelection, onSelectionMaybeChanged } from '../editor/selectionBridge'
@@ -236,10 +247,15 @@ export function createApi(
     },
   }
 
-  const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
+  /** Throws unless plugin.json lists "run:<program>" (built-ins may run any): `run` and `spawn` alike. */
+  function checkProgram(call: string, program: string) {
     if (!plugin.builtIn && !granted.has(`run:${program}`)) {
-      throw new Error(`api.programs.run('${program}') needs "run:${program}" in the "permissions" list of ${plugin.name}/plugin.json`)
+      throw new Error(`api.programs.${call}('${program}') needs "run:${program}" in the "permissions" list of ${plugin.name}/plugin.json`)
     }
+  }
+
+  const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
+    checkProgram('run', program)
     return runner({
       program,
       args,
@@ -253,6 +269,18 @@ export function createApi(
   const fileUrl = (path: string) => plugin.fileUrl?.(path) ?? path
 
   const log = (level: 'info' | 'warn' | 'error') => (...parts: unknown[]) => registry.addLog(plugin.name, level, format(parts))
+  const components = createComponentsApi({
+    name: plugin.name,
+    builtIn: !!plugin.builtIn,
+    register,
+    listen,
+    isDisposed: () => disposed,
+    warnLate: () => {
+      if (!warnedLate) log('warn')('the api was used after the plugin was unloaded (a timer or a slow activate?); nothing was added')
+      warnedLate = true
+    },
+    declared: () => declaredComponents(plugin.manifest).ids,
+  })
   const sounds = createSounds({
     out: audio,
     settings: { enabled: () => prefs.soundEnabled.get(), volume: () => prefs.soundVolume.get() / 100 },
@@ -303,6 +331,33 @@ export function createApi(
   }
   /** The settings whose options `setOptions` has replaced (once each, to put them back). */
   const replacedOptions = new Set<string>()
+
+  /** `settings.store`: one store per name, written in batches (see settingsStore.ts). */
+  const stores = new Map<string, StoreImpl<Record<string, unknown>> & { dispose(): void }>()
+  function settingsStore(name: string, defaults: Record<string, unknown>) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,60}$/.test(name)) throw new Error('settings.store: the name is letters, digits, "-" and "_"')
+    const known = stores.get(name)
+    if (known) return known
+    if (disposed) {
+      log('warn')('the api was used after the plugin was unloaded; the store was not made')
+      return createStore(`store.${name}`, defaults, { read: () => undefined, write: async () => {}, onExternal: () => nothing, setTimer: () => 0, clearTimer: () => {}, now: () => 0, warn: () => {} })
+    }
+    const key = `store.${name}`
+    const made = createStore(key, defaults, {
+      read: (k) => useSettings().pluginValue<unknown>(plugin.name, k, undefined),
+      write: async (k, value) => void useSettings().setPluginValue(plugin.name, k, value),
+      onExternal: (k, listener) => ({ dispose: useSettings().onPluginValueChange((p, changed) => void (p === plugin.name && changed === k && listener())) }),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
+      warn: (m) => log('warn')(m),
+    })
+    stores.set(name, made)
+    // Saves what's waiting when the plugin unloads.
+    disposables.push({ dispose: () => made.dispose() })
+    return made
+  }
+  const perf = createPerf(plugin.name, (m) => log('warn')(m), () => disposed)
 
   /** What `api.ui` and `api.app` need from here. */
   const scope: PluginScope = {
@@ -457,7 +512,13 @@ export function createApi(
 
     usage: needs('usage', 'usage', { ...usage }),
 
-    projects: needs('projects', 'projects', {
+    projects: {
+      // Apart from the rest: the files hold what the user wrote down, so they are asked about on their own.
+      ...needs('projects:files', 'projects', {
+        files: (projectId: string) => chatProjectFileNames(projectId),
+        readFile: (projectId: string, name: string) => readChatProjectFile(projectId, name),
+      }),
+      ...needs('projects', 'projects', {
       list: () => projectSummaries(),
       onDidChange(listener: (projects: ProjectSummary[]) => void) {
         const tell = guard('a projects.onDidChange listener', listener)
@@ -480,6 +541,15 @@ export function createApi(
           useProjectSections().add(entry)
           return { dispose: () => useProjectSections().remove(entry) }
         })
+      },
+      }),
+    },
+
+    memory: needs('memory:read', 'memory', {
+      async search(query?: string, limit?: number) {
+        const store = useMemory()
+        if (!store.loaded) await store.refresh()
+        return searchMemory(store.groups, query ?? '', limit)
       },
     }),
 
@@ -593,6 +663,9 @@ export function createApi(
       add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },
 
+    components: components.api,
+    perf,
+
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),
 
     chat: needs('ui', 'chat', {
@@ -602,6 +675,12 @@ export function createApi(
           throw new Error(`api.chat.registerBlock with "claude" or "help" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
         }
         return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
+      },
+      registerInline(def: InlineDefinition) {
+        if (def?.claude && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerInline with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        return register(() => registerInline(plugin.name, def))
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
       registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
@@ -716,6 +795,13 @@ export function createApi(
         // Not the user's own message, so `app.onDidSendMessage` isn't told: no loops.
         send: (text: string) => useChat().send(text, { byUser: false }),
         setDraft: (text: string) => useChat().setDraft(text),
+        insertText: (text: string) => useChat().insertDraft(String(text).slice(0, 20000)),
+        registerCompletion: (completion: CompletionDefinition) =>
+          register(() => {
+            // `suggest` runs while the user types: completions.ts catches a mistake in it.
+            const off = registerCompletion(plugin.name, completion)
+            return { dispose: off }
+          }),
         async attach(picture: Blob, name = 'picture.png') {
           if (!(picture instanceof Blob) || !picture.type.startsWith('image/')) throw new Error('agent.attach takes a picture as a Blob (what canvas.toBlob gives)')
           return !!(await useChat().putAttachment(new File([picture], name.slice(0, 120), { type: picture.type })))
@@ -742,6 +828,7 @@ export function createApi(
       // Apart from the rest: a plugin offering tools needn't read the conversation.
       ...needs('agent:tools', 'agent', {
         registerTool: (definition: ClaudeToolDefinition) => register(() => registerClaudeTool(plugin.name, definition)),
+        registerJobTools: (definition: JobToolsDefinition) => register(() => registerJobTools(definition, (tool) => registerClaudeTool(plugin.name, tool))),
       }),
     },
 
@@ -774,6 +861,10 @@ export function createApi(
           const tell = guard('a terminal.onDidOutput listener', listener)
           return listen(() => useTerminal().onDidOutput((from, text) => tell(readHandle(from), text)))
         },
+        registerLinks(links: TerminalLinkDefinition) {
+          const onClick = guard('a terminal.registerLinks onClick', links?.onClick)
+          return register(() => ({ dispose: registerTerminalLinks(plugin.name, { ...links, onClick }) }))
+        },
       }),
       // Apart from the rest: it has its own permission, which the user is asked about.
       ...needs('pty:startup', 'terminal', {
@@ -799,7 +890,11 @@ export function createApi(
       onDidChange: (listener) => listen(() => watch(() => JSON.stringify(listPlugins()), guard('a plugins.onDidChange listener', () => listener()))),
     },
 
-    programs: { run: runProgram },
+    programs: {
+      run: runProgram,
+      // Since 2.7.0: programs that stream their output (programJobs.ts).
+      ...createSpawnApi({ plugin: plugin.name, runner, checkProgram, folder: projectPath, register, guard, warn: log('warn'), gone: () => disposed }),
+    },
 
     dependencies: {
       get(name) {
@@ -810,6 +905,7 @@ export function createApi(
 
     settings: {
       get: getSetting as SettingsApi['get'],
+      store: ((name: string, defaults: Record<string, unknown>) => settingsStore(name, defaults)) as unknown as SettingsApi['store'],
       set: async (key, value) => useSettings().setPluginValue(plugin.name, key, value),
       setOptions(key, options) {
         if (declared.get(key)?.type !== 'select') throw new Error(`settings.setOptions: plugin.json lists no "select" setting called "${key}"`)
@@ -882,6 +978,8 @@ export function createApi(
     removeClaudeTools(plugin.name)
     for (const session of [...captures]) session.stop()
     cancelRuns(plugin.name)
+    components.disposeLive()
+    forgetPerf(plugin.name)
     sounds.stopAll()
     notifications.close()
     alerts.close()

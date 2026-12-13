@@ -85,7 +85,8 @@ export function groupColumn(data: BlockData): number {
 const sumOf = (rows: Row[], totals: number[], columns: number) =>
   Array.from({ length: columns }, (_, i) => (totals.includes(i) ? rows.reduce((total, row) => total + ((row[i] as number | null) ?? 0), 0) : null))
 
-export function tableView(data: BlockData, state: TableState, totals: number[] = []): TableView {
+/** `size` is the rows of a page: the block's `page:` line unless given (tk-table gives its own). */
+export function tableView(data: BlockData, state: TableState, totals: number[] = [], size = pageSize(data)): TableView {
   const wanted = state.filter.trim().toLowerCase()
   let rows = wanted ? data.rows.filter((row) => row.some((v) => formatValue(v).toLowerCase().includes(wanted))) : data.rows
   const sum = totals.length ? sumOf(rows, totals, data.columns.length) : null
@@ -97,7 +98,6 @@ export function tableView(data: BlockData, state: TableState, totals: number[] =
       return x === null || y === null ? compareValues(x, y) : compareValues(x, y) * (descending ? -1 : 1)
     })
   }
-  const size = pageSize(data)
   const group = state.group ?? -1
   let lines: TableLine[] = rows.map((row) => ({ row }))
   let all = rows

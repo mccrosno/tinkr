@@ -1,7 +1,8 @@
 # Cards: templates, controls, new types and readable diagrams
 
-Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). **A proposal.** Built so far (see `SPEC.md`):
+Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). Shipped in 2.4.0 (see `SPEC.md`, "Card looks and more data steps", "Card templates" and "New cards"):
 steps 1 to 6 of section 11, and the map's own tile fetching. Web access for templates and `from:` is not built.
+**The four built-in skins this document describes were removed in 2.5.0.** `skin:` still works, but only for skins a plugin adds with `api.chat.registerSkin`. Where `SPEC.md` and this document differ, `SPEC.md` wins.
 
 ## 1. The goal
 

@@ -8,7 +8,7 @@ To write your own, see [docs/plugins.md](../../docs/plugins.md), or ask Claude i
 
 ### Built-in themes
 
-Nothing to install: pick one in the Appearance panel. Shown here: Tinkr Dark, Tinkr Light, Midnight, Refined, Console, Dusk and Paper.
+Nothing to install: pick one in the Appearance panel. Shown here: Tinkr Dark, Tinkr Light, Midnight, Refined, Console, Dusk and Paper. Two more are built in but not shown: System, which follows your OS, and Glass, a see-through dark theme.
 
 ![The built-in themes, one after another](../../docs/screenshots/examples/built-in-themes.webp)
 

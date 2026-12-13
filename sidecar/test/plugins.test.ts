@@ -48,7 +48,7 @@ describe('policy for the plugins folder', () => {
 
   test("Tinkr's plugin tools run without asking", () => {
     expect([...PLUGIN_TOOLS]).toEqual(
-      ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'list_tasks', 'show', 'list_plugin_tools', 'tinkr_help', 'list_projects', 'list_schedules', 'query_data', 'card_help', 'reload_card'].map((name) => `mcp__tinkr__${name}`),
+      ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'list_components', 'list_tasks', 'show', 'list_plugin_tools', 'tinkr_help', 'list_projects', 'list_schedules', 'query_data', 'card_help', 'reload_card'].map((name) => `mcp__tinkr__${name}`),
     )
     for (const name of PLUGIN_TOOLS) expect(decide(name, { name: 'notes' }, undefined, plugins)).toEqual({ kind: 'allow' })
     expect(decide('mcp__other__reload_plugin', {}, undefined, plugins)).toEqual({ kind: 'ask' })
@@ -155,10 +155,12 @@ describe('a turn with a plugins folder', () => {
     expect(await call('reload_plugin', { name: 'notes' })).toEqual({ content: [{ type: 'text', text: 'reload' }], isError: false })
     expect(await call('plugin_status', { name: 'notes' })).toMatchObject({ isError: true })
     await call('inspect_ui', { part: 'chat.composer' })
+    await call('list_components', { provider: 'tk', query: 'tabs' })
     expect(asked).toEqual([
       { action: 'reload', name: 'notes' },
       { action: 'status', name: 'notes' },
       { action: 'inspect', part: 'chat.composer' },
+      { action: 'listComponents', provider: 'tk', query: 'tabs' },
     ])
   })
 
@@ -171,6 +173,6 @@ describe('a turn with a plugins folder', () => {
     agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'tab', isError: false })
     expect(await answer).toEqual({ text: 'tab', isError: false })
     // The app and the sidecar must agree on what a pluginRequest looks like.
-    expect(PROTOCOL_VERSION).toBe(36)
+    expect(PROTOCOL_VERSION).toBe(37)
   })
 })

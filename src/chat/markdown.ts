@@ -7,6 +7,7 @@ import MarkdownIt from 'markdown-it'
 import { UI_ICONS } from '../builtins/icons'
 import { highlightHtml } from './highlight'
 import { linkRemoteImages } from './images'
+import { inlineMarks } from './inline/rule'
 import { linkFullAddressesOnly } from './links'
 import { mathPlugin } from './math'
 
@@ -22,6 +23,8 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
   linkRemoteImages(md)
   linkFullAddressesOnly(md)
   mathPlugin(md)
+  // A code span written `prefix:Value` is a plugin's inline mark, if one is registered for it.
+  inlineMarks(md)
   // Both kinds of code block: fenced (```) and indented.
   for (const kind of ['fence', 'code_block'] as const) {
     const render = md.renderer.rules[kind]!
@@ -42,6 +45,17 @@ function makeMarkdown(breaks: boolean): MarkdownIt {
 export const replyMarkdown = makeMarkdown(false)
 /** The user's own messages: each line break they typed stays one. */
 export const userMarkdown = makeMarkdown(true)
+
+/**
+ * Markdown for a component outside the chat (src/kit's tk-markdown), by the reply renderer
+ * and its rules (HTML escaped, only data: pictures drawn). No plugin inline marks: the
+ * surface named here is none a mark is drawn on, since nothing outside a reply answers a
+ * hover or a press on one. `inline` draws text without blocks (no paragraphs or lists).
+ */
+export function componentMarkdownHtml(text: string, inline = false): string {
+  const env = { surface: 'component' }
+  return inline ? replyMarkdown.renderInline(text, env) : replyMarkdown.render(text, env)
+}
 
 /**
  * A Markdown file shown as a document. Pictures become placeholders that MessageBody fills

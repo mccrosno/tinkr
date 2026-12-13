@@ -11,7 +11,8 @@ import { inUnit, parseLook, perColumn, readX, shade, stack, valueScale, xScale, 
 
 export { ticks } from './chartModel'
 
-const color = (chart: { series: unknown[] }, i: number) => (chart.series.length > 1 ? `var(--tk-chart-${i + 1})` : 'var(--tk-accent)')
+/** A series' color: the accent for one series, the chart colors in order for several. Also used by the chart components (src/kit). */
+export const color = (chart: { series: unknown[] }, i: number) => (chart.series.length > 1 ? `var(--tk-chart-${i + 1})` : 'var(--tk-accent)')
 
 const short = (n: number) => (Math.abs(n) >= 10_000 ? new Intl.NumberFormat('en-US', { notation: 'compact' }).format(n) : formatNumber(n))
 
@@ -32,7 +33,7 @@ function emphasize(root: Element, key: 'i' | 's', wanted: number | null) {
 }
 
 /** The keys that move a selection along `count` things; null for any other key. */
-function moved(key: string, at: number, count: number) {
+export function moved(key: string, at: number, count: number) {
   if (key === 'ArrowRight' || key === 'ArrowDown') return Math.min(count - 1, at + 1)
   if (key === 'ArrowLeft' || key === 'ArrowUp') return Math.max(0, at - 1)
   return key === 'Home' ? 0 : key === 'End' ? count - 1 : null
@@ -99,8 +100,8 @@ function legend(names: string[], colorOf: (i: number) => string, area: HTMLEleme
   return el('div', { class: 'tkb-legend' }, ...items)
 }
 
-/** A value axis: grid lines across and their numbers at the left. */
-function gridLines(root: SVGSVGElement, scale: Scale, y: (v: number) => number, left: number, right: number, unit: string) {
+/** A value axis: grid lines across and their numbers at the left. `root` is the drawing or a group in it. */
+export function gridLines(root: SVGElement, scale: Scale, y: (v: number) => number, left: number, right: number, unit: string) {
   // Close together (a short chart), the numbers are thinned so they stay readable.
   let last = Infinity
   for (const v of scale.ticks) {
@@ -112,10 +113,11 @@ function gridLines(root: SVGSVGElement, scale: Scale, y: (v: number) => number, 
   }
 }
 
-const tickWidth = (scale: Scale, unit: string) => Math.max(...scale.ticks.map((v) => inUnit(short(v), unit).length)) * 7 + 8
+/** Room at the left for the value axis' numbers. */
+export const tickWidth = (scale: Scale, unit: string) => Math.max(...scale.ticks.map((v) => inUnit(short(v), unit).length)) * 7 + 8
 
-/** Names under the plot at places that don't run into each other. */
-function marksAlong(root: SVGSVGElement, marks: Tick[], x: (v: number) => number, y: number, left: number, right: number) {
+/** Names under the plot at places that don't run into each other. `root` is the drawing or a group in it. */
+export function marksAlong(root: SVGElement, marks: Tick[], x: (v: number) => number, y: number, left: number, right: number) {
   let end = -Infinity
   for (const mark of marks) {
     const half = (mark.label.length * 6.8) / 2
@@ -153,6 +155,19 @@ function barPath(from: number, wide: number, zero: number, top: number) {
   const r = Math.min(4, wide / 2, Math.abs(zero - top))
   const up = zero >= top ? 1 : -1
   return `M${from} ${zero}V${top + r * up}Q${from} ${top} ${from + r} ${top}H${from + wide - r}Q${from + wide} ${top} ${from + wide} ${top + r * up}V${zero}Z`
+}
+
+/**
+ * The unbroken stretches of `order` (indexes, left to right) where `keep` holds: a gap lifts
+ * the pen, and the next kept point starts a new stretch. Empty stretches are left out.
+ */
+export function runsOf(order: number[], keep: (i: number) => boolean) {
+  const runs: number[][] = [[]]
+  for (const i of order) {
+    if (keep(i)) runs.at(-1)!.push(i)
+    else if (runs.at(-1)!.length) runs.push([])
+  }
+  return runs.filter((r) => r.length)
 }
 
 /** Below this a chart changes its layout rather than only shrinking. */
@@ -255,13 +270,9 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
           return
         }
         // A gap lifts the pen: the next point starts a new stretch.
-        const runs: number[][] = [[]]
-        for (const i of order) {
-          if (shown(i) || (stacked && series.values[i] === null)) runs.at(-1)!.push(i)
-          else if (runs.at(-1)!.length) runs.push([])
-        }
+        const runs = runsOf(order, (i) => shown(i) || (stacked && series.values[i] === null))
         const top = (i: number) => y(stacks ? stacks[s]![i]![1] : series.values[i]!)
-        for (const run of runs.filter((r) => r.length)) {
+        for (const run of runs) {
           const line = run.map((i, k) => `${k ? 'L' : 'M'}${x(i)} ${top(i)}`).join('')
           if (type === 'area' && run.length > 1) {
             const under = [...run].reverse().map((i) => `L${x(i)} ${stacks ? y(stacks[s]![i]![0]) : baseline}`).join('')
@@ -695,6 +706,24 @@ export function drawHistogram(host: HTMLElement, data: Histogram, look: Look, sa
   )
 }
 
+/**
+ * Where a key moves the selection in a grid of `nx` by `ny` cells, numbered row by row
+ * (`at` -1: nowhere yet); null for a key that doesn't move it. Four directions, and Home
+ * and End along the row.
+ */
+export function gridStep(key: string, at: number, nx: number, ny: number) {
+  if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(key)) return null
+  if (at < 0) return 0
+  let i = at % nx
+  let j = Math.floor(at / nx)
+  if (key === 'ArrowLeft') i = Math.max(0, i - 1)
+  else if (key === 'ArrowRight') i = Math.min(nx - 1, i + 1)
+  else if (key === 'ArrowUp') j = Math.max(0, j - 1)
+  else if (key === 'ArrowDown') j = Math.min(ny - 1, j + 1)
+  else i = key === 'Home' ? 0 : nx - 1
+  return j * nx + i
+}
+
 export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (text: string) => void, tips?: HoverCard) {
   const unit = perColumn(look.unit, [data.valueName])(data.valueName)
   const text = (v: number) => inUnit(formatNumber(v), unit)
@@ -734,19 +763,7 @@ export function drawHeatmap(host: HTMLElement, data: Heatmap, look: Look, say: (
         const j = Math.floor((py - top) / tall)
         return i < 0 || j < 0 || i >= nx || j >= ny ? -1 : j * nx + i
       },
-      // Four directions over the grid.
-      step(key, at) {
-        if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(key)) return null
-        if (at < 0) return 0
-        let i = at % nx
-        let j = Math.floor(at / nx)
-        if (key === 'ArrowLeft') i = Math.max(0, i - 1)
-        else if (key === 'ArrowRight') i = Math.min(nx - 1, i + 1)
-        else if (key === 'ArrowUp') j = Math.max(0, j - 1)
-        else if (key === 'ArrowDown') j = Math.min(ny - 1, j + 1)
-        else i = key === 'Home' ? 0 : nx - 1
-        return j * nx + i
-      },
+      step: (key, at) => gridStep(key, at, nx, ny),
       place: (n) => ({ x: left + wide * ((n % nx) + 0.5), y: top + tall * Math.floor(n / nx) }),
       clear() {
         ring.setAttribute('visibility', 'hidden')

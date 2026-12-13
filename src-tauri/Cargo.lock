@@ -5147,13 +5147,14 @@ dependencies = [
 
 [[package]]
 name = "tinkr"
-version = "2.6.0"
+version = "2.7.0"
 dependencies = [
  "ashpd",
  "cairo-rs",
  "gstreamer",
  "gstreamer-app",
  "gtk",
+ "libc",
  "png",
  "portable-pty",
  "reqwest",

@@ -25,7 +25,7 @@ import { dropRewoundCards } from './history'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
 import { gatedFrom } from '../../shared/data/sources'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isCardFile, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
-import { BROWSER_TOOLS, type BrowserToolName } from './browserTools'
+import { BROWSER_SCREENSHOT_TOOL, BROWSER_TOOLS, type BrowserToolName } from './browserTools'
 import { claudeCandidate, Grants, offerFor, pluginGrant, anywhereGrant, cardsGrant } from './grants'
 import { AppRequests, gateTinkrTool } from './tinkrGate'
 import { configDir } from './configDir'
@@ -458,7 +458,7 @@ ${ev.delta.text}` : ev.delta.text
         } else if (m.type === 'assistant' && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
             if (block.type !== 'tool_use') continue
-            if (block.name === SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL || SHOWING_DATA_TOOLS.has(block.name)) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
+            if (block.name === SCREENSHOT_TOOL || block.name === BROWSER_SCREENSHOT_TOOL || block.name === RECORD_TOOL || block.name === SHOW_TOOL || SHOWING_DATA_TOOLS.has(block.name)) this.pendingShows.set(turnId, [...(this.pendingShows.get(turnId) ?? []), block.id])
             // The checklist stands for these, so they get no line of their own.
             // Without a line of its own to separate them, the text after it is a new paragraph.
             if (LIST_TOOLS.has(block.name)) roundEnded = true

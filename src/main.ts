@@ -62,6 +62,7 @@ startTooltips()
 // Dev only: expose the stores for e2e scripts that drive the window over CDP.
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.
 if (import.meta.env.DEV) Object.assign(window, { __tinkr: { pinia, pluginLoader }, __tinkrOpenFolder: (p: string) => openFolder(p) })
+if (import.meta.env.DEV) void import('./perf/probe').then((m) => m.startProbe())
 
 // Wiring between stores that doesn't belong to any one panel.
 const chat = useChat()

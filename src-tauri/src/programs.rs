@@ -1191,11 +1191,11 @@ fn parse_ps(text: &str) -> Vec<Proc> {
 #[cfg(windows)]
 fn job_object_for(child: &Child) -> Option<win32job::Job> {
     use std::os::windows::io::AsRawHandle;
-    use win32job::{ExtendedLimitInfo, Job};
-    let mut info = ExtendedLimitInfo::new();
+    // Written out in full: `Job` alone is this file's own job type.
+    let mut info = win32job::ExtendedLimitInfo::new();
     info.limit_kill_on_job_close();
     // `.ok()?` turns a failure into None (after logging it), and returns it.
-    let group = Job::create_with_limit_info(&info)
+    let group = win32job::Job::create_with_limit_info(&info)
         .map_err(|e| eprintln!("[tinkr] could not create a job object: {e:?}"))
         .ok()?;
     group

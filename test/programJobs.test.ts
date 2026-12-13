@@ -233,6 +233,18 @@ describe('api.programs.spawn', () => {
     expect(quiet.recent().map((c) => c.text)).toEqual(['lots'])
   })
 
+  test('recent() stays in order after dropping thousands of small pieces', async () => {
+    const job = apiFor(sim).api.programs.spawn('godot')
+    await tick()
+    const pieces = 6000
+    for (let i = 0; i < pieces; i++) fake.last.emit(out(`${String(i).padStart(5, '0')}${'.'.repeat(95)}`))
+    const recent = job.recent()
+    expect(recent.reduce((n, c) => n + c.text.length, 0)).toBe(RECENT_OUTPUT)
+    expect(recent.at(-1)!.text.startsWith(String(pieces - 1).padStart(5, '0'))).toBe(true)
+    const numbers = recent.slice(1).map((c) => Number(c.text.slice(0, 5)))
+    expect(numbers).toEqual(numbers.map((_, i) => numbers[0]! + i))
+  })
+
   test('a listener that throws is logged and the others still hear', async () => {
     const { api } = apiFor(sim)
     const job = api.programs.spawn('godot')

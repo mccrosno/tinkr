@@ -21,6 +21,8 @@ export const MAX_SPAWN_TIMEOUT_MS = 24 * 60 * 60_000
 /** Pieces of output, oldest first, keeping only about the last `limit` characters. */
 class Tail {
   private pieces: ProgramOutput[] = []
+  /** Where the oldest piece kept is in `pieces`: dropping moves this instead of shifting the array. */
+  private head = 0
   private size = 0
   /** Something was dropped. */
   cut = false
@@ -32,27 +34,34 @@ class Tail {
     this.size += piece.text.length
     while (this.size > this.limit) {
       this.cut = true
-      const first = this.pieces[0]!
+      const first = this.pieces[this.head]!
       const over = this.size - this.limit
       if (first.text.length <= over) {
-        this.pieces.shift()
+        this.head++
         this.size -= first.text.length
         continue
       }
       // Cut the start of the oldest piece, never between the two halves of an emoji.
       const code = first.text.charCodeAt(over)
       const from = code >= 0xdc00 && code <= 0xdfff ? over + 1 : over
-      this.pieces[0] = Object.freeze({ stream: first.stream, text: first.text.slice(from) })
+      this.pieces[this.head] = Object.freeze({ stream: first.stream, text: first.text.slice(from) })
       this.size -= from
+    }
+    // Let go of the dropped pieces now and then, once they're most of the array.
+    if (this.head > 1024 && this.head * 2 > this.pieces.length) {
+      this.pieces = this.pieces.slice(this.head)
+      this.head = 0
     }
   }
 
   list() {
-    return [...this.pieces]
+    return this.pieces.slice(this.head)
   }
 
   text() {
-    return this.pieces.map((p) => p.text).join('')
+    return this.list()
+      .map((p) => p.text)
+      .join('')
   }
 }
 
@@ -78,7 +87,8 @@ export class Job {
   private runnerId: number | null = null
   private cancelWanted = false
   private readonly latest = new Tail(RECENT_OUTPUT)
-  private readonly kept: Record<'stdout' | 'stderr', Tail> | null
+  /** For `done`; let go of once it has ended, since `done` then holds the text. */
+  private kept: Record<'stdout' | 'stderr', Tail> | null
   private readonly outputListeners = new Set<Listener<ProgramOutput>>()
   private readonly exitListeners = new Set<Listener<ProgramExit>>()
   private readonly endHooks: (() => void)[] = []
@@ -162,6 +172,7 @@ export class Job {
         truncated: !!kept && (kept.stdout.cut || kept.stderr.cut),
       })
     }
+    this.kept = null
     for (const hook of this.endHooks.splice(0)) hook()
   }
 

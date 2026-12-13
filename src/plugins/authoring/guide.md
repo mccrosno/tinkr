@@ -337,6 +337,11 @@ shows its parts and tokens.
 - **No timers or polling** while nothing changes, and nothing animating that isn't on
   screen. `ctx.onDispose(fn)` cleans up anything else; what `ctx` gave you is cleaned up
   for you.
+- **No `backdrop-filter` (blur) on a component or over a canvas that animates.** The browser
+  re-blurs what is behind it on every frame, which is one of the costliest things a panel
+  can ask of WebKitGTK. Use a solid or `color-mix()` background from the tokens instead.
+  Likewise `will-change`, `filter` and large `box-shadow` on things that move.
+- **Measure** with `api.perf.measure('label', fn)`; the totals appear in `plugin_status`.
 
 ## Settings the user can change
 

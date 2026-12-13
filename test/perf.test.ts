@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { SLOW_MS, createPerf, forgetPerf, perfLines, perfOf } from '../src/plugins/perf'
+import { SLOW_MS, createPerf, forgetPerf, perfLines, perfOf, recordPerf } from '../src/plugins/perf'
 
 describe('api.perf', () => {
   let now = 0
@@ -71,5 +71,13 @@ describe('api.perf', () => {
     expect(perfLines('p')[0]).toContain('api.perf')
     forgetPerf('p')
     expect(perfLines('p')).toEqual([])
+  })
+  test('the host can record under a plugin, and it shows in the lines', () => {
+    recordPerf('p', 'panel:p.main', 12)
+    recordPerf('p', 'panel:p.main', 4)
+    recordPerf('p', 'bad', -1)
+    recordPerf('p', 'bad', NaN)
+    expect(perfOf('p').map((e) => [e.label, e.calls])).toEqual([['panel:p.main', 2]])
+    expect(perfLines('p').join('\n')).toContain('panel:p.main: 2 calls')
   })
 })

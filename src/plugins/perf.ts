@@ -105,6 +105,17 @@ export function createPerf(plugin: string, warn: (message: string) => void, isDi
   }
 }
 
+/**
+ * Host-side recording, for Tinkr's own measurements (a panel's mount or render time, the
+ * page watcher's update) under the same labels and the same `plugin_status` lines as a
+ * plugin's `api.perf`. Use `panel:<id>` for a panel and `tinkr:<what>` for the host.
+ * A plugin's own labels never start with those, so they can't be mistaken for each other.
+ */
+export function recordPerf(plugin: string, label: string, ms: number) {
+  if (!Number.isFinite(ms) || ms < 0) return
+  statFor(plugin, label).add(ms)
+}
+
 /** What a plugin has measured, slowest total first. */
 export function perfOf(plugin: string): PerfEntry[] {
   return [...(byPlugin.get(plugin) ?? [])]

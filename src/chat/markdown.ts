@@ -47,6 +47,17 @@ export const replyMarkdown = makeMarkdown(false)
 export const userMarkdown = makeMarkdown(true)
 
 /**
+ * Markdown for a component outside the chat (src/kit's tk-markdown), by the reply renderer
+ * and its rules (HTML escaped, only data: pictures drawn). No plugin inline marks: the
+ * surface named here is none a mark is drawn on, since nothing outside a reply answers a
+ * hover or a press on one. `inline` draws text without blocks (no paragraphs or lists).
+ */
+export function componentMarkdownHtml(text: string, inline = false): string {
+  const env = { surface: 'component' }
+  return inline ? replyMarkdown.renderInline(text, env) : replyMarkdown.render(text, env)
+}
+
+/**
  * A Markdown file shown as a document. Pictures become placeholders that MessageBody fills
  * by the same rule as pictures in cards: a file in the folder is shown, a web one waits to
  * be pressed.

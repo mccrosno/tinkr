@@ -87,11 +87,11 @@ test('the sidecar is the compiled exe when given, else the source run with bun',
   expect(sidecarCommand('/repo', {})).toEqual({ cmd: 'bun', args: [join('/repo', 'sidecar', 'src', 'main.ts')] })
 })
 
-test('the window is solid on Linux unless asked, and see-through elsewhere unless asked', async () => {
+test('the window is see-through unless TINKR_OPAQUE=1', async () => {
   // @ts-ignore plain CommonJS
   const { windowIsOpaque } = await import('../src/window.cjs')
-  expect(windowIsOpaque('linux', {})).toBe(true)
-  expect(windowIsOpaque('linux', { TINKR_TRANSPARENT: '1' })).toBe(false)
+  expect(windowIsOpaque('linux', {})).toBe(false)
+  expect(windowIsOpaque('linux', { TINKR_OPAQUE: '1' })).toBe(true)
   expect(windowIsOpaque('win32', {})).toBe(false)
   expect(windowIsOpaque('win32', { TINKR_OPAQUE: '1' })).toBe(true)
 })

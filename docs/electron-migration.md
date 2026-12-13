@@ -221,7 +221,7 @@ sidecar answer, an outside path is refused with the same plain-string error, the
 
 ### Differences from the Tauri build (to read before deciding)
 - **Menus over the Browser panel.** A `WebContentsView` cannot be cut into a shape, so anything floating over it hides the whole view. Linux already worked like this; on Windows the Tauri build cut holes with a window region, so this is a step back there.
-- **Linux window is solid, not see-through.** A see-through Electron window made a Hyprland + NVIDIA machine's monitors switch off and on when it went fullscreen (the Tauri window did not; a solid Electron window did not either). So on Linux the window is solid unless `TINKR_TRANSPARENT=1`, and the "see-through" theme setting shows a black backdrop there instead of the desktop. Elsewhere it is see-through unless `TINKR_OPAQUE=1`. Found by hand on one machine; whether other Linux setups need it is unknown.
+- **Fullscreen can blank some monitors on Linux.** On a Hyprland + NVIDIA machine, SUPER+F11 made a monitor switch off and on in the Electron build but not in the Tauri one. It depends on which monitor the window is on, not on the window being see-through (a solid window did it too). The cause is not found; `TINKR_OPAQUE=1` starts a solid window for anyone who wants to rule transparency out.
 - **Window pictures** (`screenshot`, `record`) leave out the backdrop on Windows and macOS (see the table).
 - **Blur** becomes acrylic on Windows 11. Windows 10 gets nothing behind the window.
 - **Windows and macOS are unverified.** Neither was run; the koffi calls, the job object, the materials, `nsis`/`msi`/`dmg` packaging and signing are written from documentation. CI builds them but does not run the app.

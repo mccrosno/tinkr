@@ -1,6 +1,8 @@
 // Making elements for the built-in blocks. Text from a reply only ever goes in as text
 // (never as HTML), so a block can't put markup of its own in the window.
 
+import { iconPath } from '../../kit/icons'
+
 type Attrs = Record<string, string | number | boolean | undefined>
 
 function fill(node: Element, attrs: Attrs, kids: (Node | string)[]) {
@@ -18,6 +20,29 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Attrs =
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
   fill(node, attrs, kids)
   return node
+}
+
+/**
+ * A small line icon in the color of the words beside it. `path` is an icon's name ("rewind";
+ * a plugin or theme may have redrawn it) or path data on a 24x24 grid. Its weight follows
+ * `--tk-icon-stroke`, like every icon of the component library.
+ */
+export function icon(path: string) {
+  const mark = svg('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: iconPath(path) ?? path }))
+  mark.classList.add('tkb-icon')
+  mark.style.strokeWidth = 'var(--tk-icon-stroke, 2)'
+  return mark
+}
+
+/**
+ * An icon button for a card's own control: the label is its tooltip and its name for screen
+ * readers, and shows beside the icon when the user asks for names ("controls show").
+ * A theme styles it as the `chat.block.action` part.
+ */
+export function iconButton(label: string, path: string, className = '') {
+  const button = el('button', { type: 'button', class: `tk-icon-button ${className}`.trim(), title: label, 'aria-label': label }, icon(path), el('span', { class: 'tkb-action-label', text: label }))
+  button.dataset.tkPart = 'chat.block.action'
+  return button
 }
 
 /** Sent to a drawing whose `data-grow` changed: how many pixels taller to draw it. */

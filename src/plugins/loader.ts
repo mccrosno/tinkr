@@ -17,6 +17,7 @@
 //
 // Disk access and `import()` go through `PluginSource`, so tests can feed plugins in.
 
+import { readSkinFiles } from '../theme/skins'
 import { pointerControl } from '../pointer'
 import { usePlugins, type PluginRecord, type SafeModeReason } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
@@ -335,9 +336,10 @@ export class PluginLoader {
         } catch (e) {
           throw new Error(`theme file ${file}: ${e instanceof Error ? e.message : String(e)}`)
         }
-        const { cssFile, ...def } = theme
+        const { cssFile, skins: skinFiles, ...def } = theme
         const css = cssFile ? await source.readFile(name, cssFile) : undefined
-        handle.api.themes.register({ ...def, ...(css !== undefined ? { css } : {}) })
+        const skins = await readSkinFiles(skinFiles, (path) => source.readFile(name, path))
+        handle.api.themes.register({ ...def, ...(css !== undefined ? { css } : {}), ...(skins ? { skins } : {}) })
       }
       // A themes-only plugin (no "main") runs no code.
       if (manifest.themes?.length && !manifest.main) {

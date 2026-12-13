@@ -9,67 +9,29 @@ import { prefs } from '../app/preferences'
 import { useChat, type ChatMessage } from '../stores/chat'
 import { UI_ICONS } from '../builtins/icons'
 import AppIcon from './AppIcon.vue'
+import { permissionVM, type PermissionActionKind, type PermissionActions, type PermissionVM } from '../kit/skin/targets/permission'
+import { allowForChatHint as hintOf, allowForChatLabel, fullDetail, isEdit as editOf, isLongDetail, isPlan as planOf, permissionDecision, permissionInput, permissionVerb, shownDetail as shownOf } from '../views/permission/input'
 import MessageBody from './MessageBody.vue'
+import SkinnedView from './SkinnedView'
 import StartChatCard from './StartChatCard.vue'
+import { useSkinned } from './skinned'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
 
-/** Longer than this, what's being approved starts shortened. */
-const SHORT = 2000
 const showAll = ref(false)
-const full = computed(() => props.request.detail ?? props.request.summary)
-// A memory is shown whole: it is short, and every agent reads it afterwards. So is a
-// change to a chat project: no file in a list to be copied in may be out of sight.
-const WHOLE = ['mcp__tinkr__memory_', 'mcp__tinkr__change_project']
-const isLong = computed(() => full.value.length > SHORT && !WHOLE.some((t) => props.request.toolName.startsWith(t)))
-const shownDetail = computed(() => (isLong.value && !showAll.value ? `${full.value.slice(0, SHORT)}…` : full.value))
+const full = computed(() => fullDetail(props.request))
+const isLong = computed(() => isLongDetail(props.request))
+const shownDetail = computed(() => shownOf(props.request, showAll.value))
 
-const isPlan = computed(() => props.request.plan !== undefined)
-const isEdit = computed(() => ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(props.request.toolName))
+const isPlan = computed(() => planOf(props.request))
+const isEdit = computed(() => editOf(props.request))
 
-const verb = computed(() => {
-  if (props.request.appChange) return props.request.appChange.verb
-  const edit = props.request.pluginEdit
-  if (edit) return edit.plugin ? `edit the plugin ${edit.plugin}` : "edit a file in Tinkr's plugins folder"
-  if (isPlan.value) return 'carry out this plan'
-  if (props.request.outsideEdit) return 'edit a file outside this project'
-  if (isEdit.value) return `edit ${props.request.summary}`
-  switch (props.request.toolName) {
-    case 'Bash':
-    case 'PowerShell':
-    // The other agents' names for it (ACP's kinds, and Grok's own tool names).
-    case 'execute':
-    case 'run_terminal_command':
-      return 'run a command'
-    case 'edit':
-    case 'write':
-    case 'search_replace':
-      return 'change a file'
-    case 'read':
-      return 'read a file'
-    case 'other':
-      return 'use a tool'
-    case 'WebFetch':
-      return 'fetch a web page'
-    case 'WebSearch':
-      return 'search the web'
-    default:
-      return `use ${props.request.toolName}`
-  }
-})
+const verb = computed(() => permissionVerb(props.request))
 
-const allowForChatHint = computed(() => {
-  if (props.request.grant) return props.request.grant.note
-  if (props.request.appChange) return props.request.appChange.allowHint ?? 'Allow other ordinary setting changes for the rest of the chat'
-  if (props.request.pluginEdit) return 'Allow edits to this plugin for the rest of the chat'
-  const outside = props.request.outsideEdit
-  if (outside) return `Allow edits anywhere in ${outside.folder} for the rest of the chat`
-  if (isEdit.value) return "Allow edits to this folder's files for the rest of the chat"
-  return 'Also allow requests like this for the rest of the chat'
-})
+const allowForChatHint = computed(() => hintOf(props.request))
 
-const forChatLabel = computed(() => (props.request.outsideEdit ? 'Allow this folder for this chat' : (props.request.grant?.label ?? 'Allow for this chat')))
+const forChatLabel = computed(() => allowForChatLabel(props.request))
 
 const outcome = computed(() => {
   switch (props.request.state) {
@@ -116,10 +78,44 @@ const subject = computed(() => {
   if (props.request.appChange || (isEdit.value && !props.request.pluginEdit)) return ''
   return props.request.summary
 })
+
+// ---- drawn by a skin: only while one other than Tinkr's draws view:permission ------------
+// The same answers as the buttons below, through one function (views/permission/input.ts says
+// which decision each is). Only a pending card is drawn by a skin: an answered one is one line.
+const skinned = useSkinned('view:permission')
+const skinActions: PermissionActions = {
+  answer(kind: PermissionActionKind) {
+    const made = permissionDecision(kind)
+    if (made) return void chat.respondToPermission(props.request.requestId, made.decision, undefined, made.onlyFirst)
+    if (kind === 'revise') void openRevise()
+    else if (kind === 'cancel') props.request.revising = undefined
+    else if (kind === 'sendChanges') sendRevision()
+  },
+  toggleMore() {
+    showAll.value = !showAll.value
+  },
+}
+let lastVm: PermissionVM | null = null
+const skinVm = computed<PermissionVM | null>(() => {
+  if (!skinned.value || props.request.state !== 'pending') return (lastVm = null)
+  const input = permissionInput(props.request, { agentLabel: chat.agentLabel, showAll: showAll.value, autoAvailable: chat.autoAvailable, allModes: chat.features.allModes })
+  return (lastVm = permissionVM(input, skinActions, lastVm))
+})
 </script>
 
 <template>
   <StartChatCard v-if="request.state === 'pending' && request.appChange?.startChat" :request="request" />
+  <!-- Drawn by a skin: the same card, the plan and the box for revising it teleported into its ports. -->
+  <SkinnedView v-else-if="skinned && skinVm" target="view:permission" :vm="skinVm">
+    <template #default="{ ports }">
+      <Teleport :to="ports.plan">
+        <MessageBody v-if="isPlan && request.plan" :text="request.plan" />
+      </Teleport>
+      <Teleport :to="ports.revise">
+        <textarea v-if="isPlan && request.revising !== undefined" ref="box" v-model="request.revising" class="revise" rows="3" placeholder="What should change?" aria-label="What should change in the plan" @keydown="onReviseKey" />
+      </Teleport>
+    </template>
+  </SkinnedView>
   <div v-else-if="request.state === 'pending'" class="card pending" data-testid="permission" data-tk-part="chat.permission" :data-tk-kind="isPlan ? 'plan' : 'permission'" data-tk-state="pending" role="group" :aria-label="`Permission: ${verb}`">
     <!-- Pending card: full detail with actions -->
     <div class="head">

@@ -14,9 +14,14 @@ import type { ActionDefinition, ActionSlot, CommandDefinition, Disposable, Panel
 import { normalizeKeybinding } from '../app/keys'
 import { resolveIcon, type Icon } from '../plugins/icons'
 import { resolveFileIcons, type FileIcons } from '../workspace/fileIcons'
+import { registerIcons as addIcons } from '../kit/icons'
 import { useSettings } from './settings'
 import type { ResolvedTheme } from '../theme/apply'
 import { themeCssUrls } from '../theme/cssUrls'
+import { themeSkins } from '../theme/skins'
+import { skinRegistry } from '../kit/skin/registry'
+import type { SkinDef } from '../kit/skin/types'
+import { cssRemoteProblem, readRemote } from '../theme/remote'
 import { MAX_TRANSLUCENCY, amount, amounts, isBackdrop } from '../theme/transparency'
 
 export type { PluginState }
@@ -382,8 +387,19 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   /** A definition as the theme Tinkr uses, with what can't be used left out or kept in range. */
-  function resolveTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ResolvedTheme {
+  function resolveTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string, skinDefs: SkinDef[] = []): ResolvedTheme {
     if (def.kind !== 'dark' && def.kind !== 'light' && def.kind !== 'system') throw new Error(`theme "${id}": "kind" must be "dark", "light" or "system"`)
+    // What it may load from the web: its own files, and the hosts it lists (theme/remote.ts).
+    const remote = readRemote(def.remote)
+    if (remote.problems.length) throw new Error(`theme "${id}": ${remote.problems[0]}`)
+    const mayLoad = (where: string, problem: string | null) => {
+      if (problem) throw new Error(`theme "${id}", ${where}: ${problem}`)
+    }
+    mayLoad('css', cssRemoteProblem(def.css ?? '', remote.hosts))
+    for (const [where, tokens] of [['tokens', def.tokens], ['light tokens', def.light?.tokens], ['dark tokens', def.dark?.tokens]] as const) {
+      for (const [name, value] of Object.entries(tokens ?? {})) if (typeof value === 'string') mayLoad(`${where} ${name}`, cssRemoteProblem(value, remote.hosts))
+    }
+    // A background or icon is one fixed picture: it can't carry what's on screen, so any URL is fine.
     const isUrl = (s: string) => /^(https?:|data:|blob:|tinkr-plugin:|\/)/.test(s)
     // Theme files are written by hand: a value that isn't text is dropped.
     const texts = (tokens: ThemeDefinition['tokens']) => Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => typeof v === 'string'))
@@ -402,12 +418,18 @@ export const usePlugins = defineStore('plugins', () => {
       def.kind === 'system' && side
         ? { tokens: texts(side.tokens), background: picture(side.background ? { ...def.background, ...side.background } : def.background), icon: icon(side.icon) }
         : undefined
+    // Its skins: a bad one is left out, with a Console line, and the rest of the theme still loads.
+    const skins = themeSkins(id, def.skins, { registry: skinRegistry, hosts: remote.hosts, url: (css) => themeCssUrls(css, url), problem: (m) => addLog(plugin, 'warn', `theme "${id}", ${m}`), name: def.name })
+    skinDefs.push(...skins.defs)
     const theme: ResolvedTheme = {
       id,
       plugin,
       name: def.name || id,
       kind: def.kind === 'system' ? null : def.kind,
       tokens: texts(def.tokens),
+      icons: def.icons && typeof def.icons === 'object' && !Array.isArray(def.icons) ? { ...def.icons } : undefined,
+      remote: remote.list.length ? remote.list : undefined,
+      skins: Object.keys(skins.choices).length ? skins.choices : undefined,
       background: picture(def.background),
       icon: icon(def.icon),
       iconPixelated: def.iconPixelated === true,
@@ -426,7 +448,15 @@ export const usePlugins = defineStore('plugins', () => {
   /** A theme; `url` turns a path inside the plugin's folder into a URL (built-ins pass URLs already). */
   function registerTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ThemeHandle {
     if (themes.value.some((t) => t.id === id)) throw new Error(`a theme with id "${id}" is already registered`)
-    themes.value.push(resolveTheme(plugin, id, def, url))
+    // The skins it writes itself are offered while it is registered.
+    let offered: (() => void)[] = []
+    const offer = (defs: SkinDef[]) => {
+      for (const undo of offered) undo()
+      offered = defs.map((d) => skinRegistry.register(d))
+    }
+    const defs: SkinDef[] = []
+    themes.value.push(resolveTheme(plugin, id, def, url, defs))
+    offer(defs)
     let removed = false
     return {
       dispose() {
@@ -434,12 +464,21 @@ export const usePlugins = defineStore('plugins', () => {
         if (removed) return
         removed = true
         themes.value = themes.value.filter((t) => t.id !== id)
+        offer([])
       },
       set(next) {
         const i = themes.value.findIndex((t) => t.id === id)
-        if (!removed && i >= 0) themes.value[i] = resolveTheme(plugin, id, next, url)
+        if (removed || i < 0) return
+        const nextDefs: SkinDef[] = []
+        themes.value[i] = resolveTheme(plugin, id, next, url, nextDefs)
+        offer(nextDefs)
       },
     }
+  }
+
+  /** Icons by name for components and cards (kit/icons.ts keeps them; this only reports what's wrong to the plugin's log). */
+  function registerIcons(plugin: string, set: Record<string, string>): Disposable {
+    return { dispose: addIcons(plugin, set, (message) => addLog(plugin, 'warn', message)) }
   }
 
   function registerFileIcons(plugin: string, set: FileIconSet, url: (path: string) => string): Disposable {
@@ -463,6 +502,6 @@ export const usePlugins = defineStore('plugins', () => {
     record, upsertPlugin, setState, removePlugin, addLog, clearLog,
     registerPanel, unregisterPanel, openInstance, removeInstance, isInstance, instancesOf, setPanelVisible, onPanelRemoved, panelEnabled, panelBadge, pressPanelButton,
     registerCommand, executeCommand,
-    registerAction, actionsIn, registerPreset, registerTheme, registerFileIcons, beginReload, endReload,
+    registerAction, actionsIn, registerPreset, registerTheme, registerFileIcons, registerIcons, beginReload, endReload,
   }
 })

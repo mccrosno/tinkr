@@ -36,6 +36,8 @@ const MEANS: Record<string, string> = {
   'projects:files': "read the files you added to your chat projects, and the files at the top of a project's own folder, including what is written in them",
   'memory:read': "read your saved memory notes (the global ones and the open folder's), including what is written in them. It can't change or delete them",
   tasks: 'see which sub-agents, background commands and plugin tasks are running, with their short titles, in every chat (not what they are asked or say)',
+  skins: 'redraw controls and parts of the window with its own code. Tinkr checks each one and goes back to its own look if it is wrong',
+  'skins:prompts': 'also redraw, with its own code, the cards where Claude asks your permission or a question, and the Stop button. Tinkr still checks them and writes their words',
   pointer: "move your mouse pointer inside Tinkr whenever Tinkr is in front, hold it in an area while you drag something of the plugin's, and see how you move the mouse during that drag",
 }
 
@@ -68,8 +70,9 @@ export function approvalPrompt(manifest: PluginManifest, dir: string, request: A
     title: source ? 'Install plugin' : 'New plugin',
     message:
       `${found}\n\n` +
-      `Plugins run inside Tinkr as trusted code: they can read and change your files, ` +
-      `run commands and talk to Claude. Only turn on plugins you trust.${asks ? `\n\nIt asks to:\n${asks}` : ''}\n\nTurn it on?`,
+      `Plugins run on your computer as trusted code: they can read and change your files, ` +
+      `run commands and talk to Claude. Only turn on plugins from people you trust: one from ` +
+      `anyone else can do anything you can.${asks ? `\n\nIt asks to:\n${asks}` : ''}\n\nTurn it on?`,
     okLabel: 'Turn on',
   }
 }

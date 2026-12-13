@@ -12,7 +12,7 @@
 
 import { splitList } from '../../../shared/data/query'
 import { CARD_ICONS } from './cardIcons'
-import { skinCss, skinNames } from './skins'
+import { cardSkin, skinNames } from './skins'
 
 export interface StyleRule {
   target: 'card' | 'box' | 'line' | 'series' | 'column' | 'rows' | 'legend'
@@ -521,7 +521,10 @@ let cards = 0
  * renderer draws into, inside `frame`. Returns how to undo it. Throws on a mistake in the lines.
  */
 export function applyStyling(styling: Styling, frame: HTMLElement, host: HTMLElement, note: (text: string) => void): () => void {
-  const { skin, rules, css } = styling
+  const { rules, css } = styling
+  // The card's own `skin:` line, else the user's or the theme's choice for this kind of card.
+  const worn = cardSkin(frame.dataset.tkKind, styling.skin, frame)
+  const skin = worn?.name ?? ''
   if (!skin && !rules.length && !css) return () => {}
   const tag = `tk-card-${++cards}`
   const scope = `[data-tk-styled="${tag}"]`
@@ -531,13 +534,13 @@ export function applyStyling(styling: Styling, frame: HTMLElement, host: HTMLEle
     compileStyles(rules.filter((r) => r.target !== 'card'), scope),
   ]
   /** A skin's CSS, then the card's own, both held to the card the same way. */
-  const held = [skinCss(skin), css].filter(Boolean)
+  const held = [worn?.css, css].filter(Boolean) as string[]
   held.forEach((text, n) => {
     const sheet = new CSSStyleSheet()
     sheet.replaceSync(text)
     const safe = scopeRules(sheet.cssRules as unknown as ArrayLike<ParsedRule>, scope, `${tag}-${n}`)
     // The skin goes first, so the card's own lines win over it.
-    if (n === 0 && skinCss(skin)) parts.unshift(safe.css)
+    if (n === 0 && worn?.css) parts.unshift(safe.css)
     else parts.push(safe.css)
     if (safe.left) note(`${safe.left} CSS ${safe.left === 1 ? 'rule was' : 'rules were'} left out: a card's CSS can't load anything or reach outside the card.`)
   })

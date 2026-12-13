@@ -8,7 +8,7 @@ import { unquote } from '../../../shared/data/sources'
 import type { BlockData } from '../../plugins/api'
 import { MAX_CARD_NOTE } from '../refs'
 import { sourceNote, whenLoaded } from './dataBlocks'
-import { el } from './dom'
+import { el, iconButton } from './dom'
 import type { BuiltInContext } from './nextCard'
 
 export const BOARD_OPTIONS = ['lanes', 'item', 'note', 'order']
@@ -204,7 +204,7 @@ function show(host: HTMLElement, block: BuiltInContext, board: Board) {
   const counts = board.lanes.map(() => el('small'))
   const lists = board.lanes.map((name) => el('ul', { class: 'tkb-board-items', 'aria-label': name }))
   const lanes = board.lanes.map((name, i) => el('section', { class: 'tkb-board-lane', 'data-column': name }, el('h4', {}, el('span', {}, name), counts[i]!), lists[i]!))
-  const reset = el('button', { type: 'button', class: 'tk-button tkb-board-reset', title: 'Put every item back where it was' }, 'Reset')
+  const reset = iconButton('Put every item back where it was', 'rewind', 'tkb-board-reset')
   const said = el('div', { class: 'tkb-board-said', role: 'status' })
   const hint = el('span', { class: 'tkb-board-hint' }, 'Drag items, or use Alt+arrows')
   const root = el('div', { class: 'tkb-board' }, el('div', { class: 'tkb-board-lanes' }, ...lanes), el('div', { class: 'tkb-board-foot' }, ...(board.items.length ? [hint] : []), reset), said)

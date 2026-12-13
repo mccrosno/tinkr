@@ -113,6 +113,22 @@ function checked(kind: Kind, raw: string, prefix: string): string | null {
   }
 }
 
+/** Kinds a skin template's svg may not use: they name another element or carry a name meant for people. */
+const NOT_IN_TEMPLATES = new Set<Kind>(['id', 'url', 'href', 'label'])
+
+/**
+ * A presentation attribute's value for a skin template's svg (src/kit/skin/template/parse.ts),
+ * or null when the attribute isn't allowed there or the value is wrong. The same typed list as
+ * svg blocks, without ids, references to other elements (`url(#…)`, `href`), names or roles:
+ * names come from a control's bundles, and a template has no ids to point at.
+ */
+export function svgPresentationValue(name: string, raw: string): string | null {
+  const kind = ATTRIBUTES[name]
+  if (!kind || NOT_IN_TEMPLATES.has(kind) || name === 'role' || name === 'aria-hidden') return null
+  const value = checked(kind, raw, '')
+  return value === null || value.includes('url(') ? null : value
+}
+
 const WS = /\s/
 const sticky = (pattern: RegExp, text: string, at: number) => {
   pattern.lastIndex = at

@@ -13,6 +13,7 @@ commands, buttons, layout presets, themes, restyling, and things drawn over the 
 |---|---|
 | `tinkr-api.d.ts` | The whole plugin API, documented. Read it before using anything you're unsure of. |
 | `tinkr-parts.md` | The names of the pieces of Tinkr's window, for styling and finding them. |
+| `tinkr-views.md` | What skins can draw: each target's view-model, bundles, ports and an example. |
 | `tinkr-tokens.css` | Every theme color and size (`--tk-...`). Reference only; editing it does nothing. |
 | `.claude/skills/tinkr-plugin/` | A skill with an example of each thing a plugin can add, and whole example plugins (`examples.md`). |
 | `<name>/` | One plugin per folder. |
@@ -204,6 +205,37 @@ mount(el) {
   el.append(range.el)
   return () => range.dispose()
 }
+```
+
+**Prefer icons.** Tinkr's interface is icon-first (2.0.0 redesigned every panel around small
+icon buttons), so a plugin should look the same. Where a control can show an icon, give it
+one and drop the visible text: an icon on each `tk-tabs` tab and `tk-segmented` option (SVG
+path data on a 24x24 grid, written like a panel's `icon`), with a `title` as the tooltip and
+the screen reader name. Keep text for a view's one main action, for choices an icon can't
+say on its own, or next to an icon when the label is what people scan for (`label` and
+`icon` together). A control that is only words should be the exception. Never leave an
+icon-only control without a `title`.
+
+Icons can be given by **name** as well as path data: `icon: 'rewind'`. Tinkr has a set
+(`list_components` and the Components panel show the names in use), and
+`api.icons.register({ mine: 'M4 6h16', rewind: 'M9 5L4 10l5 5' })` adds names or redraws
+Tinkr's, everywhere that name is used (components and cards' buttons). A theme can do the
+same with `icons: { ... }` while it is on. Only path data is accepted, so nothing loads.
+Other options: `iconActive` (what the icon becomes while chosen), `tone` (accent, ok, warn,
+danger), `iconPosition: 'end'` on tabs and segmented, and an `icon` on `tk-chip` and
+`tk-section`. The user's "controls show" setting (icons, both, text) decides whether
+icon-only controls also show their name; never rely on a label being hidden. For your own
+icon buttons (`tk-icon-button` with an `aria-label`), add `data-tk-label` to opt in to the
+same setting (its value, if any, is the name shown instead of the `aria-label`).
+
+```js
+api.components.create('tk-segmented', {
+  options: [
+    { value: 'list', icon: 'M8 6h12M8 12h12M8 18h12', title: 'List' },
+    { value: 'grid', icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', title: 'Grid' },
+  ],
+  value: 'list', label: 'Layout', onChange: setLayout,
+})
 ```
 
 - `create(id, props)` returns a handle: `el` (put it in the page; it stays the same element
@@ -440,6 +472,90 @@ canvas in the theme's colors, read them with `api.themes.token('accent')` and re
 CSS applies to a part whenever it appears. Don't look elements up while `activate` runs:
 Tinkr's panels aren't on screen yet (`api.ui`, below, waits for them).
 
+## Skins: drawing controls and parts of the window
+
+A **skin** draws one *target* in its own way: a control (`tk-segmented`, `tk-tabs`,
+`tk-switch`, `tk-chip`, `tk-section`, `tk-icon-button`, `tk-dock-tab` for a panel's tab), a part of the window (`view:titlebar`, `view:rail`, `view:composer`, `view:chatlog`, and
+`view:message` for one row of the chat), the Stop button
+(`tk-stop`), the permission and question cards (`view:permission`, `view:question`), or reply cards (`card:*`, `card:chart`). Tinkr keeps everything the target *does*:
+its state, keyboard, focus, names for screen readers, and the words on buttons that matter.
+The skin only decides which elements there are and where. `tinkr-views.md` describes every
+target, and `api.skins.targets()` lists the same at run time, with view-models as JSON Schema; a target whose version
+starts with `0` (the title bar) is experimental and may change in any release.
+
+There are three kinds. **Reach for a template first**: it needs no code and no permission.
+
+1. **A template** in a theme's `skins` (or `api.skins.register({ template })`):
+   ```json
+   "skins": {
+     "tk-segmented": { "contract": "1", "templateFile": "ring.html", "cssFile": "ring.css" },
+     "card:*": { "colors": { "accent": "#d9a441" } },
+     "view:titlebar": "otherplugin.horizon"
+   }
+   ```
+   A string names a skin a plugin offers (`"<plugin>.<name>"`), or `"default"` for Tinkr's.
+   `"label"` is what Appearance > Skins calls a skin (up to 40 characters): a theme's own skins
+   are called after the theme without one, a plugin's by their id.
+2. **Colour-only**: `colors` (surface, surface2, border, text, muted, accent, ok, warn,
+   danger, chart1–chart8), `font` and `scheme`. Tinkr's own markup under those colours.
+3. **Code**: `mount(host, vm, ctx)` builds the elements and returns `{ el, update(vm, prev),
+   dispose? }`. Needs the `skins` permission, and `skins:prompts` for `tk-stop` and the
+   permission and question cards. Prefer a template unless it can't be done in one.
+
+A template for `tk-segmented` (the Orrery example in Tinkr's repository draws it as a ring):
+
+```html
+<div class="ring" tk-bind="root" tk-style:--n="count">
+  <button tk-for="opt in options" class="ring-opt" tk-bind="opt.button" tk-style:--i="$index">
+    <tk-icon tk-if="opt.showIcon" tk-bind="opt.icon"></tk-icon>
+    <span tk-if="opt.showLabel">{{ opt.label }}</span>
+  </button>
+</div>
+```
+
+- **Bindings.** `tk-bind="path"` puts a *bundle* on an element: its attributes (roles, ARIA,
+  ids, state) and its handlers. Every required bundle must be placed exactly once, on the
+  kind of element it needs (`opt.button` needs a `<button>`). `{{ path }}` writes text,
+  `tk-for="item in list"` repeats (with `$index` and `$count`), `tk-if="cond"` and `tk-else`
+  choose (`path`, `!path`, or `path == 'x'`, `<`, `>=`…), `tk-attr:data-x="path"`,
+  `tk-class:name="cond"` and `tk-style:--var="path"` (custom properties only).
+  `<tk-icon tk-bind>` draws an icon, `<tk-port name="…">` places what Tinkr fills (the title
+  bar's buttons, a section's body), and `<tk-base>` draws Tinkr's own look inside yours (with
+  `"base": true`; the example falls back to it past 8 options).
+- **What a template can't write**: ids, `title`, `tabindex`, `aria-*` (except
+  `aria-hidden="true"`), roles (except `presentation`), handlers, links, pictures or inline
+  styles other than custom properties. Elements: layout and text ones, `button`, and the svg
+  card's drawing set. Static words: 200 characters at most, and none on protected targets.
+- **Mistakes are found when it loads**: a path the view-model doesn't have, a value that can be
+  null read outside a `tk-if`, a bundle placed twice or under a `tk-if` only, a missing port.
+  The Console says which, with the file's line and column, and the rest of the theme loads.
+- **CSS** is scoped to the skin (selectors only reach inside it, in `@layer tinkr-skins`), so it
+  can't restyle the rest of Tinkr. `url()` follows the theme rule (below). `:root`, `html`,
+  `body` and `@import` are refused.
+
+**Checked where it's drawn.** Every time a skin draws, Tinkr checks the result: each bundle
+placed once, on the right element, with a name; ports in place; the title bar's window buttons
+at least 24 by 24; protected actions visible, uncovered and readable before they work. If a
+check fails, that control is drawn in Tinkr's own look instead, and the Console says which
+check (`data-tk-skin-fallback` on the element says it too). After three failures in a session the
+target goes back to Tinkr's look everywhere, and the user is told. A failure has to last 0.4 s
+before it counts, so a row fading in isn't one; a card scrolled out of view waits, unarmed,
+until it's scrolled back, and one still animating in waits until it stops. The card's words are
+checked like its buttons: covering the command counts. If even Tinkr's look of Stop or a
+permission card is covered, Tinkr turns off theme and plugin CSS and hides plugins' own elements
+while it is (skin CSS stays on, since the layout needs it), and if that isn't enough, shows the
+card in a dialog above everything. While a card is being checked
+its buttons carry `data-tk-state~="checking"`: don't dim or hide them then, or they fail. `api.skins.check(id)` runs
+the checks on every example view-model without using the skin.
+
+**Who picks.** For each target, the first that applies: safe mode or an element inside
+`[data-tk-skins="off"]` (Tinkr's look); a skin that failed three times; one written for
+another contract major (`contract`); a control's `skin` prop (`<tk-segmented skin="x.ring">`);
+the user's choice (Appearance, the setting `appearance.skins.<target>`, or
+`api.skins.use(target, id)`, which needs `skins`); the theme's `skins`; Tinkr's look.
+`api.skins.list()` shows what's offered and what draws now, and `api.skins.onDidChange` says
+when that changes.
+
 ## File and folder icons
 
 `api.fileIcons.register(set)` (`"minTinkr": "2.0.0"`, no permission) replaces icons in the
@@ -513,10 +629,12 @@ api.chat.registerBlock({
   table, `chart.series()` gives labels and series as the line chart reads them,
   `chart.hoverCard` shows values and `chart.note(text)` adds a line under the chart.
   Claude isn't told about the type by this alone.
-- `api.chat.registerSkin({ name: 'blood', colors: { surface: '#200', accent: 'crimson' },
-  scheme: 'dark' })` adds a `skin:` any card can ask for (`ui` permission, since 2.4.0).
-  `colors` sets the theme's colors for that card only. `font` and `css` are optional; the
-  CSS reaches only inside the card and can't load anything.
+- A card look is a colour-only skin for `card:*` (every card) or `card:<kind>`:
+  `api.skins.register({ target: 'card:*', name: 'blood', colors: { surface: '#200', accent:
+  'crimson' }, scheme: 'dark' })` (see "Skins" below). A card asks for it with `skin: blood`,
+  and a theme or the user can put it on every card. `colors` sets the theme's colors for that
+  card only; `font` and `css` are optional, and the CSS reaches only inside the card.
+  `api.chat.registerSkin` (since 2.4.0) still does the same, and is removed in 3.2.0.
 - `api.chat.registerCardTemplate(manifest, html)` ships a card template (`ui` permission,
   since 2.4.0): what `card.json` and `card.html` would hold. It is drawn in a sandbox with
   the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use
@@ -1498,8 +1616,23 @@ a time in the Plugins panel to find the one at fault. Tinkr also starts in safe 
 two starts in a row that didn't finish. While it's on, `reload_plugin` reports a plugin as
 paused: ask the user to turn that plugin on, or to leave safe mode.
 
+## What a theme may load
+
+- A theme's CSS and tokens load only the theme's own files (`./`),
+  inline `data:` URLs and Tinkr's own files. To load from another host (a web font), list
+  it: `"remote": ["fonts.googleapis.com", "fonts.gstatic.com"]` (`"*.example.com"` covers
+  its subdomains). A URL on an unlisted host stops the theme loading, with a Console line
+  naming the host to add, however the URL is written (`//host`, escapes, `@import`).
+  `background` and `icon` are single pictures and may be any URL. A theme's skins follow the
+  same rule; a plugin's skin CSS loads only the plugin's own files and inline data.
+- Appearance shows the hosts on the theme's card, and Tinkr tells the user the first time
+  the theme is used. List only what the theme needs.
+
 ## Rules that matter
 
+- **Plugins run as trusted code on the user's computer.** Tinkr's approval dialog tells
+  the user to turn on only plugins from people they trust. Ask for the permissions you use
+  and nothing more, so what the dialog lists is what the plugin does.
 - **Plain ES modules, no build step.** Imports must be relative paths to files in the plugin
   (`./lib/a.js`). A bare import like `'vue'` fails. No TypeScript or JSX; use JSDoc for
   types. There is no Node.js: no `fs`, `path`, `process` or `require`.

@@ -28,6 +28,8 @@ async function activate(api: TinkrApi) {
 
   api.panels.register({ id: 'appearance', title: 'Appearance', location: 'right', icon: PANEL_ICONS.appearance, mount: vueMount(AppearancePanel) })
   api.commands.register({ id: 'view.appearance', title: 'View: Appearance', run: () => ((useSettingsView().theme = null), api.layout.show('appearance')) })
+  // Out of a look that makes Tinkr hard to use, from the palette (safe mode is the other way).
+  api.commands.register({ id: 'appearance.tinkrLook', title: "Appearance: use Tinkr's look", run: () => useAppearance().useTinkrLook() })
   api.commands.register({
     id: 'theme.next',
     title: 'Theme: switch to the next one',

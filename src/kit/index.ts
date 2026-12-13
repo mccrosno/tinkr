@@ -3,8 +3,11 @@
 
 import { usePlugins } from '../stores/plugins'
 import type { ComponentInfo } from '../plugins/api'
+import { useNotifications } from '../stores/notifications'
 import { declaredComponents } from './declared'
 import { Kit } from './runtime'
+import { skinRegistry } from './skin/registry'
+import './skin/targets'
 
 const STATE_WORDS: Record<string, string> = {
   disabled: 'is turned off',
@@ -34,6 +37,29 @@ export const kit = new Kit({
     if (!providers.length) return 'no plugin provides it'
     return providers.map((p) => `plugin "${p.name}" ${STATE_WORDS[p.state] ?? p.state}`).join('; ')
   },
+})
+
+// Skins write to the Console under whoever offers them, and tell the user when one is dropped.
+skinRegistry.env = {
+  log(provider, level, message) {
+    try {
+      usePlugins().addLog(provider, level, message)
+    } catch {
+      console.warn(`[${provider}] ${message}`)
+    }
+  },
+  notify(text) {
+    try {
+      useNotifications().show({ level: 'warn', text })
+    } catch {
+      // Pinia isn't up yet: the Console line says it.
+    }
+  },
+}
+
+// A target's skin changed (a theme, the user, a fallback): draw its instances again.
+skinRegistry.onDidChange((targets) => {
+  for (const binding of [...kit.bindings]) if (targets.has(binding.id)) binding.mount()
 })
 
 /**

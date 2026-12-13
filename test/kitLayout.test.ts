@@ -113,6 +113,110 @@ describe('tk-tabs', () => {
     expect(c!.querySelector('.tk-tabstrip-badge')).toBeNull()
     h.dispose()
   })
+  describe('icons', () => {
+    const PEN = 'M4 20h4L19 9l-4-4L4 16z'
+    const CLOCK = 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2'
+
+    test('an icon with no label makes an icon-only tab; no usable icon keeps the id as the label', () => {
+      expect(normalizeTabs([{ id: 'a', icon: PEN }, { id: 'b', icon: PEN, label: 'B' }, { id: 'c', icon: PEN, label: '' }, { id: 'd', icon: 'https://x.test/a.svg' }, { id: 'e', icon: 3 }])).toEqual([
+        { id: 'a', label: '', icon: PEN, badge: undefined, title: undefined, disabled: false },
+        { id: 'b', label: 'B', icon: PEN, badge: undefined, title: undefined, disabled: false },
+        { id: 'c', label: '', icon: PEN, badge: undefined, title: undefined, disabled: false },
+        { id: 'd', label: 'd', badge: undefined, title: undefined, disabled: false },
+        { id: 'e', label: 'e', badge: undefined, title: undefined, disabled: false },
+      ])
+    })
+    test('text-only tabs are drawn exactly as before: no icon, no data-icon, no aria-label', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const h = kit.create('tk-tabs', { tabs: three, value: 'a' }, 'me')
+      for (const b of rootOf(h).querySelectorAll('button')) {
+        expect(b.querySelector('svg')).toBeNull()
+        expect(b.hasAttribute('data-icon')).toBe(false)
+        expect(b.hasAttribute('aria-label')).toBe(false)
+        expect(b.querySelector('.tk-tabstrip-label')!.hasAttribute('hidden')).toBe(false)
+        expect(b.title).toBe(b.textContent!.replace(/\d+$/, ''))
+      }
+      h.dispose()
+    })
+    test('icon-only: the icon is drawn, the tooltip and aria-label come from title, else the id', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const h = kit.create('tk-tabs', { tabs: [{ id: 'hist', icon: CLOCK, title: 'History', badge: 3 }, { id: 'edit', icon: PEN }], value: 'hist' }, 'me')
+      const [hist, edit] = [...rootOf(h).querySelectorAll('button')]
+      expect(hist!.getAttribute('data-icon')).toBe('only')
+      expect(hist!.querySelector('svg')!.getAttribute('data-tk-part')).toBe('component.tk-tabs.icon')
+      expect(hist!.querySelector('svg path')!.getAttribute('d')).toBe(CLOCK)
+      expect(hist!.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
+      expect(hist!.querySelector('.tk-tabstrip-label')!.textContent).toBe('History')
+      expect(hist!.title).toBe('History')
+      expect(hist!.getAttribute('aria-label')).toBe('History, 3')
+      expect(edit!.title).toBe('edit')
+      expect(edit!.getAttribute('aria-label')).toBe('edit')
+      h.dispose()
+    })
+    test('icon and label: both drawn, named by the label, the title still the tooltip', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const h = kit.create('tk-tabs', { tabs: [{ id: 'a', label: 'Alpha', icon: PEN }, { id: 'b', label: 'Beta', icon: PEN, title: 'The second' }], value: 'a' }, 'me')
+      const [a, b] = [...rootOf(h).querySelectorAll('button')]
+      expect(a!.getAttribute('data-icon')).toBe('with')
+      expect(a!.firstElementChild!.tagName.toLowerCase()).toBe('svg')
+      expect(a!.hasAttribute('aria-label')).toBe(false)
+      expect(a!.title).toBe('Alpha')
+      expect(b!.title).toBe('The second')
+      h.dispose()
+    })
+    test('an icon that is not path data is never drawn', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const h = kit.create('tk-tabs', { tabs: [{ id: 'a', label: 'A', icon: TRAP }, { id: 'b', label: 'B', icon: '<svg onload=x>' }, { id: 'c', icon: 'url(http://x.test/a.svg)' }] }, 'me')
+      expect(rootOf(h).querySelector('svg')).toBeNull()
+      expect(rootOf(h).querySelector('img')).toBeNull()
+      expect([...rootOf(h).querySelectorAll('.tk-tabstrip-label')].map((l) => l.textContent)).toEqual(['A', 'B', 'c'])
+      h.dispose()
+    })
+    test('updates change the icon in place, and add or remove it, keeping the button', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const h = kit.create('tk-tabs', { tabs: [{ id: 'a', icon: PEN, title: 'Edit' }, { id: 'b', label: 'B' }], value: 'a' }, 'me')
+      const [a, b] = [...rootOf(h).querySelectorAll('button')]
+      const svg = a!.querySelector('svg')
+      h.update({ tabs: [{ id: 'a', icon: CLOCK, title: 'Edit' }, { id: 'b', label: 'B' }] })
+      expect(a!.querySelector('svg')).toBe(svg)
+      expect(svg!.querySelector('path')!.getAttribute('d')).toBe(CLOCK)
+      // Gains a label: icon and label. Then loses its icon: text only again, with no leftovers.
+      h.update({ tabs: [{ id: 'a', icon: CLOCK, label: 'Edit' }, { id: 'b', label: 'B', icon: PEN }] })
+      expect(a!.getAttribute('data-icon')).toBe('with')
+      expect(a!.hasAttribute('aria-label')).toBe(false)
+      expect(a!.querySelector('.tk-tabstrip-label')!.textContent).toBe('Edit')
+      expect(a!.querySelector('.tk-tabstrip-label')!.hasAttribute('hidden')).toBe(false)
+      expect(b!.getAttribute('data-icon')).toBe('with')
+      h.update({ tabs: [{ id: 'a', label: 'Edit' }, { id: 'b', label: 'B' }] })
+      for (const x of [a!, b!]) {
+        expect(x.querySelector('svg')).toBeNull()
+        expect(x.hasAttribute('data-icon')).toBe(false)
+      }
+      expect([...rootOf(h).querySelectorAll('button')]).toEqual([a!, b!])
+      h.dispose()
+    })
+    test('an icon-only tab still selects, fires change and takes the arrow keys', () => {
+      const { kit } = newKit()
+      kit.register('tk', true, tabs)
+      const seen: string[] = []
+      const h = kit.create('tk-tabs', { tabs: [{ id: 'a', icon: PEN, title: 'A' }, { id: 'b', icon: CLOCK, title: 'B' }], value: 'a', onChange: (v: string) => seen.push(v) }, 'me')
+      document.body.append(h.el)
+      const [a, b] = [...rootOf(h).querySelectorAll('button')]
+      b!.click()
+      expect(seen).toEqual(['b'])
+      expect(b!.getAttribute('aria-selected')).toBe('true')
+      b!.focus()
+      key(b!, 'ArrowLeft')
+      expect(seen).toEqual(['b', 'a'])
+      expect(a!.getAttribute('aria-selected')).toBe('true')
+      h.dispose()
+    })
+  })
   test('disabled tabs cannot be chosen and arrow keys pass over them', () => {
     const { kit } = newKit()
     kit.register('tk', true, tabs)

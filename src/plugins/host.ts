@@ -1,8 +1,8 @@
 // Builds the `TinkrApi` object a plugin's `activate` receives. Each plugin gets its own:
 // ids it registers are prefixed with its name (built-ins keep bare ids), everything it
 // registers is tracked so unloading removes it, and the "agent", "agent:tools", "tasks", "fs", "pty",
-// "pty:read", "pty:startup", "ui", "pointer" and "run:<program>" parts only work if plugin.json asks
-// for them.
+// "pty:read", "pty:startup", "ui", "pointer", "skins" and "run:<program>" parts only work if
+// plugin.json asks for them.
 
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
@@ -44,6 +44,9 @@ import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
 import { createComponentsApi } from '../kit/api'
+import { createSkinsApi } from '../kit/skin/api'
+import { skinRegistry } from '../kit/skin/registry'
+import { themeCssUrls } from '../theme/cssUrls'
 import { declaredComponents } from '../kit/declared'
 import { registerJobTools } from './jobTools'
 import { createPerf, forgetPerf } from './perf'
@@ -659,11 +662,25 @@ export function createApi(
       register: (set) => register(() => registry.registerFileIcons(plugin.name, set, fileUrl)),
     },
 
+    icons: {
+      register: (set) => register(() => registry.registerIcons(plugin.name, set)),
+    },
+
     styles: {
       add: (css) => track(() => usePluginStyles().addSheet(plugin.name, css), { ...nothing, set: () => {} }),
     },
 
     components: components.api,
+    skins: createSkinsApi({
+      plugin: plugin.name,
+      registry: skinRegistry,
+      has: (p) => !!plugin.builtIn || granted.has(p),
+      register,
+      listen,
+      url: (css) => themeCssUrls(css, fileUrl),
+      choose: (target, id) => useAppearance().setSkin(target, id),
+      log: (level, message) => log(level)(message),
+    }),
     perf,
 
     ui: needs('ui', 'ui', { ...createUiApi(scope) }),

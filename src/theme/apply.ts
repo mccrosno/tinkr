@@ -22,6 +22,12 @@ export interface ResolvedTheme {
   /** null = follow the OS (the "System" theme). */
   kind: 'dark' | 'light' | null
   tokens: Record<string, string>
+  /** Icons by name the theme redraws while it's on (kit/icons.ts). */
+  icons?: Record<string, string>
+  /** The hosts it loads files from ("remote"), shown in Appearance. */
+  remote?: string[]
+  /** Which skin draws each target while it's on: target → skin id (its own are registered as "<theme id>.<target>"). */
+  skins?: Record<string, string>
   background: { url: string; size: 'cover' | 'contain' | 'tile'; position: string; opacity: number } | null
   /** A picture in place of Tinkr's mark (icon.ts), as a URL. */
   icon?: string | null

@@ -13,7 +13,7 @@ onMounted(() => cancel.value?.focus())
 
 <template>
   <Teleport to="body">
-    <div class="veil" data-tk-floating @click.self="emit('cancel')" @keydown.escape.stop="emit('cancel')">
+    <div class="veil" data-tk-floating data-tk-skins="off" @click.self="emit('cancel')" @keydown.escape.stop="emit('cancel')">
       <div class="box" role="alertdialog" aria-modal="true" :aria-label="title" data-tk-part="confirm dialog">
         <b>{{ title }}</b>
         <p>{{ text }}</p>

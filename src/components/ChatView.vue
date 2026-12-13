@@ -63,6 +63,13 @@ import { copyText } from '../chat/copy'
 import { leavesMenuAlone, messageMenu } from '../chat/messageMenu'
 import { useUiSlots } from '../stores/uiSlots'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
+import ChatRow from './ChatRow.vue'
+import SkinnedView from './SkinnedView'
+import { useSkinned } from './skinned'
+import { chatLogVM, type ChatLogVM } from '../kit/skin/targets/chatlog'
+import type { MessageActions } from '../kit/skin/targets/message'
+import { chatLogInput } from '../views/chatlog/input'
+import { createRowMemo, rowItems, rowKey, type LogRow, type RowContext, type RowItem } from '../views/message/input'
 
 const chat = useChat()
 // The messages below tell inline marks which chat they are in (a plugin may limit a mark to some chats).
@@ -362,10 +369,14 @@ function onFold(e: Event) {
 }
 
 const grown = new ResizeObserver(toEnd)
-onMounted(() => {
-  grown.observe(scroller.value!)
-  grown.observe(column.value!)
-})
+function followSizes() {
+  grown.disconnect()
+  if (scroller.value) grown.observe(scroller.value)
+  if (column.value) grown.observe(column.value)
+}
+onMounted(followSizes)
+// A skin draws its own scroller and column, and Tinkr's come back when it is switched off.
+watch([scroller, column], followSizes, { flush: 'post' })
 
 // Another chat (or a loaded one) starts at its end.
 watch(
@@ -378,6 +389,7 @@ watch(
 )
 onBeforeUnmount(() => {
   grown.disconnect()
+  adopted?.abort()
   cancelAnimationFrame(foldFrame)
 })
 
@@ -410,7 +422,7 @@ const shownMessages = computed(() => {
 // Cards a reply starts with join the gallery of the screenshot (or picture) just before it.
 const joined = computed(() => joinReplyCards(groupGalleries(shownMessages.value), (text) => leadingBlocks(replyMarkdown, text, (name) => !!blockFor(name) && blockFor(name)!.def.frame !== 'none')))
 const replyText = (m: ChatMessage) => joined.value.rest.get(m.id) ?? m.text
-const rows = computed(() => {
+const rows = computed<LogRow[]>(() => {
   const items = joined.value.rows
   if (!prefs.progressDetail.get()) return items
   const folded = groupRuns<GalleryRow>(items, (r) => r.kind === 'message' && r.message.role === 'tool' && !!r.message.tool, (r) => (r.kind === 'message' ? r.message.id : r.id))
@@ -424,6 +436,85 @@ function toggleGroup(id: number) {
   opened.value = next
 }
 const groupState = (tools: ChatMessage[]) => (tools.some((t) => t.tool?.status === 'running') ? 'running' : tools.some((t) => t.tool?.status === 'error') ? 'error' : 'done')
+
+// --- Drawn by a skin (only once one is chosen for view:chatlog or view:message) -------------
+// The log's frame and each row are view-models (kit/skin/targets/chatlog.ts and message.ts), built
+// from the same state as the markup below, which stays Tinkr's own look. Each row's VM is kept
+// while its message is unchanged, so streaming a reply's text touches no row's VM at all.
+const logSkinned = useSkinned('view:chatlog')
+const rowsSkinned = useSkinned('view:message')
+const rowMemo = createRowMemo()
+// Made once: each reads the stores when called, so the rows' bundles can be kept between VMs.
+const rowActions: MessageActions = {
+  contextMenu: (id, e) => {
+    const m = chat.messages.find((x) => x.id === id)
+    if (m) openMessageMenu(e, m)
+  },
+  toggleGroup,
+  fork: (id) => void chat.branchAt(id, 'fork'),
+  rewind: (id, anchor) => rewind.start(id, anchor),
+  signIn: signInAgain,
+}
+const rowContext = computed<RowContext>(() => ({
+  streamingId: chat.streamingId,
+  replies: replies.value,
+  opened: opened.value,
+  hasSession: !!chat.sessionId,
+  busy: chat.busy,
+  branching: chat.branching,
+  rewindAsking: !!rewind.asking,
+  agentId: chat.agentId,
+  formatMeta: (d) => formatMeta(d),
+}))
+const skinRows = computed<RowItem[]>(() => (logSkinned.value || rowsSkinned.value) && !chat.openingChat ? rowItems(rows.value, rowContext.value, rowActions, rowMemo) : [])
+const skinRowByKey = computed(() => new Map(skinRows.value.map((i) => [i.key, i.vm])))
+/** What a row's Vue content needs besides its view-model. */
+function rowProps(row: LogRow) {
+  return {
+    replyText: row.kind === 'message' ? replyText(row.message) : '',
+    copy: row.kind === 'message' ? (replies.value.get(row.message.id) ?? null) : null,
+    galleryReplies: row.kind === 'gallery' ? (joined.value.replies.get(row.id) ?? null) : null,
+    live: chat.busy,
+    belowMessages: belowMessages.value,
+  }
+}
+let lastLog: ChatLogVM | null = null
+const logVm = computed<ChatLogVM | null>(() => {
+  if (!logSkinned.value) return (lastLog = null)
+  return (lastLog = chatLogVM(
+    chatLogInput({
+      openingChat: chat.openingChat,
+      messages: chat.messages.length,
+      sessionId: chat.sessionId,
+      currentProject: chat.currentProject,
+      blocker: chat.blocker,
+      agentId: chat.agentId,
+      agentLabel: chat.agentLabel,
+      folderName: ws.root ? ws.name : null,
+      askKey: keys.label('editor.askClaude') || null,
+      rows: skinRows.value.length,
+    }),
+    lastLog,
+  ))
+})
+// The skin's scroller and column are found in what it drew (their bundle keys), and followed like our own.
+let adopted: AbortController | null = null
+function adoptLog(host: { el: HTMLElement }) {
+  adopted?.abort()
+  const mine = (adopted = new AbortController())
+  const el = host.el.querySelector<HTMLElement>('[data-tk-key="scroller"]')
+  scroller.value = el ?? undefined
+  column.value = host.el.querySelector<HTMLElement>('[data-tk-key="column"]') ?? undefined
+  following = true
+  if (!el) return
+  el.addEventListener('scroll', onScroll, { passive: true, signal: mine.signal })
+  el.addEventListener('click', onFold, { capture: true, signal: mine.signal })
+}
+watch(logSkinned, (on) => {
+  if (on) return
+  adopted?.abort()
+  adopted = null
+})
 
 // Put the cursor back in the box when a turn ends, but only if the user is still in
 // the chat (or nowhere). If they moved to the editor or a terminal meanwhile, taking
@@ -451,7 +542,20 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 <template>
   <div ref="root" class="chat" data-tk-part="chat" :style="{ '--tk-chat-font-size': `${prefs.chatFontSize.get()}px`, '--tk-chat-width': `${prefs.chatWidth.get()}px` }" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
     <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop files to attach them</div>
-    <div ref="scroller" class="scroller" data-tk-part="chat.messages" @scroll.passive="onScroll" @click.capture="onFold">
+    <!-- Drawn by a skin: the frame is its bundles, and the setup notice, overview, rows (one skinned row each) and cards are teleported into its ports. -->
+    <SkinnedView v-if="logSkinned && logVm" target="view:chatlog" :vm="logVm" @drawn="adoptLog">
+      <template #default="{ ports }">
+        <Teleport :to="ports.setup"><SetupNotice /></Teleport>
+        <Teleport :to="ports.overview"><ProjectOverview v-if="logVm.state === 'project' && chat.currentProject" :id="chat.currentProject" /></Teleport>
+        <Teleport :to="ports.rows">
+          <ChatRow v-for="item in skinRows" :key="item.key" :row="item.row" :vm="item.vm" v-bind="rowProps(item.row)" />
+        </Teleport>
+        <Teleport :to="ports.todos"><TodoCard v-if="chat.todos.length" :items="chat.todos" /></Teleport>
+        <Teleport :to="ports.tasks"><TaskBlock @answer="showQuestion" /></Teleport>
+        <Teleport :to="ports.working"><WorkingIndicator v-if="chat.activity" :activity="chat.activity" :since="chat.turnStartedAt" :detail="chat.activityDetail" /></Teleport>
+      </template>
+    </SkinnedView>
+    <div v-else ref="scroller" class="scroller" data-tk-part="chat.messages" @scroll.passive="onScroll" @click.capture="onFold">
       <div ref="column" class="column">
         <SetupNotice />
         <div v-if="chat.openingChat" class="thinking">Opening chat…</div>
@@ -473,8 +577,10 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
         </div>
         <!-- While a chat is opening, the old one is put away so that line can be seen. -->
         <template v-for="row in chat.openingChat ? [] : rows" :key="row.kind === 'message' ? row.message.id : `${row.kind}-${row.id}`">
+          <!-- Only while a skin is chosen for view:message: its row, with the same content teleported in. -->
+          <ChatRow v-if="rowsSkinned && skinRowByKey.get(rowKey(row))" :row="row" :vm="skinRowByKey.get(rowKey(row))!" v-bind="rowProps(row)" />
           <div
-            v-if="row.kind === 'tools'"
+            v-else-if="row.kind === 'tools'"
             class="tool-group"
             data-tk-part="chat.toolGroup"
             :data-tk-state="groupState(row.tools) === 'done' ? undefined : groupState(row.tools)"

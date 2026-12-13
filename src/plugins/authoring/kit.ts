@@ -13,6 +13,9 @@ import { examplesDoc } from './examples'
 import guide from './guide.md?raw'
 import skill from './skill.md?raw'
 import { partsDoc } from '../../ui/parts'
+import { skinRegistry } from '../../kit/skin/registry'
+import '../../kit/skin/targets'
+import { viewsDoc } from '../../kit/skin/viewsDoc'
 import { KIT_MARKER, type KitFile } from './write'
 
 const notice = `${KIT_MARKER}, and replaced when Tinkr updates it. To keep your own changes, delete this line.`
@@ -28,6 +31,7 @@ export const KIT: KitFile[] = [
   { path: '.claude/skills/tinkr-plugin/SKILL.md', text: skill },
   { path: '.claude/skills/tinkr-plugin/examples.md', text: examples },
   { path: 'tinkr-parts.md', text: partsDoc(notice) },
+  { path: 'tinkr-views.md', text: viewsDoc(skinRegistry, notice) },
   // api.ts has no imports and declares only types, so it is a valid .d.ts as it stands.
   { path: 'tinkr-api.d.ts', text: `// ${notice}\n${apiTypes}` },
   { path: 'tinkr-tokens.css', text: `/* ${notice} */\n${tokens}` },

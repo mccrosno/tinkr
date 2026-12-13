@@ -21,15 +21,26 @@ import type { ThemeFolder, UserThemes } from '../theme/userThemes'
 import { useNotifications } from './notifications'
 import { cleanTokens, usePluginStyles } from './pluginStyles'
 import { usePlugins } from './plugins'
+import { registerIcons } from '../kit/icons'
+import { skinRegistry } from '../kit/skin/registry'
 import { useSettings } from './settings'
 
 const KEY_THEME = 'appearance.theme'
+/** For each theme that loads from other hosts, the hosts the user was last told about. */
+const KEY_REMOTE_SEEN = 'appearance.remoteSeen'
 const KEY_REDUCE = 'appearance.reduceEffects'
 const KEY_PROBE = 'appearance.blurProbe'
 const KEY_BACKDROP = 'appearance.backdrop'
 const KEY_PANELS = 'appearance.translucency'
 const KEY_FRAME = 'appearance.frameTranslucency'
 const KEY_PANEL = 'appearance.panelTranslucency'
+const KEY_CONTROLS = 'appearance.controlLabels'
+/** The user's skin for each target they picked one for: target → skin id, or "default" for Tinkr's look. */
+const KEY_SKINS = 'appearance.skins'
+
+/** What a control with an icon shows: just the icon (the default), the icon and its name, or only the name. */
+export const CONTROL_LABELS = ['icons', 'both', 'text'] as const
+export type ControlLabels = (typeof CONTROL_LABELS)[number]
 
 export const useAppearance = defineStore('appearance', () => {
   const plugins = usePlugins()
@@ -52,6 +63,34 @@ export const useAppearance = defineStore('appearance', () => {
   const selectedId = computed(() => settings.appValue<string>(KEY_THEME, 'system'))
   /** null = never decided (the blur check decides the first time a theme uses blur). */
   const reduceEffects = computed(() => settings.appValue<boolean | null>(KEY_REDUCE, null))
+  /** What tabs, segmented controls and card buttons with an icon show. Components key their CSS on `data-tk-controls` on the page, so a panel can override it for its own part. */
+  const controlLabels = computed<ControlLabels>(() => {
+    const v = settings.appValue<string>(KEY_CONTROLS, 'icons')
+    return (CONTROL_LABELS as readonly string[]).includes(v) ? (v as ControlLabels) : 'icons'
+  })
+  function setControlLabels(v: ControlLabels) {
+    settings.setAppValue(KEY_CONTROLS, v)
+  }
+  /** The user's skin choices (settings.json is written by hand: only text values count). */
+  const skinChoices = computed<Record<string, string>>(() => {
+    const raw = settings.appValue<unknown>(KEY_SKINS, {})
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1]))
+  })
+  /** Tinkr's own look for everything that has a skin, whatever the theme says. */
+  function useTinkrLook() {
+    const targets = new Set([...skinRegistry.allSkins().map((d) => d.target), ...Object.keys(skinChoices.value)])
+    settings.setAppValue(KEY_SKINS, targets.size ? Object.fromEntries([...targets].map((t) => [t, 'default'])) : undefined)
+  }
+  /** Forget every skin choice: the theme decides again. */
+  const followThemeSkins = () => settings.setAppValue(KEY_SKINS, undefined)
+  /** Pick the skin for a target (`undefined`: follow the theme again). */
+  function setSkin(target: string, id: string | undefined) {
+    const next = { ...skinChoices.value }
+    if (id === undefined) delete next[target]
+    else next[target] = id
+    settings.setAppValue(KEY_SKINS, Object.keys(next).length ? next : undefined)
+  }
   /** Where the chat on screen is (main.ts keeps it up to date). */
   const place = shallowRef<ThemePlace | null>(null)
   const usable = (id: string) => themes.value.some((t) => t.id === id)
@@ -160,9 +199,16 @@ export const useAppearance = defineStore('appearance', () => {
     return { theme: { ...base, tokens }, see }
   }
 
+  let stopThemeIcons: (() => void) | null = null
+
   function apply() {
     const { theme: on, see } = shown()
     const applied = applyTheme(on, reduceEffects.value === true, see)
+    // The theme's icons by name, only while it is on.
+    stopThemeIcons?.()
+    stopThemeIcons = on.icons ? registerIcons(`theme ${on.id}`, on.icons) : null
+    if (controlLabels.value === 'icons') delete document.documentElement.dataset.tkControls
+    else document.documentElement.dataset.tkControls = controlLabels.value
     panelColors.value = applied.panels
     gap.value = applied.gap
     nav.value = applied.nav
@@ -216,7 +262,7 @@ export const useAppearance = defineStore('appearance', () => {
   /** Start following the settings: apply now and after every change. */
   function start() {
     // The transparency as text: it's a new object whenever any setting changes.
-    watch([theme, reduceEffects, () => JSON.stringify(transparency.value), () => plugins.safeMode], apply, { immediate: true })
+    watch([theme, reduceEffects, controlLabels, () => JSON.stringify(transparency.value), () => plugins.safeMode], apply, { immediate: true })
     // Plugins' stylesheets and token overrides.
     watch(() => styles.version, applySoon)
     // Re-apply when the OS switches light/dark (the System theme follows it, "system" themes
@@ -226,10 +272,25 @@ export const useAppearance = defineStore('appearance', () => {
       apply()
     })
     watch(theme, () => setTimeout(() => void probeIfNeeded(), 1500), { immediate: true })
+    // Skins: the user's choices win over the theme's (kit/skin/registry.ts, rules 5 and 6).
+    watch(skinChoices, (c) => skinRegistry.setUser(c), { immediate: true })
+    watch(() => theme.value.skins, (s) => skinRegistry.setTheme(s ?? {}), { immediate: true })
+    // Once the settings are read: they hold which themes the user was already told about.
+    watch([theme, () => settings.loaded], ([t]) => tellRemote(t), { immediate: true })
+  }
+
+  /** The first time a theme that loads files from other hosts is on (or its list changes), say which. */
+  function tellRemote(t: ResolvedTheme) {
+    if (!t.remote?.length || !settings.loaded) return
+    const seen = settings.appValue<Record<string, string>>(KEY_REMOTE_SEEN, {})
+    const hosts = t.remote.join(', ')
+    if (seen[t.id] === hosts) return
+    settings.setAppValue(KEY_REMOTE_SEEN, { ...seen, [t.id]: hosts })
+    useNotifications().show({ level: 'info', text: `The ${t.name} theme loads files from ${hosts}. Only use themes and plugins from people you trust.` })
   }
 
   return {
-    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, start, probeIfNeeded,
+    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, controlLabels, setControlLabels, skinChoices, setSkin, useTinkrLook, followThemeSkins, start, probeIfNeeded,
     supported, choices, transparency, panelColors, gap, nav, icon, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

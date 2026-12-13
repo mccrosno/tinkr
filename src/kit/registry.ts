@@ -67,6 +67,12 @@ export function definitionProblem(def: ComponentDefinition): string | null {
   const problem = schemaProblem(def.props)
   if (problem) return problem
   for (const event of def.events ?? []) if (!WORDS.test(event)) return `event "${event}": use lowercase letters, digits and "-"`
+  if (def.vmodel !== undefined) {
+    const v = def.vmodel as { prop?: unknown; event?: unknown }
+    if (!v || typeof v !== 'object' || typeof v.prop !== 'string' || typeof v.event !== 'string') return 'vmodel should be { prop, event }'
+    if (!def.props?.[v.prop]) return `vmodel names the prop "${v.prop}", which isn't in props`
+    if (!(def.events ?? []).includes(v.event)) return `vmodel names the event "${v.event}", which isn't in events`
+  }
   if (def.display !== undefined && !['contents', 'block', 'inline'].includes(def.display)) return 'display should be contents, block or inline'
   if (def.css !== undefined && typeof def.css !== 'string') return 'css should be text'
   return null

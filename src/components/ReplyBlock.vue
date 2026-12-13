@@ -16,7 +16,7 @@ import { gatedFrom } from '../../shared/data/sources'
 import { cardRef } from '../chat/refs'
 import { blockKey, blockState } from '../chat/blocks/state'
 import { adjust, type SavedLooks } from '../chat/blocks/looksMenu'
-import { skinNames } from '../chat/blocks/skins'
+import { cardSkin, skinNames } from '../chat/blocks/skins'
 import { applyStyling, takeStyling, type Styling } from '../chat/blocks/styling'
 import type { FrameHost } from '../chat/blocks/nextCard'
 import { templateOf } from '../chat/templates/templates'
@@ -82,7 +82,9 @@ const frameListeners = new Set<() => void>()
 const frameHost: FrameHost = {
   get: () => {
     const looks = adjust(written.value!, saved.value, skinNames())
-    return { skin: looks.skin, css: looks.css, params: saved.value?.params ?? {}, muted: !!saved.value?.muted }
+    // The skin the card wears: its `skin:` line, else the user's or the theme's for cards.
+    const skin = cardSkin(props.name, looks.skin, card.value)?.name ?? ''
+    return { skin, css: looks.css, params: saved.value?.params ?? {}, muted: !!saved.value?.muted }
   },
   onChange(listener) {
     frameListeners.add(listener)

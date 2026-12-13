@@ -1,0 +1,11 @@
+<!-- More than 8 options don't fit a ring: draw Tinkr's own inside this skin. -->
+<tk-base tk-if="count > 8"></tk-base>
+<div tk-else class="orr-ring" tk-bind="root" tk-style:--n="count" tk-style:--sel="selectedIndex" tk-attr:data-size="size">
+  <span class="orr-dial" aria-hidden="true">
+    <span tk-if="selectedIndex >= 0" class="orr-needle"></span>
+  </span>
+  <button tk-for="opt in options" class="orr-opt" tk-bind="opt.button" tk-style:--i="$index">
+    <tk-icon tk-if="opt.showIcon" tk-bind="opt.icon" class="orr-glyph"></tk-icon>
+    <span tk-if="opt.showLabel" class="orr-name">{{ opt.label }}</span>
+  </button>
+</div>

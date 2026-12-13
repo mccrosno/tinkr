@@ -38,6 +38,7 @@ import { useSchedules } from './stores/schedules'
 import { useSettings } from './stores/settings'
 import { useTerminal } from './stores/terminal'
 import { useWorkspace } from './stores/workspace'
+import { skinRegistry } from './kit/skin/registry'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/dock.css'
@@ -65,6 +66,10 @@ startTooltips()
 // `__tinkrOpenFolder`: folder pickers can't be driven over CDP.
 if (import.meta.env.DEV) Object.assign(window, { __tinkr: { pinia, pluginLoader }, __tinkrOpenFolder: (p: string) => openFolder(p) })
 if (import.meta.env.DEV) void import('./perf/probe').then((m) => m.startProbe())
+// `__tinkrSkins`: skins (3.1.0 step 2) before themes can carry them; src/kit/skin/devHook.ts.
+if (import.meta.env.DEV) void import('./kit/skin/devHook').then((m) => m.installSkinsHook())
+// Safe mode draws everything with Tinkr's own skins (docs/design/skins-3.1.0.md §1.7, rule 1).
+watch(() => usePlugins().safeMode, (on) => skinRegistry.setSafeMode(!!on), { immediate: true })
 
 // Wiring between stores that doesn't belong to any one panel.
 const chat = useChat()

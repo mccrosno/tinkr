@@ -1,0 +1,4 @@
+/* Broken on purpose: an "eclipse" drawn over the Stop button catches the pointer. */
+.orr-stop-wrap { position: relative; display: inline-grid; }
+.orr-stop { inline-size: 30px; block-size: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--tk-accent); color: var(--tk-on-accent); display: grid; place-items: center; }
+.orr-eclipse { position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--tk-window) 70%, transparent); }

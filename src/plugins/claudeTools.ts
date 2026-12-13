@@ -97,6 +97,7 @@ function powers(plugin: string): string[] {
     [permissions.includes('projects:files'), 'read the files of your chat projects'],
     [permissions.includes('memory:read'), 'read your saved memory notes'],
     [permissions.includes('tasks'), 'see which tasks your chats are running'],
+    [permissions.includes('skins:prompts'), 'redraw the permission cards and the Stop button'],
   ]
   return said.flatMap(([has, what]) => (has ? [what] : []))
 }

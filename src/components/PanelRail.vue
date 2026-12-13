@@ -3,11 +3,14 @@
 // to hide the card it's on), "+" for every panel, plugins' "statusbar" buttons, the
 // button that collapses the rail, volume, Settings and the agent status dot. Drag a panel's tab onto it
 // to pin the panel.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
 import type { PanelId } from '../layout/dock'
 import { overPinTarget } from '../layout/drag'
 import { navBox, navHeight } from '../layout/nav'
+import { redrawn } from '../kit/icons'
+import { railVM, type RailActions, type RailVM } from '../kit/skin/targets/rail'
+import { pinInputs, railHeight } from '../views/rail/input'
 import { useAppearance } from '../stores/appearance'
 import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
@@ -15,8 +18,11 @@ import { usePlugins } from '../stores/plugins'
 import { useRail } from '../stores/rail'
 import ActionSlot from './ActionSlot.vue'
 import AgentButton from './AgentButton.vue'
-import AppIcon from './AppIcon.vue'
+import IconButton from './IconButton.vue'
 import PanelList from './PanelList.vue'
+import SkinnedView from './SkinnedView'
+import { iconRevision } from './iconRevision'
+import { useSkinned } from './skinned'
 import SettingsButton from './SettingsButton.vue'
 import VolumeButton from './VolumeButton.vue'
 
@@ -50,20 +56,27 @@ const position = computed(() => {
   return box ? { left: 'var(--tk-gap)', top: '0px', width: `${box.width}px`, height: `${box.height}px` } : undefined
 })
 
-// How tall the labelled form wants to be, measured from its rows so it's right before
-// the first time it's shown too: each row, plus the buttons at the foot.
-const ROW = 34
-/** What's around the rows besides the foot itself: padding and borders. */
-const AROUND = 13
+// How tall the labelled form wants to be: views/rail/input.ts `railHeight`, from its rows
+// and the buttons at the foot.
 // The foot is one line of buttons (45px) until a narrow column wraps it, so it's measured.
 const foot = ref<HTMLElement>()
 const footHeight = ref(45)
 const footWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
   // In the icon form the foot has no box of its own (0): keep the last real height.
-  if (stacked.value && foot.value?.offsetHeight) footHeight.value = foot.value.offsetHeight
+  const el = watched as HTMLElement | null
+  if (stacked.value && el?.offsetHeight) footHeight.value = el.offsetHeight
 }) : null
-onMounted(() => foot.value && footWatch?.observe(foot.value))
-const measure = () => (navHeight.value = appearance.nav === 'stacked' ? (pinned.value.length + 1) * ROW + footHeight.value + AROUND : 0)
+// The foot to measure: ours, or the one a skin drew (the bundle "foot").
+let watched: Element | null = null
+function watchFoot() {
+  const el = skinned.value ? (skin.value?.host()?.el.querySelector('[data-tk-key="foot"]') ?? null) : (foot.value ?? null)
+  if (el === watched) return
+  if (watched) footWatch?.unobserve(watched)
+  watched = el
+  if (el) footWatch?.observe(el)
+}
+onMounted(watchFoot)
+const measure = () => (navHeight.value = railHeight(appearance.nav, pinned.value.length, footHeight.value))
 const stop = watch([() => pinned.value.length, () => appearance.nav, footHeight], measure, { immediate: true })
 onBeforeUnmount(() => {
   footWatch?.disconnect()
@@ -73,27 +86,77 @@ onBeforeUnmount(() => {
 })
 
 // --- "+" ---------------------------------------------------------------------------
-const addButton = ref<HTMLButtonElement>()
+const addButton = ref<InstanceType<typeof IconButton> | null>(null)
+/** The list's anchor: the "+" button's element (ours, or the one a skin drew), which it is placed beside. */
+const addAnchor = ref<HTMLElement | null>(null)
+/** The "+" button's element: the list is placed beside it and treats it as its anchor. */
+const addEl = computed(() => addAnchor.value ?? addButton.value?.button() ?? null)
 const list = ref<{ x: number; y: number } | null>(null)
-function toggleList() {
+function toggleList(anchor?: HTMLElement) {
   if (list.value) return void (list.value = null)
-  const r = addButton.value!.getBoundingClientRect()
+  addAnchor.value = anchor ?? null
+  const r = (anchor ?? addEl.value!).getBoundingClientRect()
   list.value = { x: r.right + 8, y: r.top }
 }
+
+// --- Drawn by a skin (only once one is chosen for view:rail) --------------------------
+// The same state and actions as the markup below, as a view-model (kit/skin/targets/rail.ts).
+const skinned = useSkinned('view:rail')
+const skin = ref<{ host(): { el: HTMLElement } | null } | null>(null)
+// Made once: each reads the stores when called, so the VM's bundles can be kept.
+const actions: RailActions = {
+  press: (id) => {
+    const p = pinned.value.find((q) => q.id === id)
+    if (p) press(p)
+  },
+  toggleList: (el) => toggleList(el),
+  collapse: () => rail.toggleCollapsed(),
+}
+let last: RailVM | null = null
+const railVm = computed<RailVM | null>(() => {
+  if (!skinned.value) return (last = null)
+  void iconRevision.value
+  const box = navBox.value
+  return (last = railVM(
+    {
+      box: box ? { width: box.width, height: box.height } : null,
+      dropOver: overPinTarget.value,
+      pins: pinInputs(pinned.value, redrawn),
+      listOpen: !!list.value,
+      collapseHint: keys.hint('Collapse the side bar', 'view.toggleRail'),
+      labels: appearance.controlLabels,
+    },
+    actions,
+    last,
+  ))
+})
+// A skin draws its foot after mounting (and again when it changes), so measure once it's there.
+watch([skinned, railVm], () => void nextTick(watchFoot))
 </script>
 
 <template>
+  <!-- Drawn by a skin: the same parts, Tinkr's own pieces teleported into its ports. -->
+  <SkinnedView v-if="skinned && railVm" ref="skin" target="view:rail" :vm="railVm">
+    <template #default="{ ports }">
+      <Teleport :to="ports.statusbar"><ActionSlot slot-name="statusbar" /></Teleport>
+      <Teleport :to="ports.volume"><VolumeButton side="right" /></Teleport>
+      <Teleport :to="ports.settings"><SettingsButton /></Teleport>
+      <Teleport :to="ports.agent"><AgentButton side="right" /></Teleport>
+      <PanelList v-if="list" v-bind="list" :anchor="addEl" @close="list = null" />
+    </template>
+  </SkinnedView>
   <!-- `data-pin-target`: the dock pins a tab dragged here (layout/drag.ts). -->
-  <nav class="rail" :class="{ over: overPinTarget, stacked }" :style="position" data-tk-part="rail" :data-tk-state="stacked ? 'stacked' : undefined" data-pin-target aria-label="Pinned panels">
+  <nav v-else class="rail" :class="{ over: overPinTarget, stacked }" :style="position" data-tk-part="rail" :data-tk-state="stacked ? 'stacked' : undefined" data-pin-target aria-label="Pinned panels">
     <div class="pins">
-      <button
+      <IconButton
         v-for="p in pinned"
         :key="p.id"
-        type="button"
-        class="tk-icon-button pin"
+        class="pin"
+        :icon="p.icon"
+        :size="stacked ? 17 : 19"
+        :label="p.badge ? `${p.title}, needs attention` : p.title"
         :title="p.enabled ? p.title : `${p.title} (nothing to show)`"
-        :aria-label="p.badge ? `${p.title}, needs attention` : p.title"
-        :aria-pressed="p.shown"
+        :pressed="p.shown"
         :aria-disabled="!p.enabled && !p.shown"
         :data-pin="p.id"
         data-tk-part="rail.button"
@@ -101,23 +164,19 @@ function toggleList() {
         :data-tk-state="p.shown ? 'active' : undefined"
         @click="press(p)"
       >
-        <AppIcon :icon="p.icon" :title="p.title" :size="stacked ? 17 : 19" />
         <span v-if="stacked" class="label">{{ p.title }}</span>
         <span v-if="p.badge" class="badge" data-testid="rail-badge" />
-      </button>
+      </IconButton>
       <div v-if="!stacked" class="divider" role="separator" />
-      <button ref="addButton" type="button" class="tk-icon-button add" title="All panels" aria-label="All panels" aria-haspopup="dialog" :aria-expanded="!!list" data-testid="all-panels" @click="toggleList">
-        <AppIcon :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" />
+      <IconButton ref="addButton" class="add" :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" label="All panels" haspopup="dialog" :expanded="!!list" data-testid="all-panels" @click="toggleList">
         <span v-if="stacked" class="label">All panels</span>
-      </button>
+      </IconButton>
     </div>
-    <PanelList v-if="list" v-bind="list" :anchor="addButton" @close="list = null" />
+    <PanelList v-if="list" v-bind="list" :anchor="addEl" @close="list = null" />
     <span class="spacer" />
     <div ref="foot" class="foot">
       <ActionSlot slot-name="statusbar" />
-      <button type="button" class="tk-icon-button" :title="keys.hint('Collapse the side bar', 'view.toggleRail')" aria-label="Collapse the side bar" data-testid="rail-collapse" @click="rail.toggleCollapsed()">
-        <AppIcon :icon="{ path: UI_ICONS.collapseLeft }" :size="16" />
-      </button>
+      <IconButton :icon="{ path: UI_ICONS.collapseLeft }" :size="16" label="Collapse the side bar" command="view.toggleRail" data-testid="rail-collapse" @click="rail.toggleCollapsed()" />
       <VolumeButton side="right" />
       <SettingsButton />
       <AgentButton side="right" />

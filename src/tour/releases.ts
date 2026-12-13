@@ -132,6 +132,22 @@ function tour300(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.1.0',
+    headline: 'Skins: redraw Tinkr\'s controls and window your own way',
+    features: [
+      'Themes and plugins can redraw controls (buttons, tabs, switches, chips, sections), the title bar, the side bar, the message box\'s toolbar, the chat, the Stop button and the permission and question cards, while Tinkr keeps what each one does',
+      'Skins can be written as templates with CSS, as colours only, or in code',
+      'Appearance > Skins picks a look for each part, with previews, and a theme can bring its own',
+      'Skins can have display names',
+    ],
+    enhancements: [
+      'Plugins can list what can be skinned and check a skin before using it, and tinkr-views.md in the plugins folder describes every part for Claude',
+      'The command "Appearance: use Tinkr\'s look" puts every part back to Tinkr\'s own',
+      'The Stop button and the cards where Claude asks for permission are checked where they are drawn: a skin that hides or covers them falls back to Tinkr\'s plain look',
+    ],
+    fixes: [],
+  },
+  {
     version: '3.0.0',
     headline: 'Pictures beside the words, shared plugin parts, and a new engine',
     features: [

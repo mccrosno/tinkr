@@ -7,7 +7,11 @@ import { prefs } from '../app/preferences'
 import { UI_ICONS } from '../builtins/icons'
 import { isAnswered, noChoice, pick, toAnswers, typeOther, type Choice } from '../chat/questions'
 import { useChat, type ChatMessage } from '../stores/chat'
+import { questionVM, type QuestionActions, type QuestionVM } from '../kit/skin/targets/question'
+import { questionInput } from '../views/question/input'
 import AppIcon from './AppIcon.vue'
+import SkinnedView from './SkinnedView'
+import { useSkinned } from './skinned'
 
 const props = defineProps<{ request: NonNullable<ChatMessage['permission']> }>()
 const chat = useChat()
@@ -46,7 +50,8 @@ async function turnPage(by: 1 | -1) {
   page.value += by
   // The control that had the keyboard may be gone with the old page.
   await nextTick()
-  card.value?.querySelector<HTMLInputElement>('fieldset input')?.focus({ preventScroll: true })
+  const first = skinned.value ? '[data-tk-key^="option:"]' : 'fieldset input'
+  card.value?.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })
 }
 
 function send() {
@@ -57,10 +62,66 @@ function onEnter(e: KeyboardEvent) {
   if (onLastPage.value) send()
   else if (canGoNext.value) turnPage(1)
 }
+
+// ---- drawn by a skin: only while one other than Tinkr's draws view:question --------------
+// The same choices and buttons as below, through the same functions. Only a pending card is
+// drawn by a skin: an answered one is a short record.
+const skinned = useSkinned('view:question')
+const skinActions: QuestionActions = {
+  pick(i, n) {
+    const q = questions.value[i]
+    const option = q?.options[n]
+    if (q && option) choices.value[i] = pick(q, choices.value[i], option.label)
+  },
+  back: () => void turnPage(-1),
+  submit() {
+    if (onLastPage.value) send()
+    else if (canGoNext.value) void turnPage(1)
+  },
+  skip: () => void chat.respondToPermission(props.request.requestId, 'deny'),
+}
+let lastVm: QuestionVM | null = null
+const skinVm = computed<QuestionVM | null>(() => {
+  if (!skinned.value || props.request.state !== 'pending') return (lastVm = null)
+  const input = questionInput({
+    questions: questions.value,
+    choices: choices.value,
+    paged: paged.value,
+    page: page.value,
+    canSubmit: onLastPage.value ? !!answers.value : canGoNext.value,
+  })
+  return (lastVm = questionVM(input, skinActions, lastVm))
+})
+/** The skin's `others` port: a box for an answer of one's own, for each question on screen. */
+function typeInto(i: number, e: Event) {
+  choices.value[i] = typeOther(questions.value[i], choices.value[i], (e.target as HTMLInputElement).value)
+}
 </script>
 
 <template>
-  <div ref="card" class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" data-tk-kind="question" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
+  <!-- Drawn by a skin: the same card, the boxes for the user's own answers teleported into its port. -->
+  <div v-if="skinned && skinVm" ref="card" style="display: contents">
+    <SkinnedView target="view:question" :vm="skinVm">
+      <template #default="{ ports }">
+        <Teleport :to="ports.others">
+          <div v-for="i in shown" :key="i" class="others">
+            <span v-if="shown.length > 1" class="note">{{ questions[i].question }}</span>
+            <input
+              class="other"
+              :class="{ used: choices[i].useOther }"
+              :value="choices[i].other"
+              placeholder="Or type your own answer"
+              :aria-label="`Your own answer to: ${questions[i].question}`"
+              @input="typeInto(i, $event)"
+              @focus="choices[i] = typeOther(questions[i], choices[i], choices[i].other)"
+              @keydown.enter.prevent="onEnter"
+            />
+          </div>
+        </Teleport>
+      </template>
+    </SkinnedView>
+  </div>
+  <div v-else ref="card" class="card" :class="request.state" data-testid="question" data-tk-part="chat.permission" data-tk-kind="question" :data-tk-state="request.state === 'pending' ? 'pending' : undefined" role="group" :aria-label="`Claude asks ${title}`">
     <div class="head">
       <span>Claude asks <strong>{{ title }}</strong></span>
       <span v-if="request.state !== 'pending'" class="outcome">{{ outcome }}</span>
@@ -139,5 +200,6 @@ legend { padding: 0; margin-bottom: 4px; }
 .other { width: 100%; padding: 4px 8px; background: transparent; color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); }
 .other.used, .other:focus { border-color: var(--tk-accent); outline: none; }
 dl { margin: 0; }
+.others { display: flex; flex-direction: column; gap: 2px; }
 dd { margin: 0 0 2px; color: var(--tk-text); }
 </style>

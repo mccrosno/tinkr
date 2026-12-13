@@ -20,20 +20,19 @@ import type { ChatProject } from '../chat/projects'
 import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { useChat } from '../stores/chat'
-import { useKeybindings } from '../stores/keybindings'
 import { useWorkspace } from '../stores/workspace'
 import { describeRemoval, useWorktrees, type RemovalPlan } from '../stores/worktrees'
 import { useNotifications } from '../stores/notifications'
 import { recordFor } from '../app/worktreeRecords'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
+import IconButton from './IconButton.vue'
 import TreeLines from './TreeLines.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ContextMenu from './ContextMenu.vue'
 import PluginSlot from './PluginSlot.vue'
 
 const chat = useChat()
-const keys = useKeybindings()
 const ws = useWorkspace()
 const worktrees = useWorktrees()
 const emit = defineEmits<{
@@ -581,18 +580,12 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         <span class="scope-text">All folders</span>
       </button>
     </div>
-      <button v-if="everything.length > 6 || searchOpen" type="button" class="tk-icon-button search-chats" title="Search chats" aria-label="Search chats" :aria-pressed="searchOpen" @click="toggleSearch">
-        <AppIcon :icon="{ path: PANEL_ICONS.search }" :size="16" />
-      </button>
-      <button type="button" class="tk-icon-button new-chat" :title="keys.hint('New chat', 'chat.new')" aria-label="New chat" data-testid="new-chat" @click="emit('new-chat')">
-        <AppIcon :icon="{ path: UI_ICONS.plus }" :size="18" />
-      </button>
+      <IconButton v-if="everything.length > 6 || searchOpen" class="search-chats" :icon="{ path: PANEL_ICONS.search }" :size="16" label="Search chats" show-label="always" :pressed="searchOpen" @click="toggleSearch" />
+      <IconButton class="new-chat" :icon="{ path: UI_ICONS.plus }" label="New chat" command="chat.new" show-label="always" data-testid="new-chat" @click="emit('new-chat')" />
     </div>
     <div v-if="searchOpen" class="filter">
       <input ref="searchInput" v-model="filter" type="text" placeholder="Search chats" aria-label="Search chats" @keydown.escape.prevent.stop="closeSearch" />
-      <button type="button" class="tk-icon-button" title="Close search (Esc)" aria-label="Close search" @click="closeSearch">
-        <AppIcon :icon="{ path: UI_ICONS.close }" :size="13" />
-      </button>
+      <IconButton :icon="{ path: UI_ICONS.close }" :size="13" label="Close search" title="Close search (Esc)" @click="closeSearch" />
     </div>
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
     <div class="list" :class="{ 'is-dragging': dragging }">
@@ -605,9 +598,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
       >
         <h3 v-if="group.kind === 'projects'">
           Projects
-          <button type="button" class="tk-icon-button add-project" title="New project" aria-label="New project" data-testid="new-project" @click="startProject">
-            <AppIcon :icon="{ path: UI_ICONS.plus }" :size="14" />
-          </button>
+          <IconButton class="add-project" :icon="{ path: UI_ICONS.plus }" :size="14" label="New project" show-label="always" data-testid="new-project" @click="startProject" />
         </h3>
         <h3 v-else-if="!(group.pinned && !group.rows.length)">
           {{ group.label }}

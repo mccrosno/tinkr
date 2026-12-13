@@ -2,7 +2,14 @@
 // A panel's tab, a pill in its card's header (styled in dock.css), with a button that
 // closes the panel: always there on the front tab, on the others while the pointer is
 // over them. DockLayout.vue handles choosing and dragging it.
-import { computed } from 'vue'
+//
+// This is plain Vue unless a skin other than Tinkr's draws `tk-dock-tab` (then it is the kit's
+// tk-dock-tab, through <Tk>, which also shows the panel's icon). The listeners DockLayout puts
+// on this component are forwarded to the kit's tab element, so choosing, dragging and
+// the keys work the same; a press on the close button is not forwarded, as before.
+import { computed, onBeforeUnmount, ref, useAttrs, watch } from 'vue'
+import Tk from './Tk'
+import { useSkinned } from './skinned'
 import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
@@ -14,10 +21,58 @@ const keys = useKeybindings()
 const title = computed(() => plugins.panels.get(props.panel)?.title ?? props.panel)
 /** The shortcut does something else in the editor and the terminal, so it isn't offered there. */
 const hint = computed(() => (props.panel === 'editor' || props.panel === 'terminal' ? 'Close panel' : keys.hint('Close panel', 'panel.close')))
+
+defineOptions({ inheritAttrs: false })
+const attrs = useAttrs()
+const skinned = useSkinned('tk-dock-tab')
+/** The panel's icon, as path data: the kit draws that; a file icon ({ url }) isn't drawn. */
+const icon = computed(() => {
+  const found = plugins.panels.get(props.panel)?.icon
+  return found && 'path' in found ? found.path : undefined
+})
+
+// The events the dock listens for on a tab, forwarded to the kit's tab element (see above).
+const FORWARDED = ['pointerdown', 'keydown', 'keyup', 'click', 'dblclick', 'contextmenu']
+const wrapper = ref<HTMLElement | null>(null)
+let tab: Element | null = null
+let observer: MutationObserver | null = null
+
+function forward(e: Event) {
+  if ((e.target as Element).closest('[data-tk-key="close"]')) return
+  const handler = (attrs as Record<string, unknown>)[`on${e.type[0]!.toUpperCase()}${e.type.slice(1)}`]
+  for (const fn of Array.isArray(handler) ? handler : [handler]) if (typeof fn === 'function') fn(e)
+}
+function detach() {
+  if (tab) for (const type of FORWARDED) tab.removeEventListener(type, forward)
+  tab = null
+}
+function attach() {
+  const now = wrapper.value?.querySelector('[role="tab"]') ?? null
+  if (now === tab) return
+  detach()
+  tab = now
+  if (tab) for (const type of FORWARDED) tab.addEventListener(type, forward)
+}
+watch(wrapper, (box) => {
+  observer?.disconnect()
+  observer = null
+  if (!box) return detach()
+  // The kit puts its element in after this renders, and may draw it again (a skin that fell back).
+  observer = new MutationObserver(attach)
+  observer.observe(box, { childList: true, subtree: true })
+  attach()
+}, { flush: 'post' })
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  detach()
+})
 </script>
 
 <template>
-  <div class="tk-tab" role="tab" tabindex="0" :aria-selected="active" data-tk-part="tab" :data-tk-panel="panel" :data-tk-state="active ? 'active' : undefined">
+  <span v-if="skinned" ref="wrapper" class="tk-tab-host" style="display: contents">
+    <Tk name="dock-tab" :title="title" :panel="panel" :active="active" :icon="icon" :close-hint="hint" :close-label="`Close ${title}`" @close="layout.close(panel)" />
+  </span>
+  <div v-else class="tk-tab" role="tab" tabindex="0" :aria-selected="active" data-tk-part="tab" :data-tk-panel="panel" :data-tk-state="active ? 'active' : undefined">
     <span class="title" :title="title">{{ title }}</span>
     <!-- `.stop` on the press: it isn't picking or dragging the tab. -->
     <button type="button" class="tk-tab-close" tabindex="-1" :aria-label="`Close ${title}`" :title="hint" @pointerdown.stop.prevent @click.stop="layout.close(panel)">

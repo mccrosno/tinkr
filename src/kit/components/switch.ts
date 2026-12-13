@@ -2,14 +2,19 @@
 // Tinkr styles checkboxes globally, and a plugin that restyled one for a toggle had to fight
 // that with `!important`. A button also gives Space and Enter for free (they click it).
 //
-// The label, when there is one, sits beside the button inside the root and names it through
-// aria-labelledby. One click listener on the root toggles for the button and the label
-// alike, as a <label> would. Class names start `tk-switch-` (never plain `tk-switch`, which
-// is Tinkr's global checkbox switch and would style the root).
+// Split in two like tk-segmented (docs/design/skins-3.1.0.md §1): src/kit/model/switch.ts keeps
+// whether it is on and what a click does, and Tinkr's own skin, which builds the elements, is
+// in src/kit/skin/targets/switch.ts. The label, when there is one, sits beside the button
+// inside the root and names it through aria-labelledby. One click listener on the root toggles
+// for the button and the label alike, as a <label> would.
 
 import type { ComponentDefinition } from '../../plugins/api'
-
-let seq = 0
+import { createBinder } from '../model/bundle'
+import { modelContext } from '../model/context'
+import { switchModel } from '../model/switch'
+import { hostSkin, type SkinHost } from '../skin/host'
+import { skinRegistry } from '../skin/registry'
+import '../skin/targets'
 
 export const switchControl: ComponentDefinition = {
   name: 'switch',
@@ -21,8 +26,10 @@ export const switchControl: ComponentDefinition = {
     hideLabel: { type: 'boolean', default: false, description: 'Keep the label for screen readers only.' },
     labelPosition: { type: 'enum', values: ['after', 'before'], default: 'after', description: 'Which side of the switch the label is on.' },
     disabled: { type: 'boolean', default: false },
+    skin: { type: 'string', description: 'A skin to draw this one control with ("orrery.ring"), whatever the theme and the user picked. An unknown name is ignored.' },
   },
   events: ['change'],
+  vmodel: { prop: 'checked', event: 'change' },
   parts: {
     root: 'The switch and its label (data-tk-state="on" or "off")',
     track: 'The switch itself, a button with role="switch"',
@@ -53,60 +60,15 @@ export const switchControl: ComponentDefinition = {
 .tk-switch-root[data-label-hidden] .tk-switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `,
   create(props, ctx) {
-    let on = props.checked === true
-    const labelId = `tk-switch-label-${++seq}`
-    const thumb = ctx.h('span.tk-switch-thumb', { 'aria-hidden': 'true', 'data-tk-part': 'component.tk-switch.thumb' })
-    const track = ctx.h('button.tk-switch-track', { type: 'button', role: 'switch', 'data-tk-part': 'component.tk-switch.track' }, thumb) as HTMLButtonElement
-    const label = ctx.h('span.tk-switch-label', { id: labelId, 'data-tk-part': 'component.tk-switch.label' })
-    const root = ctx.h('span.tk-switch-root', { 'data-tk-part': 'component.tk-switch.root' }, track)
-
-    /** The label's text, whether it shows, and which side it is on. */
-    function head() {
-      const text = typeof props.label === 'string' ? props.label : ''
-      if (label.textContent !== text) label.textContent = text
-      if (!text) {
-        label.remove()
-        track.removeAttribute('aria-labelledby')
-        return
-      }
-      track.setAttribute('aria-labelledby', labelId)
-      root.toggleAttribute('data-label-hidden', props.hideLabel === true)
-      if (props.labelPosition === 'before') {
-        if (root.firstChild !== label) root.prepend(label)
-      } else if (root.lastChild !== label) root.append(label)
-    }
-
-    function paint() {
-      const state = on ? 'on' : 'off'
-      track.setAttribute('aria-checked', String(on))
-      root.setAttribute('data-tk-state', state)
-      track.disabled = props.disabled === true
-      root.toggleAttribute('data-disabled', props.disabled === true)
-    }
-
-    // The button's own clicks (and Space/Enter, which click it) and clicks on the label
-    // all arrive here. A disabled button fires no click, but its label would: hence the check.
-    root.addEventListener('click', (e) => {
-      if (props.disabled === true) return
-      on = !on
-      paint()
-      // A <label> moves focus to its control; this does the same for a click on the text.
-      if (!track.contains(e.target as Node)) track.focus()
-      ctx.emit('change', on)
-    }, { signal: ctx.signal })
-
-    head()
-    paint()
-
+    const binder = createBinder()
+    let host: SkinHost | null = null
+    const model = switchModel(props, modelContext(ctx, binder, { changed: () => host?.patch(), root: () => host?.el ?? null }))
+    // Tinkr's skin, unless a theme, the user or this instance's `skin` prop picks another (src/kit/skin/registry.ts).
+    host = hostSkin({ registry: skinRegistry, target: 'tk-switch', vm: () => model.vm, binder, at: ctx.host, instance: typeof props.skin === 'string' ? props.skin : null, signal: ctx.signal, frame: ctx.frame })
     return {
-      el: root,
+      el: host.el,
       update(next, prev) {
-        props = next
-        // Only a new `checked` moves the switch: another prop changing (the label, say)
-        // must not undo a toggle the consumer hasn't echoed back yet.
-        if (next.checked !== prev.checked) on = next.checked === true
-        head()
-        paint()
+        model.update(next, prev)
       },
     }
   },

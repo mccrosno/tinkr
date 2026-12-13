@@ -1,0 +1,18 @@
+{
+  "id": "orrery",
+  "name": "Orrery",
+  "kind": "dark",
+  "tokens": {
+    "bg": "#0b0d1a", "window": "#080a14", "surface": "#11142a", "surface-2": "#171b36",
+    "border": "#2a2f55", "text": "#e9e4d4", "text-muted": "#a39f8f",
+    "accent": "#d9a441", "on-accent": "#1a1300", "radius-control": "999px", "icon-stroke": "1.4"
+  },
+  "icons": {
+    "files": "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 3v18M3 12h18",
+    "search": "M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15 15l5 5M10 1v2M10 17v2"
+  },
+  "skins": {
+    "tk-segmented": { "contract": "1", "templateFile": "orrery/ring.html", "cssFile": "orrery/ring.css", "base": true },
+    "view:titlebar": { "contract": "0", "templateFile": "orrery/horizon.html", "cssFile": "orrery/horizon.css" }
+  }
+}

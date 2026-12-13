@@ -2,7 +2,7 @@
 // everything goes in flowLayout.ts. A box can be dragged within its rank, which is kept.
 
 import { cardIcon } from './cardIcons'
-import { atWidth, clipText, el, svg } from './dom'
+import { atWidth, clipText, el, iconButton, svg } from './dom'
 import { DASHES, layoutFlow, roundCorners, type FlowLayout, type PlacedBox, type PlacedEdge, type Pins } from './flowLayout'
 import type { Flow } from './flowModel'
 import type { HoverCard } from './hover'
@@ -217,7 +217,7 @@ export function drawFlow(host: HTMLElement, written: Flow, tips?: HoverCard, sta
     }),
   )
   const area = el('div', { class: 'tkb-plot' })
-  const reset = el('button', { type: 'button', class: 'tk-button tkb-flow-reset' }, 'Reset layout')
+  const reset = iconButton('Reset layout', 'rewind', 'tkb-flow-reset')
   host.append(area, reset)
 
   let pins = readPins(flow, state?.get())

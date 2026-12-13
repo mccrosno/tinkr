@@ -124,6 +124,7 @@ const shown = computed(() => notes.dialog)
       :class="['backdrop', shown.position ?? 'center']"
       data-tk-part="alert.backdrop"
       data-tk-floating
+      data-tk-skins="off"
       @pointerdown="pressedBackdrop = $event.target === $event.currentTarget"
       @click.self="backdrop(shown)"
     >

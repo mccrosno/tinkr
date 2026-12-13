@@ -3,6 +3,7 @@
 // a plugin around it. Pictures (the icon too) and CSS files are named relative to that folder. The
 // folder is watched, so saving a file restyles Tinkr right away.
 
+import { readSkinFiles } from './skins'
 import type { Disposable, ThemeDefinition, ThemeFile } from '../plugins/api'
 import type { ResolvedTheme } from './apply'
 
@@ -42,7 +43,7 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const parsed = JSON.parse(await folder.readText(file)) as ThemeFile
   if (!parsed || typeof parsed !== 'object') throw new Error('it should hold a JSON object')
   const stem = file.replace(/\.json$/i, '')
-  const { cssFile, background, icon, light, dark, ...def } = parsed
+  const { cssFile, skins: skinFiles, background, icon, light, dark, ...def } = parsed
   /** A picture the file names, read in as a data URL. */
   async function read(path: string) {
     if (isUrl(path)) return path
@@ -57,6 +58,7 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const side = async (s: ThemeFile['light']) =>
     s && { ...s, ...(s.background ? { background: await embed(s.background) } : {}), ...(s.icon ? { icon: await read(s.icon) } : {}) }
   const sides = { light: await side(light), dark: await side(dark) }
+  const skins = await readSkinFiles(skinFiles, (path) => folder.readText(inside(path)))
   return {
     ...def,
     id: USER_PREFIX + stem,
@@ -66,6 +68,7 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
     ...(sides.light ? { light: sides.light } : {}),
     ...(sides.dark ? { dark: sides.dark } : {}),
     ...(cssFile ? { css: await folder.readText(inside(cssFile)) } : {}),
+    ...(skins ? { skins } : {}),
   }
 }
 
@@ -204,6 +207,8 @@ export async function copyTheme(
   if (theme.backdrop) file.backdrop = theme.backdrop
   if (theme.windowTranslucency !== undefined) file.windowTranslucency = theme.windowTranslucency
   if (theme.panelTranslucency && Object.keys(theme.panelTranslucency).length) file.panelTranslucency = theme.panelTranslucency
+  // The copy may load what the original did.
+  if (theme.remote?.length) file.remote = [...theme.remote]
   if (theme.css) {
     await folder.writeText(`${name}.css`, theme.css)
     file.cssFile = `${name}.css`

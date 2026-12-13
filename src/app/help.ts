@@ -5,6 +5,7 @@
 
 import { useKeybindings } from '../stores/keybindings'
 import type { Report } from './manage'
+import { RELEASES } from '../tour/releases'
 
 interface Article {
   title: string
@@ -255,6 +256,19 @@ const ARTICLES: Record<string, Article> = {
       '- At its top, a filter box, Width (200, 400 or 800 pixels, or Fill) to see how each example fits a narrow or wide panel, and Colors (Theme, Light or Dark) to see them in Tinkr\'s light or dark colors under any theme. Examples are only made while near the part of the list on screen.',
       '- A component from a plugin that is off is listed as off, with what to turn on. Where a plugin uses a component nothing provides, it shows a small dashed placeholder with the component\'s name; hovering it says why (its plugin is off, blocked or too old). It fills in when the component appears.',
       '- Agents see the same list with the list_components tool, which they use when writing a plugin. Themes restyle components through their part names and tokens (listed in the panel).',
+    ],
+  },
+  releases: {
+    title: 'Release notes: what each version of Tinkr added, newest first',
+    // The same lists as the "What\'s new" card (Settings > About), so the two can't disagree.
+    body: () => [
+      ...RELEASES.flatMap((r) => [
+        `Tinkr ${r.version}: ${r.headline}`,
+        ...r.features.map((f) => `- ${f}`),
+        ...r.enhancements.map((e) => `- Also: ${e}`),
+        ...r.fixes.map((f) => `- Fixed: ${f}`),
+      ]),
+      "These are the user-facing notes. The version you're running is under Settings > About.",
     ],
   },
 }

@@ -78,6 +78,19 @@ function tour260(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.0.0',
+    headline: 'A new engine under the same Tinkr',
+    features: [
+      'Tinkr now runs on Electron, which bundles Chromium, so it looks and behaves the same on Windows, macOS and Linux',
+      'On Linux the window follows your monitor\'s refresh rate instead of stopping at 60 frames a second',
+    ],
+    enhancements: [
+      'The Browser panel, terminals, programs, map tiles and pictures of the window were rebuilt for the new engine with the same checks and limits',
+      'Claude can read this list with tinkr_help (topic: releases), to say what changed in a version',
+    ],
+    fixes: [],
+  },
+  {
     version: '2.7.0',
     headline: 'Replies with pictures beside the words',
     features: [

@@ -258,6 +258,29 @@ describe('moving', () => {
     expect(dock.activePanel()).toBe('files')
   })
 
+  test('a closed panel dragged in from the rail opens where it is dropped, as the preview showed', () => {
+    const dock = built()
+    dock.close('files')
+    expect(dock.view().cards.some((c) => c.tabs.includes('files'))).toBe(false)
+    const before = screen(dock)
+    const target = { to: 'beside', card: cardOf(dock, 'editor').id, side: 'bottom' } as const
+    const preview = dock.preview({ panel: 'files' }, target)!
+    // Working out the preview changes nothing.
+    expect(screen(dock)).toEqual(before)
+    expect(dock.drop({ panel: 'files' }, target)).toBe(true)
+    expect(box(dock, 'files')).toEqual(preview)
+    expect(dock.activePanel()).toBe('files')
+  })
+
+  test('a closed panel dropped as a tab joins that card in front', () => {
+    const dock = built()
+    dock.close('files')
+    const chat = cardOf(dock, 'chat').id
+    expect(dock.drop({ panel: 'files' }, { to: 'tab', card: chat, index: 0 })).toBe(true)
+    expect(cardOf(dock, 'chat').tabs).toEqual(['files', 'chat'])
+    expect(cardOf(dock, 'files').front).toBe('files')
+  })
+
   test('a drop that changes nothing has no preview', () => {
     const dock = built()
     const target = { to: 'tab', card: cardOf(dock, 'chat').id } as const

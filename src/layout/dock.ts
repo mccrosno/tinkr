@@ -442,7 +442,10 @@ export class Dock implements DockHost {
     const panel = 'panel' in source ? source.panel : cards(this.root).find((c) => c.id === source.card)?.front
     if (panel === undefined) return null
     const to = target.to === 'edge' && !target.size ? { ...target, size: this.sizeAtEdge(panel, target.side) } : target
-    const root = move(this.root, source, to)
+    // A panel that isn't in the dock (dragged in from the rail) starts as a hidden card of
+    // its own, which the move then puts in place.
+    const from = 'panel' in source && !findCard(this.root, panel) ? normalize(insert(structuredClone(this.root), card([panel], { hidden: true }), 'right')) : this.root
+    const root = move(from, source, to)
     return root && { root, panel }
   }
 
@@ -457,6 +460,7 @@ export class Dock implements DockHost {
     const result = this.moved(source, target)
     if (!result) return false
     this.root = result.root
+    this.places.delete(result.panel)
     this.active = findCard(this.root, result.panel)!.id
     if (this.active !== this.full) this.full = null
     this.changed()

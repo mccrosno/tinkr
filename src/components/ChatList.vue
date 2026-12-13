@@ -79,16 +79,21 @@ const trees = computed(() => {
 })
 /** Searching lists every match together; otherwise a project's chats are under it. */
 const inProject = (id: string) => (searching.value ? null : projectOf(id))
+/** Newest first; the chats the user has placed (`chatOrder`) then go in their order, below any they haven't. */
+const inOrder = <T extends { sessionId: string; lastModified: number }>(chats: T[]) => applyOrder(chats.sort((a, b) => b.lastModified - a.lastModified), order.value)
 const rootChats = computed(() => {
   const roots = trees.value.roots.filter((n) => !inProject(n.chat.sessionId))
   // A tree is listed by whatever in it changed last.
-  const dated = roots.map((n) => ({ ...n.chat, lastModified: newest(n) }))
-  return order.value.length ? applyOrder(dated, order.value) : dated.sort((a, b) => b.lastModified - a.lastModified)
+  return inOrder(roots.map((n) => ({ ...n.chat, lastModified: newest(n) })))
 })
 const restIds = computed(() => rootChats.value.map((c) => c.sessionId))
+/** The ordinary chats are in the user's own order (not by day). A project's chats have theirs in the same list. */
+const restManual = computed(() => restIds.value.some((id) => order.value.includes(id)))
 
 interface ProjectGroup {
   project: ChatProject
+  /** Its top-level chats, in the order shown. */
+  ids: string[]
   rows: Row[]
   open: boolean
   count: number
@@ -99,8 +104,7 @@ const projectGroups = computed<ProjectGroup[]>(() => {
   if (searching.value) return []
   return projects.value.map((project) => {
     const nodes = trees.value.roots.filter((n) => projectOf(n.chat.sessionId) === project.id)
-    const sorted = nodes.map((n) => ({ ...n.chat, lastModified: newest(n) }))
-    const ordered = order.value.length ? applyOrder(sorted, order.value) : sorted.sort((a, b) => b.lastModified - a.lastModified)
+    const ordered = inOrder(nodes.map((n) => ({ ...n.chat, lastModified: newest(n) })))
     const byId = new Map(nodes.map((n) => [n.chat.sessionId, n]))
     const all = nodes.flatMap((n) => [n, ...inside(n)])
     const waiting = all.filter((n) => chat.liveStatus[n.chat.sessionId] === 'waiting').length
@@ -109,6 +113,7 @@ const projectGroups = computed<ProjectGroup[]>(() => {
     const rows = project.closed ? [] : ordered.flatMap((c, i) => rowsOf(byId.get(c.sessionId)!, 1, [], i === ordered.length - 1))
     return {
       project,
+      ids: ordered.map((c) => c.sessionId),
       rows,
       open: !project.closed,
       count: all.length,
@@ -151,7 +156,7 @@ function rowsOf(node: ChatNode, depth = 0, rails: boolean[] = [], last = true): 
 }
 
 const groups = computed(() => {
-  const days: { label: string; chats: ChatSummary[]; manual?: boolean }[] = order.value.length
+  const days: { label: string; chats: ChatSummary[]; manual?: boolean }[] = restManual.value
     ? [{ label: 'Chats', chats: rootChats.value, manual: true }]
     : prefs.chatsGroupByDay.get()
       ? groupByDay(rootChats.value)
@@ -195,6 +200,15 @@ function siblings(id: string) {
   const under = rows.find((r) => r.chat.sessionId === parent)
   return under ? rows.filter((r) => links.value[r.chat.sessionId] === parent && !pins.value.includes(r.chat.sessionId)).map((r) => r.chat.sessionId) : []
 }
+/** The top-level chats listed with `id`, as shown: its project's, or the ordinary ones. */
+function rootPeers(id: string): string[] {
+  const project = inProject(id)
+  return project ? (projectGroups.value.find((g) => g.project.id === project)?.ids ?? []) : restIds.value
+}
+/** Save `ids` as the order of the list that held `peers`, leaving every other list's order alone. */
+function saveOrder(peers: readonly string[], ids: readonly string[]) {
+  chatOrder.set([...order.value.filter((c) => !peers.includes(c) && !ids.includes(c)), ...ids].slice(-MAX_ORDER))
+}
 
 // Rearranging: drag a row to a place among the pinned ones to pin and order it, or out of
 // them to unpin it. Alt+Up and Alt+Down do the same from the keyboard.
@@ -203,15 +217,30 @@ const dragging = ref<string | null>(null)
 /** Where a drop would land: before, into or after a row, or (id: null) at the end of a section. */
 type Place = { id: string | null; how: 'before' | 'into' | 'after'; section: 'pinned' | 'rest' | 'projects'; project?: string }
 const over = ref<Place | null>(null)
-/** The press that may become a drag, until the pointer has moved far enough. */
-let press: { id: string; x: number; y: number } | null = null
+/** The press that may become a drag, until the pointer has moved far enough. `project`: a project's row. */
+let press: { id: string; x: number; y: number; project?: boolean } | null = null
 /** Set when a drag ended over its own row, so the click that follows doesn't open the chat. */
 let swallowClick = false
 const DRAG_DISTANCE = 5
 
+// Projects are dragged the same way, among themselves.
+const draggingProject = ref<string | null>(null)
+/** Where the dragged project would go: before this project, or last (null). */
+const overProject = ref<{ before: string | null } | null>(null)
+
 function pressRow(e: PointerEvent, id: string) {
   if (e.button !== 0 || renaming.value || (e.target as Element).closest('.actions')) return
   press = { id, x: e.clientX, y: e.clientY }
+  listen()
+}
+
+function pressProject(e: PointerEvent, id: string) {
+  if (e.button !== 0 || renamingProject.value || (e.target as Element).closest('.actions, .caret')) return
+  press = { id, x: e.clientX, y: e.clientY, project: true }
+  listen()
+}
+
+function listen() {
   window.addEventListener('pointermove', moveDrag)
   window.addEventListener('pointerup', endDrag)
   window.addEventListener('pointercancel', cancelDrag)
@@ -228,12 +257,41 @@ function stopListening() {
 
 function moveDrag(e: PointerEvent) {
   if (!press) return
-  if (!dragging.value) {
+  if (!dragging.value && !draggingProject.value) {
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_DISTANCE) return
-    dragging.value = press.id
+    if (press.project) draggingProject.value = press.id
+    else dragging.value = press.id
   }
   e.preventDefault()
-  over.value = placeAt(e.clientX, e.clientY)
+  // Only a new place redraws the list: with many chats, redrawing on every move is slow.
+  if (draggingProject.value) {
+    const next = projectPlaceAt(e.clientX, e.clientY)
+    if (JSON.stringify(next) !== JSON.stringify(overProject.value)) overProject.value = next
+  } else {
+    const next = placeAt(e.clientX, e.clientY)
+    if (JSON.stringify(next) !== JSON.stringify(over.value)) over.value = next
+  }
+}
+
+/**
+ * Where a dragged project would go: before the project whose row is under the pointer, or
+ * (over a project's chats) before the next one; `before: null` is last. Null outside Projects.
+ */
+function projectPlaceAt(x: number, y: number): { before: string | null } | null {
+  const target = document.elementFromPoint(x, y)
+  if (!target?.closest('section[data-section="projects"]')) return null
+  const ids = projects.value.map((p) => p.id)
+  const after = (id: string) => ({ before: ids[ids.indexOf(id) + 1] ?? null })
+  const row = target.closest<HTMLElement>('li[data-project-row]')
+  if (row) {
+    const id = row.dataset.projectRow!
+    // The lower half of a project with no chats showing under it means after it.
+    const bare = !projectGroups.value.find((g) => g.project.id === id)?.rows.length
+    const box = row.getBoundingClientRect()
+    return bare && y > box.top + box.height / 2 ? after(id) : { before: id }
+  }
+  const inside = target.closest<HTMLElement>('li[data-project]')?.dataset.project
+  return inside ? after(inside) : { before: null }
 }
 
 /** What is under the pointer: the top or bottom of a row, its middle, or a whole section. */
@@ -280,39 +338,42 @@ function place(id: string, to: Place) {
     return
   }
   const parent = to.id ? (links.value[to.id] ?? null) : null
-  const peers = parent ? siblings(to.id!) : restIds.value
+  const peers = parent ? siblings(to.id!) : to.id ? rootPeers(to.id) : restIds.value
   const before = to.id === null ? null : to.how === 'before' ? to.id : (peers[peers.indexOf(to.id) + 1] ?? null)
   const wasRoot = !links.value[id]
   const refused = chat.moveChat(id, parent, before)
   if (refused) return void (chat.chatsError = refused)
   pinnedChats.set(unpin(pins.value, id))
-  // The first move at the top level fixes the order they're in now, so only that one chat
-  // changes place. Dropping a nested chat at the end just brings it out.
-  if (!parent && !projectOf(id) && (to.id !== null || wasRoot)) chatOrder.set(placePin(restIds.value, id, before, MAX_ORDER))
+  // The first move at the top level (of the ordinary chats, or of a project's) fixes the order
+  // they're in now, so only that one chat changes place. Dropping a nested chat at the end just brings it out.
+  if (!parent && (to.id !== null || wasRoot)) saveOrder(peers, placePin(peers, id, before, MAX_ORDER))
 }
 
 function endDrag() {
   const id = dragging.value
   const target = over.value
+  const project = draggingProject.value
+  const projectTarget = overProject.value
   const was = press
-  stopListening()
-  dragging.value = null
-  over.value = null
-  if (!id || !was) return
+  cancelDrag()
+  if (!(id || project) || !was) return
   // A drag isn't a click: the one that follows the release is ignored.
   swallowClick = true
   setTimeout(() => (swallowClick = false), 0)
-  if (target) place(id, target)
+  if (project && projectTarget) chatProjects.moveBefore(project, projectTarget.before)
+  else if (id && target) place(id, target)
 }
 
 function cancelDrag() {
   stopListening()
   dragging.value = null
   over.value = null
+  draggingProject.value = null
+  overProject.value = null
 }
 
 function escapeDrag(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !dragging.value) return
+  if (e.key !== 'Escape' || !(dragging.value || draggingProject.value)) return
   e.stopPropagation()
   cancelDrag()
   swallowClick = true
@@ -333,7 +394,10 @@ async function nudge(e: KeyboardEvent, id: string, by: -1 | 1) {
   else if (links.value[id]) {
     const peers = siblings(id)
     childOrder.set([...childOrder.get().filter((c) => !peers.includes(c)), ...nudgePin(peers, id, by)])
-  } else chatOrder.set(nudgePin(restIds.value, id, by))
+  } else {
+    const peers = rootPeers(id)
+    saveOrder(peers, nudgePin(peers, id, by))
+  }
   await refocus(id)
 }
 
@@ -588,13 +652,16 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
       <IconButton :icon="{ path: UI_ICONS.close }" :size="13" label="Close search" title="Close search (Esc)" @click="closeSearch" />
     </div>
     <p v-if="chat.chatsError" class="error" role="alert">{{ chat.chatsError }}</p>
-    <div class="list" :class="{ 'is-dragging': dragging }">
+    <div class="list" :class="{ 'is-dragging': dragging || draggingProject }">
       <section
         v-for="group in sections"
         :key="group.key"
         :aria-label="group.label"
         :data-section="group.kind"
-        :class="{ 'drop-end': dragging && over?.section === group.kind && over.id === null && !over.project, floating: group.pinned && !group.rows.length }"
+        :class="{
+          'drop-end': (dragging && over?.section === group.kind && over.id === null && !over.project) || (group.kind === 'projects' && overProject?.before === null),
+          floating: group.pinned && !group.rows.length,
+        }"
       >
         <h3 v-if="group.kind === 'projects'">
           Projects
@@ -602,7 +669,7 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
         </h3>
         <h3 v-else-if="!(group.pinned && !group.rows.length)">
           {{ group.label }}
-          <button v-if="group.manual" type="button" class="by-date" title="Go back to listing chats by day" @click="chatOrder.set([])">Sort by date</button>
+          <button v-if="group.manual" type="button" class="by-date" title="Go back to listing chats by day" @click="saveOrder(restIds, [])">Sort by date</button>
         </h3>
         <p v-if="group.pinned && !group.rows.length" class="drop-hint" :class="{ over: over?.section === 'pinned' }">Drop here to pin</p>
         <input
@@ -621,11 +688,18 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
           <li
             v-if="part.project"
             class="project"
-            :class="{ 'menu-open': projectMenuAt?.id === part.project.project.id, active: chat.currentProject === part.project.project.id && !chat.sessionId, 'drop-into': dragging && over?.project === part.project.project.id }"
+            :class="{
+              'menu-open': projectMenuAt?.id === part.project.project.id,
+              active: chat.currentProject === part.project.project.id && !chat.sessionId,
+              'drop-into': dragging && over?.project === part.project.project.id,
+              dragged: draggingProject === part.project.project.id,
+              'drop-before': overProject?.before === part.project.project.id && draggingProject !== part.project.project.id,
+            }"
             :style="{ '--depth': 0 }"
             :data-project-row="part.project.project.id"
             data-tk-part="chat.list.project"
             :data-status="part.project.status"
+            @pointerdown="pressProject($event, part.project.project.id)"
             @contextmenu.prevent="openProjectMenu($event, part.project.project.id)"
           >
             <TreeLines :depth="0" :last="true" :rails="[]" :nested="part.project.count > 0" :open="part.project.open" />

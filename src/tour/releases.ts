@@ -133,12 +133,14 @@ function tour300(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '3.1.0',
-    headline: 'Skins: redraw Tinkr\'s controls and window your own way',
+    headline: 'Skins, and a side bar you can rearrange by dragging',
     features: [
       'Themes and plugins can redraw controls (buttons, tabs, switches, chips, sections), the title bar, the side bar, the message box\'s toolbar, the chat, the Stop button and the permission and question cards, while Tinkr keeps what each one does',
       'Skins can be written as templates with CSS, as colours only, or in code',
       'Appearance > Skins picks a look for each part, with previews, and a theme can bring its own',
       'Skins can have display names',
+      'Drag the side bar\'s icons to reorder them, or out into the dock to open that panel where you drop it',
+      'Drag projects to reorder them, and reorder the chats inside a project',
     ],
     enhancements: [
       'Plugins can list what can be skinned and check a skin before using it, and tinkr-views.md in the plugins folder describes every part for Claude',

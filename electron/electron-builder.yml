@@ -14,10 +14,10 @@ asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
 electronLanguages: [en-US]
 win: { target: [nsis, msi] }
 nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true }
-mac: { target: [dmg], category: public.app-category.developer-tools, files: ["!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
+mac: { target: [dmg], category: public.app-category.developer-tools, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
 linux:
   target: [AppImage, deb, rpm]
   category: Development
   maintainer: Matthew Crosno <mccrosno@gmail.com>
-  files: ["!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] # Win32 calls only (pointer, job object)
+  files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] # Win32 calls only (pointer, job object)
 deb: { depends: [libgtk-3-0, libnss3, libxss1, libasound2t64 | libasound2] }

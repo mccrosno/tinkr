@@ -5,6 +5,7 @@
 
 import { deleteSession, forkSession, getSessionMessages, listSessions, renameSession, type SDKSessionInfo, type SessionMessage, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
 import type { AttachmentPreview, BranchKind, ChatBranch, ChatSummary, HistoryItem } from '../../shared/protocol'
+import { BROWSER_PICTURE_TITLE, BROWSER_SCREENSHOT_TOOL } from './browserTools'
 import { copyArtifacts, defaultArtifactsDir, dropArtifacts, leaveForLater, readArtifacts, removeArtifacts, type StoredArtifact } from './artifactStore'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -160,9 +161,15 @@ export function toHistory(messages: SessionMessage[], cwd?: string, cards: Store
 function withCards(items: HistoryItem[], cards: StoredArtifact[]): HistoryItem[] {
   if (!cards.length) return items
   const toolIds = new Set(items.flatMap((i) => (i.kind === 'tool' ? [i.toolUseId] : [])))
-  const after = (id: string) => cards.filter((c) => c.after === id).map((c): HistoryItem => ({ kind: 'artifact', artifact: c.artifact }))
+  const known = (c: StoredArtifact) => c.after !== null && toolIds.has(c.after)
+  // Browser pictures saved before they were tied to their call (3.0.0) have no tool call: pair them, in order, with
+  // the calls that worked and have no picture of their own.
+  const claimed = new Set(cards.filter(known).map((c) => c.after))
+  const calls = items.flatMap((i) => (i.kind === 'tool' && i.name === BROWSER_SCREENSHOT_TOOL && !i.isError && !claimed.has(i.toolUseId) ? [i.toolUseId] : []))
+  const paired = cards.map((c) => (known(c) || c.artifact.title !== BROWSER_PICTURE_TITLE ? c : { ...c, after: calls.shift() ?? c.after }))
+  const after = (id: string) => paired.filter((c) => c.after === id).map((c): HistoryItem => ({ kind: 'artifact', artifact: c.artifact }))
   const out = items.flatMap((item) => (item.kind === 'tool' ? [item, ...after(item.toolUseId)] : [item]))
-  for (const c of cards) if (c.after === null || !toolIds.has(c.after)) out.push({ kind: 'artifact', artifact: c.artifact })
+  for (const c of paired) if (c.after === null || !toolIds.has(c.after)) out.push({ kind: 'artifact', artifact: c.artifact })
   return out
 }
 

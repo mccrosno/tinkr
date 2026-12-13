@@ -107,6 +107,8 @@ Run from the repo root:
 | `bun sidecar/scripts/smoke.ts [exe]` | Live stdio test of the sidecar (source, or a compiled exe) |
 | `bun run build:sidecar` | Compile the sidecar to `src-tauri/binaries/` |
 | `bun run release` | Compile the sidecar and build installers (adds `externalBin` via `tauri.release.conf.json`) |
+| `bun run app:electron` | The Electron shell (branch `electron/3.0`, `docs/electron-migration.md`) with hot reload; needs `npm ci --prefix electron` once. `bun test electron` tests its modules |
+| `bun run release:electron` | Installers with Electron, beside Tauri's (`.github/workflows/electron.yml`); `--dir` for an unpacked app only |
 | `bun run --cwd sidecar gen` | Regenerate `sdkVersion.generated.ts` after upgrading the Agent SDK (a test fails until you do) |
 
 `e2e`, `editor.e2e.ts`, `review.e2e.ts`, `history.e2e.ts`, `authoring.e2e.ts`, `mode-smoke`, `plugin-smoke` and `smoke` use the real Claude Code login and cost money (cents, more for the review check). The e2e scripts drive the window the author may be using: ask before running them, and don't run them while the author is in the app. After changing sidecar code, restart the sidecar (the agent status dot's menu, or `chat.restart()` over CDP): Vite hot-reloads the UI, but the running sidecar keeps the old code. For Rust: `cargo build` / `cargo clippy` in `src-tauri/`.

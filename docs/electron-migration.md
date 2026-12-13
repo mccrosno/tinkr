@@ -189,18 +189,40 @@ Caveats: two runs, one machine, other applications running, dev build for Tauri'
 
 ## Port status (branch `electron/3.0`, started after the author's go-ahead)
 The spike became `electron/`, with `main.cjs` only wiring modules in `electron/src/` (plain CommonJS, so Bun can test them).
-Nothing is packaged, signed or shipped, and `src-tauri/` is untouched; the Tauri app still builds as before.
+The whole Rust core has an Electron counterpart. It is packaged by `bun run release:electron` and `.github/workflows/electron.yml`,
+**beside** Tauri: `src-tauri/`, `release.yml` and the Tauri installers are untouched, nothing is published, and the version number is unchanged.
+`src/` has no changes.
 
 | Rust file | Electron module | State |
 |---|---|---|
 | `plugins.rs` (scheme) | `src/pluginScheme.cjs` | Ported with its rules and tests |
 | `programs.rs` | `src/programs.cjs`, `src/hostEnv.cjs` | Ported: bare names only, folder check, timeout error, output cap, stdin, AppImage variable fixes; tests ported |
-| `pty.rs` | `src/pty.cjs` | Ported: shell choice, plugins' `.sh` / `.ps1` startup scripts, ordered output then exit; tests for the shell and scripts (a live shell is checked by hand) |
-| `sidecar.rs` | `src/sidecar.cjs` | Ported (spawn, line relay, restart); Windows kill-on-close **not yet** |
-| `config.rs` (config.json, scope) | `src/config.cjs`, `src/scope.cjs`, `src/fsHost.cjs` | Ported: last/recent projects, fs scope, errors as plain strings. File watching still uses `fs.watch` (to replace with `@parcel/watcher`) |
-| `lib.rs` (window state, single instance) | `src/window.cjs`, `main.cjs` | Ported; window state keeps a position only while a display still shows it |
-| `browser.rs`, `capture.rs`, `pointer.rs`, `window_icon.rs`, `map_tiles.rs`, `config.rs` (`read_data_file`, `new_export`, window capture) | - | Not started; the commands answer "not available" |
+| `pty.rs` | `src/pty.cjs` | Ported: shell choice, plugins' `.sh` / `.ps1` startup scripts, ordered output then exit; a live shell checked by hand |
+| `sidecar.rs` | `src/sidecar.cjs`, `src/jobWin32.cjs` | Ported (spawn, line relay, restart). The Windows kill-on-close job object is written with koffi and **not run on Windows** |
+| `config.rs` (config.json, scope, `close_project`) | `src/config.cjs`, `src/scope.cjs`, `src/fsHost.cjs` | Ported: last/recent projects, fs scope, errors as plain strings. File watching uses `fs.watch` (recursive, works on Linux in Node 24); `@parcel/watcher` was not added, since nothing showed `fs.watch` failing |
+| `config.rs` (`read_data_file`, `new_export`) | `src/files.cjs` | Ported with the same checks; tests ported |
+| `config.rs` (window pictures) | `main.cjs` (`capture_window`, `capture_frame`), `src/images.cjs` | `webContents.capturePage()` (PNG, and the raw frame un-premultiplied). It draws what the page paints, **not** the blur or theme behind it that Tauri captured on Windows and macOS |
+| `lib.rs` (window state, single instance) | `src/window.cjs`, `main.cjs` | Ported; window state keeps a position only while a display still shows it; the title bar is a CSS drag region |
+| `map_tiles.rs` | `src/mapTiles.cjs` | Ported in full (address checks, redirect checks, cache, limits); checked live against OpenStreetMap and a refused local address |
+| `window_icon.rs` | `main.cjs`, `src/images.cjs` | `win.setIcon` with the larger picture (Windows used both sizes before) |
+| `pointer.rs` | `src/pointer.cjs`, `src/pointerWin32.cjs` | All the rules, tested with a fake Win32 (18 tests). The koffi binding (`SetWindowsHookExW` and the rest) is **not run on Windows** |
+| `browser.rs` | `src/browser.cjs` | A `WebContentsView`: own cookie store, web addresses only, no permissions, downloads cancelled and reported, popups kept, keys claimed, DevTools through `webContents.debugger` (same 11-command allowlist), text, snapshot and console capture. Checked live (open, text, evaluate, refused command, snapshot, close). The agent's click/type and console now also work on Linux |
+| `capture.rs` (Linux window watching) | `main.cjs` (display-media handler) | `capture_native` stays `false`, so the page uses `getDisplayMedia`; the handler takes one source, or asks in a menu. **Not run**: it opens the portal's picker |
+| `sandbox.js` | `preload.cjs` | Runs in every frame (`nodeIntegrationInSubFrames`); frames with no origin lose `RTCPeerConnection`, and no frame gets the bridge. Checked live |
+| `capabilities/default.json`, notification plugin | `main.cjs` (permission handlers) | Only the app's own page is granted notifications, display capture, clipboard and fullscreen |
+| `plugin:window` effects and theme | `main.cjs`, `src/effects.cjs` | `setBackgroundMaterial` on Windows (blur becomes acrylic); `nativeTheme` for the theme. Elsewhere the compositor blurs behind the transparent window |
 
-`bun test electron` runs 22 tests (one `todo`: whether a symlink inside an opened folder may point outside it; Tauri follows it today).
-Checked in the running app: the UI boots with Lutrosis (6 canvases), the PTY echoes, `run_program` and the sidecar answer, and an
-outside path is refused with the same plain-string error the Tauri build gave.
+`bun test electron` runs 76 tests (one `todo`: whether a symlink inside an opened folder may point outside it; Tauri follows it today).
+`bun run typecheck` and the whole `bun test` (2463 tests) pass.
+Checked in the running app on Linux (Hyprland, Wayland): the UI boots with Lutrosis (6 canvases), the PTY echoes, `run_program` and the
+sidecar answer, an outside path is refused with the same plain-string error, the Browser panel works, a sandboxed frame has no
+`RTCPeerConnection` and no bridge, notifications are granted, and the unpacked installer build runs with its own compiled sidecar.
+
+### Differences from the Tauri build (to read before deciding)
+- **Menus over the Browser panel.** A `WebContentsView` cannot be cut into a shape, so anything floating over it hides the whole view. Linux already worked like this; on Windows the Tauri build cut holes with a window region, so this is a step back there.
+- **Window pictures** (`screenshot`, `record`) leave out the backdrop on Windows and macOS (see the table).
+- **Blur** becomes acrylic on Windows 11. Windows 10 gets nothing behind the window.
+- **Windows and macOS are unverified.** Neither was run; the koffi calls, the job object, the materials, `nsis`/`msi`/`dmg` packaging and signing are written from documentation. CI builds them but does not run the app.
+- **The bridge is not a boundary against the page.** It lets the app's own page call every command, as Tauri's capabilities did; the checks that matter are in the commands (scope, programs, addresses).
+- **Size.** About 125 MB for the AppImage before the sidecar was added; the unpacked app is 380 MB.
+- **`src-tauri/` stays.** `SPEC.md` and `CLAUDE.md` still describe the Rust core, since this branch does not replace it. They change when the author decides to.

@@ -1,0 +1,10 @@
+# Spike packaging (docs/electron-migration.md): measures installer sizes only.
+appId: io.github.mccrosno.tinkr.spike
+productName: Tinkr Spike
+directories: { output: out }
+files: [main.cjs, preload.cjs, package.json]
+extraResources: [{ from: ../../dist, to: ui }]
+asar: true
+asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
+linux: { target: [AppImage, deb, rpm], category: Development, maintainer: spike }
+electronLanguages: [en-US]

@@ -40,8 +40,10 @@ async function pmon(ps: Set<number>): Promise<number> {
   } catch { return 0 }
 }
 
-const run = async (jobs: string[]) => (await $`bun e2e/perf/sink.ts 9350 --run ${jobs}`.text()).trim().split('\n').map((l) => JSON.parse(l))
-await run([`theme:1:${theme}`])
+// NO_PROBE=1: production builds have no probe; just sample the process tree for the same time.
+const NO_PROBE = !!process.env.NO_PROBE
+const run = async (jobs: string[]) => NO_PROBE ? (await Bun.sleep(secs * 1000), [{ size: [0, 0], result: {} }]) : (await $`bun e2e/perf/sink.ts 9350 --run ${jobs}`.text()).trim().split('\n').map((l) => JSON.parse(l))
+if (!NO_PROBE) await run([`theme:1:${theme}`])
 for (const name of scenArg.split(' ')) {
   const cpu = { web: [] as number[], all: [] as number[] }, pss: number[] = [], rss: number[] = [], g: number[] = [], gu: number[] = [], gm: number[] = [], procs: number[] = []
   const sampler = (async () => {

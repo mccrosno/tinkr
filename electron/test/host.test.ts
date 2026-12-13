@@ -84,5 +84,5 @@ describe('config.json', () => {
 
 test('the sidecar is the compiled exe when given, else the source run with bun', () => {
   expect(sidecarCommand('/repo', { TINKR_SIDECAR_EXE: '/x/tinkr-sidecar' })).toEqual({ cmd: '/x/tinkr-sidecar', args: [] })
-  expect(sidecarCommand('/repo', {})).toEqual({ cmd: 'bun', args: ['/repo/sidecar/src/main.ts'] })
+  expect(sidecarCommand('/repo', {})).toEqual({ cmd: 'bun', args: [path.join('/repo', 'sidecar', 'src', 'main.ts')] })
 })

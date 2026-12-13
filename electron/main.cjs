@@ -25,7 +25,7 @@ const { createMapTiles } = require('./src/mapTiles.cjs')
 const { readDataFile, newExport } = require('./src/files.cjs')
 const { iconSide, rgbaToBgra, rawFrame } = require('./src/images.cjs')
 const { createPointer } = require('./src/pointer.cjs')
-const { materialOf, themeSource, permits } = require('./src/effects.cjs')
+const { materialOf, themeSource, permits, originOf } = require('./src/effects.cjs')
 
 // `electron .` from a checkout sets `defaultApp`; an installed build does not. (`app.isPackaged` is not used: it was true for a checkout here.)
 const installed = !process.defaultApp
@@ -184,8 +184,12 @@ app.whenReady().then(() => {
   // The app's page may use notifications, sharing a window or screen, and the clipboard; no page may use anything else.
   const ses = session.defaultSession
   const DEV_ORIGIN = process.env.TINKR_DEV_URL ? new URL(process.env.TINKR_DEV_URL).origin : null
-  const originOf = (u) => { try { return new URL(u).origin } catch { return '' } }
-  ses.setPermissionRequestHandler((_wc, permission, cb, details) => cb(permits(permission, originOf(details.requestingUrl), DEV_ORIGIN)))
+    ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    // Some requests (the clipboard's) carry no `requestingUrl`: the page that asked is the one the request came from.
+    const origin = originOf(details?.requestingUrl || wc.getURL())
+    if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `request ${permission} ${origin} (${details?.requestingUrl})\n`)
+    cb(permits(permission, origin, DEV_ORIGIN))
+  })
   ses.setPermissionCheckHandler((_wc, permission, origin) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN) })
   // `getDisplayMedia` (recording a window or screen): one source is taken as is (the system portal on Wayland has already asked), several are offered in a menu.
   ses.setDisplayMediaRequestHandler(async (_req, cb) => {

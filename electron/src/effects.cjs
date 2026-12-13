@@ -19,6 +19,11 @@ function themeSource(value) {
   return value === 'dark' || value === 'light' ? value : 'system'
 }
 
+/** The origin of an address as `permits` wants it. `new URL(...).origin` is "null" for a scheme like tinkr-app:, so it is built from the parts. */
+function originOf(url) {
+  try { const u = new URL(url); return `${u.protocol}//${u.host}` } catch { return '' }
+}
+
 /** The permissions the app's own page may be granted. Everything else, and every other page, is refused. */
 const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']
 /** `devOrigin` is the dev server's, when the app is run from one. */
@@ -27,4 +32,4 @@ function permits(permission, origin, devOrigin = null) {
   return APP_PERMISSIONS.includes(permission) && (origin === 'tinkr-app://localhost' || (!!devOrigin && origin === devOrigin))
 }
 
-module.exports = { materialOf, themeSource, permits, APP_PERMISSIONS }
+module.exports = { materialOf, themeSource, permits, originOf, APP_PERMISSIONS }

@@ -4,6 +4,11 @@
 // writing its file here and listing it below.
 
 import type { ComponentDefinition } from '../../plugins/api'
+import { CHART_COMPONENTS } from './charts'
+import { DATA_COMPONENTS } from './data'
+import { DISPLAY_COMPONENTS } from './display'
+import { INPUT_COMPONENTS } from './inputs'
+import { LAYOUT_COMPONENTS } from './layout'
 import { segmented } from './segmented'
 
-export const BUILT_IN_COMPONENTS: ComponentDefinition[] = [segmented]
+export const BUILT_IN_COMPONENTS: ComponentDefinition[] = [segmented, ...DISPLAY_COMPONENTS, ...INPUT_COMPONENTS, ...LAYOUT_COMPONENTS, ...CHART_COMPONENTS, ...DATA_COMPONENTS]

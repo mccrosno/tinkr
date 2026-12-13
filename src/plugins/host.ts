@@ -44,6 +44,7 @@ import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
 import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
 import { createComponentsApi } from '../kit/api'
+import { declaredComponents } from '../kit/declared'
 import { registerJobTools } from './jobTools'
 import { createPerf, forgetPerf } from './perf'
 import { createStore, type SettingsStore as StoreImpl } from './settingsStore'
@@ -272,6 +273,7 @@ export function createApi(
       if (!warnedLate) log('warn')('the api was used after the plugin was unloaded (a timer or a slow activate?); nothing was added')
       warnedLate = true
     },
+    declared: () => declaredComponents(plugin.manifest).ids,
   })
   const sounds = createSounds({
     out: audio,

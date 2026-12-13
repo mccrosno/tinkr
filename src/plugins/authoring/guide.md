@@ -181,6 +181,163 @@ fluid in both width and height: comfortable from about 200px, and not broken bel
 - **Check it.** `inspect_ui` with `{ "panel": "notes.panel" }` shows the sizes at this
   moment only. Ask the user to try it narrow, and docked along the bottom.
 
+## Shared components (2.7.0)
+
+Tinkr has a library of small interface pieces that every plugin can use: segmented
+buttons, tabs, switches, hover cards, empty states and more, and plugins add their own.
+**Before you write a control by hand, call `list_components`** (or look in the Components
+panel, which shows each one live). A component already has the theme's colors and shapes,
+the keyboard, screen reader labels and narrow-panel behaviour right, and a theme that
+restyles it restyles it in every plugin at once. It needs `"minTinkr": "2.7.0"` and no
+permission.
+
+### Using one
+
+```js
+mount(el) {
+  const range = api.components.create('tk-segmented', {
+    options: [{ value: 'day', label: 'Today' }, { value: 'week', label: 'Week' }],
+    value: 'day',
+    label: 'Forecast range', // read by screen readers
+    onChange: (value) => showForecast(value),
+  })
+  el.append(range.el)
+  return () => range.dispose()
+}
+```
+
+- `create(id, props)` returns a handle: `el` (put it in the page; it stays the same element
+  for the handle's life), `update({ value: 'week' })` (change some props; the rest stay),
+  `props()`, `state` and `dispose()`. What a plugin made is disposed when it unloads, but
+  dispose what you replace sooner.
+- `attach(id, element, props)` adds a behaviour to elements you already have, such as a
+  hover card over the bars of your chart: `api.components.attach('tk-hover', chart, {
+  selector: '.my-bar', resolve: (bar) => bar.dataset.tip })`. It returns `update` and
+  `dispose`.
+- **Events** are props named `on<Event>` (`onChange`), and also bubbling DOM events named
+  `tk-<event>` (`tk-change`, with the value in `detail`), so one listener on a list can hear
+  every component in it. `list_components` names each component's events.
+- **Slots**: a component that holds your content (a section, a panel shell) gives you places
+  for it by name: `shell.slot('body').append(myList)`. A slot is never null.
+- **Props** are checked against the component's list. A value of the wrong type is
+  converted if nothing is lost, or the default is used, with a warning in the Console; a
+  missing required prop shows the placeholder instead. `list_components` with `id` gives
+  the list, with types and defaults, and code to paste.
+- **A component nothing provides** (its plugin is off, blocked or too old) never throws:
+  `create` still returns a handle, whose element shows a small dashed placeholder with the
+  id, a tooltip saying why, and one warning in the Console. It fills in by itself when the
+  component appears, and what you put in its slots moves across. To choose another way
+  instead, check first with `api.components.has('weather-gauge', '1.2.0')`, and pass
+  `{ minVersion: '1.2.0' }` to `create` when you need a newer one.
+- **Another plugin's components**: list that plugin in `dependencies` (your plugin then
+  starts after it and restarts with it), or in `optionalDependencies` and accept the
+  placeholder while it's off. Tinkr's own (`tk-…`) are always there.
+- **Tags**: each component is also a custom element named by its id, for markup your plugin
+  writes itself: `<tk-segmented value="day" options='["day","week"]'></tk-segmented>`. Props
+  are attributes in kebab case; lists and objects are JSON; a boolean is on when present
+  (`"false"` turns it off). Functions can't be attributes: listen for `tk-change`, or call
+  `tag.update({ onChange })`. Never build such markup from untrusted text. A tag does nothing
+  until its component is registered, so prefer `create` for anything that matters.
+
+### Restyling components
+
+Every component's root carries the part `component` and `data-tk-component="<id>"`, so a
+theme or plugin can reach one kind with
+`[data-tk-part~="component"][data-tk-component="tk-segmented"]`. Its root also carries
+`component.<id>`, and its pieces `component.<id>.<piece>` (`list_components` with `id`, or
+the Components panel, lists them). Most components also read tokens of their own, the
+gentler way to change them (for Tinkr's segmented buttons, the `--tk-seg-*` family). They
+also follow Tinkr's own tokens, which can be changed for one kind alone:
+
+```css
+/* Square segmented buttons, everywhere they're used, whatever the theme's buttons are. */
+[data-tk-part~="component"][data-tk-component="tk-segmented"] { --tk-radius-control: 3px; }
+```
+
+### Writing a component
+
+Register it in `activate`. Its id is `<plugin>-<name>`: `name: 'gauge'` in the `weather`
+plugin is `weather-gauge` (Tinkr's own are `tk-<name>`), and an id another plugin has
+taken throws. Name it in `plugin.json` too, so the Components panel and Claude can show it
+while your plugin is off (Tinkr notes in the Console when one isn't listed):
+
+```json
+"contributes": { "components": ["weather-gauge"] }
+```
+
+```js
+api.components.register({
+  name: 'gauge',
+  version: '1.0.0', // add props within 1.x; a change that breaks callers is a new name
+  docs: 'How full something is, as a bar with its number.',
+  props: {
+    value: { type: 'number', default: 0, min: 0, max: 100, description: 'Percent full' },
+    label: { type: 'string', description: 'What it measures' },
+  },
+  events: ['pick'],
+  parts: { root: 'The gauge', fill: 'The filled bar' },
+  tokens: { '--weather-gauge-fill': 'Color of the bar' },
+  example: { value: 64, label: 'Humidity' }, // plain data for the Components panel
+  css: `
+.weather-gauge { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.weather-gauge-track { flex: 1; height: 6px; border-radius: var(--tk-radius-sm); background: var(--tk-surface-2); }
+.weather-gauge-fill { height: 100%; border-radius: inherit; background: var(--weather-gauge-fill, var(--tk-accent)); }
+`,
+  create(props, ctx) {
+    const fill = ctx.h('div.weather-gauge-fill', { 'data-tk-part': 'component.weather-gauge.fill' })
+    const number = ctx.h('span')
+    const el = ctx.h('div.weather-gauge', null, ctx.h('div.weather-gauge-track', null, fill), number)
+    el.addEventListener('click', () => ctx.emit('pick', props.value), { signal: ctx.signal })
+    const paint = () => {
+      fill.style.width = `${props.value}%`
+      number.textContent = `${props.value}%`
+      el.setAttribute('aria-label', `${props.label ?? ''} ${props.value}%`)
+    }
+    paint()
+    return { el, update(next) { props = next; paint() } }
+  },
+})
+```
+
+- `props` arrive checked, with defaults filled in. `update(next, prev)` gets all of them
+  after each change: touch only what changed, and don't rebuild the element. `el` must stay
+  the same element.
+- `ctx.h('div.cls', { text, ... }, ...children)` and `ctx.svg(...)` make elements; text
+  only ever goes in as text. Never use `innerHTML` in a component.
+- `ctx.emit('pick', detail)` calls `onPick` and fires `tk-pick`. Only names in `events` are
+  accepted.
+- Give the root and the pieces worth restyling `data-tk-part="component.<id>.<piece>"` (the
+  root gets `component` and `component.<id>` from Tinkr), and read colors and sizes through
+  your own tokens with a fallback to Tinkr's (`var(--weather-gauge-fill, var(--tk-accent))`).
+  Keep state in attributes (`aria-checked`, `data-tk-state`) so CSS and themes can follow it.
+- `css` is added once, in a layer below themes and plugins' styles, and removed with the
+  component. Start every selector with your component's own class.
+- `extends: 'tk-<name>'` builds on another component: props and parts are merged over its
+  own, and `create` gets it as `ctx.base` (`ctx.base.create(props)` makes it, for you to
+  wrap or change).
+- `attach(root, props, ctx)` instead of `create` makes a behaviour (listed as "attach"): it
+  works on elements the caller already has, and returns `update` and `dispose`.
+- `ctx.use(id, props)` makes another component inside yours, disposed with it.
+- `create` that throws shows the placeholder with the message instead of breaking the
+  caller's panel.
+
+Tinkr's `tk-segmented` is the pattern to copy; `list_components` with `id: "tk-segmented"`
+shows its parts and tokens.
+
+**Components must cost nothing while idle**, because a panel may show hundreds of them:
+
+- **One listener on the root**, not one per item: `root.addEventListener('click', ...)`
+  and find the item with `e.target.closest(...)`. Pass `{ signal: ctx.signal }` so it goes
+  on dispose.
+- **Sizes**: `ctx.observeSize(el, (width, height) => ...)` shares one observer for the
+  window. **Drawing**: `ctx.frame(draw)` runs on the next frame, and asking again before
+  then runs it once.
+- **Popups** (a list, a card) go in `ctx.layer(el)`, above panels and menus, and are removed
+  on dispose; never append to `document.body`.
+- **No timers or polling** while nothing changes, and nothing animating that isn't on
+  screen. `ctx.onDispose(fn)` cleans up anything else; what `ctx` gave you is cleaned up
+  for you.
+
 ## Settings the user can change
 
 List them in `plugin.json`, and Tinkr draws them in Settings > Plugin settings. Don't
@@ -1324,10 +1481,14 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
   plugin was unloaded do nothing.
 - **Return from `activate` quickly.** Tinkr stops waiting for it after 10 seconds.
 - **`mount` runs once per load.** The element is moved when the layout changes, not rebuilt.
+- **Use the shared components first.** For a control or a piece of a panel (segmented
+  buttons, tabs, a switch, a hover card, an empty state...), call `list_components` and use
+  what's there through `api.components` (see "Shared components") rather than writing your
+  own. Build only what no component covers.
 - **Colors come from tokens:** `var(--tk-text)`, `var(--tk-surface)`, `var(--tk-accent)`...
-  so the panel follows every theme. Ready-made classes: `tk-button` (add `primary`),
-  `tk-icon-button`, `tk-switch` (on a checkbox), `tk-input`, `tk-chip`, `tk-group`, `tk-empty`
-  and `tk-fill` (take the rest of the panel;
+  so the panel follows every theme. For plain elements there are ready-made classes:
+  `tk-button` (add `primary`), `tk-icon-button`, `tk-switch` (on a checkbox), `tk-input`,
+  `tk-chip`, `tk-group`, `tk-empty` and `tk-fill` (take the rest of the panel;
   a panel is a flex column). Themes also set shape, so use `--tk-radius`,
   `--tk-radius-control`, `--tk-control-height` and `--tk-row-padding` rather than fixed sizes.
   A theme can also keep the side bar as icons with the token `nav: "rail"`.

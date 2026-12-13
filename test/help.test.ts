@@ -21,6 +21,14 @@ describe('tinkr_help', () => {
     expect(tinkrHelp('settings').text).toContain('Memory')
   })
 
+  test('covers the shared components, and points to them from the plugins article', () => {
+    const text = tinkrHelp('components').text
+    expect(text).toContain('Components panel')
+    expect(text).toContain('list_components')
+    expect(text).toContain('Light or Dark')
+    expect(tinkrHelp('plugins').text).toContain('components topic')
+  })
+
   test('every topic has an article', () => {
     for (const topic of HELP_TOPICS) expect(tinkrHelp(topic).isError).toBe(false)
   })

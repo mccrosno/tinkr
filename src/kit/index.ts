@@ -3,6 +3,7 @@
 
 import { usePlugins } from '../stores/plugins'
 import type { ComponentInfo } from '../plugins/api'
+import { declaredComponents } from './declared'
 import { Kit } from './runtime'
 
 const STATE_WORDS: Record<string, string> = {
@@ -17,7 +18,7 @@ const STATE_WORDS: Record<string, string> = {
 
 /** The plugins that say, in plugin.json, that they provide `id`. */
 function declaring(id: string) {
-  return usePlugins().plugins.filter((p) => p.manifest.contributes?.components?.includes(id))
+  return usePlugins().plugins.filter((p) => declaredComponents(p.manifest).ids.includes(id))
 }
 
 export const kit = new Kit({
@@ -44,7 +45,8 @@ export function listComponents(): ComponentInfo[] {
   const have = new Set(loaded.map((c) => c.id))
   const off: ComponentInfo[] = []
   for (const p of usePlugins().plugins) {
-    for (const id of p.manifest.contributes?.components ?? []) {
+    // Checked: plugin.json is written by hand, and a bad list mustn't break the panel or the tool.
+    for (const id of declaredComponents(p.manifest).ids) {
       if (have.has(id)) continue
       have.add(id)
       off.push({

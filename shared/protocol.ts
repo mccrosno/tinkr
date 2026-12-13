@@ -12,7 +12,7 @@ import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 36
+export const PROTOCOL_VERSION = 37
 
 /** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
 export const MAX_BLOCK_NOTES = 40
@@ -598,6 +598,7 @@ export type BrowserAsk =
  * `name` that plugin's. "changeSetting": set one (`value` left out or null = back to the
  * default). "setPluginEnabled": turn a plugin on or off. "listPanels": every panel and
  * where it is. "changeLayout": open, close, resize or move panels (see `LayoutChange`).
+ * "listComponents": the shared component library that plugins draw with (read only).
  * "listTasks", "checkTask", "readTask": look at the Tasks panel's tasks (read only).
  * "movePointer": put the mouse pointer on a panel, or on a spot in the window.
  * "startChat": spin off another chat that runs on its own. "renameChat": give a chat a new title.
@@ -638,6 +639,8 @@ export type PluginAsk =
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
   | { action: 'listPanels' }
+  /** `list_components`: one component in full (`id`), or a list narrowed by `provider` and `query` words. */
+  | { action: 'listComponents'; id?: string; provider?: string; query?: string }
   /** The tasks of every open chat and plugins' runs, without their content. */
   | { action: 'listTasks' }
   /** Before read_task: which task, and whose (answered with `task`). */

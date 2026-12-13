@@ -12,6 +12,7 @@ import { takeScreenshot } from '../app/screenshot'
 import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
+import { listComponentsTool } from '../app/components'
 import { movePointer } from '../app/pointerTool'
 import { openFileTool } from '../app/openFileTool'
 import { useEditor } from '../stores/editor'
@@ -202,6 +203,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return listPlugins()
     case 'listPanels':
       return listPanels()
+    case 'listComponents':
+      return listComponentsTool({ id: ask.id, provider: ask.provider, query: ask.query })
     case 'changeLayout':
       return changeLayout(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'movePointer':

@@ -244,6 +244,14 @@ Use \`~=\` (a word in the list), not \`=\`: an element can carry more than one n
 missing for a chat that is in none (\`list_projects\`, or \`api.projects.list()\`, gives the
 ids). Limit a stylesheet to one project's chats with \`html[data-tk-project="<id>"] …\`.
 
+Components from the shared library (\`api.components\`) name their own parts, so they
+aren't all in the table. Every component's root carries \`component\` and
+\`component.<id>\` (\`component.tk-segmented\`), and \`data-tk-component\` holds the id; its
+pieces carry \`component.<id>.<piece>\` (\`component.tk-segmented.option\`). Plugins add
+components, so the list changes: \`list_components\` with an \`id\`, or the Components
+panel, gives a component's parts and the tokens it reads. Setting those tokens on
+\`[data-tk-part~="component"][data-tk-component="<id>"]\` is the gentlest way to restyle one.
+
 | Part | Element | States and attributes |
 |---|---|---|
 ${Object.entries(PARTS).map(([name, p]) => row(name, p)).join('\n')}

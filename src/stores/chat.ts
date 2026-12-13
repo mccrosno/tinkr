@@ -264,6 +264,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   mcp__tinkr__change_setting: 'Changing a setting',
   mcp__tinkr__set_plugin_enabled: 'Turning a plugin on or off',
   mcp__tinkr__list_panels: 'Looking at the panels',
+  mcp__tinkr__list_components: 'Looking at the components',
   mcp__tinkr__list_tasks: 'Looking at the tasks',
   mcp__tinkr__read_task: 'Reading a task',
   mcp__tinkr__change_layout: 'Arranging the panels',

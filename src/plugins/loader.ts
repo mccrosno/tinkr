@@ -27,6 +27,7 @@ import { removeClaudeTools } from './claudeTools'
 import { declaredDependencies, findCycle, isPluginName, loadOrder, type DependencyDeclaration } from './dependencies'
 import { createApi, type PluginHandle } from './host'
 import { declaredSettings } from './settingsSchema'
+import { declaredComponents } from '../kit/declared'
 import { atLeast, versionProblem } from './version'
 
 export { isPluginName }
@@ -252,6 +253,8 @@ export class PluginLoader {
     }
     this.registry.upsertPlugin({ name, manifest, builtIn: false, dir, state: 'loading' })
     for (const problem of declaredSettings(manifest).problems) this.registry.addLog(name, 'warn', problem)
+    const components = declaredComponents(manifest).problem
+    if (components) this.registry.addLog(name, 'warn', components)
 
     const settings = useSettings()
     // Safe mode: nothing runs, and nothing is asked, unless the user turned this one on.

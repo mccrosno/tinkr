@@ -240,10 +240,20 @@ const ARTICLES: Record<string, Article> = {
       '- The Plugins panel lists plugins and turns them on and off. Click a name for its details: what it can use, and updating it if it came from Git. Its ⋯ menu has Settings (if it has any), Reload, Open folder and Delete.',
       '- At the top, + asks Claude for a new plugin, ⋯ installs one from a Git repository or opens the plugins folder, and the button in the search box shows all, on or off. Tinkr asks before running a plugin it has not seen.',
       '- "Built in" unfolds Tinkr\'s own parts; the ⋯ on Chat, Editor, Terminal and Browser opens their settings.',
-      '- Ask Claude to add or change something in Tinkr and it can write a plugin.',
+      '- Ask Claude to add or change something in Tinkr and it can write a plugin. For controls in a plugin\'s panel it uses the shared components (see the components topic) rather than writing its own.',
       '- Plugins can add items to the right-click menus of files, editor tabs, chat messages and chats, and content under the message box, under messages, under the Chats list and in the title bar. A plugin that wants to open a folder of its own choosing is asked about first, and reading the terminal needs a permission of its own.',
       '- A card for a plugin\'s tool can allow just that tool for the chat (double tick) or all of that plugin\'s tools (plug icon), until the plugin reloads. In Plan mode only tools that say they change nothing can run.',
       '- If a plugin breaks the window, press Ctrl+Alt+Shift+S for safe mode, which turns plugins off.',
+    ],
+  },
+  components: {
+    title: 'Components: the shared pieces plugins build with, and the Components panel',
+    body: (key) => [
+      '- Tinkr has a library of small interface pieces (segmented buttons, tabs, hover cards and more) that plugins use instead of drawing their own, so they look and behave alike and follow the theme. Plugins can add components to it for other plugins.',
+      `- The Components panel lists them: Tinkr's first, then each plugin's, with a live example, the props, events, parts and tokens, and code to copy. Open it from "+" on the side bar, or "View: Components" in the command palette (${key('commands.palette')}).`,
+      '- At its top, a filter box, Width (200, 400 or 800 pixels, or Fill) to see how each example fits a narrow or wide panel, and Colors (Theme, Light or Dark) to see them in Tinkr\'s light or dark colors under any theme. Examples are only made while near the part of the list on screen.',
+      '- A component from a plugin that is off is listed as off, with what to turn on. Where a plugin uses a component nothing provides, it shows a small dashed placeholder with the component\'s name; hovering it says why (its plugin is off, blocked or too old). It fills in when the component appears.',
+      '- Agents see the same list with the list_components tool, which they use when writing a plugin. Themes restyle components through their part names and tokens (listed in the panel).',
     ],
   },
 }

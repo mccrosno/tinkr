@@ -4,6 +4,7 @@
 import type { AttachHandle, ComponentDefinition, ComponentHandle, ComponentsApi, Disposable } from '../plugins/api'
 import { h, svg } from './h'
 import { kit, listComponents } from './index'
+import { idFor } from './registry'
 import { isVersion } from '../plugins/version'
 
 interface Hooks {
@@ -15,6 +16,12 @@ interface Hooks {
   listen(subscribe: () => () => void): Disposable
   isDisposed(): boolean
   warnLate(): void
+  /**
+   * The ids plugin.json lists in `contributes.components`. A component registered without
+   * being listed works, but gets one Console note, since nothing can show it while the
+   * plugin is off. Listing one that isn't registered (yet) is fine: it may come later.
+   */
+  declared?(): string[]
 }
 
 function dead(id: string): ComponentHandle {
@@ -28,9 +35,33 @@ export function createComponentsApi(hooks: Hooks): { api: ComponentsApi; dispose
     if (minVersion !== undefined && (typeof minVersion !== 'string' || !isVersion(minVersion))) throw new Error(`minVersion should look like "1.0.0", not ${JSON.stringify(minVersion)}`)
   }
 
+  /** Ids registered but not listed in plugin.json, waiting to be named in one note. */
+  const unlisted: string[] = []
+  const noted = new Set<string>()
+  const noteUnlisted = (id: string) => {
+    if (hooks.builtIn || !hooks.declared || noted.has(id)) return
+    const listed = hooks.declared()
+    if (listed.includes(id)) return
+    noted.add(id)
+    unlisted.push(id)
+    // One line for everything `activate` registers in one go.
+    if (unlisted.length > 1) return
+    queueMicrotask(() => {
+      const ids = unlisted.splice(0)
+      if (!ids.length || hooks.isDisposed()) return
+      const all = [...listed, ...ids].map((i) => JSON.stringify(i)).join(', ')
+      kit.log(hooks.name, 'info', `${ids.length > 1 ? 'components' : 'component'} ${ids.join(', ')} ${ids.length > 1 ? "aren't" : "isn't"} listed in plugin.json. Add "contributes": { "components": [${all}] }, so the Components panel and Claude can show ${ids.length > 1 ? 'them' : 'it'} while the plugin is off.`)
+    })
+  }
+
   const api: ComponentsApi = {
     register(def: ComponentDefinition) {
-      return hooks.register(() => kit.register(hooks.name, hooks.builtIn, def))
+      return hooks.register(() => {
+        const made = kit.register(hooks.name, hooks.builtIn, def)
+        // It registered, so the name made a good id.
+        noteUnlisted(idFor(hooks.name, hooks.builtIn, def.name))
+        return made
+      })
     },
     create(id, props, options) {
       checkVersion(options?.minVersion)

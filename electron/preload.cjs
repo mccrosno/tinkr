@@ -65,8 +65,10 @@ const SHIM = `(() => {
       const bytes = args instanceof Uint8Array || args instanceof ArrayBuffer ? args : null
       let r
       try { r = await b.invoke(cmd, bytes ? '' : JSON.stringify(args ?? {}), bytes, options?.headers ?? null) }
-      // Tauri rejects with the plain message; Electron wraps it as an Error with a prefix. Give the page the plain message.
-      catch (e) { throw String(e && e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }
+      catch (e) { throw String(e && e.message || e) } // the main process is gone or the call couldn't be sent
+      // Tauri rejects with the plain message; the main process sends it as { e } (main.cjs) and the answer as { v }.
+      if (r && r.e !== undefined) throw r.e
+      r = r ? r.v : r
       return r instanceof Uint8Array ? r.slice().buffer : r
     },
   }

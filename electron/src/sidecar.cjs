@@ -24,6 +24,7 @@ function createSidecar({ repoRoot, env, emit }) {
     const { cmd, args } = sidecarCommand(repoRoot)
     const c = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env), windowsHide: true })
     child = c
+    if (process.platform === 'win32' && c.pid) { const problem = require('./jobWin32.cjs').adopt(c.pid); if (problem) emit('sidecar://log', `[tinkr] ${problem}`) }
     lines(c.stdout, (l) => emit('sidecar://line', l))
     lines(c.stderr, (l) => emit('sidecar://log', l))
     c.stdin.on('error', () => {})

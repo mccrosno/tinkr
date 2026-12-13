@@ -31,6 +31,8 @@ const CFG = process.env.TINKR_CONFIG_DIR || path.join(os.homedir(), '.config', '
 const UI = process.env.TINKR_UI || (installed ? path.join(process.resourcesPath, 'ui') : path.join(REPO, 'dist'))
 const APP_CFG = path.join(CFG, '.app') // where Tauri keeps config.json and the window state (app_config_dir)
 for (const d of [path.join(CFG, 'plugins'), path.join(CFG, 'themes'), APP_CFG]) fs.mkdirSync(d, { recursive: true })
+// An installed copy runs the compiled sidecar that the installer puts beside the app; a checkout runs its source with `bun`.
+if (installed && !process.env.TINKR_SIDECAR_EXE) process.env.TINKR_SIDECAR_EXE = path.join(process.resourcesPath, process.platform === 'win32' ? 'tinkr-sidecar.exe' : 'tinkr-sidecar')
 app.setPath('userData', path.join(CFG, '.electron')) // its own Chromium profile: a run never touches another copy's cookies and cache
 
 // Schemes are declared before `ready`. "standard + secure" gives them an origin like https; "corsEnabled" lets the app page import() plugin modules.
@@ -184,9 +186,11 @@ app.whenReady().then(() => {
   protocol.handle('tinkr-plugin', (req) => serve(path.join(CFG, 'plugins'), path.join(CFG, 'themes'), req.url))
   ipcMain.handle('tk:invoke', async (_e, cmd, json, bytes, headers) => {
     const fn = commands[cmd]
-    if (!fn) { unknown.set(cmd, (unknown.get(cmd) ?? 0) + 1); return null }
-    try { return await fn(json ? JSON.parse(json) : {}, bytes, headers) }
-    catch (e) { throw new Error(typeof e === 'string' ? e : e && e.message ? e.message : String(e)) } // the preload turns it back into a plain string
+    if (!fn) { unknown.set(cmd, (unknown.get(cmd) ?? 0) + 1); return { v: null } }
+    // The answer travels in an envelope: a rejected `invoke` would be logged by Electron as an error each time, and these are ordinary
+    // (a file that isn't there). The page's shim (preload.cjs) turns `{ e }` back into a rejection with the plain message.
+    try { return { v: await fn(json ? JSON.parse(json) : {}, bytes, headers) } }
+    catch (e) { return { e: typeof e === 'string' ? e : e && e.message ? e.message : String(e) } }
   })
   main = createWindow({
     preload: path.join(__dirname, 'preload.cjs'), stateFile: path.join(APP_CFG, 'window-state.json'),

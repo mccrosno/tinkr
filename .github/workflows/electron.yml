@@ -1,0 +1,58 @@
+# Installers for the Electron shell (docs/electron-migration.md), beside Tauri's (build.yml). Runs when the Electron files change, or by hand;
+# publishes nothing. Releasing still goes through release.yml and Tauri until the author says otherwise.
+
+name: Electron
+
+on:
+  pull_request:
+    paths:
+      - electron/**
+      - .github/workflows/electron.yml
+  workflow_dispatch:
+
+concurrency:
+  group: electron-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installers:
+    name: Installers (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-22.04
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # `rustc --print host-tuple` names the compiled sidecar (sidecar/scripts/build.ts).
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tools for .rpm packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+      - run: bun install --frozen-lockfile
+      - run: npm ci --prefix electron
+      - run: bun test electron
+      - run: bun electron/scripts/dist.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinkr-electron-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            electron/out/*.exe
+            electron/out/*.msi
+            electron/out/*.AppImage
+            electron/out/*.deb
+            electron/out/*.rpm
+            electron/out/*.dmg

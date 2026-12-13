@@ -1,5 +1,5 @@
 {
-  "name": "tinkr-electron-spike",
+  "name": "tinkr",
   "private": true,
   "version": "0.0.0",
   "main": "main.cjs",
@@ -8,8 +8,9 @@
     "koffi": "^3.5.0"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
-  "description": "Tinkr Electron spike",
+  "description": "Tinkr, a modular agentic code editor",
   "author": "Matthew Crosno <mccrosno@gmail.com>"
 }

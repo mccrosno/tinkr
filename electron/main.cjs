@@ -11,6 +11,7 @@ const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { serve } = require('./src/pluginScheme.cjs')
 const { createScope } = require('./src/scope.cjs')
+const dialogs = require('./src/dialogs.cjs')
 const { createFsHost } = require('./src/fsHost.cjs')
 const { createTerminals } = require('./src/pty.cjs')
 const { createSidecar } = require('./src/sidecar.cjs')
@@ -145,6 +146,8 @@ const commands = {
   'plugin:fs|unwatch': ({ rid }) => fsHost.close(rid),
   'plugin:resources|close': ({ rid }) => fsHost.close(rid), // what a Watcher's `unwatch()` calls
   // plugin:dialog, plugin:opener, plugin:path
+  // `ask`, `confirm` and `message` of the dialog plugin all arrive here; the answer is the label that was pressed.
+  'plugin:dialog|message': (a) => dialogs.message((o) => dialog.showMessageBox(main.win, o), a),
   'plugin:dialog|ask': async (a) => (await dialog.showMessageBox(main.win, { message: a.message, buttons: [a.cancelLabel ?? 'Cancel', a.okLabel ?? 'OK'], cancelId: 0, defaultId: 1 })).response === 1,
   // As the Tauri dialog plugin does, a file the user picks can be read and written from then on.
   'plugin:dialog|open': async (a) => {

@@ -29,6 +29,10 @@ describe('tinkr_help', () => {
     expect(tinkrHelp('plugins').text).toContain('components topic')
   })
 
+  test("says when plugins' background programs are stopped", () => {
+    expect(tinkrHelp('plugins').text).toContain('when the window reloads and when Tinkr closes')
+  })
+
   test('every topic has an article', () => {
     for (const topic of HELP_TOPICS) expect(tinkrHelp(topic).isError).toBe(false)
   })

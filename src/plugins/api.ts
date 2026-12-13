@@ -2028,6 +2028,96 @@ export interface ProgramResult {
   truncated: boolean
 }
 
+/** A piece of what a spawned program printed (`api.programs.spawn`). Since 2.7.0. */
+export interface ProgramOutput {
+  stream: 'stdout' | 'stderr'
+  /** UTF-8 text; a character is never split between two pieces. */
+  text: string
+}
+
+/** How a spawned program ended. Since 2.7.0. */
+export interface ProgramExit {
+  /** The exit code; null if a signal ended it or it couldn't start. */
+  code: number | null
+  /** Linux and macOS: the signal that ended it, e.g. "SIGTERM" or "SIGKILL". */
+  signal?: string
+  /** Stopped on purpose: `cancel()`, `timeoutMs`, its plugin unloading, the window reloading or Tinkr closing. */
+  cancelled: boolean
+  /** Stopped because `timeoutMs` passed (`cancelled` is true too). */
+  timedOut: boolean
+  /** Why it couldn't start (not installed, a folder that doesn't exist...). Then nothing ran. */
+  error?: string
+}
+
+/**
+ * What `job.done` resolves with: the exit, and the last 10 MB of each output
+ * (`truncated` if more was printed). Empty outputs with `keepOutput: false`. Since 2.7.0.
+ */
+export interface ProgramJobResult extends ProgramResult {
+  signal?: string
+  cancelled: boolean
+  timedOut: boolean
+}
+
+/** Options for `api.programs.spawn`. Since 2.7.0. */
+export interface SpawnOptions {
+  /** Folder to run in: the open folder or one inside it. Default: the home folder. */
+  cwd?: string
+  /** Text for the program's standard input. */
+  input?: string
+  /** Stop it, and what it started, after this long. Default: no limit. At most 86400000 (24 hours). */
+  timeoutMs?: number
+  /**
+   * Keep it running when the plugin reloads (its files changed, or Reload); the reloaded
+   * plugin finds it with `list()` and `attach(id)`. It's still stopped when the plugin is
+   * turned off or removed, in safe mode, when the window reloads and when Tinkr closes.
+   * Default false: it's stopped when the plugin unloads.
+   */
+  surviveReload?: boolean
+  /** Keep what it prints for `done` (the last 10 MB of each output). Default true; turn it off for a long, chatty program whose output you only stream. */
+  keepOutput?: boolean
+}
+
+/** A program started with `api.programs.spawn`, or found again with `attach`. Since 2.7.0. */
+export interface ProgramJob {
+  /** Tinkr's number for it, for `attach` after a reload. */
+  readonly id: number
+  readonly program: string
+  readonly args: string[]
+  /** Its process id, once it has started; null until then, or if it couldn't start. */
+  readonly pid: number | null
+  /** True until it has ended (or failed to start). */
+  readonly running: boolean
+  /** What it prints, as it comes (batched about every 50 ms), stdout and stderr in the order printed. */
+  onOutput(listener: (chunk: ProgramOutput) => void): Disposable
+  /** Called once when it ends, after the last output; soon after you call this if it already has. */
+  onExit(listener: (exit: ProgramExit) => void): Disposable
+  /** The last 256 KB or so of output, oldest first: what a plugin that attached after a reload missed. */
+  recent(): ProgramOutput[]
+  /**
+   * Stop it and every program it started, even ones that left its process group or
+   * whose parent has ended. Linux and macOS: SIGTERM, then SIGKILL after 2 seconds;
+   * Windows: at once. Resolves once it has ended. Nothing happens if it already has.
+   */
+  cancel(): Promise<void>
+  /** Resolves when it ends, for any exit code and when cancelled; rejects only if it couldn't start. */
+  readonly done: Promise<ProgramJobResult>
+}
+
+/** A spawned program, as `api.programs.list()` shows it. Since 2.7.0. */
+export interface ProgramJobInfo {
+  id: number
+  program: string
+  args: string[]
+  pid: number | null
+  running: boolean
+  surviveReload: boolean
+  /** When it was started (`Date.now()`). */
+  startedAt: number
+  /** How it ended; null while it runs. */
+  exit: ProgramExit | null
+}
+
 /** Running programs installed on the computer. Needs "run:<program>" for each one. */
 export interface ProgramsApi {
   /**
@@ -2050,6 +2140,18 @@ export interface ProgramsApi {
       timeoutMs?: number
     },
   ): Promise<ProgramResult>
+  /**
+   * Start a program that runs in the background, and get its output as it comes. Same
+   * rules as `run`: the same "run:<program>" permission, no shell, the same folders.
+   * Returns at once (attach listeners straight away and nothing is missed); throws at
+   * once without the permission. Stopped when the plugin unloads, unless
+   * `surviveReload`. Needs `"minTinkr": "2.7.0"`. Since 2.7.0.
+   */
+  spawn(program: string, args?: string[], options?: SpawnOptions): ProgramJob
+  /** This plugin's program `id`, running or ended in the last 10 minutes, or null. For finding a `surviveReload` job again after a reload. Since 2.7.0. */
+  attach(id: number): ProgramJob | null
+  /** This plugin's spawned programs: running ones, and those that ended in the last 10 minutes. Since 2.7.0. */
+  list(): ProgramJobInfo[]
 }
 
 export interface LayoutApi {

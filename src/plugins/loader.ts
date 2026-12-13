@@ -26,6 +26,7 @@ import { answerTask, cancelRuns, declaredTasks, taskStatus, type TaskDeclaration
 import { removeClaudeTools } from './claudeTools'
 import { declaredDependencies, findCycle, isPluginName, loadOrder, type DependencyDeclaration } from './dependencies'
 import { createApi, type PluginHandle } from './host'
+import { programJobs } from './programJobs'
 import { declaredSettings } from './settingsSchema'
 import { declaredComponents } from '../kit/declared'
 import { atLeast, versionProblem } from './version'
@@ -548,6 +549,8 @@ export class PluginLoader {
   uninstall(name: string, remove: () => Promise<void>) {
     return this.serial(name, async () => {
       await this.deactivate(name)
+      // Programs it started that would survive a reload don't survive this.
+      programJobs.cancelAll(name)
       try {
         await remove()
       } catch (e) {
@@ -575,6 +578,7 @@ export class PluginLoader {
         const state = this.registry.record(name)?.state
         if (reason) {
           await this.deactivate(name)
+          programJobs.cancelAll(name)
           if (state && state !== 'disabled') this.registry.setState(name, 'paused')
         } else if (state === 'paused') await this.discover(name)
       })
@@ -597,6 +601,7 @@ export class PluginLoader {
       if (enabled) await this.discover(name)
       else {
         await this.deactivate(name)
+        programJobs.cancelAll(name)
         this.registry.setState(name, 'disabled')
       }
     }).then(() => this.settle())

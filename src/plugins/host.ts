@@ -60,6 +60,7 @@ import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
 import { tauriRunner, type ProgramRunner } from './programs'
+import { createSpawnApi } from './programJobs'
 import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
 import { currentCursor, currentSelection, onSelectionMaybeChanged } from '../editor/selectionBridge'
@@ -246,10 +247,15 @@ export function createApi(
     },
   }
 
-  const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
+  /** Throws unless plugin.json lists "run:<program>" (built-ins may run any): `run` and `spawn` alike. */
+  function checkProgram(call: string, program: string) {
     if (!plugin.builtIn && !granted.has(`run:${program}`)) {
-      throw new Error(`api.programs.run('${program}') needs "run:${program}" in the "permissions" list of ${plugin.name}/plugin.json`)
+      throw new Error(`api.programs.${call}('${program}') needs "run:${program}" in the "permissions" list of ${plugin.name}/plugin.json`)
     }
+  }
+
+  const runProgram: ProgramsApi['run'] = async (program, args = [], options = {}) => {
+    checkProgram('run', program)
     return runner({
       program,
       args,
@@ -884,7 +890,11 @@ export function createApi(
       onDidChange: (listener) => listen(() => watch(() => JSON.stringify(listPlugins()), guard('a plugins.onDidChange listener', () => listener()))),
     },
 
-    programs: { run: runProgram },
+    programs: {
+      run: runProgram,
+      // Since 2.7.0: programs that stream their output (programJobs.ts).
+      ...createSpawnApi({ plugin: plugin.name, runner, checkProgram, folder: projectPath, register, guard, warn: log('warn'), gone: () => disposed }),
+    },
 
     dependencies: {
       get(name) {

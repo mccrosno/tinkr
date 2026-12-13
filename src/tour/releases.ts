@@ -78,6 +78,28 @@ function tour260(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.7.0',
+    headline: 'Replies with pictures beside the words',
+    features: [
+      'Claude can put a chart, stats, steps or a small picture beside the text it explains',
+      'A setting for how wide the chat is, for large panels',
+      'Plugins can mark up words in replies, scoped to one project',
+      'Plugins can offer completions in the message box and links in the terminal',
+      'Plugins can keep a table of rows in their settings',
+      'A Components panel with 27 ready-made parts for plugins (switches, tabs, tables, charts and more), which Claude can look up when it writes a plugin',
+      'Plugins can run a program, follow its output as it runs, and cancel everything it started',
+    ],
+    enhancements: [
+      'Claude can draw small pictures (SVG) in a reply; scripts and links in them are removed',
+      'On a narrow chat, a picture beside the text drops between paragraphs',
+      'Plugins can read your memory notes and project files, if you allow it',
+      'Plugins hear which lines of a file Claude changed',
+      'Plugins can time parts of themselves, save settings in batches, and offer Claude long jobs with start, status and cancel',
+      'Claude can take a picture of just one area of the window, not only a whole panel',
+    ],
+    fixes: [],
+  },
+  {
     version: '2.6.0',
     headline: 'Your workspace, your way',
     features: [

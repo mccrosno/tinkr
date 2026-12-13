@@ -455,7 +455,9 @@ function changeLine(toolName: string, input: unknown) {
     return `${seconds} seconds${text(i.format) ? ` as ${text(i.format)}` : ''} of ${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
   }
   if (toolName === SCREENSHOT_TOOL) {
-    return `${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
+    const r = i.region && typeof i.region === 'object' ? (i.region as Record<string, unknown>) : null
+    const area = r ? `a ${Number(r.width)} x ${Number(r.height)} area (at ${Number(r.x)}, ${Number(r.y)}) of ` : ''
+    return `${area}${text(i.panel) ? `the ${text(i.panel)} panel` : "Tinkr's window"}${text(i.save_to) ? `, saved as ${text(i.save_to)}` : ''}`
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
   if (toolName === LAYOUT_TOOL) return layoutLine(i)

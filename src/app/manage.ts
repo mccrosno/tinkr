@@ -7,7 +7,7 @@ import { GUARDED_SETTINGS, type ReportAttachment, type ReportImage, ReportStill,
 import type { PluginSetting } from '../plugins/api'
 import { permissionsOf } from '../plugins/approval'
 import type { PluginLoader } from '../plugins/loader'
-import { choicesOf, declaredSettings, settingValue, usableValue } from '../plugins/settingsSchema'
+import { choicesOf, declaredSettings, sameValue, settingValue, usableValue } from '../plugins/settingsSchema'
 import { useAppearance } from '../stores/appearance'
 import { usePlugins, type PluginRecord, type PluginState } from '../stores/plugins'
 import { useSettingOptions } from '../stores/settingOptions'
@@ -75,6 +75,7 @@ function pluginAccepts(s: PluginSetting): Accepts | null {
 }
 
 function describePluginAccepts(s: PluginSetting) {
+  if (s.type === 'table') return `a table of rows (${s.columns.map((c) => c.key).join(', ')}) that only the user edits, in Settings`
   if (s.type === 'color') return 'a color as "#rrggbb"'
   if (s.type === 'file' || s.type === 'folder') return `a ${s.type}'s full path, or "" for none`
   const accepts = pluginAccepts(s)
@@ -99,7 +100,7 @@ export function listSettings(plugin?: string): Report {
     const lines = settings.map((s) => {
       const value = settingValue(s, stored(plugin, s.key))
       const label = s.description ? `${s.label} (${s.description})` : s.label
-      return settingLine(s.key, value, value !== s.default, label, describePluginAccepts(s))
+      return settingLine(s.key, value, !sameValue(value, s.default), label, describePluginAccepts(s))
     })
     return done([`Settings of the plugin "${plugin}" (pass plugin: "${plugin}" to change_setting):`, ...lines].join('\n'))
   }
@@ -130,6 +131,8 @@ function changePluginSetting(plugin: string, key: string, value: SettingValue): 
   if (!record) return unknownPlugin(plugin)
   const setting = settingsOf(record).find((s) => s.key === key)
   if (!setting) return failure(`The plugin "${plugin}" lists no setting "${key}". list_settings with its name shows the ones it has.`)
+  // A table is the user's to edit: it needs rows, not one value.
+  if (setting.type === 'table') return failure(`"${key}" wasn't changed: it is a table, which only the user edits, in Settings.`)
   // A number outside its limits would be pulled back inside them; say so instead.
   if (value !== null && value !== setting.default && usableValue(setting, value) !== value) {
     return failure(`"${key}" wasn't changed: it takes ${describePluginAccepts(setting)}, not ${show(value)}.`)

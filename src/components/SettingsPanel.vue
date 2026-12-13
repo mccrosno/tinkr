@@ -424,6 +424,9 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           <SettingRow v-slot="{ bind }" label="Text size" description="In pixels." tip="Messages and the message box." :changed="!prefs.chatFontSize.isDefault()" @reset="prefs.chatFontSize.reset()">
             <input v-bind="bind" type="number" :min="prefs.chatFontSize.min" :max="prefs.chatFontSize.max" :step="prefs.chatFontSize.step" :value="prefs.chatFontSize.get()" @change="setNumber(prefs.chatFontSize, $event)" />
           </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Content width" description="In pixels." tip="The widest the messages and the message box get. Raise it to use a wide chat panel; a narrow panel is always filled." :changed="!prefs.chatWidth.isDefault()" @reset="prefs.chatWidth.reset()">
+            <input v-bind="bind" data-testid="chat-width" type="number" :min="prefs.chatWidth.min" :max="prefs.chatWidth.max" :step="prefs.chatWidth.step" :value="prefs.chatWidth.get()" @change="setNumber(prefs.chatWidth, $event)" />
+          </SettingRow>
           <SettingRow
             v-slot="{ bind }"
             label="Show cost estimates"

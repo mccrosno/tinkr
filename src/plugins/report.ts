@@ -8,10 +8,11 @@ import { cardHelp } from '../chat/blocks/cardHelp'
 import { reportTemplate } from '../chat/templates/reload'
 import { browserPage, runBrowserTool } from '../app/browserTool'
 import { takeRecording, type RecordOptions } from '../app/recording'
-import { takeScreenshot } from '../app/screenshot'
+import { takeScreenshot, type Region } from '../app/screenshot'
 import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
 import { changeLayout, listPanels } from '../app/panels'
+import { listComponentsTool } from '../app/components'
 import { movePointer } from '../app/pointerTool'
 import { openFileTool } from '../app/openFileTool'
 import { useEditor } from '../stores/editor'
@@ -24,6 +25,8 @@ import { livePage, type PageView } from '../ui/inspectPage'
 import { callPluginTool, cancelPluginTool, checkPluginTool, listPluginTools, toolsOf, type Caller } from './claudeTools'
 import { isPluginName, type PluginLoader } from './loader'
 import { declaredSettings } from './settingsSchema'
+import { perfLines } from './perf'
+import { kit } from '../kit'
 
 /** After a reload, how long to wait for errors from code that runs on later (a failed request, a timer). */
 const SETTLE_MS = 500
@@ -62,6 +65,7 @@ function registered(name: string) {
     ['settings', manifest ? declaredSettings(manifest).settings.map((s) => s.key) : []],
     ['terminal startup', useTerminal().startupSummary(name)],
     ['tools for Claude', toolsOf(name)],
+    ['components', kit.registry.all().filter((c) => c.plugin === name).map((c) => c.id)],
   ] as const
   return parts.flatMap(([what, ids]) => (ids.length ? [`${what}: ${ids.join(', ')}`] : [])).join('; ') || 'nothing'
 }
@@ -110,6 +114,7 @@ export async function reportPlugin(
     // "Registered nothing" would read as a failure above a list of what it has on screen.
     ...(record.state === 'active' && !(onScreen.lines.length && registered(name) === 'nothing') ? [`Registered ${registered(name)}`] : []),
     ...onScreen.lines,
+    ...perfLines(name),
     log.length ? `\n${action === 'reload' ? 'Logged during this load' : 'Recent log'}:` : '\nNothing logged.',
     ...lines(log),
   ].join('\n')
@@ -140,11 +145,12 @@ export function reportInspection({ name, part, panel }: { name?: string; part?: 
 }
 
 /** Take the picture the screenshot tool asked for, and say what it shows. */
-async function screenshotReport(panel?: string): Promise<Report> {
+async function screenshotReport(panel?: string, region?: Region): Promise<Report> {
   try {
-    const shot = await takeScreenshot(panel)
+    const shot = await takeScreenshot(panel, region)
     const of = panel ? `the "${panel}" panel` : "Tinkr's window"
-    return { text: `Took a picture of ${of} (${shot.width} x ${shot.height} pixels).`, isError: false, image: shot.image }
+    const part = region ? `a region (x ${region.x}, y ${region.y}, ${region.width} x ${region.height}) of ${of}` : of
+    return { text: `Took a picture of ${part} (${shot.width} x ${shot.height} pixels).`, isError: false, image: shot.image }
   } catch (e) {
     return failure(`Couldn't take the picture: ${e instanceof Error ? e.message : String(e)}`)
   }
@@ -171,7 +177,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'status':
       return reportPlugin(loader, ask.action, ask.name, SETTLE_MS, page)
     case 'screenshot':
-      return screenshotReport(ask.panel)
+      return screenshotReport(ask.panel, ask.region)
     case 'record':
       return recordReport(ask)
     case 'help':
@@ -198,6 +204,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       return listPlugins()
     case 'listPanels':
       return listPanels()
+    case 'listComponents':
+      return listComponentsTool({ id: ask.id, provider: ask.provider, query: ask.query })
     case 'changeLayout':
       return changeLayout(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'movePointer':

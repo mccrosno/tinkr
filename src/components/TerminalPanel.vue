@@ -2,6 +2,7 @@
 // The bottom panel: a tab per terminal, plus new/close/hide buttons. Every tab's view
 // stays mounted (hidden with v-show), so switching tabs or hiding the panel keeps
 // each shell's screen and scrollback.
+import { terminalFolder } from '../app/terminalFolder'
 import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { useKeybindings } from '../stores/keybindings'
 import { useTerminal } from '../stores/terminal'
@@ -13,8 +14,8 @@ const term = useTerminal()
 const keys = useKeybindings()
 const ws = useWorkspace()
 
-function newTerminal() {
-  if (ws.root) term.create(ws.root)
+async function newTerminal() {
+  term.create(await terminalFolder(ws.root))
 }
 </script>
 

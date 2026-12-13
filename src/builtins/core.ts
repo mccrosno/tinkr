@@ -6,6 +6,7 @@ import { toggleFileView } from '../editor/fileView'
 import { toggleMarkdownPreview } from '../editor/markdownPreview'
 import { computed, watch } from 'vue'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { terminalFolder } from '../app/terminalFolder'
 import { ui } from '../app/ui'
 import { closeFolder, openChatIn, openFolder } from '../app/workspace'
 import { closeFile } from '../editor/closeFile'
@@ -49,15 +50,18 @@ function activate(api: TinkrApi) {
   watch(
     () => layout.shown.editor,
     (on) => {
-      if (on && editor.tabs.length) editor.panelOpen = true
+      if (!on) return
+      // Brought up with nothing in it: start a new file, as an empty terminal starts a shell.
+      if (!editor.tabs.length) editor.newFile()
+      editor.panelOpen = true
     },
   )
   watch(
     () => layout.shown.terminal,
     (on) => {
-      if (!on || !ws.root) return
+      if (!on) return
       if (terminal.tabs.length) terminal.visible = true
-      else terminal.create(ws.root)
+      else void terminalFolder(ws.root).then((cwd) => terminal.create(cwd))
     },
   )
   watch(
@@ -185,9 +189,9 @@ function activate(api: TinkrApi) {
     title: 'Show or hide the editor',
     keybinding: 'Ctrl+Shift+E',
     run() {
-      if (!editor.tabs.length) return
       if (editor.panelOpen && layout.shown.editor) editor.panelOpen = false
       else {
+        if (!editor.tabs.length) editor.newFile()
         editor.panelOpen = true
         layout.show('editor') // also brings it to the front if it's a background tab
       }
@@ -197,9 +201,7 @@ function activate(api: TinkrApi) {
     id: 'terminal.toggle',
     title: 'Show or hide the terminal',
     keybinding: 'Ctrl+`',
-    run: () => {
-      if (ws.root) terminal.toggle(ws.root)
-    },
+    run: async () => terminal.toggle(await terminalFolder(ws.root)),
   })
   // Closes the panel being worked in. In the editor it closes the file in front first,
   // as editors do; the panel goes with the last one. (In the terminal, Ctrl+W is the

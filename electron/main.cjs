@@ -146,8 +146,19 @@ const commands = {
   'plugin:resources|close': ({ rid }) => fsHost.close(rid), // what a Watcher's `unwatch()` calls
   // plugin:dialog, plugin:opener, plugin:path
   'plugin:dialog|ask': async (a) => (await dialog.showMessageBox(main.win, { message: a.message, buttons: [a.cancelLabel ?? 'Cancel', a.okLabel ?? 'OK'], cancelId: 0, defaultId: 1 })).response === 1,
-  'plugin:dialog|open': async (a) => { const r = await dialog.showOpenDialog(main.win, { properties: [a.options?.directory ? 'openDirectory' : 'openFile', ...(a.options?.multiple ? ['multiSelections'] : [])] }); return r.canceled ? null : a.options?.multiple ? r.filePaths : r.filePaths[0] },
-  'plugin:dialog|save': async () => { const r = await dialog.showSaveDialog(main.win, {}); return r.canceled ? null : r.filePath },
+  // As the Tauri dialog plugin does, a file the user picks can be read and written from then on.
+  'plugin:dialog|open': async (a) => {
+    const r = await dialog.showOpenDialog(main.win, { properties: [a.options?.directory ? 'openDirectory' : 'openFile', ...(a.options?.multiple ? ['multiSelections'] : [])] })
+    if (r.canceled) return null
+    if (!a.options?.directory) for (const f of r.filePaths) scope.allowFile(f)
+    return a.options?.multiple ? r.filePaths : r.filePaths[0]
+  },
+  'plugin:dialog|save': async (a) => {
+    const r = await dialog.showSaveDialog(main.win, { title: a.options?.title, defaultPath: a.options?.defaultPath })
+    if (r.canceled || !r.filePath) return null
+    scope.allowFile(r.filePath)
+    return r.filePath
+  },
   'plugin:opener|open_url': async ({ url }) => { if (!/^(https?|mailto):/i.test(url)) throw `not an address Tinkr opens: ${url}`; await shell.openExternal(url) },
   'plugin:opener|reveal_item_in_dir': ({ paths, path: p }) => { for (const x of paths ?? [p]) shell.showItemInFolder(x) },
   'plugin:path|resolve_directory': ({ directory }) => (directory === 7 ? app.getPath('downloads') : os.homedir()), // BaseDirectory.Download = 7, Home = 21

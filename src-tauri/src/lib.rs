@@ -103,6 +103,16 @@ pub fn run() {
         .manage(sidecar::SidecarState::default())
         .manage(pty::PtyState::default())
         .manage(capture::CaptureState::default())
+        .manage(programs::ProgramJobs::default())
+        // A page that starts loading (a reload) knows nothing of the programs plugins in
+        // the last one spawned, so nothing could stop them later: stop them now. On a
+        // thread of its own, since stopping waits up to a couple of seconds.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                let app = webview.app_handle().clone();
+                std::thread::spawn(move || programs::stop_all(&app, programs::GRACE));
+            }
+        })
         .setup(|app| {
             // Start the sidecar when the app launches. A failure is logged rather than
             // fatal, so the UI can still open and offer a restart.
@@ -140,6 +150,8 @@ pub fn run() {
             capture::capture_stop,
             plugins::plugins_dir_path,
             programs::run_program,
+            programs::program_spawn,
+            programs::program_cancel,
             pointer::pointer_supported,
             pointer::pointer_hold,
             pointer::pointer_area,
@@ -171,12 +183,14 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        // `run` takes a callback for app lifecycle events. On exit, kill the sidecar
-        // and any terminal shells so they don't outlive the window.
+        // `run` takes a callback for app lifecycle events. On exit, kill the sidecar,
+        // any terminal shells and plugins' spawned programs so they don't outlive the
+        // window (the programs get half a second to end on their own first).
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 sidecar::stop(app);
                 pty::stop_all(app);
+                programs::stop_all(app, std::time::Duration::from_millis(500));
                 pointer::release_all();
             }
         });

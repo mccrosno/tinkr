@@ -53,7 +53,7 @@ Linux `.AppImage`, macOS `.dmg`), insists on exactly one of each,
 then tags `v<version>` and publishes a full release, not a draft or pre-release (the update
 check ignores those).
 
-Afterwards, check the release page lists the six installers and that "Latest" is the new one.
+Afterwards, check the release page lists the three installers and that "Latest" is the new one.
 Tinkr checks for updates at startup and every hour; it only says a newer one exists and
 installs nothing.
 

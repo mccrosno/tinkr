@@ -13,7 +13,7 @@ asar: true
 asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
 electronLanguages: [en-US]
 win: { target: [nsis] }
-nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true }
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, include: installer.nsh }
 mac: { target: [dmg], category: public.app-category.developer-tools, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
 linux:
   target: [AppImage]

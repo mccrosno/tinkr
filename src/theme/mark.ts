@@ -1,6 +1,6 @@
 // Tinkr's mark: a T made of split panels, on a rounded tile. The logo in the page
 // (AppLogo.vue), the window's icon (windowIcon.ts) and the fixed icons in
-// src-tauri/icons (src-tauri/icons/icon.svg) are all this one drawing.
+// electron/icons (electron/icons/icon.svg) are all this one drawing.
 
 /** The tile is MARK_SIZE square with corners of this radius. */
 export const MARK_SIZE = 512

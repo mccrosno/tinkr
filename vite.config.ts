@@ -3,9 +3,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { cssLayer } from './vite/cssLayer.ts'
 
-const host = process.env.TAURI_DEV_HOST
-
-// Vite options tailored for Tauri: fixed port, don't clear Rust output, don't watch src-tauri.
+// The page is served on a fixed port, which Electron (electron/scripts/dev.ts) is pointed at.
 export default defineConfig({
   plugins: [vue()],
   resolve: { alias: { '@shared': fileURLToPath(new URL('./shared', import.meta.url)) } },
@@ -15,8 +13,7 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
-    watch: { ignored: ['**/src-tauri/**', '**/sidecar/**', '**/spikes/**'] },
+    host: false,
+    watch: { ignored: ['**/electron/**', '**/sidecar/**'] },
   },
 })

@@ -1,7 +1,7 @@
-// Installers with Electron, beside `bun run release` (Tauri): builds the page and the sidecar, puts the sidecar where the
-// package takes it from, and runs electron-builder. Needs `npm ci --prefix electron` first.
-//   bun run release:electron [--dir]      (--dir: an unpacked app only, for a quick look)
-import { cp, mkdir, readdir, rm } from 'node:fs/promises'
+// Installers: builds the page and the sidecar, puts the sidecar where the package takes it from, and runs
+// electron-builder. Needs `npm ci --prefix electron` first.
+//   bun run release [--dir]      (--dir: an unpacked app only, for a quick look)
+import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const root = join(import.meta.dir, '..', '..')
@@ -14,16 +14,13 @@ const run = async (cmd: string[], cwd = root) => {
 await run(['bun', 'x', 'vite', 'build'])
 await run(['bun', 'run', 'build:sidecar'])
 
-// The sidecar build names its file for Tauri (tinkr-sidecar-<triple>); the package wants one plain name.
-const triple = (await Bun.$`rustc --print host-tuple`.text().catch(() => '')).trim()
 const ext = process.platform === 'win32' ? '.exe' : ''
-const binaries = join(root, 'src-tauri', 'binaries')
-const built = (await readdir(binaries)).find((f) => f === `tinkr-sidecar-${triple}${ext}`) ?? (await readdir(binaries)).find((f) => f.startsWith('tinkr-sidecar-'))
-if (!built) throw new Error(`no compiled sidecar in ${binaries}`)
+const built = join(root, 'sidecar', 'dist', `tinkr-sidecar${ext}`)
+if (!(await Bun.file(built).exists())) throw new Error(`no compiled sidecar at ${built}`)
 const stage = join(electron, 'stage')
 await rm(stage, { recursive: true, force: true })
 await mkdir(stage, { recursive: true })
-await cp(join(binaries, built), join(stage, `tinkr-sidecar${ext}`))
+await cp(built, join(stage, `tinkr-sidecar${ext}`))
 
 // The version is the repository's one (package.json), so an installer can't disagree with the app.
 const version = (await Bun.file(join(root, 'package.json')).json()).version as string

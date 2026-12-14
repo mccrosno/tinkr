@@ -184,6 +184,15 @@ function tour310(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.1.2',
+    headline: "Opening a project's PDF and Office files works again",
+    features: [],
+    enhancements: ['Installers are now one per system: the .exe for Windows, the .AppImage for Linux and the .dmg for macOS (the .msi, .deb and .rpm are no longer built)'],
+    fixes: [
+      "Opening a PDF or Office file (Word, Excel, PowerPoint, OpenDocument, RTF) from a project's files did nothing since 3.0.0",
+    ],
+  },
+  {
     version: '3.1.1',
     headline: 'Plugins load again on Windows, and the "All panels" button works',
     features: [],

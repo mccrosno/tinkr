@@ -191,6 +191,7 @@ export const RELEASES: Release[] = [
     fixes: [
       "Opening a PDF or Office file (Word, Excel, PowerPoint, OpenDocument, RTF) from a project's files did nothing since 3.0.0",
       "The Console no longer starts with \"component tk-segmented isn't available\": Tinkr's own controls asked for a component before it was registered, and it filled in a moment later",
+      "Installing 3.x over a 2.x (Tauri) Tinkr left two copies side by side: the Windows installer now offers to remove the old one first",
     ],
   },
   {

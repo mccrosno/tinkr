@@ -9,7 +9,7 @@
 import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { AGENT_IDS, type AgentId } from '../../../shared/agents'
-import { inChatProject } from '../chatProject'
+import { findProjectEntry, inChatProject, projectsOf } from '../chatProject'
 import { APPROVAL_ARG, type DataContext } from '../dataTypes'
 import { LIMITS, readChat, searchChats } from './search'
 import { allChats, projectTest } from './sources'
@@ -22,8 +22,9 @@ const SEARCH = {
   query: z.string().optional().describe('Words that must all appear in the chat or its title (any case). Leave out to list recent chats'),
   all_projects: z.boolean().optional().describe("Search every project's chats, not only this one's. The user is asked first"),
   agent: z.enum(AGENT_IDS as [AgentId, ...AgentId[]]).optional().describe("Only this agent's chats"),
-  limit: z.number().int().min(1).max(20).optional().describe(`How many chats at most (normally ${LIMITS.results})`),
-  cursor: z.string().optional().describe('next_cursor from the last answer, to go on with older chats'),
+  project: z.string().max(120).optional().describe("Only the chats of this chat project (its id or exact name, from list_projects), in any folder. A project other than this chat's own needs the user's OK, as all_projects does"),
+  limit: z.number().int().min(1).max(LIMITS.maxResults).optional().describe(`How many chats at most (normally ${LIMITS.results}, up to ${LIMITS.maxResults})`),
+  cursor: z.string().optional().describe('next_cursor from the last answer, to go on with older chats. Works with every filter, project included'),
   approval,
 }
 
@@ -67,6 +68,10 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
         run(async () => {
           const { input, approved } = checked('chats_search', SEARCH, args)
           if (input.all_projects && !approved) return failed("Not run: searching other projects' chats needs the user's OK, which was not given.")
+          const named = input.project?.trim() ? findProjectEntry(projectsOf(ctx.projects, ctx.chatProject), input.project) : undefined
+          if (typeof named === 'string') return failed(named)
+          // Another project's chats are the user's to open up; the gate asked for exactly this.
+          if (named && named.id !== ctx.chatProject?.id && !approved) return failed("Not run: searching another project's chats needs the user's OK, which was not given.")
           return answer(
             await searchChats({
               query: input.query,
@@ -77,6 +82,8 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
               project: ctx.project,
               // The turn's own chat project, never one a call names.
               projectChats: ctx.chatProject?.chats,
+              projects: projectsOf(ctx.projects, ctx.chatProject),
+              inChatProject: named,
               exclude: ctx.session(),
             }),
           )

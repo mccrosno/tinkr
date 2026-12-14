@@ -8,7 +8,7 @@ import { BROWSER_TOOL_NAMES } from '../browserTools'
 import { configDir } from '../configDir'
 import { dataPrompt, dataTools, sharedAccess } from '../dataTools'
 import { chatProjectIndex, memoryIndex } from '../memory/store'
-import { LEFT_CHAT_PROJECT, checkChatProject, chatProjectPrompt } from '../chatProject'
+import { LEFT_CHAT_PROJECT, checkChatProject, checkProjectIndex, chatProjectPrompt } from '../chatProject'
 import type { ChatProjectContext } from '../../../shared/chatProject'
 import { OutsideFlag, messageReadsOutside } from '../outsideContent'
 import { Grants, grantableFolder } from '../grants'
@@ -74,6 +74,8 @@ export interface SendToAgent {
   shared?: SharedAccess
   /** The chat project the chat is in, as the request gave it: checked here (`checkChatProject`). */
   chatProject?: unknown
+  /** Every chat project's name and chats, as given: checked here (`checkProjectIndex`). */
+  chatProjects?: unknown
 }
 
 export class AcpRunner {
@@ -138,10 +140,11 @@ export class AcpRunner {
     this.models.clear() // the next account may be offered others
   }
 
-  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches, chatProject: givenProject }: SendToAgent) {
+  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches, chatProject: givenProject, chatProjects: givenIndex }: SendToAgent) {
     const cwd = folder ?? homedir()
     const shared = sharedAccess(switches)
     const chatProject = checkChatProject(givenProject)
+    const projects = checkProjectIndex(givenIndex)
     const config = configDir(pluginsDir)
     const agent = ACP_AGENTS[id]
     const fail = (message: string) => this.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'error', durationMs: 0, message })
@@ -183,7 +186,7 @@ export class AcpRunner {
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(
-          { agent: id, ...(folder ? { project: folder } : {}), ...(chatProject ? { chatProject } : {}), configDir: config, session: () => session, outside, show, approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) } },
+          { agent: id, ...(folder ? { project: folder } : {}), ...(chatProject ? { chatProject } : {}), projects, configDir: config, session: () => session, outside, show, approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) } },
           shared,
         ),
       ]
@@ -203,7 +206,7 @@ export class AcpRunner {
           planning: false,
           bypass: this.bypassing.has(turnId),
           auto: this.autos.has(turnId),
-          data: { shared, configDir: config, outside, seesAll: agent.reportsAllTools, ...(chatProject ? { chatProject } : {}) },
+          data: { shared, configDir: config, outside, seesAll: agent.reportsAllTools, projects, ...(chatProject ? { chatProject } : {}) },
         })
         // Stopped while the user was deciding: nothing runs.
         return this.turns.get(turnId) === running ? gated : { stopped: true as const }

@@ -8,6 +8,8 @@ Any agent can save a note, for one project or for everywhere, and every agent fi
 
 **Both are on for every agent by default.** What an agent gets from them is sent to its provider, so a note or a chat from one agent can reach another company; OpenCode's free models may keep what they're sent and train on it. Switch either off per agent in Settings, Memory.
 
+A note holds up to 20000 characters (4000 before 3.2.0), so one topic needn't be split over several. Agents can list a whole scope in one call, page through a long list, move a note to another scope, merge several into one (the merged ones are deleted), and link notes with `[[id or title]]`, which `memory_read` resolves to ids. Merging and moving are asked about like replacing a note, and the question shows every note that would be deleted. Searching past chats can be limited to one chat project, shows which project each chat is in, and takes up to 100 results at a time.
+
 Agents save notes on their own as they learn things worth keeping. Turn off "Save memories automatically" in Settings, Memory to have them save only when you ask, with a question before each new one.
 
 Tinkr asks you before a memory is replaced or deleted, before a new one from a chat that has read content from outside the project (and before every new one from agents other than Claude), and, outside Bypass permissions, before another project's chats are searched or read. This is a safeguard, not a sandbox:

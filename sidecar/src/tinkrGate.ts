@@ -242,8 +242,8 @@ async function gateStartChat(input: Record<string, unknown>, gate: ToolGate): Pr
 
 /** A change to a chat project. The app checks it first, so the user is never asked about one that can't happen, and sees what it would do. */
 async function gateProject(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
-  const { chat_id, ...rest } = input
-  const report = await gate.askApp({ action: 'checkProject', ...rest, chatId: typeof chat_id === 'string' ? chat_id : undefined } as PluginAsk, CHECK_TIMEOUT_MS)
+  const { chat_id, new_name, ...rest } = input
+  const report = await gate.askApp({ action: 'checkProject', ...rest, chatId: typeof chat_id === 'string' ? chat_id : undefined, newName: typeof new_name === 'string' ? new_name : undefined } as PluginAsk, CHECK_TIMEOUT_MS)
   if (report.isError) return { refused: report.text }
   return gateChange(CHANGE_PROJECT_TOOL, input, gate, false, report.text)
 }

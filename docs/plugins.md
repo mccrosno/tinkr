@@ -53,6 +53,8 @@ Since 2.4.0 a plugin can also add a card look (chosen with a `skin:` line; Tinkr
 
 `api.projects` (permission "projects", `"minTinkr": "2.1.0"`) lists the user's chat projects (name, folders, chats), hears when they change, and adds sections to their overviews (`registerSection`). The `project.menu` action slot adds to an overview's ⋯ menu. About text, memories and gallery contents are not shared.
 
+`api.memory` (permission "memory:read", `"minTinkr": "3.0.0"`) looks up the shared memory notes, read only: `search(query, limit)` finds the global notes and the open folder's. Since 3.2.0 `search(query, limit, { chatProject })` also finds the notes of one chat project (scope `"chat-project"`), but only if plugin.json lists `"memory:project:<project id>"` for that id (as well as "memory:read"); the user is shown which project in the approval card, and each project needs its own entry. A plugin can't reach any other project's notes, nor notes marked as having read outside content. Note bodies run to 20000 characters.
+
 `api.tasks` (permission "tasks", `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks across chats (`list`) and hears when one appears or changes status (`onDidChange`): kind, short title, status, chat, model and times, but no prompts, steps or results. A plugin can't stop or change a task.
 
 `api.capture` (permission "capture", `"minTinkr": "1.3.0"`) shows another window live, as the Window view panel does: `pickWindow()`, called from a click, opens the system's picker and gives a `MediaStream` for a `<video>`. A plugin can also add its own button to the built-in panel's header (the `capture.toolbar` action slot, `"minTinkr": "2.0.0"`), and the `capture.changeWindow` command asks for another window there.

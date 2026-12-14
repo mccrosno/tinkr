@@ -889,7 +889,8 @@ section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
   .scope-icon { display: block; }
   .scope-text { display: none; }
   .top .tk-icon-button { min-width: 26px; }
-  ul { --indent: 15px; }
+  /* The dot's middle: row padding (10px) plus half the dot (5px), so the tree lines leave from its centre. */
+  ul { --indent: 15px; --tree-x: 15px; }
   h3 { padding-inline: 10px; }
   li { padding-left: calc(10px + var(--depth, 0) * var(--indent)); }
   .open { padding-right: 6px; }

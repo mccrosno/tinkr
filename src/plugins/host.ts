@@ -7,7 +7,9 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
-import { chatProjectFileNames, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { chatProjectFileNames, chatProjects, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { isChatProjectId } from '@shared/chatProject'
+import type { MemoryEntry } from '../stores/memory'
 import { useMemory } from '../stores/memory'
 import { searchMemory } from './memorySearch'
 import { taskSummaries } from '../app/tasksTool'
@@ -57,7 +59,7 @@ import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
-  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
@@ -549,10 +551,21 @@ export function createApi(
     },
 
     memory: needs('memory:read', 'memory', {
-      async search(query?: string, limit?: number) {
+      async search(query?: string, limit?: number, options?: MemorySearchOptions) {
         const store = useMemory()
         if (!store.loaded) await store.refresh()
-        return searchMemory(store.groups, query ?? '', limit)
+        const id = options?.chatProject
+        let project: MemoryEntry[] = []
+        if (id !== undefined) {
+          // The permission names the project, so it is checked before anything is looked up (which would say whether the project exists).
+          if (typeof id !== 'string' || !isChatProjectId(id)) throw new Error('api.memory.search: chatProject must be the id of a chat project')
+          if (!plugin.builtIn && !granted.has(`memory:project:${id}`)) {
+            throw new Error(`api.memory.search for the chat project "${id}" needs "memory:project:${id}" in the "permissions" list of ${plugin.name}/plugin.json`)
+          }
+          if (!chatProjects.get(id)) throw new Error(`api.memory.search: there is no chat project "${id}"`)
+          project = await store.listChatProjectMemories(id)
+        }
+        return searchMemory(store.groups, query ?? '', limit, project)
       },
     }),
 

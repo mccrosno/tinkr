@@ -2,6 +2,7 @@
 // answer; a search that stops early says how far it got and gives a cursor to go on.
 
 import type { AgentId } from '../../../shared/agents'
+import type { ChatProjectEntry } from '../../../shared/chatProject'
 import type { ChatMessage } from './extract'
 import { allChats, folderLabel, loadMessages, newestFirst, projectTest, type PastChat } from './sources'
 
@@ -10,6 +11,8 @@ export const LIMITS = {
   timeMs: 10_000,
   bytes: 200_000_000,
   results: 8,
+  /** The most one call may ask for (a project of 70 chats can be listed in one go). */
+  maxResults: 100,
   snippets: 3,
   snippetChars: 240,
   readMessages: 20,
@@ -28,6 +31,13 @@ export interface SearchRequest {
   exclude?: string | null
   /** Chats of the chat's chat project: searched along with this project's, whatever their folder. */
   projectChats?: readonly string[]
+  /** Every chat project, to name each result's. */
+  projects?: readonly ChatProjectEntry[]
+  /**
+   * Only the chats of this chat project, in any folder. The caller has already checked that
+   * the chat may reach it: this is a narrowing of what was allowed, or what the user approved.
+   */
+  inChatProject?: ChatProjectEntry
 }
 
 export interface Snippet {
@@ -40,6 +50,8 @@ export interface SearchResult {
   title: string
   agent: AgentId
   folder: string
+  /** The chat project it is in; left out for a chat in none. */
+  project?: string
   date: string
   snippets: Snippet[]
   /** The matching text is word for word that of this result above (a forked chat). */
@@ -118,8 +130,14 @@ export async function searchChats(request: SearchRequest) {
   const after = request.cursor ? decodeCursor(request.cursor) : null
   const inProject = await projectTest(request.project)
   const also = new Set(request.projectChats ?? [])
+  const only = request.inChatProject ? new Set(request.inChatProject.chats) : null
+  const projectOf = new Map<string, string>()
+  for (const p of request.projects ?? []) for (const id of p.chats) projectOf.set(id, p.name)
   const chats = (await allChats()).filter(
-    (c) => c.id !== request.exclude && (request.allProjects || inProject(c) || also.has(c.id)) && (!request.agent || c.agent === request.agent),
+    (c) =>
+      c.id !== request.exclude &&
+      (only ? only.has(c.id) : request.allProjects || inProject(c) || also.has(c.id)) &&
+      (!request.agent || c.agent === request.agent),
   )
   const left = after ? chats.filter((c) => newestFirst(after, c) < 0) : chats
 
@@ -146,6 +164,7 @@ export async function searchChats(request: SearchRequest) {
       title: chat.title,
       agent: chat.agent,
       folder: folderLabel(chat),
+      ...(projectOf.has(chat.id) ? { project: projectOf.get(chat.id) } : {}),
       date: dateOf(chat.date),
       snippets: found.snippets,
       ...(found.sameAs ? { same_as: found.sameAs } : {}),

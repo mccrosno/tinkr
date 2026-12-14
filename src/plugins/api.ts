@@ -61,6 +61,12 @@ export type Permission =
   /** Look up the shared memory notes: global and the open folder's (`api.memory.search`). Read only. Since 3.0.0. */
   | 'memory:read'
   /**
+   * With "memory:read": also look up the notes of one chat project, named by its id in the
+   * permission (`api.memory.search(query, limit, { chatProject })`). The plugin holds one such
+   * permission for each project it may read, and no other project's notes are reachable. Since 3.2.0.
+   */
+  | `memory:project:${string}`
+  /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
    */
@@ -1265,11 +1271,23 @@ export interface ProjectsApi {
 /** A shared memory note. Since 3.0.0. */
 export interface MemoryNote {
   id: string
-  scope: 'global' | 'project'
+  /** "chat-project" only for a project named in `search` (since 3.2.0). */
+  scope: 'global' | 'project' | 'chat-project'
   title: string
   description: string
-  /** Up to 4000 characters. */
+  /** Up to 20000 characters (4000 before 3.2.0, when a note could hold no more). */
   body: string
+}
+
+/** Options of `MemoryApi.search`. Since 3.2.0. */
+export interface MemorySearchOptions {
+  /**
+   * Also search the notes of this chat project (an id from `api.projects.list()`), as scope
+   * "chat-project". Needs "memory:project:<id>" in plugin.json for that id, as well as
+   * "memory:read": it rejects for a project the plugin doesn't hold it for, and for one that
+   * doesn't exist. Without it, only the global notes and the open folder's are searched.
+   */
+  chatProject?: string
 }
 
 /** Read only: a plugin can't write, change or delete memory. Needs "memory:read". Since 3.0.0. */
@@ -1278,8 +1296,9 @@ export interface MemoryApi {
    * Notes with every word of `query` in the title, description or text (any case), newest
    * first; without a query, the newest. 1 to 30 (default 10). Only the global notes and
    * the open folder's: not other projects', and not notes marked as having read outside content.
+   * With `options.chatProject`, also the notes of that one chat project (since 3.2.0).
    */
-  search(query?: string, limit?: number): Promise<MemoryNote[]>
+  search(query?: string, limit?: number, options?: MemorySearchOptions): Promise<MemoryNote[]>
 }
 
 /** Read only: a plugin can't stop or change a task. */

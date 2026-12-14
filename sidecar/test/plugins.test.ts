@@ -173,6 +173,6 @@ describe('a turn with a plugins folder', () => {
     agent.answerPluginRequest(request.type === 'pluginRequest' ? request.requestId : '', { text: 'tab', isError: false })
     expect(await answer).toEqual({ text: 'tab', isError: false })
     // The app and the sidecar must agree on what a pluginRequest looks like.
-    expect(PROTOCOL_VERSION).toBe(37)
+    expect(PROTOCOL_VERSION).toBe(38)
   })
 })

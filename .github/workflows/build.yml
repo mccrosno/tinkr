@@ -24,6 +24,8 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
+      # The typecheck reads Electron's and Node's types (electron/tsconfig.json); the binary isn't needed.
+      - run: npm ci --prefix electron --ignore-scripts
       - run: bun run typecheck
       - run: bun test
       # What packaging would build, so a pull request without installers still proves it.

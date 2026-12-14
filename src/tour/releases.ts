@@ -184,6 +184,25 @@ function tour310(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.2.0',
+    headline: 'A shorter project list, and agents that can see which chats and notes belong where',
+    features: [
+      'A project in the Chats list shows its first 5 chats, with a "Show more…" button for the rest. The open chat and any chat waiting for you always stay in view. Settings, Chat, "Chats shown per project" changes the number (0 shows them all)',
+      "Agents can tell which chats are in a project: chats_search takes a project and shows each result's project, and list_projects names every chat in each project, so they can be renamed, nested or moved",
+      'change_project can rename a project file, and list_projects keeps the files it lists in line with the folder (a file renamed outside Tinkr no longer shows under its old name)',
+      'Memory notes can be paged (memory_search offset), listed a whole scope at a time (brief), moved to another scope, merged into one, and linked with [[title or id]]; a note can now hold 20,000 characters, up from 4,000',
+      `A plugin that lists "memory:project:<id>" in its permissions can search that one chat project's notes with api.memory.search`,
+    ],
+    enhancements: [
+      "Tinkr's page now asks the main process for things through one typed list of commands instead of a Tauri compatibility layer, and the five @tauri-apps packages are gone. Nothing changes on screen; it makes the app simpler and its commands checked",
+      "The folder pickers open where they should (for a chat's folder and a project's folder), and the database connection picker offers its SQLite filter",
+    ],
+    fixes: [
+      "Desktop notifications never appeared since 3.0.0, because the notification library Tinkr used belongs to Tauri. They now use the system's",
+      "Saving a file that must not overwrite an existing one (a project folder's new file) overwrote it",
+    ],
+  },
+  {
     version: '3.1.2',
     headline: "Opening a project's PDF and Office files works again",
     features: [],

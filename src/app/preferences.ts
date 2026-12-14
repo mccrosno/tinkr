@@ -211,6 +211,8 @@ export const prefs = {
   consoleErrorsOnly: flag('console.errorsOnly', false),
   consoleTimestamps: flag('console.timestamps', true),
   consoleErrorDot: flag('console.errorDot', true),
+  /** Dev mode: the Console also shows errors thrown by Tinkr's own interface (app/devMode.ts). */
+  devMode: flag('app.devMode', false),
   tasksDot: flag('tasks.runningDot', true),
   tasksHistory: numberBetween('tasks.history', 30, 5, 200, 5),
   tasksWidePercent: numberBetween('tasks.widePercent', 55, 30, 80, 5),

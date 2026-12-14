@@ -11,6 +11,7 @@ import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
 import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
+import { vueErrorHandler } from './app/devMode'
 import { startTooltips } from './ui/tooltip'
 import { startUpdateChecks } from './app/updates'
 import { hasRunBefore } from './app/configFolder'
@@ -54,6 +55,7 @@ import './styles/cards/map.css'
 import 'katex/dist/katex.min.css'
 
 const app = createApp(App)
+app.config.errorHandler = vueErrorHandler
 app.use(pinia)
 app.mount('#app')
 

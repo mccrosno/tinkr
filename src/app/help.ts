@@ -220,6 +220,7 @@ const ARTICLES: Record<string, Article> = {
       `- Terminal: ${key('terminal.toggle')}. It can have several tabs.`,
       '- Run commands: ▷ in the title bar (with a folder open). "Edit commands…" sets the project\'s commands and its Setup command; picking one runs it in a new terminal tab. A command with several lines opens a tab for each, all started together. They are saved on your computer, not in the project, and only you can add or run them.',
       '- The Console panel (plugins\' messages and errors) has a filter box, a button showing only errors, and a "…" menu to show one plugin or clear. "Fix" on a plugin\'s error asks Claude to fix it.',
+      '- Dev mode (Settings > Console, "Dev mode: show Tinkr\'s own errors") also writes errors thrown by Tinkr itself, such as a button whose click fails, a broken panel or an unhandled promise, to the Console under "tinkr". It is off by default. The same error repeated within two seconds is shown once.',
     ],
   },
   settings: {

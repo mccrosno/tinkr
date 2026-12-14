@@ -29,7 +29,7 @@ Releasing: the full steps, notes format and how to overwrite a published version
 
 | Layer | Choice |
 |---|---|
-| Shell | Electron. The page still calls Tauri's JavaScript API (`@tauri-apps/*`); `electron/preload.cjs` answers it |
+| Shell | Electron. The page talks to the main process only through the typed host (`shared/host.ts`, used as `host.fs.readText(...)` from `src/host`) |
 | UI | Vue 3 + Vite + TypeScript + Pinia |
 | Docking | Tinkr's own (`src/layout/`, no library) |
 | Editor | CodeMirror 6 |
@@ -41,10 +41,11 @@ Releasing: the full steps, notes format and how to overwrite a published version
 ## Architecture rules
 
 ```
-Webview (Vue core + plugins) <-- IPC/events (Tauri's JavaScript API, answered by the preload) --> Electron main process <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
+Webview (Vue core + plugins) <-- typed host: `shared/host.ts` over `window.tinkrHost` --> Electron main process <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 
 - **The Electron main process is limited to a few modules** (`electron/src/`): window/config, the sidecar manager, file access and watching (also drives plugin hot reload), PTY, running programs for plugins (`programs.cjs`), holding and moving the mouse pointer (`pointer.cjs`), and the Browser panel's view (`browser.cjs`). Don't add new ones without a reason written down in the pull request.
+- **The page asks the main process for things only through `shared/host.ts`.** Every command is `area.name` with typed arguments and result; the page calls `host.<area>.<name>(args)` (`src/host`), and `electron/src/handlers.cjs` must answer it (`bun run typecheck` and `test/hostContract.test.ts` fail if a command has no handler). A new command goes in `HostCommands` and `HOST_COMMAND_NAMES` and gets a handler; failures reject with a plain string, bytes are `Uint8Array`, and a stream (file watch, terminal, program, pointer) is started by the page picking an id with `openStream`. Never call `window.tinkrHost` or Electron directly from page code.
 - **Agent access goes through the `AgentProvider` interface** (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks Claude's SDK or an ACP agent. Never call the SDK directly from UI code.
 - **No sign-in of Tinkr's own.** The sidecar uses the existing Claude Code login or `ANTHROPIC_API_KEY`. The Account page only runs the CLI's own `claude auth` commands. Do not build a claude.ai OAuth flow.
 - **Built-ins use the public plugin API.** If a built-in needs something the API doesn't offer, extend `TinkrApi` rather than reaching into core internals.

@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 7 (plugins) in the real Tauri window, over CDP. Free (no
+// End-to-end check of Milestone 7 (plugins) in the real window, over CDP. Free (no
 // Claude turns). Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/plugins.e2e.ts
 //
@@ -42,7 +42,7 @@ const ALT = 1
 const CTRL = 2
 const SHIFT = 8
 
-const root = join(homedir(), '.config', 'tinkr', 'plugins')
+const root = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'), 'plugins')
 const SAMPLE = 'e2e-sample'
 const OFF = 'e2e-off'
 const NOPERM = 'e2e-noperm'

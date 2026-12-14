@@ -1,7 +1,7 @@
 // File access used by the workspace and editor. The real implementation goes through
-// Tauri's fs plugin (Rust-backed and limited to opened project folders); tests use a fake.
+// the host (the main process, limited to opened project folders); tests use a fake.
 
-import { mkdir, readDir, readFile, readTextFile, remove, rename, stat, watchImmediate, writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { host, openStream } from '../host'
 
 export interface DirEntry {
   name: string
@@ -101,41 +101,45 @@ export function batchPaths(onChange: (paths: string[]) => void, ms = WATCH_BATCH
   }
 }
 
-export const tauriFs: FileSystem = {
+export const hostFs: FileSystem = {
   async readDir(dir) {
-    const entries = await readDir(dir)
+    const entries = await host.fs.readDir({ path: dir })
     return entries.map((e) => ({ name: e.name, path: joinPath(dir, e.name), isDir: e.isDirectory }))
   },
-  readText: (path) => readTextFile(path),
-  readBytes: (path) => readFile(path),
-  writeText: (path, text) => writeTextFile(path, text),
-  writeBytes: (path, bytes) => writeFile(path, bytes),
-  remove: (path) => remove(path),
-  createFile: (path) => writeTextFile(path, '', { createNew: true }),
-  createDir: (path) => mkdir(path),
-  ensureDir: (path) => mkdir(path, { recursive: true }),
-  rename: (from, to) => rename(from, to),
+  readText: (path) => host.fs.readText({ path }),
+  readBytes: (path) => host.fs.readFile({ path }),
+  writeText: (path, text) => host.fs.writeFile({ path, data: text }),
+  writeBytes: (path, bytes) => host.fs.writeFile({ path, data: bytes }),
+  remove: (path) => host.fs.remove({ path }),
+  createFile: (path) => host.fs.writeFile({ path, data: '', createNew: true }),
+  createDir: (path) => host.fs.mkdir({ path }),
+  ensureDir: (path) => host.fs.mkdir({ path, recursive: true }),
+  rename: (from, to) => host.fs.rename({ from, to }),
   async size(path) {
-    return (await stat(path)).size
+    return (await host.fs.stat({ path })).size
   },
   async watch(root, onChange) {
     // Not the plugin's `watch` with `delayMs`: on Windows and macOS that first visits every
     // file under `root` (to follow renames), which takes seconds in a big project. So the
     // events come one at a time and are batched here.
     const batch = batchPaths(onChange)
-    const unwatch = await watchImmediate(
-      root,
-      (event) => {
-        // Linux also reports files being opened and read. Those aren't changes, and
-        // reloading a folder reads it, so passing them on would loop.
-        if (typeof event.type === 'object' && 'access' in event.type) return
-        batch.add(event.paths)
-      },
-      { recursive: true },
-    )
+    const stream = openStream('fs.watch', (event) => {
+      // Linux also reports files being opened and read. Those aren't changes, and
+      // reloading a folder reads it, so passing them on would loop.
+      if (typeof event.type === 'object' && 'access' in event.type) return
+      batch.add(event.paths)
+    })
+    let id: number
+    try {
+      id = await host.fs.watch({ paths: [root], recursive: true, stream: stream.id })
+    } catch (e) {
+      stream.close()
+      throw e
+    }
     return () => {
       batch.stop()
-      unwatch()
+      stream.close()
+      host.fs.unwatch({ id }).catch(() => {})
     }
   },
 }

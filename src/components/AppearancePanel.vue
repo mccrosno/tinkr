@@ -5,7 +5,7 @@
 // Plugins panel leaves them out. Their settings, and those of Tinkr's own themes (also
 // from the ···), open here in place of the cards.
 import { computed, nextTick, ref, watch } from 'vue'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import tokensCss from '../styles/tokens.css?raw'
 import { pluginLoader } from '../plugins/boot'
 import { askClaudeToFix } from '../plugins/chatRequests'
@@ -112,7 +112,7 @@ async function makeCopy() {
 
 function showFolder() {
   const dir = appearance.folder?.dir
-  if (dir) revealItemInDir(dir).catch((e) => (problem.value = `Couldn't show ${dir}: ${String(e)}`))
+  if (dir) host.shell.reveal({ paths: [dir] }).catch((e) => (problem.value = `Couldn't show ${dir}: ${String(e)}`))
 }
 
 const source = (t: ResolvedTheme) => {

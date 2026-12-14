@@ -1,4 +1,4 @@
-// Answers the fake Tauri's `invoke` calls (src/perf/fakeTauriBoot.ts) for the engine spike:
+// Answers the fake host's commands (src/perf/fakeHostBoot.ts) for the engine spike:
 // files come from the scratch config folder (reads only; writes are kept in memory), the rest are stand-ins.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,35 +14,34 @@ const fail = (m: string) => new Response(m, { status: 404, headers: { 'access-co
 export async function ipc(cmd: string, req: Request): Promise<Response> {
   seen.set(cmd, (seen.get(cmd) ?? 0) + 1)
   let args: any = {}
-  if (!cmd.startsWith('plugin:fs|write')) { try { args = await req.json() } catch { /* bytes */ } }
+  if (cmd !== 'fs.writeFile') { try { args = await req.json() } catch { /* bytes */ } }
   const p: string | undefined = args?.path
   switch (cmd) {
-    case 'plugins_dir_path': return json(join(CFG, 'plugins'))
-    case 'plugin:fs|exists': return json(!!p && (writes.has(p) || (!!real(p) && existsSync(p))))
-    case 'plugin:fs|read_dir': {
+    case 'app.pluginsDir': return json(join(CFG, 'plugins'))
+    case 'fs.exists': return json(!!p && (writes.has(p) || (!!real(p) && existsSync(p))))
+    case 'fs.readDir': {
       if (!p || !real(p) || !existsSync(p)) return fail('ENOENT ' + p)
       return json(readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, isDirectory: e.isDirectory(), isFile: e.isFile(), isSymlink: e.isSymbolicLink() })))
     }
-    case 'plugin:fs|read_text_file': case 'plugin:fs|read_file': {
+    case 'fs.readText': case 'fs.readFile': {
       if (p && writes.has(p)) return bytes(writes.get(p)!)
       if (!p || !real(p) || !existsSync(p)) return fail('ENOENT ' + p)
       return bytes(readFileSync(p))
     }
-    case 'plugin:fs|stat': case 'plugin:fs|lstat': {
+    case 'fs.stat': {
       if (!p || !real(p) || !existsSync(p)) return fail('ENOENT ' + p)
       const s = statSync(p)
-      return json({ isFile: s.isFile(), isDirectory: s.isDirectory(), isSymlink: false, size: s.size, mtime: s.mtimeMs, atime: s.atimeMs, birthtime: s.birthtimeMs, readonly: false, fileAttributes: null, dev: 0, ino: 0, mode: 0, nlink: 1, uid: 0, gid: 0, rdev: 0, blksize: 0, blocks: 0 })
+      return json({ isFile: s.isFile(), isDirectory: s.isDirectory(), isSymlink: false, size: s.size, mtime: s.mtimeMs })
     }
-    case 'plugin:fs|write_text_file': case 'plugin:fs|write_file': {
+    case 'fs.writeFile': {
       const path = decodeURIComponent(req.headers.get('path') ?? '')
       writes.set(path, new Uint8Array(await req.arrayBuffer())); return json(null)
     }
-    case 'plugin:fs|watch': return json(1)
-    case 'plugin:event|listen': return json(1)
-    case 'get_config': return json({ lastProject: null, recentProjects: [] })
-    case 'path_info': return json({ exists: false })
-    case 'pointer_supported': case 'browser_supported': case 'capture_native': return json(false)
-    case 'sidecar_pid': return json(null)
+    case 'fs.watch': return json(1)
+    case 'config.get': return json({ lastProject: null, recentProjects: [] })
+    case 'fs.pathInfo': return json({ exists: false })
+    case 'pointer.supported': case 'browser.supported': return json(false)
+    case 'sidecar.pid': return json(null)
     default:
       return json(null)
   }

@@ -194,7 +194,10 @@ function createProgramJobs({ send, group = null, base = process.env }) {
 
   async function cancel(job, grace) { job.cancelled = true; await stopTree(job, grace) }
 
-  /** Starts the program and resolves with { id, pid } once it is running; rejects with a message if it could not start. */
+  /**
+   * Starts the program and resolves with { id, pid } once it is running; rejects with a message if it could not start.
+   * @param {Partial<import('../../shared/host').SpawnRequest> & { program: string, channel: number }} request
+   */
   async function spawnJob({ program, args = [], cwd, input = null, timeoutMs = null, env = {}, channel }) {
     if (!isProgramName(program)) throw `"${program}" isn't a program name (use a bare name such as "gh", not a path)`
     const dir = cwd || os.homedir()

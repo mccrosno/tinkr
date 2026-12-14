@@ -3,10 +3,10 @@
 // Everything from GitHub is drawn as text. It looks again when the branch or its commits
 // change, and on coming back to the window after a while; there is no timer.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { host } from '../../host'
 import { UI_ICONS } from '../../builtins/icons'
 import { checkMessage, commentMessage, compareUrl, dot, readPr, summary, type PrResult } from '../../git/pr'
-import { tauriRunner } from '../../plugins/programs'
+import { hostRunner } from '../../plugins/programs'
 import { useChat } from '../../stores/chat'
 import { useGit } from '../../stores/git'
 import { useLayout } from '../../stores/layout'
@@ -33,7 +33,7 @@ async function look() {
   const mine = ++asked
   askedAt = Date.now()
   if (!root || !git.status?.branch) return void (result.value = { kind: 'hidden' })
-  const found = await readPr(tauriRunner, root)
+  const found = await readPr(hostRunner, root)
   if (mine === asked) result.value = found
 }
 const lookIfStale = () => Date.now() - askedAt > STALE_MS && void look()
@@ -63,9 +63,9 @@ function draft(text: string) {
   chat.focusRequests++
 }
 function create() {
-  if (result.value.kind === 'none' && pushed.value) void openUrl(compareUrl(result.value.repo, pushed.value))
+  if (result.value.kind === 'none' && pushed.value) void host.shell.openUrl({ url: compareUrl(result.value.repo, pushed.value) })
 }
-const open = (url: string | null) => url && void openUrl(url)
+const open = (url: string | null) => url && void host.shell.openUrl({ url })
 const marks = { failed: 'Failed', pending: 'Running', passed: 'Passed', skipped: 'Skipped' }
 </script>
 

@@ -3,7 +3,7 @@
 // chats start with. Tinkr installs nothing and signs in to nothing itself: it shows each
 // vendor's own command, and can type it into a terminal for the user to run.
 import { computed, onMounted, watch } from 'vue'
-import { homeDir } from '@tauri-apps/api/path'
+import { host } from '../../host'
 import { AGENT_IDS, AGENT_LABELS } from '@shared/agents'
 import type { AgentId } from '../../agent/types'
 import { useChat } from '../../stores/chat'
@@ -35,7 +35,7 @@ const TIER_LABELS: Record<Tier, string> = { low: 'Simple tasks', mid: 'Ordinary 
 
 /** Open a terminal with `command` typed in, not run: pressing Enter is the user's. */
 async function toTerminal(command: string) {
-  const key = terminal.create(ws.root ?? (await homeDir()))
+  const key = terminal.create(ws.root ?? (await host.path.home()))
   terminal.write(key, command)
   layout.show('terminal')
 }

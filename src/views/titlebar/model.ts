@@ -4,16 +4,14 @@
 // menus and the Vue pieces that go into the skin's ports.
 //
 // The pure part (store values in, the VM's input out) is in input.ts, tested without a page;
-// `useTitleBarModel` wires it to the stores and Tauri's window.
+// `useTitleBarModel` wires it to the stores and the host's window.
 
-import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { titleBarDrag } from '../../app/titleBarDrag'
 import { newVersion, RELEASES_PAGE } from '../../app/updates'
 import { isHeadFile, readGitBranch } from '../../app/gitBranch'
 import { useSkinned } from '../../components/skinned'
+import { host, onHostEvent } from '../../host'
 import { titleBarVM, type TitleBarActions, type TitleBarVM } from '../../kit/skin/targets/titlebar'
 import { useAppearance } from '../../stores/appearance'
 import { useGit } from '../../stores/git'
@@ -47,19 +45,19 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
   const appearance = useAppearance()
   git.start()
 
-  /** macOS keeps its own window buttons, in the top left corner (tauri.macos.conf.json). */
+  /** macOS keeps its own window buttons, in the top left corner. */
   const mac = navigator.userAgent.includes('Mac')
   const windows = navigator.userAgent.includes('Windows')
   const drag = titleBarDrag(() => ({
-    startDragging: () => invoke('start_window_drag'), // not Tauri's own: see `titleBarDrag.ts`
-    toggleMaximize: () => getCurrentWindow().toggleMaximize(),
+    startDragging: async () => {}, // the title bar is a CSS drag region (electron/src/window.cjs); there is no command to ask
+    toggleMaximize: () => host.window.toggleMaximize(),
   }))
 
   const run = (command: string, ...args: unknown[]) => void plugins.executeCommand(command, ...args).catch(() => {}) // failures are logged to the Console
 
   function openReleases() {
     const page = newVersion.value?.url ?? RELEASES_PAGE
-    void openUrl(page).catch((e: unknown) => plugins.addLog('tinkr', 'error', `couldn't open ${page}: ${String(e)}`))
+    void host.shell.openUrl({ url: page }).catch((e: unknown) => plugins.addLog('tinkr', 'error', `couldn't open ${page}: ${String(e)}`))
   }
 
   const project = menuAt(buttons.project)
@@ -92,10 +90,9 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
     skinned,
     async (on) => {
       if (!on || mac || stopResize) return
-      const win = getCurrentWindow()
-      const check = async () => void (maximized.value = await win.isMaximized())
+      const check = async () => void (maximized.value = await host.window.isMaximized())
+      stopResize = onHostEvent('window.resized', () => void check())
       await check()
-      stopResize = await win.onResized(check)
     },
     { immediate: true },
   )
@@ -109,9 +106,9 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
     toggleBranchMenu: (el) => branches.toggle(el),
     search: () => run('commands.palette'),
     dragWindows: (e) => drag(e),
-    minimize: () => void getCurrentWindow().minimize(),
-    toggleMaximize: () => void getCurrentWindow().toggleMaximize(),
-    close: () => void getCurrentWindow().close(),
+    minimize: () => void host.window.minimize(),
+    toggleMaximize: () => void host.window.toggleMaximize(),
+    close: () => void host.window.close(),
   }
   let last: TitleBarVM | null = null
   const vm = computed<TitleBarVM | null>(() => {

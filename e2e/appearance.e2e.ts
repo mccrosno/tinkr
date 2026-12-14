@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 8 (themes and backgrounds) in the real Tauri window,
+// End-to-end check of Milestone 8 (themes and backgrounds) in the real window,
 // over CDP. Free (no Claude turns). Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/appearance.e2e.ts
 //
@@ -33,7 +33,7 @@ const cssVar = (name: string) => js<string>(`getComputedStyle(${root}).getProper
 const card = (id: string) => `document.querySelector('[data-testid=appearance] [data-theme="${id}"]')`
 
 const PLUGIN = 'e2e-theme'
-const dir = join(homedir(), '.config', 'tinkr', 'plugins', PLUGIN)
+const dir = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'), 'plugins', PLUGIN)
 const THEME = `${PLUGIN}.harbor`
 
 // The user's own settings, to put back. Wait until they're read: another check may have

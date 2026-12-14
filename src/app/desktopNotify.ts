@@ -25,10 +25,11 @@ export type Send = (note: { title: string; body: string }) => void | Promise<voi
 /** Sent through the system, asking for permission the first time. Errors are swallowed: a missing notification is never worth an error. */
 async function sendThroughSystem(note: { title: string; body: string }) {
   try {
-    const { isPermissionGranted, requestPermission, sendNotification } = await import('@tauri-apps/plugin-notification')
-    let granted = await isPermissionGranted()
-    if (!granted) granted = (await requestPermission()) === 'granted'
-    if (granted) sendNotification(note)
+    // The window allows the page's notifications (electron/src/effects.cjs), so the web API is enough.
+    if (typeof Notification === 'undefined') return
+    let granted = Notification.permission === 'granted'
+    if (!granted && Notification.permission !== 'denied') granted = (await Notification.requestPermission()) === 'granted'
+    if (granted) new Notification(note.title, { body: note.body })
   } catch {
     // Not in the app (a browser or a test), or the system refused.
   }

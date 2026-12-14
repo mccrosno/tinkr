@@ -15,7 +15,7 @@ import { chatMenu, deleteProjectQuestion, deleteQuestion, projectMenu } from '..
 import { slotItems } from '../plugins/menuActions'
 import { chatProjects } from '../app/chatProjects'
 import { openProjectChat } from '../app/workspace'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import type { ChatProject } from '../chat/projects'
 import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
@@ -471,7 +471,7 @@ function openMenu(e: MouseEvent, c: ChatSummary) {
   } else menu.value = { x: e.clientX, y: e.clientY, id: c.sessionId, title: c.title, anchor: null }
 }
 async function pickFolder(id: string, from: string | null) {
-  const picked = await openDialog({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
+  const picked = await host.dialog.open({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
   if (typeof picked === 'string') await chat.moveChatToFolder(id, picked)
 }
 const menuItems = computed(() => {

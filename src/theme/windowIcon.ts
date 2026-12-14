@@ -3,7 +3,7 @@
 // (window_icon.rs). Icons Windows reads from files (shortcuts, the .exe) can't change
 // and keep Tinkr's own.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import { fitIcon } from './icon'
 import { MARK_INSET, MARK_LETTER, MARK_LETTER_COLOR, MARK_PANES, MARK_PANE_COLOR, MARK_RADIUS, MARK_SCALE, MARK_SIZE, MARK_TILE_COLOR } from './mark'
 
@@ -65,7 +65,7 @@ let last = ''
  * the theme's picture once it's loaded (icon.ts), or null for the mark.
  */
 export async function updateWindowIcon(picture: HTMLImageElement | null = null, pixelated = false) {
-  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  if (typeof window === 'undefined' || !window.tinkrHost) return
   const colors = picture ? null : readColors()
   const scale = window.devicePixelRatio || 1
   const key = JSON.stringify([picture ? [picture.src, pixelated] : colors, scale])
@@ -73,7 +73,7 @@ export async function updateWindowIcon(picture: HTMLImageElement | null = null, 
   last = key
   const pixels = (side: number) => (picture ? drawPicture(Math.round(side * scale), picture, pixelated) : draw(Math.round(side * scale), colors!))
   try {
-    await invoke('set_window_icon', { small: pixels(16), big: pixels(32) })
+    await host.window.setIcon({ small: pixels(16), big: pixels(32) })
   } catch (error) {
     last = ''
     console.warn('Could not set the window icon:', error)

@@ -5,7 +5,7 @@
 // plugin's own. How Tinkr looks is the Appearance panel's.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SubagentModel } from '../../shared/subagentModel'
-import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
@@ -181,7 +181,7 @@ async function editSettingsFile() {
 }
 const openReleases = () => {
   const page = newVersion.value?.url ?? RELEASES_PAGE
-  return openUrl(page).catch(report(`open ${page}`))
+  return host.shell.openUrl({ url: page }).catch(report(`open ${page}`))
 }
 /** Confirmed by a check, so there is nothing to get. Unsure leaves the button usable. */
 const isLatest = computed(() => upToDate.value && prefs.checkForUpdates.get())
@@ -194,7 +194,7 @@ const about = ref<HTMLElement>()
 const aboutSeen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && checkIfStale())
 onMounted(() => about.value && aboutSeen.observe(about.value))
 onBeforeUnmount(() => aboutSeen.disconnect())
-const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path}`))
+const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(report(`show ${path}`))
 </script>
 
 <template>

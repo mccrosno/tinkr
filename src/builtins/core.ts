@@ -5,7 +5,7 @@
 import { toggleFileView } from '../editor/fileView'
 import { toggleMarkdownPreview } from '../editor/markdownPreview'
 import { computed, watch } from 'vue'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { terminalFolder } from '../app/terminalFolder'
 import { ui } from '../app/ui'
 import { closeFolder, openChatIn, openFolder } from '../app/workspace'
@@ -278,7 +278,7 @@ function activate(api: TinkrApi) {
     id: 'plugins.openFolder',
     title: 'Plugins: open the plugins folder',
     run: async () => {
-      if (plugins.dir) await revealItemInDir(plugins.dir)
+      if (plugins.dir) await host.shell.reveal({ paths: [plugins.dir] })
     },
   })
 }

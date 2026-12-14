@@ -1,11 +1,9 @@
-import './perf/fakeTauriBoot'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ask } from '@tauri-apps/plugin-dialog'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import './perf/fakeHostBoot'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { setRunners } from './data/gated'
+import { host, onHostEvent } from './host'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
@@ -78,18 +76,22 @@ const chat = useChat()
 const ws = useWorkspace()
 const editor = useEditor()
 const review = useReview()
-// Ask before closing the window would lose something. Tauri closes the window itself
-// unless the handler calls preventDefault (capability core:window:allow-destroy).
-void getCurrentWindow().onCloseRequested(
-  closeHandler({
-    atStake: () => ({ files: editor.dirtyCount, shells: useTerminal().runningCount, replies: chat.runningTurns().length }),
-    ask: ({ title, message, okLabel }) => ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Cancel' }),
-    save: async () => {
-      useLayout().flush()
-      await useSettings().flushPending()
-    },
-  }),
-)
+// Ask before closing the window would lose something. With the guard on, closing the window only
+// sends `window.closeRequested`; the window closes when the handler leaves it alone and we destroy it.
+const onCloseRequested = closeHandler({
+  atStake: () => ({ files: editor.dirtyCount, shells: useTerminal().runningCount, replies: chat.runningTurns().length }),
+  ask: ({ title, message, okLabel }) => host.dialog.ask({ message, title, kind: 'warning', okLabel, cancelLabel: 'Cancel' }),
+  save: async () => {
+    useLayout().flush()
+    await useSettings().flushPending()
+  },
+})
+onHostEvent('window.closeRequested', async () => {
+  let prevented = false
+  await onCloseRequested({ preventDefault: () => void (prevented = true) })
+  if (!prevented) await host.window.destroy().catch((e: unknown) => console.error('closing the window failed', e))
+})
+void host.window.setCloseGuard({ enabled: true }).catch((e: unknown) => console.error('the close guard is off', e))
 // Files changed on disk, in the open folder or the plugins folder.
 function onDiskChange(paths: string[]) {
   editor.onDiskChange(paths)
@@ -160,7 +162,7 @@ void settingsReady().then(() => {
         title: `Tinkr ${found.version} is available`,
         text: `You have ${TINKR_VERSION}.`,
         duration: 0,
-        actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
+        actions: [{ label: 'Open download page', run: () => void host.shell.openUrl({ url: found.url }) }],
       })
     },
   })

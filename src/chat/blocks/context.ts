@@ -16,7 +16,7 @@ import type { DiffContext } from './diff'
 import { noteCardError } from './errorNotes'
 import { blockFor } from './registry'
 import { templateOf } from '../templates/templates'
-import { tauriFs } from '../../workspace/fs'
+import { hostFs } from '../../workspace/fs'
 import { watch } from 'vue'
 import { replyMarkdown } from '../markdown'
 import { isLastReply, onlyWaiting } from './next'
@@ -172,7 +172,7 @@ export function blockContext(name: string, title: string, source: string, host: 
 export function drawPicture(el: HTMLElement, address: string, alt: string, onCleanup: (cleanup: () => void) => void) {
   const files = {
     root: useWorkspace().root,
-    read: tauriFs.readBytes,
+    read: hostFs.readBytes,
     shown: (wanted: string) => shownPicture(useChat().messages, wanted),
     allowed: (host: string) => isAllowedSite(host, pictureSites.get()),
     remember: (host: string) => pictureSites.allow(host),

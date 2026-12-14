@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The Account section of Settings. Switching and logging out are confirmed, because
 // they reach every use of Claude Code on this computer, not only Tinkr.
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { host } from '../../host'
 import { computed, onMounted, ref, watch } from 'vue'
 import { claudeUsageAction } from '../../chat/usageLinks'
 import { useAccount } from '../../stores/account'
@@ -12,6 +12,7 @@ import ContextMenu, { type MenuItem } from '../ContextMenu.vue'
 
 const account = useAccount()
 const chat = useChat()
+const openUrl = (url: string) => host.shell.openUrl({ url })
 
 const confirming = ref<'switch' | 'logout' | null>(null)
 const code = ref('')

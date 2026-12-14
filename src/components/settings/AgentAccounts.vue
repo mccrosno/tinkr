@@ -4,8 +4,7 @@
 // reaches every use of that agent on this computer, and so is using a free limit reset,
 // which can't be undone.
 import { computed, onMounted, ref, watch } from 'vue'
-import { homeDir } from '@tauri-apps/api/path'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { host } from '../../host'
 import { AGENT_LABELS } from '@shared/agents'
 import type { AgentId, AgentInfo } from '../../agent/types'
 import { formatReset } from '../../chat/slashOutput'
@@ -33,7 +32,7 @@ watch(installed, (list) => list.forEach((a) => !accounts.states[a.id] && void ac
 
 /** Open a terminal with `command` typed in, not run: pressing Enter is the user's. */
 async function toTerminal(command: string) {
-  const key = terminal.create(ws.root ?? (await homeDir()))
+  const key = terminal.create(ws.root ?? (await host.path.home()))
   terminal.write(key, command)
   layout.show('terminal')
 }
@@ -57,7 +56,7 @@ const limitText = (used: number | null, resetsAt: string | null) => {
 const signedIn = (id: AgentId) => accounts.states[id]?.account?.loggedIn !== false
 
 const more = (a: AgentInfo) => agentUsageAction(a.id, accounts.states[a.id]?.account?.plan)
-const getMore = (action: UsageAction) => void ('url' in action ? openUrl(action.url) : toTerminal(action.command))
+const getMore = (action: UsageAction) => void ('url' in action ? host.shell.openUrl({ url: action.url }) : toTerminal(action.command))
 
 /** The agent whose free reset is waiting for a yes. */
 const resetting = ref<AgentId | null>(null)

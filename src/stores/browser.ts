@@ -3,7 +3,7 @@
 // the panel's page area, cuts holes in it where Tinkr draws over it, and turns what the
 // view reports into the panel's address, title and console.
 
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { host as hostBridge } from '../host'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
@@ -258,7 +258,7 @@ export const useBrowser = defineStore('browser', () => {
   }
 
   /** Open this page in the system's own browser. */
-  const openOutside = (target = url.value) => (webUrl(target) ? openUrl(target).catch(() => {}) : undefined)
+  const openOutside = (target = url.value) => (webUrl(target) ? hostBridge.shell.openUrl({ url: target }).catch(() => {}) : undefined)
 
   /** The address to come back to ("" for none). */
   const lastUrl = () => {
@@ -313,7 +313,7 @@ export const useBrowser = defineStore('browser', () => {
         notice.value = { text: "Downloads aren't saved here.", url: e.url }
         break
       case 'external':
-        if (e.url.startsWith('mailto:')) void openUrl(e.url).catch(() => {})
+        if (e.url.startsWith('mailto:')) void hostBridge.shell.openUrl({ url: e.url }).catch(() => {})
         else notice.value = { text: "The page tried to open an address that isn't a web page.", url: '' }
         break
       case 'devtools': {

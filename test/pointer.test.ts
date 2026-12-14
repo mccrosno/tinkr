@@ -1,5 +1,5 @@
 // Holding and moving the pointer: who may, and everything that lets go. The window and
-// Rust are fakes here; Rust's own release rules are tested in src-tauri/src/pointer.rs.
+// Rust are fakes here; the main process's own release rules are tested in electron/test.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'

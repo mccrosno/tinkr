@@ -1,8 +1,5 @@
-// Linux's way of watching a window (src-tauri/src/capture.rs does the capturing): Rust
-// sends JPEG frames, each is drawn on a canvas, and the canvas's own video stream is what
+// A native way of watching a window (it was Linux's, in Tauri): the host sends JPEG frames, each is drawn on a canvas, and the canvas's own video stream is what
 // the caller gets, so it looks just like screen sharing from the outside.
-
-import { Channel, invoke } from '@tauri-apps/api/core'
 
 /** A frame's bytes (small ones arrive as an array), or, last, why the capture ended. */
 export type NativeMessage = ArrayBuffer | number[] | string
@@ -16,25 +13,16 @@ export interface NativeCapture {
   stop(id: number): void
 }
 
-const tauriCapture: NativeCapture = {
-  start(onMessage) {
-    const channel = new Channel<NativeMessage>()
-    channel.onmessage = onMessage
-    return invoke<number | null>('capture_start', { onFrame: channel })
-  },
-  ack: (id) => void invoke('capture_ack', { id }),
-  stop: (id) => void invoke('capture_stop', { id }),
-}
+// Electron has no native capture (the host answers `false` for the old `capture_native`), so
+// nothing ever sets this: the page falls back to getDisplayMedia. It stays for the sink and
+// session code below, and for the tests, which pass their own NativeCapture.
+const native: NativeCapture | null = null
 
-let native: NativeCapture | null = null
-
-/** The native way, where this system uses it (Linux); null elsewhere. */
+/** The native way, where this system uses it; null everywhere now. */
 export const nativeCapture = () => native
 
-/** Ask Rust once, before any plugin runs, which way this system watches windows. */
-export async function loadNativeCapture() {
-  if (await invoke<boolean>('capture_native').catch(() => false)) native = tauriCapture
-}
+/** Kept so src/main.ts still has something to wait for; there is nothing to ask the host any more. */
+export async function loadNativeCapture() {}
 
 /** Turns frames into a video stream. `draw` resolves when the frame is on the canvas. */
 export interface FrameSink {

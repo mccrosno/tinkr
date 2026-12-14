@@ -3,9 +3,7 @@
 // hand on, stopped from running, or deleted. They are written by asking an agent (or by hand
 // in the cards folder), so nothing here edits one.
 import { ref } from 'vue'
-import { ask, save } from '@tauri-apps/plugin-dialog'
-import { remove, writeFile } from '@tauri-apps/plugin-fs'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../../host'
 import { strToU8, zipSync } from 'fflate'
 import { CARD_FILES } from '../../../shared/cardTemplates'
 import { redrawBlock } from '../../chat/blocks/registry'
@@ -25,15 +23,15 @@ const failed = (what: string, e: unknown) => useNotifications().show({ level: 'w
 
 async function openFolder() {
   const dir = templatesDir()
-  if (dir) await revealItemInDir(dir).catch((e) => failed("Couldn't open the folder", e))
+  if (dir) await host.shell.reveal({ paths: [dir] }).catch((e) => failed("Couldn't open the folder", e))
 }
 
 async function exportZip(t: CardTemplate) {
   const name = t.manifest.name
   try {
-    const path = await save({ defaultPath: `${name}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] })
+    const path = await host.dialog.save({ defaultPath: `${name}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] })
     if (!path) return
-    await writeFile(path, zipSync({ [`${name}/${CARD_FILES.manifest}`]: strToU8(t.manifestText), [`${name}/${CARD_FILES.html}`]: strToU8(t.html) }))
+    await host.fs.writeFile({ path, data: zipSync({ [`${name}/${CARD_FILES.manifest}`]: strToU8(t.manifestText), [`${name}/${CARD_FILES.html}`]: strToU8(t.html) }) })
   } catch (e) {
     failed("Couldn't save the template", e)
   }
@@ -47,10 +45,10 @@ function forget(t: CardTemplate) {
 async function destroy(name: string) {
   const dir = templatesDir()
   if (!dir) return
-  const yes = await ask(`Delete the card template "${name}"?\n\nCards of it in your chats will show their text instead.`, { title: 'Delete card template', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' })
+  const yes = await host.dialog.ask({ message: `Delete the card template "${name}"?\n\nCards of it in your chats will show their text instead.`, title: 'Delete card template', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' })
   if (!yes) return
   try {
-    await remove(joinPath(dir, name), { recursive: true })
+    await host.fs.remove({ path: joinPath(dir, name), recursive: true })
     settings.setCardApproval(name, undefined)
     settings.setCardDefaults(name, undefined)
     await reloadTemplates()

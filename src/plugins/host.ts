@@ -41,7 +41,7 @@ import { loadBytes, webAudio } from '../sound/webAudio'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
-import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
+import { isInside, joinPath, relativeTo, samePath, hostFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
 import { createComponentsApi } from '../kit/api'
 import { createSkinsApi } from '../kit/skin/api'
@@ -62,7 +62,7 @@ import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
-import { tauriRunner, type ProgramRunner } from './programs'
+import { hostRunner, type ProgramRunner } from './programs'
 import { createSpawnApi } from './programJobs'
 import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
@@ -117,8 +117,8 @@ function browserState(): BrowserState {
 
 export function createApi(
   plugin: PluginIdentity,
-  fs: FileSystem = tauriFs,
-  runner: ProgramRunner = tauriRunner,
+  fs: FileSystem = hostFs,
+  runner: ProgramRunner = hostRunner,
   audio: AudioOut = webAudio,
 ): PluginHandle {
   const registry = usePlugins()

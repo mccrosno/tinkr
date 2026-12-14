@@ -1,7 +1,6 @@
 // What a card's menu does with its data and its picture.
 
-import { save } from '@tauri-apps/plugin-dialog'
-import { writeTextFile } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { copyText } from '../chat/copy'
 import { toCsv } from '../chat/blocks/csv'
 import { savePng } from '../markup/output'
@@ -21,8 +20,8 @@ export async function copyCsv(table: Table) {
 
 export async function saveCsv(table: Table, title: string) {
   try {
-    const path = await save({ title: 'Save data', defaultPath: `${safeName(title, 'data')}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] })
-    if (path) await writeTextFile(path, toCsv(table))
+    const path = await host.dialog.save({ title: 'Save data', defaultPath: `${safeName(title, 'data')}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] })
+    if (path) await host.fs.writeFile({ path, data: toCsv(table) })
   } catch (e) {
     say('warn', `Couldn’t save: ${why(e)}`)
   }

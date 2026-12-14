@@ -8,7 +8,7 @@ import { openInEditor, openOutsideFile } from '../app/openFile'
 import { replyLink } from '../chat/links'
 import { conflictBlocks, type Branch, type Change, type Commit, type Stash, type Status } from '../git/parse'
 import { Repo, type Keep, type Operation } from '../git/repo'
-import { tauriRunner } from '../plugins/programs'
+import { hostRunner } from '../plugins/programs'
 import { joinPath } from '../workspace/fs'
 import { useBranchReview } from './branchReview'
 import { useChat } from './chat'
@@ -64,7 +64,7 @@ export const useGit = defineStore('git', () => {
     const turn = ++reading
     const root = ws.root
     try {
-      const found = root ? await Repo.find(tauriRunner, root) : null
+      const found = root ? await Repo.find(hostRunner, root) : null
       if (turn !== reading) return
       if (!found) {
         repo.value = status.value = operation.value = null

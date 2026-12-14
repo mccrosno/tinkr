@@ -3,7 +3,7 @@
 // Data lives in <config folder>/plugin-data/<plugin>/, apart from the plugin's code, so
 // saving doesn't reload the plugin and removing or updating it leaves the user's work.
 
-import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { joinPath, parentOf, relativeTo, type FileSystem } from '../workspace/fs'
 import type { PluginDataApi, SaveFileOptions } from './api'
 
@@ -14,7 +14,7 @@ let configRoot: string | null = null
 export const setPluginConfigRoot = (dir: string | null) => (configRoot = dir)
 
 type PickPath = (options: { defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
-let pickPath: PickPath = saveDialog
+let pickPath: PickPath = (options) => host.dialog.save(options)
 /** Tests have no dialogs. */
 export const setSavePicker = (picker: PickPath) => (pickPath = picker)
 

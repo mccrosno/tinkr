@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // The ⋯ menu on something a chat in a project showed: keep a copy in the project, or save
 // it elsewhere. Nothing reaches a project's gallery without this, or an agent being asked.
-import { save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { writeFile } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { computed, ref, watch } from 'vue'
 import type { Shown } from '../chat/filePreview'
 import { fileNameFor, bytesOfArtifact } from '../chat/keepFile'
@@ -43,8 +42,8 @@ async function keep() {
 async function saveAs() {
   const artifact = props.artifact
   try {
-    const path = await saveDialog({ title: 'Save as', defaultPath: fileNameFor(artifact) })
-    if (path) await writeFile(path, bytesOfArtifact(artifact))
+    const path = await host.dialog.save({ title: 'Save as', defaultPath: fileNameFor(artifact) })
+    if (path) await host.fs.writeFile({ path, data: bytesOfArtifact(artifact) })
   } catch (e) {
     fail("Couldn't save it", e)
   }

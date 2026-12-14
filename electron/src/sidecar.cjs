@@ -24,13 +24,13 @@ function createSidecar({ repoRoot, env, emit }) {
     const { cmd, args } = sidecarCommand(repoRoot)
     const c = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(env), windowsHide: true })
     child = c
-    if (process.platform === 'win32' && c.pid) { const problem = require('./jobWin32.cjs').adopt(c.pid); if (problem) emit('sidecar://log', `[tinkr] ${problem}`) }
-    lines(c.stdout, (l) => emit('sidecar://line', l))
-    lines(c.stderr, (l) => emit('sidecar://log', l))
+    if (process.platform === 'win32' && c.pid) { const problem = require('./jobWin32.cjs').adopt(c.pid); if (problem) emit('sidecar.log', `[tinkr] ${problem}`) }
+    lines(c.stdout, (l) => emit('sidecar.line', l))
+    lines(c.stderr, (l) => emit('sidecar.log', l))
     c.stdin.on('error', () => {})
-    c.on('error', (e) => emit('sidecar://log', `failed to start the agent sidecar: ${e.message}`))
+    c.on('error', (e) => emit('sidecar.log', `failed to start the agent sidecar: ${e.message}`))
     // stdout closing means it exited or crashed; the pid lets the page ignore exits of processes it already replaced.
-    c.on('exit', () => emit('sidecar://exit', c.pid))
+    c.on('exit', () => emit('sidecar.exit', c.pid))
     return c.pid
   }
   return {

@@ -61,7 +61,7 @@ const withLimit = (promise, ms, what) => new Promise((resolve, reject) => {
 
 /**
  * `electron`: { WebContentsView, session, screen }. `getWindow()` is the main window, `emit(payload)` sends a
- * `browser://event` to the page. `partition` is the name of the view's own cookie store.
+ * `browser.event` to the page. `partition` is the name of the view's own cookie store.
  */
 function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-browser' }) {
   const { WebContentsView, session, screen } = electron

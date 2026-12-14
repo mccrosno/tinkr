@@ -45,14 +45,14 @@ function createTerminals(send) {
   let next = 1
   let pty = null
   return {
-    spawn({ cwd, cols, rows, startup, onEvent }) {
+    spawn({ cwd, cols, rows, startup, stream }) {
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw `not a folder: ${cwd}`
       pty ??= require('@lydell/node-pty')
       const shell = defaultShell()
       const launch = withStartupScripts(shell, startup?.scripts ?? [])
       const env = childEnv({ ...(startup?.env ?? {}), ...launch.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'tinkr' })
       if (!launch.env[STARTUP_VAR]) delete env[STARTUP_VAR] // a Tinkr started from a Tinkr terminal mustn't pass an old list on
-      const channel = Number(String(onEvent).split(':')[1])
+      const channel = stream
       let index = 0
       let term
       try { term = pty.spawn(launch.file, launch.args, { name: 'xterm-256color', cols, rows, cwd, env, encoding: null }) }

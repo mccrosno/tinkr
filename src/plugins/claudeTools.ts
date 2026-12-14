@@ -9,7 +9,7 @@
 import type { PluginToolCheck } from '@shared/protocol'
 import type { Report } from '../app/manage'
 import { usePlugins } from '../stores/plugins'
-import { joinPath, tauriFs } from '../workspace/fs'
+import { joinPath, hostFs } from '../workspace/fs'
 import type { ClaudeToolCaller, ClaudeToolDefinition, Disposable } from './api'
 import { ATTACHED, checkDefinition, checkInput, checkResult, pictureOf, TOOL_LIMITS, type CheckedInput, type CheckedTool } from './toolSchema'
 
@@ -181,7 +181,7 @@ export function checkPluginTool(plugin: string, name: string, input: unknown, ca
   }
 }
 
-export async function callPluginTool(plugin: string, name: string, input: unknown, revision: string, callId: string, caller: Caller | null = null, read: ReadFile = tauriFs.readBytes): Promise<Report> {
+export async function callPluginTool(plugin: string, name: string, input: unknown, revision: string, callId: string, caller: Caller | null = null, read: ReadFile = hostFs.readBytes): Promise<Report> {
   let entry: Offered
   let values: Record<string, unknown>
   try {

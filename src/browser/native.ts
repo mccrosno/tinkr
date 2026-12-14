@@ -1,7 +1,6 @@
-// The calls to src-tauri/src/browser.rs, behind an interface so tests can use a fake.
+// The calls to electron/src/browser.cjs, behind an interface so tests can use a fake.
 
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { host, onHostEvent } from '../host'
 import type { Chord } from './chords'
 import type { Box, Placement } from './placement'
 
@@ -38,18 +37,21 @@ export interface BrowserHost {
 }
 
 export const nativeBrowser: BrowserHost = {
-  supported: () => invoke('browser_supported'),
-  open: (url, bounds) => invoke('browser_open', { url, bounds }),
-  close: () => invoke('browser_close'),
-  navigate: (url) => invoke('browser_navigate', { url }),
-  place: ({ bounds, holes, visible }) => invoke('browser_place', { bounds, holes, visible }),
-  action: (action) => invoke('browser_action', { action }),
-  keys: (chords) => invoke('browser_keys', { chords }),
-  consoleCapture: (enabled) => invoke('browser_console_capture', { enabled }),
-  text: () => invoke('browser_text'),
-  snapshot: () => invoke('browser_snapshot'),
-  devtools: async (method, params) => JSON.parse(await invoke<string>('browser_devtools', { method, params: JSON.stringify(params) })),
+  supported: () => host.browser.supported(),
+  open: (url, bounds) => host.browser.open({ url, bounds }),
+  close: () => host.browser.close(),
+  navigate: (url) => host.browser.navigate({ url }),
+  place: ({ bounds, holes, visible }) => host.browser.place({ bounds, holes, visible }),
+  action: (action) => host.browser.action({ action }),
+  keys: (chords) => host.browser.keys({ chords }),
+  consoleCapture: (enabled) => host.browser.consoleCapture({ enabled }),
+  text: () => host.browser.text(),
+  snapshot: async () => {
+    const png = await host.browser.snapshot()
+    return png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer
+  },
+  devtools: (method, params) => host.browser.devtools({ method, params }),
   async listen(listener) {
-    await listen<BrowserEvent>('browser://event', (e) => listener(e.payload))
+    onHostEvent('browser.event', listener)
   },
 }

@@ -1,7 +1,7 @@
 // The viewer's content for a project file that isn't a picture, sound, video or page:
 // text drawn as text, and for anything else, buttons to open it outside Tinkr.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import MarkdownIt from 'markdown-it'
 import { linkRemoteImages } from '../chat/images'
 import { linkFullAddressesOnly } from '../chat/links'
@@ -54,7 +54,7 @@ function drawFile(el: HTMLElement, view: Extract<FileView, { kind: 'file' }>) {
   }
   if (view.openable) {
     button('Open', () => {
-      void invoke('open_document', { path: view.path, ...(view.folder ? { folder: view.folder } : {}) }).catch((e) => useNotifications().show({ level: 'warn', text: `Couldn’t open ${view.title}: ${String(e)}` }))
+      void host.document.open({ path: view.path, ...(view.folder ? { folder: view.folder } : {}) }).catch((e) => useNotifications().show({ level: 'warn', text: `Couldn’t open ${view.title}: ${String(e)}` }))
     })
   }
   button('Show in file manager', () => void showInFileManager(view.path))

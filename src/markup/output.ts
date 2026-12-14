@@ -1,7 +1,7 @@
 // Where a marked-up picture goes: into the message box, onto the clipboard or into a file.
 // Drawing the picture is `draw.ts`; these take what it made.
 
-import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { imageUrl } from '../chat/attachments'
 import { useChat } from '../stores/chat'
 import { useMarkup } from '../stores/markup'
@@ -47,7 +47,7 @@ export type ChoosePicturePath = (suggested: string) => Promise<string | null>
 
 // The system's Save As dialog. Tauri lets the webview write the file chosen there.
 const askPicturePath: ChoosePicturePath = (suggested) =>
-  saveDialog({ title: 'Save picture', defaultPath: suggested, filters: [{ name: 'PNG picture', extensions: ['png'] }] })
+  host.dialog.save({ title: 'Save picture', defaultPath: suggested, filters: [{ name: 'PNG picture', extensions: ['png'] }] })
 
 const isPng = (path: string) => /\.png$/i.test(path)
 

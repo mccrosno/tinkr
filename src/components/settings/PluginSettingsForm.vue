@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The controls for one plugin's settings, as listed in its plugin.json. Values live in
 // settings.json under "plugin"; the plugin is told when one changes.
-import { open } from '@tauri-apps/plugin-dialog'
+import { host } from '../../host'
 import { computed } from 'vue'
 import { UI_ICONS } from '../../builtins/icons'
 import type { PluginSetting, TableRow } from '../../plugins/api'
@@ -27,7 +27,7 @@ function choices(s: Extract<PluginSetting, { type: 'select' }>) {
 
 async function browse(s: Extract<PluginSetting, { type: 'file' | 'folder' }>) {
   try {
-    const chosen = await open(browseOptions(s))
+    const chosen = await host.dialog.open(browseOptions(s))
     if (typeof chosen === 'string') set(s, chosen)
   } catch (e) {
     usePlugins().addLog(props.plugin, 'error', `couldn't choose a ${s.type} for "${s.key}": ${String(e)}`)

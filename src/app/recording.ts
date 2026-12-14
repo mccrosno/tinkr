@@ -3,7 +3,7 @@
 // either, so some of the frames are also handed back as still pictures, with their times.
 // The sidecar has already asked the user.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import type { RecordFormat, ReportImage, ReportStill } from '@shared/protocol'
 import type { Rect } from './animatedWebp'
 import { canvasBytes, canvasOf, encoderFor, mediaTypeOf } from './recordingFormats'
@@ -44,11 +44,14 @@ const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 /** The window's pixels now, as Rust sends them: width, height, then RGBA. */
 async function grab(): Promise<ImageData> {
-  const buffer = await invoke<ArrayBuffer>('capture_frame').catch((e) => {
+  const bytes = await host.window.captureFrame().catch((e) => {
     throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
   })
-  const [width, height] = new Uint32Array(buffer, 0, 2)
-  return new ImageData(new Uint8ClampedArray(buffer, 8), width, height)
+  // The bytes may be a view into a larger buffer that doesn't start on a 4-byte boundary, so read the sizes through a DataView.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = view.getUint32(0, true)
+  const height = view.getUint32(4, true)
+  return new ImageData(new Uint8ClampedArray(bytes.subarray(8)), width, height)
 }
 
 let recording = false

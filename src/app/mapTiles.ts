@@ -1,12 +1,12 @@
 // Map tiles for the `map` card: where they come from, whether they load without a press,
-// and getting them from Tinkr's native side (src-tauri/src/map_tiles.rs), which checks the
+// and getting them from Tinkr's native side (electron/src/mapTiles.cjs), which checks the
 // address, fetches by OpenStreetMap's rules and keeps them on disk.
 //
 // Both settings live in settings.json and change only from Settings > Chat or the card's own
 // buttons. Neither is in the settings Claude's tools can change: whoever could set the
 // address could have every map send where the user looks to a site of their choosing.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import { checkTileAddress, DEFAULT_TILE_ADDRESS } from '../chat/blocks/mapModel'
 import { useSettings } from '../stores/settings'
 
@@ -75,7 +75,7 @@ function next() {
       continue
     }
     running++
-    invoke<ArrayBuffer>('map_tile', { address: job.address, z: job.z, x: job.x, y: job.y })
+    host.map.tile({ address: job.address, z: job.z, x: job.x, y: job.y })
       .then((buffer) => {
         const bytes = new Uint8Array(buffer)
         const type = TYPES[bytes[0]!]

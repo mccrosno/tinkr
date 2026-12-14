@@ -10,7 +10,7 @@ Tinkr is a modular agentic code editor: an Electron desktop app combining a Clau
 
 Work ships as numbered releases. What each one added is in `src/tour/releases.ts` (the in-app "What's new") and in the GitHub release notes. Say in the pull request what was and wasn't tried in the running app.
 
-Work is merged through a GitHub pull request with a merge commit. Tinkr uses the user's installed Claude Code CLI; it doesn't bundle one. When a release has something to show, add it to `src/tour/releases.ts` with its tour (older tours stay, for Settings > About); its pictures go in `src/assets/whats-new/`.
+Work is merged through a GitHub pull request with a merge commit. Tinkr uses the user's installed Claude Code CLI; it doesn't bundle one. When a release has something to show, add it to `src/tour/releases.ts` with its tour (older tours stay, to be retaken from the What's new window's version picker); its pictures go in `src/assets/whats-new/`.
 
 Windows dev notes:
 - Never change the user's security settings yourself.

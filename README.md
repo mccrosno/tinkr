@@ -29,8 +29,8 @@ The [full feature list](docs/features.md) has the rest, and the shortcuts.
 
 1. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) and sign in (run `claude`, then `/login`), or set `ANTHROPIC_API_KEY`.
 2. Download the installer for your system from the [latest release](https://github.com/mccrosno/tinkr/releases/latest):
-   - **Windows** (64-bit): `Tinkr_<version>_x64-setup.exe`, or the `.msi`. Run it.
-   - **Linux** (x86-64): the `.AppImage` (make it executable and run it), or the `.deb` or `.rpm` for your package manager.
+   - **Windows** (64-bit): `Tinkr_<version>_x64-setup.exe`. Run it.
+   - **Linux** (x86-64): the `.AppImage` (make it executable and run it).
    - **macOS** (Apple silicon): the `.dmg`. Drag Tinkr to Applications.
 
 [Git](https://git-scm.com) is also needed for project search and for installing plugins from a repository.

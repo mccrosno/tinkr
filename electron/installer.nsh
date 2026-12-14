@@ -7,6 +7,7 @@
 
 !define TAURI_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tinkr"
 
+!ifndef BUILD_UNINSTALLER
 Function RemoveTauriTinkr
   ReadRegStr $R0 HKCU "${TAURI_UNINSTALL_KEY}" "UninstallString"
   StrCmp $R0 "" done
@@ -46,6 +47,7 @@ Function RemoveTauriTinkr
 
   done:
 FunctionEnd
+!endif
 
 !macro customInit
   Call RemoveTauriTinkr

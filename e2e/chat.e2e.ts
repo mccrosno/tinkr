@@ -1,9 +1,9 @@
-// End-to-end check of Milestone 1 in the real Tauri window, driven over the DevTools
+// End-to-end check of Milestone 1 in the real window, driven over the DevTools
 // protocol (no mouse/keyboard, so it can run while you use the machine).
 // Uses your real Claude Code login (a few cents of usage).
 //
-//   PowerShell:  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'
-//                bun tauri dev --config src-tauri/tauri.unfocused.conf.json
+//   Start the app with a DevTools port:
+//                bun run app --remote-debugging-port=9222
 //   then:        bun run e2e
 
 import { connect, deleteTestChats, sleep } from './cdp'

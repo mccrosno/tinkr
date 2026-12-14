@@ -15,9 +15,8 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
 
 ## Before the release
 
-1. **Set the version** in four files, together: `package.json`, `src-tauri/tauri.conf.json`,
-   `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` (the `name = "tinkr"` entry).
-   `test/version.test.ts` fails if they disagree or a plugin note names a later version.
+1. **Set the version** in `package.json`; installers take it from there.
+   `test/version.test.ts` fails if a plugin note names a later version.
    `electron/package.json` stays at `0.0.0`.
 2. **Write what it did**, in two places, and say in the pull request what wasn't tried in the running app:
    - `src/tour/releases.ts`: the entry the "What's new" card shows after an update
@@ -32,8 +31,8 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
    `CLAUDE.md`); they drive the window and some cost money, so run them one at a time and
    only when the maintainer agrees.
 4. **Merge** through a GitHub pull request with a merge commit. A pull request builds
-   installers only if it touches the Rust side, dependencies or the build configuration
-   (`scripts/ci/needsInstallers.ts`); run the Build workflow on the branch by hand when
+   installers only if it touches the Electron files, the sidecar, dependencies or the build
+   configuration (the `paths` in `electron.yml`); run that workflow on the branch by hand when
    packaging is in doubt.
 
 ## Publishing
@@ -48,8 +47,8 @@ gh run watch                                                                # ab
 ```
 
 `release.yml` only runs on `main`. It reads the version from `package.json`, refuses to
-continue if `v<version>` is already tagged, runs the checks (`build.yml`; its Tauri
-installers are a check only), builds the Electron installers (`electron.yml`: Windows `.exe`
+continue if `v<version>` is already tagged, runs the checks (`build.yml`),
+builds the installers (`electron.yml`: Windows `.exe`
 and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`), insists on exactly one of each,
 then tags `v<version>` and publishes a full release, not a draft or pre-release (the update
 check ignores those).
@@ -86,7 +85,7 @@ succeeds. Fix the cause and run it again; don't leave it deleted.
 ## Things that have gone wrong
 
 - **Plugins not loading on Windows (3.0.0)**: plugin files were requested from the old
-  Tauri address. Windows is not covered by CI's checks of the running app; try an installer
+  Tauri-era address. Windows is not covered by CI's checks of the running app; try an installer
   on Windows before telling people it is fixed.
 - **A click that threw and showed nothing (3.1.0)**: Vue catches errors in event handlers
   and only calls `console.error`, so the Console panel stayed empty. Turn on Settings >

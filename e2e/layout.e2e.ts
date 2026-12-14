@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 6 (docking and layout presets) in the real Tauri window,
+// End-to-end check of Milestone 6 (docking and layout presets) in the real window,
 // over CDP. No Claude turns, so it's free. Launch the app as described in
 // e2e/chat.e2e.ts, then:
 //   bun e2e/layout.e2e.ts

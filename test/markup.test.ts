@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
-import { readFileSync } from 'node:fs'
 import { isPicturePath, markupName, maskName, pictureDataUrl } from '../src/markup/files'
 import {
   amend, commit, cropRect, drawingOrder, emptyDoc, handles, hasAreas, hits, isEmpty, move, nextId, notesText, numberOf,
@@ -250,11 +249,6 @@ describe('getting a marked-up picture out', () => {
     await expect(savePng(Promise.resolve(png()), 'a.png', async () => '/p/out.jpg')).rejects.toThrow(/\.png/)
     expect(await savePng(Promise.resolve(png()), 'a.png', async () => null)).toBeNull()
     expect(fs.writes).toEqual(['/p/out.png'])
-  })
-
-  test('the webview may write bytes', () => {
-    const capability = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'))
-    expect(capability.permissions).toContain('fs:allow-write-file')
   })
 
   test('the clipboard is asked at once, and a refusal is reported', async () => {

@@ -549,6 +549,15 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           <SettingRow v-slot="{ bind }" label="Browsing data" :description="cleared || 'Cookies, cache and sign-ins.'" tip="Of the Browser panel." :changed="false">
             <button v-bind="bind" class="tk-button" :disabled="!browser.supported" @click="clearBrowsingData">Clear browsing data</button>
           </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Chats shown per project"
+            description="0 shows all." tip="How many of a project's chats the Chats list shows before a Show more button. The open chat and any that need you always show."
+            :changed="!prefs.projectChats.isDefault()"
+            @reset="prefs.projectChats.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="project-chats" :min="prefs.projectChats.min" :max="prefs.projectChats.max" step="1" :value="prefs.projectChats.get()" @change="setNumber(prefs.projectChats, $event)" />
+          </SettingRow>
         </div>
         </section>
 

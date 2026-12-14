@@ -597,7 +597,7 @@ export type PartName =
   | 'chat.changes'
   | 'chat.list'
   | 'chat.list.chat'
-  | 'chat.list.inside'
+  | 'chat.list.inside' | 'chat.list.more'
   | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'

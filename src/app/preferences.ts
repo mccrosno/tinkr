@@ -236,6 +236,8 @@ export const prefs = {
   showCost: flag('chat.showCost', true),
   /** How many levels of chats may be nested under a chat. */
   chatDepth: numberBetween('chat.maxDepth', 2, 1, 5),
+  /** How many of a project's own chats the Chats list shows before "Show more" (0 shows all of them). */
+  projectChats: numberBetween('chat.projectChats', 5, 0, 100),
   subagentModel: oneOf<SubagentModel>('chat.subagentModel', SUBAGENT_MODEL_OPTIONS, 'auto'),
   /** How the card for starting chats is laid out. */
   startCard: oneOf<StartCardLayout>('chat.startCard', START_CARD_LAYOUTS, 'tabs'),

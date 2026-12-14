@@ -4,7 +4,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import { tauriPty, type PtyHost, type PtySession } from '../terminal/pty'
+import { hostPty, type PtyHost, type PtySession } from '../terminal/pty'
 
 export type TerminalStatus = 'starting' | 'running' | 'exited' | 'failed'
 
@@ -54,7 +54,7 @@ const MAX_EARLY_OUTPUT = 64 * 1024
 let nextKey = 1
 
 export const useTerminal = defineStore('terminal', () => {
-  const pty = shallowRef<PtyHost>(tauriPty)
+  const pty = shallowRef<PtyHost>(hostPty)
   const tabs = ref<TerminalTab[]>([])
   const activeKey = ref<number | null>(null)
   const visible = ref(false)

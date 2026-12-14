@@ -15,7 +15,7 @@ import { chatMenu, deleteProjectQuestion, deleteQuestion, projectMenu } from '..
 import { slotItems } from '../plugins/menuActions'
 import { chatProjects } from '../app/chatProjects'
 import { openProjectChat } from '../app/workspace'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import type { ChatProject } from '../chat/projects'
 import { ancestors, buildTrees, foldedStatus, inside, newest, type ChatNode } from '../chat/tree'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
@@ -91,6 +91,9 @@ const restIds = computed(() => rootChats.value.map((c) => c.sessionId))
 const restManual = computed(() => restIds.value.some((id) => order.value.includes(id)))
 
 interface ProjectGroup {
+  /** Chats held back by the limit, and whether the limit applies at all (so "Show fewer" can be offered). */
+  more: number
+  limited: boolean
   project: ChatProject
   /** Its top-level chats, in the order shown. */
   ids: string[]
@@ -100,6 +103,12 @@ interface ProjectGroup {
   says: string
   status: 'waiting' | 'running' | 'idle'
 }
+/** Projects whose chats are all shown, past the limit in Settings. */
+const allShown = ref<string[]>([])
+function toggleShown(id: string) {
+  allShown.value = allShown.value.includes(id) ? allShown.value.filter((p) => p !== id) : [...allShown.value, id]
+}
+
 const projectGroups = computed<ProjectGroup[]>(() => {
   if (searching.value) return []
   return projects.value.map((project) => {
@@ -110,12 +119,20 @@ const projectGroups = computed<ProjectGroup[]>(() => {
     const waiting = all.filter((n) => chat.liveStatus[n.chat.sessionId] === 'waiting').length
     const running = all.filter((n) => chat.liveStatus[n.chat.sessionId] === 'running').length
     // Its chats are one level in from the project's row.
-    const rows = project.closed ? [] : ordered.flatMap((c, i) => rowsOf(byId.get(c.sessionId)!, 1, [], i === ordered.length - 1))
+    // Past the limit only the open chat and chats that need you stay in view; "Show more" reveals the rest.
+    const limit = prefs.projectChats.get()
+    const cut = limit > 0 && !allShown.value.includes(project.id)
+    const urgent = (n: ChatNode) => [n, ...inside(n)].some((x) => x.chat.sessionId === chat.sessionId || chat.liveStatus[x.chat.sessionId] === 'waiting')
+    const visible = cut ? ordered.filter((c, i) => i < limit || urgent(byId.get(c.sessionId)!)) : ordered
+    const more = ordered.length - visible.length
+    const rows = project.closed ? [] : visible.flatMap((c, i) => rowsOf(byId.get(c.sessionId)!, 1, [], i === visible.length - 1 && !more))
     return {
       project,
       ids: ordered.map((c) => c.sessionId),
       rows,
       open: !project.closed,
+      more: project.closed ? 0 : more,
+      limited: limit > 0 && ordered.length > limit && !project.closed,
       count: all.length,
       status: waiting ? ('waiting' as const) : running ? ('running' as const) : ('idle' as const),
       says: waiting ? `${waiting} needs you` : running ? `${running} running` : all.length === 1 ? '1 chat' : `${all.length} chats`,
@@ -471,7 +488,7 @@ function openMenu(e: MouseEvent, c: ChatSummary) {
   } else menu.value = { x: e.clientX, y: e.clientY, id: c.sessionId, title: c.title, anchor: null }
 }
 async function pickFolder(id: string, from: string | null) {
-  const picked = await openDialog({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
+  const picked = await host.dialog.open({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
   if (typeof picked === 'string') await chat.moveChatToFolder(id, picked)
 }
 const menuItems = computed(() => {
@@ -793,6 +810,11 @@ const STATUS_TEXT = { running: 'Running…', waiting: 'Needs your answer', unsee
               <AppIcon :icon="{ path: UI_ICONS.chevronDown }" :size="14" />
             </button>
           </li>
+          <li v-if="part.project && part.project.limited" class="more" :style="{ '--depth': 1 }" data-tk-part="chat.list.more">
+            <button type="button" :aria-expanded="!part.project.more" @click="toggleShown(part.project.project.id)">
+              {{ part.project.more ? `Show ${part.project.more} more…` : 'Show fewer' }}
+            </button>
+          </li>
         </ul>
       </section>
     </div>
@@ -841,6 +863,8 @@ li.active { background: var(--tk-selection); }
 .caret { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; background: none; color: var(--tk-text-muted); }
 .caret:hover { color: var(--tk-text); }
 .caret.shut { rotate: -90deg; }
+.more button { margin: 2px 0 4px 22px; padding: 2px 6px; border: 0; background: none; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); }
+.more button:hover { color: var(--tk-text); }
 /* A project's mark sits where a chat's status dot does, so the tree lines meet it. */
 .project-mark { flex: none; position: relative; z-index: 2; width: 10px; height: 10px; border-radius: min(3px, var(--tk-radius-sm)); background: var(--tk-accent); }
 .project .name { font-weight: 600; }
@@ -889,7 +913,8 @@ section.floating { position: sticky; top: 0; z-index: 2; height: 0; }
   .scope-icon { display: block; }
   .scope-text { display: none; }
   .top .tk-icon-button { min-width: 26px; }
-  ul { --indent: 15px; }
+  /* The dot's middle: row padding (10px) plus half the dot (5px), so the tree lines leave from its centre. */
+  ul { --indent: 15px; --tree-x: 15px; }
   h3 { padding-inline: 10px; }
   li { padding-left: calc(10px + var(--depth, 0) * var(--indent)); }
   .open { padding-right: 6px; }

@@ -2,7 +2,7 @@
 // Settings, Data connections: the databases a card or an agent may name (`from: db:<name>`).
 // This page is the only thing that writes them (data/connections.ts), and no password is kept.
 import { nextTick, onBeforeUnmount, ref } from 'vue'
-import { ask, open } from '@tauri-apps/plugin-dialog'
+import { host } from '../../host'
 import { UI_ICONS } from '../../builtins/icons'
 import { connectionProblem, connections, connectionsFile, KIND_LABELS, saveConnections, type Connection, type ConnectionKind } from '../../data/connections'
 import { forgetResults, testConnection } from '../../data/gated'
@@ -81,12 +81,12 @@ async function test() {
 }
 
 async function chooseFile() {
-  const picked = await open({ multiple: false, filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3', 'db3'] }, { name: 'All files', extensions: ['*'] }] })
+  const picked = await host.dialog.open({ multiple: false, filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3', 'db3'] }, { name: 'All files', extensions: ['*'] }] })
   if (typeof picked === 'string' && draft.value) draft.value.file = picked
 }
 
 async function remove(c: Connection) {
-  if (await ask(`Remove the connection “${c.name}”?\n\nCards that use it can’t be run again. The database isn’t touched.`, { title: 'Remove connection', okLabel: 'Remove', cancelLabel: 'Cancel' }))
+  if (await host.dialog.ask({ message: `Remove the connection “${c.name}”?\n\nCards that use it can’t be run again. The database isn’t touched.`, title: 'Remove connection', okLabel: 'Remove', cancelLabel: 'Cancel' }))
     save(list.value.filter((o) => o.name !== c.name))
 }
 </script>

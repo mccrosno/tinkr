@@ -2,14 +2,14 @@
 // (plugins have their own loader). Read at startup, then watched, so editing a file
 // takes effect while Tinkr runs.
 
-import { mkdir, readFile } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { useAppearance } from '../stores/appearance'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { setPluginConfigRoot } from '../plugins/pluginFiles'
 import type { ThemeFolder } from '../theme/userThemes'
-import { joinPath, relativeTo, samePath, tauriFs } from '../workspace/fs'
+import { joinPath, relativeTo, samePath, hostFs } from '../workspace/fs'
 import { oldCardState } from '../chat/blocks/state'
 import { openTemplates, reloadTemplates } from '../chat/templates/templates'
 import { CARDS_FOLDER } from '../../shared/cardTemplates'
@@ -21,10 +21,10 @@ import { moveFromBrowserStorage, ranBefore } from './migrate'
 function themeFolder(dir: string): ThemeFolder {
   return {
     dir,
-    list: async () => (await tauriFs.readDir(dir)).filter((e) => !e.isDir).map((e) => e.name),
-    readText: (name) => tauriFs.readText(joinPath(dir, name)),
-    readBytes: (name) => readFile(joinPath(dir, name)),
-    writeText: (name, text) => tauriFs.writeText(joinPath(dir, name), text),
+    list: async () => (await hostFs.readDir(dir)).filter((e) => !e.isDir).map((e) => e.name),
+    readText: (name) => hostFs.readText(joinPath(dir, name)),
+    readBytes: (name) => host.fs.readFile({ path: joinPath(dir, name) }),
+    writeText: (name, text) => hostFs.writeText(joinPath(dir, name), text),
   }
 }
 
@@ -49,14 +49,14 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   const themesDir = joinPath(dir, 'themes')
   const cardsDir = joinPath(dir, CARDS_FOLDER)
 
-  await settings.load(tauriFs, settingsFile)
-  await cardStateFile.open(tauriFs, joinPath(dir, 'card-state.json'), oldCardState)
-  await pinnedCardsFile.open(tauriFs, joinPath(dir, 'pinned-cards.json'))
-  await connectionsFile.open(tauriFs, joinPath(dir, 'data-connections.json'))
+  await settings.load(hostFs, settingsFile)
+  await cardStateFile.open(hostFs, joinPath(dir, 'card-state.json'), oldCardState)
+  await pinnedCardsFile.open(hostFs, joinPath(dir, 'pinned-cards.json'))
+  await connectionsFile.open(hostFs, joinPath(dir, 'data-connections.json'))
 
   // Each of these can fail without taking the rest of Tinkr with it.
   try {
-    const layouts = await openLayoutFile(tauriFs, layoutsFile, warn)
+    const layouts = await openLayoutFile(hostFs, layoutsFile, warn)
     if (layouts.error) registry.addLog('tinkr', 'error', layouts.error)
     // Asked before the move below, which marks every start's settings.json.
     usedBefore = ranBefore(settings)
@@ -71,21 +71,21 @@ export async function openConfigFolder(dir: string, onFilesChanged: (paths: stri
   }
 
   try {
-    await mkdir(themesDir, { recursive: true })
+    await host.fs.mkdir({ path: themesDir, recursive: true })
     appearance.folder = themeFolder(themesDir)
   } catch (e) {
     warn(`your own themes are off: ${String(e)}`)
   }
 
   try {
-    await mkdir(cardsDir, { recursive: true })
-    await openTemplates(tauriFs, cardsDir, joinPath)
+    await host.fs.mkdir({ path: cardsDir, recursive: true })
+    await openTemplates(hostFs, cardsDir, joinPath)
   } catch (e) {
     warn(`your card templates are off: ${String(e)}`)
   }
 
   try {
-    await tauriFs.watch(dir, (paths) => {
+    await hostFs.watch(dir, (paths) => {
       const settingsChanged = paths.some((p) => samePath(p, settingsFile))
       const themeFiles = paths.filter((p) => samePath(p, themesDir) || relativeTo(themesDir, p) !== p)
       if (settingsChanged) void settings.reload()

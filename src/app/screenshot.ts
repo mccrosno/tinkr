@@ -2,7 +2,7 @@
 // one panel or a rectangle if that's what was asked, and hand the PNG back as base64. The sidecar has
 // already asked the user; this only does the capturing.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import type { ReportImage } from '@shared/protocol'
 
 export interface Box {
@@ -104,7 +104,7 @@ export async function takeScreenshot(panel?: string, region?: Region): Promise<S
   }
   let bytes: Uint8Array
   try {
-    bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
+    bytes = new Uint8Array(await host.window.capturePng())
   } catch (e) {
     throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
   }
@@ -139,7 +139,7 @@ async function cropped(bytes: Uint8Array, rect: Rect, outside: string) {
 export async function pictureOf(element: Element): Promise<Blob> {
   element.scrollIntoView({ block: 'nearest' })
   await painted()
-  const bytes = new Uint8Array(await invoke<ArrayBuffer>('capture_window'))
+  const bytes = new Uint8Array(await host.window.capturePng())
   return (await cropped(bytes, element.getBoundingClientRect(), "It isn't on screen.")).blob
 }
 

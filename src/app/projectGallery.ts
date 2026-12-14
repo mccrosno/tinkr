@@ -2,7 +2,7 @@
 // and video. Both come from the project folder (or the files added to it before it had one).
 // Nothing a chat showed is here unless someone put it there.
 
-import { readFile, stat } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { isProjectMedia } from '@shared/projectFolder'
 import { base64Of, needsBytes, previewOf, type FileView, type Shown } from '../chat/filePreview'
 import { joinPath } from '../workspace/fs'
@@ -39,7 +39,7 @@ const PREVIEW_BYTES = 20 * 1024 * 1024
 async function item(file: ProjectFile): Promise<GalleryItem> {
   const title = file.name.slice(file.name.lastIndexOf('/') + 1)
   const base: GalleryItem = { ...file, title, kind: 'file' }
-  const bytes = file.size <= PREVIEW_BYTES && needsBytes(title) ? await readFile(file.path).catch(() => null) : null
+  const bytes = file.size <= PREVIEW_BYTES && needsBytes(title) ? await host.fs.readFile({ path: file.path }).catch(() => null) : null
   const preview = previewOf(title, file.path, bytes)
   // The name alone isn't unique across folders.
   if (preview.kind === 'text' || preview.kind === 'file') return { ...base, view: { ...preview, id: `file:${file.name}` } }
@@ -53,7 +53,7 @@ async function added(id: string, names: readonly string[]): Promise<ProjectFile[
   return Promise.all(
     [...names].reverse().map(async (name) => {
       const path = joinPath(dir, name)
-      const info = await stat(path).catch(() => null)
+      const info = await host.fs.stat({ path }).catch(() => null)
       return { name, path, inFolder: false, size: info?.size ?? 0, modified: info?.mtime ? new Date(info.mtime).getTime() : 0 }
     }),
   )

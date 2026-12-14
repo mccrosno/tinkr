@@ -7,7 +7,7 @@ import { AGENT_IDS, AGENT_LABELS, agentFeatures, type AgentId } from '@shared/ag
 import { MAX_EVERY, MAX_NAME, MAX_PROMPT, SCHEDULE_MODES, SCHEDULE_MODE_LABELS, describeWhen, draftProblem, fromChoice, nextSlot, toChoice, type Repeat, type RepeatUnit, type ScheduleDraft, type ScheduleEntry, type ScheduleMode } from '../app/schedule'
 import { modelLabel } from '../chat/models'
 import { useChat } from '../stores/chat'
-import { tauriHost, useWorkspace } from '../stores/workspace'
+import { projectHost, useWorkspace } from '../stores/workspace'
 import PickerMenu, { type PickerOption } from './PickerMenu.vue'
 import TimeField, { HOUR12 } from './TimeField.vue'
 import { baseName, samePath } from '../workspace/fs'
@@ -53,7 +53,7 @@ watch(agent, (id) => {
 })
 
 async function chooseFolder() {
-  const picked = await tauriHost.pickFolder().catch(() => null)
+  const picked = await projectHost.pickFolder().catch(() => null)
   if (picked) folder.value = picked
 }
 

@@ -5,7 +5,7 @@
 // deleted, opened in the file manager, and (if broken) handed to Claude to fix. New ones can
 // be asked of Claude or installed from git; those can be updated.
 import { computed, reactive, ref } from 'vue'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { UI_ICONS } from '../builtins/icons'
 import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
 import { pluginLoader } from '../plugins/boot'
@@ -148,7 +148,7 @@ const menuItems = computed<MenuItem[]>(() => {
 
 function openPluginsFolder() {
   const dir = plugins.dir
-  if (dir) revealItemInDir(dir).catch((e) => plugins.addLog('tinkr', 'error', `couldn't open ${dir}: ${String(e)}`))
+  if (dir) host.shell.reveal({ paths: [dir] }).catch((e) => plugins.addLog('tinkr', 'error', `couldn't open ${dir}: ${String(e)}`))
 }
 </script>
 

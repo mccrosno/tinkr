@@ -2,7 +2,7 @@
 // given one, and the open folder is what the "fs" permission is limited to. The user is
 // asked first.
 
-import { ask } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { useWorkspace } from '../stores/workspace'
 import { samePath } from '../workspace/fs'
 
@@ -18,7 +18,7 @@ export function folderToConfirm(id: string, args: unknown[], open: string | null
 
 type Ask = (message: string) => Promise<boolean>
 
-const askUser: Ask = (message) => ask(message, { title: 'Open a folder', kind: 'warning', okLabel: 'Open', cancelLabel: 'Cancel' })
+const askUser: Ask = (message) => host.dialog.ask({ message, title: 'Open a folder', kind: 'warning', okLabel: 'Open', cancelLabel: 'Cancel' })
 
 export async function mayExecute(plugin: string, id: string, args: unknown[], confirm: Ask = askUser) {
   const folder = folderToConfirm(id, args, useWorkspace().root)

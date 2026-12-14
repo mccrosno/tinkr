@@ -1,6 +1,6 @@
 // Closing the window throws away what's only in memory: unsaved edits, running shells
 // and replies Claude is still working on. So Tinkr asks first (see main.ts for where
-// this is attached to the window). Kept free of Tauri so it can be tested.
+// this is attached to the window). Kept free of the host so it can be tested.
 
 /** What closing the window now would lose. */
 export interface AtStake {

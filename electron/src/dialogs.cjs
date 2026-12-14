@@ -18,7 +18,12 @@ function messageButtons(buttons) {
 
 const TYPES = { info: 'info', warning: 'warning', error: 'error' }
 
-/** `plugin:dialog|message`: shows the box (`show` is Electron's `dialog.showMessageBox` with the window filled in) and answers with the label that was pressed. */
+/**
+ * `dialog.message`: shows the box (`show` is Electron's `dialog.showMessageBox` with the window filled in) and answers with the label that was pressed.
+ * @param {(options: import('electron').MessageBoxOptions) => Promise<{ response: number }>} show
+ * @param {{ message: string, title?: string, kind?: import('../../shared/host').DialogKind, buttons?: import('../../shared/host').DialogButtons }} request
+ * @returns {Promise<string>}
+ */
 async function message(show, { message: text, title, kind, buttons }) {
   const { labels, cancel } = messageButtons(buttons)
   const r = await show({ message: String(text ?? ''), title, type: TYPES[kind] ?? 'none', buttons: labels, defaultId: 0, cancelId: cancel })

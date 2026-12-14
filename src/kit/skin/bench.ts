@@ -47,7 +47,7 @@ function times(n: number, fn: (i: number) => void): number[] {
   return out
 }
 
-const inert: TitleBarActions = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, dragWindows() {}, minimize() {}, toggleMaximize() {}, close() {} }
+const inert: TitleBarActions = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, minimize() {}, toggleMaximize() {}, close() {} }
 
 export interface BenchOptions {
   /** Samples per operation. */

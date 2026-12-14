@@ -1,12 +1,12 @@
 // Opening a plugin's folder in the file manager (Explorer, Finder, or the Linux one),
 // for editing its files by hand.
 
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { usePlugins } from '../stores/plugins'
 import { joinPath } from '../workspace/fs'
 
 /** Open the folder of a plugin on disk. What goes wrong is logged to the Console. */
-export async function openPluginFolder(name: string, reveal: (path: string) => Promise<unknown> = revealItemInDir) {
+export async function openPluginFolder(name: string, reveal: (path: string) => Promise<unknown> = (p) => host.shell.reveal({ paths: [p] })) {
   const plugins = usePlugins()
   // The record knows where it is (a theme's folder is under themes).
   const folder = plugins.record(name)?.dir ?? (plugins.dir ? joinPath(plugins.dir, name) : null)

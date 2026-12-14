@@ -1,10 +1,8 @@
 // Watching another window live. The system's own picker decides what is shared, so
 // nothing here can start watching something the user didn't choose. Windows and macOS use
-// the web's screen sharing (`getDisplayMedia`); Linux goes through Rust (native.ts),
-// because WebKitGTK's screen sharing gets no picture on some graphics drivers.
+// the web's screen sharing (`getDisplayMedia`).
 
 import type { CaptureSession, CaptureSurface } from '../plugins/api'
-import { canvasSink, nativeCapture, startNative, type FrameSink, type NativeCapture } from './native'
 
 /** The part of `navigator.mediaDevices` used here, so tests can pass a fake. */
 export type DisplayMedia = Pick<MediaDevices, 'getDisplayMedia'>
@@ -12,27 +10,12 @@ export type DisplayMedia = Pick<MediaDevices, 'getDisplayMedia'>
 const systemMedia = (): DisplayMedia | undefined => globalThis.navigator?.mediaDevices
 
 export function captureSupported(media: DisplayMedia | undefined = systemMedia()): boolean {
-  return !!nativeCapture() || typeof media?.getDisplayMedia === 'function'
+  return typeof media?.getDisplayMedia === 'function'
 }
 
 /** Ask the user what to watch, the way this system does it. */
 export async function pickWindow(media: DisplayMedia | undefined = systemMedia()): Promise<CaptureSession | null> {
-  const native = nativeCapture()
-  return native ? pickNative(native) : pickShared(media)
-}
-
-/** The native way: frames from Rust, drawn into a stream. */
-export async function pickNative(host: NativeCapture, sink: FrameSink = canvasSink()): Promise<CaptureSession | null> {
-  // Set up before starting: it can end (a failed pipeline) before `startNative` returns.
-  const made = session(sink.stream)
-  const running = await startNative(host, sink, (reason) => made.end(reason))
-  if (!running) {
-    made.session.stop()
-    return null
-  }
-  made.session.onDidStop(() => running.stop())
-  if (!made.session.active) running.stop()
-  return made.session
+  return pickShared(media)
 }
 
 /**

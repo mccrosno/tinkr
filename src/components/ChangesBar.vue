@@ -3,7 +3,7 @@
 // named on the one line; from two on it says "N files", with a list that starts folded.
 // The answers of the header and of every file sit in the same two columns.
 import { computed, ref } from 'vue'
-import { ask } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { UI_ICONS } from '../builtins/icons'
 import { useEditor } from '../stores/editor'
 import { useReview } from '../stores/review'
@@ -18,7 +18,8 @@ const only = computed(() => (review.count === 1 ? review.files[0] : undefined))
 const nameStart = (path: string) => path.lastIndexOf('/') + 1
 
 async function rejectAll() {
-  const ok = await ask(`Undo Claude's changes to ${review.count} file(s)? Files Claude created will be deleted.`, {
+  const ok = await host.dialog.ask({
+    message: `Undo Claude's changes to ${review.count} file(s)? Files Claude created will be deleted.`,
     title: 'Reject all changes',
     kind: 'warning',
     okLabel: 'Reject all',

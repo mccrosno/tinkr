@@ -2,7 +2,7 @@
 // opens only if the user allows it: the webview can't read there until Rust adds that one
 // file to what it may reach (`allow_file`), which lasts until Tinkr is closed.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import { isPicturePath } from '../markup/files'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -24,7 +24,7 @@ const asking = new Set<string>()
 export async function openOutsideFile(
   path: string | null,
   line: number | null,
-  allow: (path: string) => Promise<unknown> = (p) => invoke('allow_file', { path: p }),
+  allow: (path: string) => Promise<unknown> = (p) => host.fs.allowFile({ path: p }),
 ) {
   if (!path) return warn("No folder is open, so Tinkr can't tell where that file is.")
   // Just reaching for a network path can send the Windows sign-in to that server.

@@ -21,6 +21,19 @@ describe('tinkr_help', () => {
     expect(tinkrHelp('settings').text).toContain('Memory')
   })
 
+  test('says that chats can edit a project’s About text and files, so nobody writes that they cannot', () => {
+    const text = tinkrHelp('chats').text
+    expect(text).toContain('change_project')
+    for (const op of ['set_about', 'append_about', 'add_file', 'remove_file', 'rename_file']) expect(text).toContain(op)
+    expect(text).toContain('must not say "chats cannot edit project files"')
+    expect(text).toContain('list_projects gives each project’s files')
+  })
+
+  test('covers paging, listing, merging and linking memory notes, and searching one project’s chats', () => {
+    const text = tinkrHelp('memory').text
+    for (const word of ['20000 characters', 'offset', 'brief', 'merge_ids', 'move_to', '[[its id or title]]', 'project', '100 chats']) expect(text).toContain(word)
+  })
+
   test('covers the shared components, and points to them from the plugins article', () => {
     const text = tinkrHelp('components').text
     expect(text).toContain('Components panel')

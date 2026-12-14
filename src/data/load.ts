@@ -2,7 +2,7 @@
 // agent's `query_data` all come through here, so the rules about which files may be read
 // are in one place. The check that follows links is Rust's `read_data_file`.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import { formatOf, readData, type DataFormat } from '../../shared/data/read'
 import { runQuery, typedRows, type Query, type Result } from '../../shared/data/query'
 import { gatedSource } from '../../shared/data/sources'
@@ -19,7 +19,7 @@ export interface Loaded extends Result {
 
 export type ReadDataFile = (folder: string, file: string) => Promise<Uint8Array>
 
-const readFromDisk: ReadDataFile = async (folder, file) => new Uint8Array(await invoke<ArrayBuffer>('read_data_file', { folder, file }))
+const readFromDisk: ReadDataFile = (folder, file) => host.data.readFile({ folder, file })
 
 /** Above this, parsing happens in a worker so the window doesn't stall. */
 const WORKER_BYTES = 1024 * 1024

@@ -57,6 +57,16 @@ describe('change_project', () => {
     expect(g.cards).toHaveLength(2)
   })
 
+  test('renaming a file passes new_name on as newName, and can be allowed for the chat', async () => {
+    const g = gate()
+    const input = { op: 'rename_file', project: 'atlas', file: 'spec.md', new_name: 'design.md' }
+    expect(await g.run(input)).toEqual({ input })
+    expect(g.asked[0]).toMatchObject({ action: 'checkProject', op: 'rename_file', file: 'spec.md', newName: 'design.md' })
+    expect(g.asked[0]).not.toHaveProperty('new_name')
+    await g.run({ ...input, new_name: 'plan.md' })
+    expect(g.cards).toHaveLength(1)
+  })
+
   test('several files are one question, checked whole', async () => {
     const g = gate({ bypass: true })
     const input = { op: 'add_file', project: 'p', paths: ['/code/a.png', '/code/b.png'] }

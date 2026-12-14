@@ -1,8 +1,7 @@
 // "Export…" in the chat and project menus: build the zip, ask where it goes, write it. The
 // Save dialog both asks before replacing a file and lets the app write the one chosen.
 
-import { save } from '@tauri-apps/plugin-dialog'
-import { writeFile } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { useNotifications } from '../stores/notifications'
 import type { Export } from './exportZip'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from './fileManager'
@@ -14,8 +13,8 @@ export interface ExportTarget {
 }
 
 const dialog: ExportTarget = {
-  choose: (name) => save({ title: 'Export', defaultPath: name, filters: [{ name: 'Zip', extensions: ['zip'] }] }),
-  write: (path, bytes) => writeFile(path, bytes),
+  choose: (name) => host.dialog.save({ title: 'Export', defaultPath: name, filters: [{ name: 'Zip', extensions: ['zip'] }] }),
+  write: (path, bytes) => host.fs.writeFile({ path, data: bytes }),
 }
 
 /**

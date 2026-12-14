@@ -20,7 +20,7 @@ export interface TitleBarVM {
   readonly platform: 'mac' | 'windows' | 'linux'
   /** data-tk-part=titlebar. */
   readonly root: Bundle
-  /** Needs a box: pressing it drags the window (data-tauri-drag-region, or the Windows handler). */
+  /** Needs a box: pressing it drags the window (the `data-tauri-drag-region` attribute, which electron/src/window.cjs turns into a CSS drag region). */
   readonly drag: Bundle
   /** The right end (data-tk-part=titlebar.actions), if the skin has such a place. */
   readonly actionsArea: Bundle
@@ -103,8 +103,6 @@ export interface TitleBarActions {
   toggleFolderMenu(anchor: HTMLElement): void
   toggleBranchMenu(anchor: HTMLElement): void
   search(): void
-  /** Windows: the title bar's mousedown (app/titleBarDrag.ts). */
-  dragWindows(e: MouseEvent): void
   minimize(): void
   toggleMaximize(): void
   close(): void
@@ -126,13 +124,10 @@ const ref = (d: string, name: string): IconRef => Object.freeze({ d, name })
 
 export function titleBarVM(input: TitleBarInput, act: TitleBarActions, prev?: TitleBarVM | null): TitleBarVM {
   const mac = input.platform === 'mac'
-  const windows = input.platform === 'windows'
   const next: TitleBarVM = {
     platform: input.platform,
     root: makeBundle('root', { 'data-tk-part': 'titlebar' }),
-    drag: windows
-      ? makeBundle('drag', {}, { mousedown: (e) => act.dragWindows(e as MouseEvent) }, { needs: 'region' })
-      : makeBundle('drag', { 'data-tauri-drag-region': 'deep' }, {}, { needs: 'region' }),
+    drag: makeBundle('drag', { 'data-tauri-drag-region': 'deep' }, {}, { needs: 'region' }),
     actionsArea: makeBundle('actions', { 'data-tk-part': 'titlebar.actions' }, {}, { required: false }),
     logo: {
       button: makeBundle('logo', { 'aria-label': input.logoHint, title: input.logoHint, 'data-tk-part': 'titlebar.logo', 'data-testid': 'logo-releases' }, { click: () => act.openReleases() }, { needs: 'button' }),
@@ -180,7 +175,7 @@ export function titleBarVM(input: TitleBarInput, act: TitleBarActions, prev?: Ti
   return share(prev, next)
 }
 
-const inert: TitleBarActions = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, dragWindows() {}, minimize() {}, toggleMaximize() {}, close() {} }
+const inert: TitleBarActions = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, minimize() {}, toggleMaximize() {}, close() {} }
 
 export const TITLEBAR_EXAMPLE_INPUT: TitleBarInput = {
   platform: 'linux',

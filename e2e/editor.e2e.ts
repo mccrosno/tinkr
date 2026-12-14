@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 2 (file tree + editor) in the real Tauri window, over CDP.
+// End-to-end check of Milestone 2 (file tree + editor) in the real window, over CDP.
 // Keystrokes are sent to the page through DevTools, not the OS, so your own
 // mouse/keyboard aren't touched. Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/editor.e2e.ts

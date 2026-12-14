@@ -1,4 +1,4 @@
-// End-to-end check of api.ui and restyling (Milestone 12) in the real Tauri window, over
+// End-to-end check of api.ui and restyling (Milestone 12) in the real window, over
 // CDP. Free (no Claude turns, nothing is sent). Launch the app as described in
 // e2e/chat.e2e.ts, then:
 //   bun e2e/ui.e2e.ts
@@ -33,7 +33,7 @@ async function until(label: string, expr: string, timeoutMs = 10_000) {
   throw new Error(`timed out waiting for: ${label}\n  log: ${log}`)
 }
 
-const root = join(homedir(), '.config', 'tinkr', 'plugins')
+const root = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'), 'plugins')
 const examples = join(import.meta.dir, '..', 'examples', 'plugins')
 const ours = { 'e2e-pet': 'pet', 'e2e-ball': 'bouncing-ball', 'e2e-style': null }
 const part = (name: string) => `document.querySelector('[data-tk-part~="${name}"]')`

@@ -6,7 +6,7 @@
 // The page sits in a frame inside a frame of Tinkr's. A content policy can't stop a page
 // navigating itself, which would carry whatever it holds out in the address; the policy of
 // the frame around it does, since that decides what may be loaded inside it. Neither covers
-// WebRTC, so src-tauri/src/sandbox.js takes it away from sandboxed frames. (A `preconnect`
+// WebRTC, so electron/src/effects.cjs takes it away from sandboxed frames. (A `preconnect`
 // link still opens a connection.) The pure parts are tested in test/pageView.test.ts.
 
 /** Inline scripts and styles, and pictures and fonts embedded as data: nothing else loads, in the page or in place of it. */

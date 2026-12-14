@@ -2,7 +2,7 @@
 // is run. Running it needs the user's say-so as drawing it does, so one they haven't
 // allowed is asked about first.
 
-import { ask } from '@tauri-apps/plugin-dialog'
+import { host } from '../../host'
 import { scrollColors } from '../../app/pageView'
 import { BLOCK_NAME } from '../blocks/registry'
 import type { CardTemplate } from './draw'
@@ -52,10 +52,13 @@ export async function reportTemplate(name: string): Promise<{ text: string; isEr
   if (!template) return failure(`There is no card template "${name}": it needs card.json and card.html in ${templatesDir() ?? 'the cards folder'}/${name}.`)
 
   if (!isAllowed(template)) {
-    const yes = await ask(
-      `Run the card template "${template.manifest.title}" (${name})?\n\nIt runs its own code in a sandbox that can't reach your files, your chats or Tinkr. A changed version asks again.`,
-      { title: 'New card template', kind: 'warning', okLabel: 'Allow', cancelLabel: 'Not now' },
-    )
+    const yes = await host.dialog.ask({
+      message: `Run the card template "${template.manifest.title}" (${name})?\n\nIt runs its own code in a sandbox that can't reach your files, your chats or Tinkr. A changed version asks again.`,
+      title: 'New card template',
+      kind: 'warning',
+      okLabel: 'Allow',
+      cancelLabel: 'Not now',
+    })
     if (!yes) return { text: `"${name}" reads fine, but the user hasn't allowed it to run, so its script wasn't checked. A card of it shows an Allow button.`, isError: false }
     allowTemplate(template)
   }

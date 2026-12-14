@@ -2,7 +2,7 @@
 // built-in plugin registers these as commands (workspace.openFolder, chat.openIn, ...),
 // so any plugin, button or shortcut uses the same path.
 
-import { ask } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { watch } from 'vue'
 import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
@@ -39,7 +39,8 @@ export async function confirmLeave(destination?: string) {
   const lines = []
   if (files) lines.push(`You have unsaved changes in ${files} file(s).`)
   if (shells) lines.push(`${shells} open terminal(s) will be closed, stopping anything running in them.`)
-  return ask(`${lines.join('\n')}\n\nContinue?`, {
+  return host.dialog.ask({
+    message: `${lines.join('\n')}\n\nContinue?`,
     title: files ? 'Unsaved changes' : 'Close terminals',
     kind: 'warning',
     okLabel: files ? 'Discard changes' : 'Close terminals',

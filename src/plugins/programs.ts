@@ -2,7 +2,7 @@
 // (src-tauri/src/programs.rs); host.ts takes a `ProgramRunner` so tests can fake it.
 // Spawned programs (since 3.0.0) are kept in programJobs.ts.
 
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { host, openStream } from '../host'
 import type { ProgramResult } from './api'
 
 export interface ProgramRequest {
@@ -69,15 +69,26 @@ async function rustCall<T>(call: () => Promise<T>) {
   }
 }
 
-export const tauriRunner: ProgramRunner = Object.assign((request: ProgramRequest) => rustCall(() => invoke<ProgramResult>('run_program', { ...request })), {
+export const hostRunner: ProgramRunner = Object.assign((request: ProgramRequest) => rustCall(() => host.program.run({ ...request })), {
   spawn(request: SpawnRequest, onEvent: (event: SpawnEvent) => void) {
-    // One channel per program: batches of output as ArrayBuffers, then the exit as an
-    // object (in that order; a channel keeps its order).
-    const channel = new Channel<ArrayBuffer | SpawnExit>()
-    channel.onmessage = spawnDecoder(onEvent)
-    return rustCall(() => invoke<SpawnedProgram>('program_spawn', { ...request, onEvent: channel }))
+    // One stream per program: batches of output as bytes, then the exit as an
+    // object (in that order; a stream keeps its order). It is opened before the
+    // program starts, so nothing it prints first is missed, and closed after the exit.
+    const decode = spawnDecoder(onEvent)
+    const stream = openStream('program', (message) => {
+      if (ArrayBuffer.isView(message)) {
+        decode(message.buffer.slice(message.byteOffset, message.byteOffset + message.byteLength) as ArrayBuffer)
+        return
+      }
+      decode(message as SpawnExit)
+      stream.close()
+    })
+    return rustCall(() => host.program.spawn({ ...request, stream: stream.id })).catch((e) => {
+      stream.close()
+      throw e
+    })
   },
-  cancel: (id: number) => rustCall(() => invoke<void>('program_cancel', { id })),
+  cancel: (id: number) => rustCall(() => host.program.cancel({ id })),
 })
 
 /** Which output a run in a batch came from (`STDOUT` and `STDERR` in programs.rs). */

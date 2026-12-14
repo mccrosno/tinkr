@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { MEMORY_LIMITS, formatMemory, isMemoryId, parseMemory } from '../../shared/memory'
+import { z } from 'zod'
+import { MEMORY_LIMITS, formatMemory, isMemoryId, linksIn, parseMemory } from '../../shared/memory'
 import type { Artifact } from '../../shared/protocol'
 import type { DataAsk, DataContext, DataToolName } from '../src/dataTypes'
 import { chatProjectIndex, ensureProjectFolder, findMemory, listMemories, memoryIndex, projectFolders, projectKey, replaceFile, saveMemory, versionOf } from '../src/memory/store'
@@ -246,6 +247,162 @@ describe('limits', () => {
     const writer = { agent: 'claude', chat: '', outside: false }
     const results = await Promise.allSettled([1, 2].map(() => saveMemory(config, project, { title: 'Same', content: 'x' }, writer)))
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+})
+
+describe('paging and listing', () => {
+  const many = (n: number) => {
+    for (let i = 0; i < n; i++) put(globalDir(), `n${String(i).padStart(3, '0')}`, { title: `Note ${i}`, updated: `2026-02-${String(1 + (i % 27)).padStart(2, '0')}T00:00:00.000Z` })
+  }
+
+  test('offset goes on from where the last page stopped, and the answer says where', async () => {
+    many(25)
+    const c = chat()
+    const first = (await c.call('memory_search', { scope: 'global', limit: 10 })).text
+    expect(first).toContain('25 found; showing 1 to 10.')
+    expect(first).toContain('call again with offset 10')
+    const second = (await c.call('memory_search', { scope: 'global', limit: 10, offset: 10 })).text
+    expect(second).toContain('showing 11 to 20.')
+    const last = (await c.call('memory_search', { scope: 'global', limit: 10, offset: 20 })).text
+    expect(last).toContain('showing 21 to 25.')
+    expect(last).not.toContain('call again')
+    expect((await c.call('memory_search', { scope: 'global', offset: 99 })).text).toBe('No more memories: there are 25.')
+    // No note appears on two pages.
+    const ids = [first, second, last].flatMap((t) => [...t.matchAll(/^\[(n\d+)\]/gm)].map((m) => m[1]))
+    expect(new Set(ids).size).toBe(25)
+  })
+
+  test('brief lists a whole scope in one call: id, title and dates, no description', async () => {
+    many(60)
+    put(globalDir(), 'described', { title: 'Described', description: 'a long description' })
+    const c = chat()
+    const all = (await c.call('memory_search', { scope: 'global', brief: true, limit: 200 })).text
+    expect(all).toContain('61 found; showing 1 to 61.')
+    expect(all.match(/^\[/gm)).toHaveLength(61)
+    expect(all).toContain('[described] (global) Described | created 2026-01-01 | updated 2026-01-01')
+    expect(all).not.toContain('a long description')
+    // Without brief a page is at most thirty; with it, up to two hundred.
+    expect((await c.call('memory_search', { scope: 'global', limit: 200 })).text).toContain('showing 1 to 30.')
+  })
+
+  test('a limit above what the tool allows is refused by its schema', () => {
+    const search = memoryTools({ agent: 'claude', project, configDir: config, session: () => null, outside: () => false, show: () => {}, approvals: { take: () => undefined } }).find((t) => t.name === 'memory_search')!
+    const schema = z.object(search.inputSchema as z.ZodRawShape)
+    expect(schema.safeParse({ limit: 200, brief: true }).success).toBe(true)
+    expect(schema.safeParse({ limit: 201 }).success).toBe(false)
+    expect(schema.safeParse({ offset: -1 }).success).toBe(false)
+  })
+})
+
+describe('longer notes and links', () => {
+  test('a note can hold 20000 characters, and no more', async () => {
+    expect(MEMORY_LIMITS.body).toBe(20000)
+    const c = chat()
+    // Three bytes a character (about 60 KB of file), then four-byte emoji, which count as two characters each:
+    // files near the old 64 KB cut-off still read back whole.
+    const cjk = '日'.repeat(MEMORY_LIMITS.body)
+    const { id } = await c.save({ title: 'Long', content: cjk })
+    expect((await findMemory(config, project, id))!.body).toBe(cjk)
+    expect(checkSave({ title: 'Too long', content: 'x'.repeat(MEMORY_LIMITS.body + 1) })).toEqual({ error: expect.stringContaining('limit is 20000') })
+    const emoji = '😀'.repeat(MEMORY_LIMITS.body / 2)
+    const big = await c.save({ title: 'Emoji', content: emoji })
+    expect((await findMemory(config, project, big.id))!.body).toBe(emoji)
+  })
+
+  test('memory_read resolves [[links]] by id or title, across scopes', async () => {
+    put(globalDir(), 'style-guide', { title: 'Style guide' })
+    const c = chat()
+    const { id } = await c.save({ title: 'Overview', content: 'See [[style-guide]], [[style GUIDE]] and [[Nothing here]].' })
+    const text = (await c.call('memory_read', { id })).text
+    expect(text).toContain('[[style-guide]] -> style-guide (global) Style guide')
+    expect(text).toContain('[[style GUIDE]] -> style-guide (global) Style guide')
+    expect(text).toContain('[[Nothing here]] -> no such note')
+    // A note without links says nothing about them.
+    expect((await c.call('memory_read', { id: 'style-guide' })).text).not.toContain('Links in this note')
+  })
+
+  test('linksIn finds each link once and ignores broken ones', () => {
+    expect(linksIn('a [[x]] b [[x]] [[ y ]] [[]] [[unclosed] [[multi\nline]]')).toEqual(['x', 'y'])
+  })
+})
+
+describe('merging and moving', () => {
+  test('merge_ids folds notes into one and deletes them, all or nothing', async () => {
+    const c = chat()
+    const a = await c.save({ title: 'A', content: 'one' })
+    const b = await c.save({ title: 'B', content: 'two' })
+    const keep = await c.save({ title: 'Keep', content: 'base' })
+    const merged = [a, b].map((m) => ({ id: m.id, expected: '' }))
+    for (const m of merged) m.expected = versionOf((await findMemory(config, project, m.id))!)
+    const target = (await findMemory(config, project, keep.id))!
+    const result = await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { id: keep.id, title: 'Keep', content: 'base + one + two' }, expected: versionOf(target), merged }) })
+    expect(result.isError).toBe(false)
+    expect(result.text).toContain(`Updated project memory ${keep.id}.`)
+    expect(result.text).toContain(`Merged and deleted ${a.id}, ${b.id}.`)
+    expect(await findMemory(config, project, a.id)).toBeNull()
+    expect(await findMemory(config, project, b.id)).toBeNull()
+    expect((await findMemory(config, project, keep.id))!.body).toBe('base + one + two')
+    expect(c.shown.filter((s) => s.kind === 'memory' && s.action === 'deleted')).toHaveLength(2)
+  })
+
+  test('a note that changed after the user was asked stops the whole merge', async () => {
+    const c = chat()
+    const a = await c.save({ title: 'A', content: 'one' })
+    const keep = await c.save({ title: 'Keep', content: 'base' })
+    const stale = versionOf((await findMemory(config, project, a.id))!)
+    // The note is edited after the user was asked about it.
+    await c.save({ id: a.id, title: 'A', content: 'edited meanwhile' }, stale)
+    const target = (await findMemory(config, project, keep.id))!
+    const result = await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { id: keep.id, title: 'Keep', content: 'base + one' }, expected: versionOf(target), merged: [{ id: a.id, expected: stale }] }) })
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('changed after the user was asked')
+    // Nothing was written or deleted.
+    expect((await findMemory(config, project, keep.id))!.body).toBe('base')
+    expect((await findMemory(config, project, a.id))!.body).toBe('edited meanwhile')
+  })
+
+  test('merging into a new note', async () => {
+    const c = chat()
+    const a = await c.save({ title: 'A', content: 'one' })
+    const m = { id: a.id, expected: versionOf((await findMemory(config, project, a.id))!) }
+    const result = await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { title: 'Combined', content: 'all of it', scope: 'project' }, merged: [m] }) })
+    expect(result.text).toContain('Saved project memory combined-')
+    expect(await findMemory(config, project, a.id)).toBeNull()
+  })
+
+  test('move_to moves a note to another scope, keeping its id and date made', async () => {
+    const c = chat()
+    const { id } = await c.save({ title: 'Mover', content: 'text' })
+    const before = (await findMemory(config, project, id))!
+    const result = await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { id, title: 'Mover', content: 'text', moveTo: 'global' }, expected: versionOf(before) }) })
+    expect(result.text).toBe(`Updated global memory ${id} (moved).`)
+    expect(await findMemory(config, project, id)).toMatchObject({ scope: 'global', created: before.created })
+    expect(existsSync(join(globalDir(), `${id}.md`))).toBe(true)
+    expect(await listMemories(config, project, 'project')).toEqual([])
+  })
+
+  test('a move never lands on another note with that title, and `scope` alone still never moves', async () => {
+    const c = chat()
+    put(globalDir(), 'twin', { title: 'Same title' })
+    const { id } = await c.save({ title: 'Same title', content: 'text' })
+    const before = (await findMemory(config, project, id))!
+    const clash = await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { id, title: 'Same title', content: 'text', moveTo: 'global' }, expected: versionOf(before) }) })
+    expect(clash.isError).toBe(true)
+    expect(clash.text).toContain('already exists')
+    expect((await findMemory(config, project, id))!.scope).toBe('project')
+    await c.call('memory_save', { approval: c.approve({ tool: 'memory_save', input: { id, title: 'Same title', content: 'new', scope: 'global' }, expected: versionOf(before) }) })
+    expect((await findMemory(config, project, id))!.scope).toBe('project')
+  })
+
+  test('checkSave: merge_ids and move_to are checked', () => {
+    expect(checkSave({ title: 't', content: 'c', id: 'a', merge_ids: ['b', 'b', 'c'] })).toMatchObject({ mergeIds: ['b', 'c'] })
+    expect(checkSave({ title: 't', content: 'c', id: 'a', merge_ids: ['a'] })).toHaveProperty('error')
+    expect(checkSave({ title: 't', content: 'c', merge_ids: ['../x'] })).toHaveProperty('error')
+    expect(checkSave({ title: 't', content: 'c', merge_ids: 'b' })).toHaveProperty('error')
+    expect(checkSave({ title: 't', content: 'c', merge_ids: Array.from({ length: MEMORY_LIMITS.merge + 1 }, (_, i) => `n${i}`) })).toHaveProperty('error')
+    expect(checkSave({ title: 't', content: 'c', move_to: 'global' })).toHaveProperty('error') // no id
+    expect(checkSave({ title: 't', content: 'c', id: 'a', move_to: 'elsewhere' })).toHaveProperty('error')
+    expect(checkSave({ title: 't', content: 'c', id: 'a', move_to: 'global' })).toMatchObject({ moveTo: 'global' })
   })
 })
 

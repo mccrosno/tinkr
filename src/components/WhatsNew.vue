@@ -2,7 +2,7 @@
 // The card shown after an update: the new version, what's in it, and the way into the
 // tour. Also opened by hand ("What's new in Tinkr"). Earlier versions can be read back.
 import { computed, nextTick, ref, watch } from 'vue'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { UI_ICONS } from '../builtins/icons'
 import { useTour } from '../stores/tour'
 import { RELEASES } from '../tour/releases'
@@ -58,7 +58,7 @@ function show(index: number) {
   if (release) tour.showOffer(release)
 }
 
-const notes = () => void openUrl(`https://github.com/mccrosno/tinkr/releases/tag/v${tour.offer?.version}`).catch(() => {})
+const notes = () => void host.shell.openUrl({ url: `https://github.com/mccrosno/tinkr/releases/tag/v${tour.offer?.version}` }).catch(() => {})
 </script>
 
 <template>

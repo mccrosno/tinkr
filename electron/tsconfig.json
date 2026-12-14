@@ -1,0 +1,16 @@
+{
+  // Checks the files that start with `// @ts-check` (src/handlers.cjs) against shared/host.ts: a command missing from the table, an
+  // extra one, or one that takes or answers with the wrong shape fails `bun run typecheck`. The rest of electron/ stays plain JavaScript.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strictNullChecks": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/handlers.cjs"]
+}

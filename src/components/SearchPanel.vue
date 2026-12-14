@@ -4,7 +4,7 @@
 // by file; picking one opens the file at that line. It searches what's saved on disk, when
 // the query or an option changes or Enter is pressed.
 import { prefs } from '../app/preferences'
-import { ask } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { replaceInFiles, replacementFor, type Occurrence, type ReplaceReport } from '../app/projectReplace'
 import { matchingFiles, searchProject, type SearchFile, type SearchMatch, type SearchResults } from '../app/projectSearch'
@@ -214,7 +214,8 @@ const replaceAll = () =>
     if (!plan.count) return finish(plan)
     const what = `${count(plan.count, 'match', 'matches')} in ${count(plan.changed.length, 'file')}`
     const ignored = searched.value!.options.ignored ? ' This includes files that git ignores, which git cannot bring back either.' : ''
-    const sure = await ask(`Replace ${what} with “${replacement.value}”?\n\nThe files are changed on disk, and Tinkr can't undo it.${ignored}`, {
+    const sure = await host.dialog.ask({
+      message: `Replace ${what} with “${replacement.value}”?\n\nThe files are changed on disk, and Tinkr can't undo it.${ignored}`,
       title: 'Replace all',
       kind: 'warning',
       okLabel: 'Replace',

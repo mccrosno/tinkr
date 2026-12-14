@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // A chat project's overview: what an empty chat in the project shows, above the ordinary
 // message box, so a message sent here starts a chat in it.
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { host as bridge } from '../host'
 import { defaultFolder } from '@shared/projectFolder'
 import { chatProjects } from '../app/chatProjects'
 import { showInFileManager } from '../app/fileManager'
@@ -19,8 +18,8 @@ import { slotItems } from '../plugins/menuActions'
 import { useChat } from '../stores/chat'
 import { useMemory, type MemoryEntry } from '../stores/memory'
 import { useNotifications } from '../stores/notifications'
-import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
 import { useWorkspace } from '../stores/workspace'
+import { useProjectSections, type ProjectSectionEntry } from '../stores/projectSections'
 import { baseName, samePath } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -198,7 +197,7 @@ async function openDocument(file: ProjectFile) {
   if (file.inFolder && !OPENABLE.includes(extensionOf(file.name))) return openInEditor(file.path, null)
   if (file.inFolder && !OPENABLE_IN_FOLDER.includes(extensionOf(file.name))) return void showInFileManager(file.path)
   if (file.inFolder) {
-    return invoke('open_document', { path: file.path, folder: project.value!.home }).catch((e) => fail(`Couldn't open ${file.name}`, e))
+    return bridge.document.open({ path: file.path, folder: project.value!.home }).catch((e) => fail(`Couldn't open ${file.name}`, e))
   }
   const view = await documentView(file)
   if (view) openGallery(() => [view], 0)
@@ -260,7 +259,7 @@ async function setHome(folder: string) {
   reread()
 }
 async function chooseHome() {
-  const picked = await openDialog({ directory: true, multiple: false, title: 'The project folder', defaultPath: project.value?.home || ws.root || undefined })
+  const picked = await bridge.dialog.open({ directory: true, multiple: false, title: 'The project folder', defaultPath: project.value?.home || ws.root || undefined })
   if (typeof picked === 'string') await setHome(picked)
 }
 const folderMenu = (e: MouseEvent) =>
@@ -309,7 +308,7 @@ function toggleMain(folder: string) {
 }
 async function addFolder() {
   const id = props.id
-  const picked = await openDialog({ directory: true, multiple: false, title: 'Add a folder to the project', defaultPath: ws.root ?? undefined })
+  const picked = await bridge.dialog.open({ directory: true, multiple: false, title: 'Add a folder to the project', defaultPath: ws.root ?? undefined })
   if (typeof picked === 'string') chatProjects.addFolder(id, picked)
 }
 async function openIn(folder: string) {

@@ -21,13 +21,13 @@
 // arguments it was called with. Whatever `approval` the agent sent is thrown away.
 // Anything that can't be checked is refused.
 
-import type { ChatProjectContext } from '../../shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '../../shared/chatProject'
 import type { MemoryScope } from '../../shared/memory'
 import type { AppChange, PermissionDecision, SharedAccess } from '../../shared/protocol'
-import { inChatProject } from './chatProject'
+import { findProjectEntry, inChatProject, projectsOf } from './chatProject'
 import { allChats, chatProject as whoseChat, folderLabel } from './chats/sources'
 import { dataToolName, switchedOn } from './dataNames'
-import type { DataAsk, SaveInput } from './dataTypes'
+import type { DataAsk, MergedMemory, SaveInput } from './dataTypes'
 import type { Grants } from './grants'
 import { findMemory, projectOf, versionOf } from './memory/store'
 import { checkSave } from './memory/tools'
@@ -48,6 +48,8 @@ export interface DataAccess {
    * memories are reachable, and its chats free to read. Only the request sets it, never a call.
    */
   chatProject?: ChatProjectContext
+  /** Every chat project's name and chats, checked: lets a search be held to one project. */
+  projects?: ChatProjectEntry[]
 }
 
 export interface DataGate {
@@ -124,15 +126,29 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
   let input: SaveInput = checked
   const approved = (ask: DataAsk): Gated => ({ input: { ...(ask as Extract<DataAsk, { tool: 'memory_save' }>).input, approval: gate.approvals.data(gate.turnId, ask) } })
 
+  // Notes folded into this one are deleted with it: the user sees each, and the same question covers the lot.
+  const merged: MergedMemory[] = []
+  const mergeDetail: string[] = []
+  for (const id of input.mergeIds ?? []) {
+    const note = await findMemory(data.configDir, reachOf(gate, data), id)
+    if (!note) return { refused: `There is no memory "${id}" that this chat can reach.` }
+    merged.push({ id: note.id, expected: versionOf(note) })
+    mergeDetail.push('', `----- Merged in, then deleted: [${note.id}] (${scopeName(note.scope, data)}) -----`, `Title: ${note.title}`, `Description: ${note.description}`, '', note.body)
+  }
+  const withMerged = (ask: Extract<DataAsk, { tool: 'memory_save' }>): DataAsk => (merged.length ? { ...ask, merged } : ask)
+
   if (input.id !== undefined) {
     const old = await findMemory(data.configDir, reachOf(gate, data), input.id)
     if (!old) return { refused: `There is no memory "${input.id}" that this chat can reach.` }
-    // A replaced memory keeps its scope, so none is passed on.
-    const { scope: _, ...kept } = input
-    input = kept
+    // A replaced memory keeps its scope (so none is passed on) unless `move_to` says another.
+    const moving = input.moveTo !== undefined && input.moveTo !== old.scope
+    if (moving && input.moveTo === 'project' && !projectOf(gate.project)) return { refused: 'This chat has no project folder, so nothing can be moved to project memories.' }
+    if (moving && input.moveTo === 'chat-project' && !data.chatProject) return { refused: 'This chat is not in a chat project, so it has no chat-project memories.' }
+    const { scope: _, moveTo, ...kept } = input
+    input = moving ? { ...kept, moveTo } : kept
     const detail = [
       `Memory: ${old.id}`,
-      `Scope: ${scopeName(old.scope, data)}`,
+      `Scope: ${scopeName(old.scope, data)}${moving ? ` -> moved to ${scopeName(input.moveTo!, data)}` : ''}`,
       `Title: ${input.title}`,
       `Description: ${input.description === undefined ? `(unchanged) ${old.description}` : input.description}`,
       '',
@@ -144,14 +160,17 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
       `Description: ${old.description}`,
       '',
       old.body,
+      ...mergeDetail,
     ].join('\n')
     // Bypass asks nothing. Auto asks only if the chat read something that could have told the agent what to write; manual always asks.
     const outside = readOutside(data)
     if (!gate.bypass && (outside || !gate.auto)) {
-      const refused = await askMemory(gate, toolName, input.title, detail, 'replace a shared memory', `${outside ? `${why(data)} ` : ''}Every agent is given saved memories in later chats.`)
+      const verb = merged.length ? 'merge shared memories' : moving ? 'move a shared memory' : 'replace a shared memory'
+      const note = `${outside ? `${why(data)} ` : ''}Every agent is given saved memories in later chats.${merged.length ? " The merged memories are deleted, which can't be undone." : ''}`
+      const refused = await askMemory(gate, toolName, input.title, detail, verb, note)
       if (refused) return refused
     }
-    return approved({ tool: 'memory_save', input, expected: versionOf(old) })
+    return approved(withMerged({ tool: 'memory_save', input, expected: versionOf(old) }))
   }
 
   const own = projectOf(gate.project)
@@ -163,13 +182,15 @@ async function gateSave(toolName: string, args: Record<string, unknown>, gate: D
   input = { ...input, scope }
   const outside = readOutside(data)
   // Bypass asks nothing about what a chat read; the user's own "ask about every memory" still holds.
-  if ((outside && !gate.bypass) || !data.shared.autoSave) {
-    const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope, data)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content].join('\n')
-    const reason = outside ? why(data) : 'Saving memories automatically is off in Settings, so every new one is asked about.'
-    const refused = await askMemory(gate, toolName, input.title, detail, 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
+  // A save that merges deletes notes, so it is asked about like a replacement: bypass asks nothing, Auto only after outside content.
+  const deleting = merged.length > 0
+  if (deleting ? !gate.bypass && (outside || !gate.auto) : (outside && !gate.bypass) || !data.shared.autoSave) {
+    const detail = [`Title: ${input.title}`, `Scope: ${scopeName(scope, data)}`, `Description: ${input.description ?? ''}`, '', 'Content:', input.content, ...mergeDetail].join('\n')
+    const reason = outside ? why(data) : deleting ? "Merging deletes the merged memories, which can't be undone." : 'Saving memories automatically is off in Settings, so every new one is asked about.'
+    const refused = await askMemory(gate, toolName, input.title, detail, deleting ? 'merge shared memories into a new one' : 'save a shared memory', `${reason} Every agent is given saved memories in later chats.`)
     if (refused) return refused
   }
-  return approved({ tool: 'memory_save', input })
+  return approved(withMerged({ tool: 'memory_save', input }))
 }
 
 /** Why a save is asked about. */
@@ -219,12 +240,18 @@ async function otherProjects(gate: DataGate, toolName: string, summary: string, 
 
 async function gateSearch(toolName: string, args: Record<string, unknown>, gate: DataGate): Promise<Gated> {
   const { all_projects: wanted, ...rest } = args
+  // A named project: the chat's own is free; another's is asked about, as every project is.
+  const named = typeof rest.project === 'string' && rest.project.trim() ? findProjectEntry(projectsOf(gate.data?.projects, gate.data?.chatProject), rest.project) : undefined
+  if (typeof named === 'string') return { refused: named }
+  const elsewhere = named && named.id !== gate.data?.chatProject?.id ? named : undefined
   // Anything but a clear "no" is treated, and asked about, as every project.
-  if (wanted === undefined || wanted === null || wanted === false) return { input: rest }
-  const input: Record<string, unknown> = { ...rest, all_projects: true }
+  const everyProject = !(wanted === undefined || wanted === null || wanted === false)
+  if (!everyProject && !elsewhere) return { input: rest }
+  const input: Record<string, unknown> = everyProject ? { ...rest, all_projects: true } : { ...rest }
   const query = typeof input.query === 'string' ? input.query : ''
-  const detail = [`Search for: ${query || '(recent chats)'}`, 'In: every project', ...(typeof args.agent === 'string' ? [`Only chats with: ${args.agent}`] : [])].join('\n')
-  const refused = await otherProjects(gate, toolName, query || 'recent chats', detail, "search every project's past chats")
+  const where = everyProject ? 'every project' : `the project "${elsewhere!.name}"`
+  const detail = [`Search for: ${query || '(recent chats)'}`, `In: ${where}`, ...(typeof args.agent === 'string' ? [`Only chats with: ${args.agent}`] : [])].join('\n')
+  const refused = await otherProjects(gate, toolName, query || 'recent chats', detail, everyProject ? "search every project's past chats" : `search the past chats of the project "${elsewhere!.name}"`)
   return refused ?? { input: { ...input, approval: gate.approvals.data(gate.turnId, { tool: 'chats_search', input }) } }
 }
 

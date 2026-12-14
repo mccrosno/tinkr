@@ -7,12 +7,12 @@
 import type { AgentId, AgentInfo } from './agents'
 import type { SubagentModel } from './subagentModel'
 import type { ChatToStart } from './startChat'
-import type { ChatProjectContext, ProjectChange } from './chatProject'
+import type { ChatProjectContext, ChatProjectEntry, ProjectChange } from './chatProject'
 import type { ExportChange } from './exportTool'
 import type { ChatChange, ScheduleChange } from './scheduleTool'
 
 /** Bump when a message changes shape in a way the other side must know about. */
-export const PROTOCOL_VERSION = 37
+export const PROTOCOL_VERSION = 38
 
 /** How many plugin blocks are described in an agent's instructions; `card_help` lists them all. */
 export const MAX_BLOCK_NOTES = 40
@@ -93,6 +93,12 @@ export type SidecarRequest =
        * drops what isn't valid.
        */
       chatProject?: ChatProjectContext
+      /**
+       * Every chat project's id, name and chat ids (since 3.2.0; omitted = none to tell of).
+       * Only for chats_search: filtering by project and naming each result's. It gives no
+       * access: another project's chats are still asked about. The sidecar checks it.
+       */
+      chatProjects?: ChatProjectEntry[]
       /** A UUID the app picks for this message, so the chat can later be forked or rewound at it. */
       messageId?: string
       /** With `resumeSessionId`: continue from this entry (see `chatBranch`), dropping what came after. */

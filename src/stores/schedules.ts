@@ -12,12 +12,11 @@
 import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
-import { mkdir } from '@tauri-apps/plugin-fs'
+import { host as tinkrHost } from '../host'
 import { configDir } from '../app/configFolder'
 import { cleanEntries, cleanEntry, fingerprint, newEntryId, type ScheduleDraft, type ScheduleEntry } from '../app/schedule'
 import { fileClaims, Scheduler, TICK_MS, type RunResult, type SchedulerHost } from '../app/scheduler'
-import { joinPath, tauriFs } from '../workspace/fs'
+import { joinPath, hostFs } from '../workspace/fs'
 import { useChat } from './chat'
 import { useNotifications } from './notifications'
 import { usePlugins } from './plugins'
@@ -134,7 +133,7 @@ export const useSchedules = defineStore('schedules', () => {
       return
     }
     const instance = crypto.randomUUID()
-    const fsForClaims = { ...tauriFs, mkdir: (path: string) => mkdir(path, { recursive: true }) }
+    const fsForClaims = { ...hostFs, mkdir: (path: string) => tinkrHost.fs.mkdir({ path, recursive: true }) }
     scheduler = new Scheduler({
       now: () => Date.now(),
       entries: () => all.value.filter(isTrusted),
@@ -143,7 +142,7 @@ export const useSchedules = defineStore('schedules', () => {
       running,
       runningCount: () => chat.scheduledCount(),
       maxRunning: () => prefs.scheduledMaxRunning.get(),
-      folderExists: (path) => invoke<boolean>('folder_exists', { path }),
+      folderExists: (path) => tinkrHost.fs.folderExists({ path }),
       start: (entry) => chat.startScheduled({ entryId: entry.id, title: runTitle(entry.name, Date.now()), prompt: entry.prompt, folder: entry.folder, agent: entry.agent, model: entry.model, mode: entry.mode }),
       report,
       log: (text) => usePlugins().addLog('tinkr', 'warn', text),

@@ -81,3 +81,17 @@ describe('reordering projects', () => {
     expect(settings.data.app?.['chat.projects']).toBe(saved)
   })
 })
+
+describe('the list of projects and chats a turn is told', () => {
+  test('each project with the chats in it, and none for a chat of a project that is gone', async () => {
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useSettings } = await import('../src/stores/settings')
+    const { chatProjects } = await import('../src/app/chatProjects')
+    setActivePinia(createPinia())
+    useSettings().data = { app: { 'chat.projects': [project('a'), project('b')], 'chat.projectMembers': { s1: 'a', s2: 'a', s3: 'b', s4: 'gone' } } }
+    expect(chatProjects.index()).toEqual([
+      { id: 'a', name: 'a', chats: ['s1', 's2'] },
+      { id: 'b', name: 'b', chats: ['s3'] },
+    ])
+  })
+})

@@ -9,6 +9,9 @@ let members: Record<string, string> = {}
 const files = new Map<string, { size: number; dir?: boolean }>()
 const written: string[] = []
 const moved: [string, string | null][] = []
+const renamed: string[] = []
+let onDisk: Record<string, string[]> = {}
+let inHome: Record<string, string[]> = {}
 
 const make = (id: string, over: Partial<ChatProject> = {}): ChatProject => ({ id, name: id, about: '', folders: [], files: [], home: '', closed: false, created: 0, ...over })
 
@@ -29,6 +32,17 @@ const store: ProjectStoreLike = {
   removeFolder(id, f) { projects = projects.map((p) => (p.id === id ? { ...p, folders: p.folders.filter((x) => x !== f) } : p)) },
   addFile: async (id, name) => { written.push(`${id}/${name}`) },
   removeFile: async (id, name) => { projects = projects.map((p) => (p.id === id ? { ...p, files: p.files.filter((x) => x !== name) } : p)) },
+  renameFile: async (id, name, to, inFolder) => {
+    renamed.push(`${id}/${name}->${to}${inFolder ? ' (folder)' : ''}`)
+    projects = projects.map((p) => (p.id === id && !inFolder ? { ...p, files: p.files.map((x) => (x === name ? to : x)) } : p))
+  },
+  // What is "on disk" is `onDisk`; the saved list is brought into line with it, as the real one does.
+  syncFiles: async (id) => {
+    const names = onDisk[id]
+    if (names) projects = projects.map((p) => (p.id === id ? { ...p, files: [...names].sort() } : p))
+    return projects.find((p) => p.id === id)?.files ?? []
+  },
+  folderFiles: async (id) => inHome[id] ?? [],
 }
 
 const fs: ProjectFiles = {
@@ -54,18 +68,44 @@ beforeEach(() => {
   files.clear()
   written.length = 0
   moved.length = 0
+  renamed.length = 0
+  onDisk = {}
+  inHome = {}
 })
 
 describe('list_projects', () => {
-  test('gives the About of the chat’s own project only', () => {
-    const list = JSON.parse(listProjects(deps()).text)
-    expect(list[0]).toMatchObject({ id: 'atlas', thisChat: true, about: 'A game.', chats: 1 })
-    expect(list[1]).toEqual({ id: 'work', name: 'Work', aboutCharacters: 6, folders: [], files: [], chats: 1 })
+  test('gives the About of the chat’s own project only', async () => {
+    const list = JSON.parse((await listProjects(deps())).text)
+    expect(list[0]).toMatchObject({ id: 'atlas', thisChat: true, about: 'A game.', chatCount: 1 })
+    expect(list[1]).toEqual({ id: 'work', name: 'Work', aboutCharacters: 6, folders: [], files: [], chatCount: 1, chats: [{ id: 'other', title: 'chat other' }] })
   })
 
-  test('says so when there are none', () => {
+  test('lists each project’s chats by id and title, so they can be renamed, nested or moved', async () => {
+    members = { a: 'atlas', b: 'atlas', c: 'work', loose: 'gone' }
+    const list = JSON.parse((await listProjects(deps())).text)
+    expect(list[0].chats).toEqual([{ id: 'a', title: 'chat a' }, { id: 'b', title: 'chat b' }])
+    expect(list[0].chatCount).toBe(2)
+    expect(list[1].chats).toEqual([{ id: 'c', title: 'chat c' }])
+  })
+
+  test('files are what is on disk now: a file renamed outside Tinkr shows its new name', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['old.md', 'keep.md'] })]
+    onDisk = { atlas: ['keep.md', 'new.md'] }
+    const list = JSON.parse((await listProjects(deps())).text)
+    expect(list[0].files).toEqual(['keep.md', 'new.md'])
+    expect(projects[0]!.files).toEqual(['keep.md', 'new.md']) // the saved list is brought into line too
+  })
+
+  test('a project folder’s own files are listed apart from the added ones', async () => {
+    projects = [make('atlas', { name: 'Atlas', home: 'C:\\Atlas' })]
+    inHome = { atlas: ['design.md', 'notes.md'] }
+    const list = JSON.parse((await listProjects(deps())).text)
+    expect(list[0]).toMatchObject({ projectFolder: 'C:\\Atlas', projectFolderFiles: ['design.md', 'notes.md'], files: [] })
+  })
+
+  test('says so when there are none', async () => {
     projects = []
-    expect(listProjects(deps()).text).toContain('no chat projects yet')
+    expect((await listProjects(deps())).text).toContain('no chat projects yet')
   })
 })
 
@@ -107,6 +147,68 @@ describe('change_project: the About', () => {
     projects.push(make('atlas-2', { name: 'ATLAS' }))
     expect((await checkProject({ op: 'set_about', project: 'atlas', text: 'x' }, deps())).isError).toBe(false) // an id wins
     expect((await checkProject({ op: 'set_about', project: 'ATLAS', text: 'x' }, deps())).text).toContain('Several projects')
+  })
+})
+
+describe('change_project: rename_file', () => {
+  const ask = { op: 'rename_file' as const, project: 'atlas', file: 'spec.md', newName: 'design.md' }
+
+  test('an added file: asks about the rename, then does it', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['spec.md'] })]
+    expect((await checkProject(ask, deps())).text).toBe('Rename the file "spec.md" in "Atlas" to "design.md"')
+    expect(await changeProject(ask, deps())).toMatchObject({ isError: false, text: 'Renamed to "design.md".' })
+    expect(renamed).toEqual(['atlas/spec.md->design.md'])
+    expect(projects[0]!.files).toEqual(['design.md'])
+  })
+
+  test('a file renamed on disk is found by its new name, not the old one', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['spec.md'] })]
+    onDisk = { atlas: ['plan.md'] }
+    expect((await checkProject(ask, deps())).isError).toBe(true) // spec.md is gone
+    expect((await changeProject({ ...ask, file: 'plan.md' }, deps())).isError).toBe(false)
+    expect(renamed).toEqual(['atlas/plan.md->design.md'])
+  })
+
+  test('a file in the project folder, and one in its gallery', async () => {
+    projects = [make('atlas', { name: 'Atlas', home: 'C:\\Atlas' })]
+    files.set('C:\\Atlas\\spec.md', { size: 5 })
+    files.set('C:\\Atlas\\gallery\\map.png', { size: 5 })
+    expect((await checkProject(ask, deps())).text).toContain('Rename the file C:\\Atlas\\spec.md in the project folder of "Atlas" to "design.md"')
+    await changeProject(ask, deps())
+    await changeProject({ ...ask, file: 'gallery/map.png', newName: 'world.png' }, deps())
+    expect(renamed).toEqual(['atlas/spec.md->design.md (folder)', 'atlas/gallery/map.png->world.png (folder)'])
+  })
+
+  test('never over another file, and the name is a name only', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['spec.md', 'Design.md'] })]
+    expect((await checkProject(ask, deps())).text).toContain('already has a file named "design.md"')
+    for (const bad of ['a/b.md', 'a\\b.md', '..', 'x:y', 'what?.md', 'a'.repeat(121)]) {
+      expect((await checkProject({ ...ask, newName: bad }, deps())).isError).toBe(true)
+    }
+    expect((await checkProject({ ...ask, newName: 'spec.md' }, deps())).text).toContain('already called')
+    projects = [make('atlas', { name: 'Atlas', home: 'C:\\Atlas' })]
+    files.set('C:\\Atlas\\spec.md', { size: 5 })
+    files.set('C:\\Atlas\\design.md', { size: 5 })
+    expect((await checkProject(ask, deps())).text).toContain('already has a file named "design.md"')
+    expect(renamed).toEqual([])
+  })
+
+  test('missing pieces and unknown files are refused', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['spec.md'] })]
+    expect((await checkProject({ ...ask, file: undefined }, deps())).isError).toBe(true)
+    expect((await checkProject({ ...ask, newName: undefined }, deps())).isError).toBe(true)
+    expect((await checkProject({ ...ask, file: 'ghost.md' }, deps())).text).toContain('doesn’t have a file named "ghost.md"')
+    expect((await checkProject({ ...ask, project: 'nope' }, deps())).isError).toBe(true)
+    // A path that climbs out of the folder is no file of the project.
+    projects = [make('atlas', { name: 'Atlas', home: 'C:\\Atlas' })]
+    expect((await checkProject({ ...ask, file: '../secret.md' }, deps())).isError).toBe(true)
+  })
+
+  test('remove_file also goes by what is on disk', async () => {
+    projects = [make('atlas', { name: 'Atlas', files: ['old.md'] })]
+    onDisk = { atlas: ['new.md'] }
+    expect((await checkProject({ op: 'remove_file', project: 'atlas', file: 'old.md' }, deps())).isError).toBe(true)
+    expect((await checkProject({ op: 'remove_file', project: 'atlas', file: 'new.md' }, deps())).isError).toBe(false)
   })
 })
 

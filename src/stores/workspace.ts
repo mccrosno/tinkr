@@ -4,9 +4,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { prefs } from '../app/preferences'
-import { invoke } from '@tauri-apps/api/core'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
-import { baseName, joinPath, parentOf, samePath, tauriFs, type DirEntry, type FileSystem } from '../workspace/fs'
+import { host as bridge } from '../host'
+import { baseName, joinPath, parentOf, samePath, hostFs, type DirEntry, type FileSystem } from '../workspace/fs'
 import { nameProblem } from '../workspace/newEntry'
 import { flattenTree, sortEntries } from '../workspace/tree'
 
@@ -18,19 +17,19 @@ export interface ProjectHost {
   pickFolder(): Promise<string | null>
 }
 
-export const tauriHost: ProjectHost = {
-  getConfig: () => invoke('get_config'),
-  openProject: (path) => invoke('open_project', { path }),
-  closeProject: () => invoke('close_project'),
+export const projectHost: ProjectHost = {
+  getConfig: () => bridge.config.get(),
+  openProject: (path) => bridge.project.open({ path }),
+  closeProject: () => bridge.project.close(),
   async pickFolder() {
-    const picked = await openDialog({ directory: true, multiple: false, title: 'Open folder' })
+    const picked = await bridge.dialog.open({ directory: true, multiple: false, title: 'Open folder' })
     return typeof picked === 'string' ? picked : null
   },
 }
 
 export const useWorkspace = defineStore('workspace', () => {
-  const fs = shallowRef<FileSystem>(tauriFs)
-  const host = shallowRef<ProjectHost>(tauriHost)
+  const fs = shallowRef<FileSystem>(hostFs)
+  const host = shallowRef<ProjectHost>(projectHost)
   const root = ref<string | null>(null)
   const recent = ref<string[]>([])
   const children = ref(new Map<string, DirEntry[]>())

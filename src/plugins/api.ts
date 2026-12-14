@@ -61,6 +61,12 @@ export type Permission =
   /** Look up the shared memory notes: global and the open folder's (`api.memory.search`). Read only. Since 3.0.0. */
   | 'memory:read'
   /**
+   * With "memory:read": also look up the notes of one chat project, named by its id in the
+   * permission (`api.memory.search(query, limit, { chatProject })`). The plugin holds one such
+   * permission for each project it may read, and no other project's notes are reachable. Since 3.2.0.
+   */
+  | `memory:project:${string}`
+  /**
    * Move the mouse pointer inside Tinkr, and hold it in an area while the user is
    * dragging something of the plugin's (`api.pointer`, `overlay.confinePointer`). Since 0.6.0.
    */
@@ -110,7 +116,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerSkin` and `registerCardTemplate` need "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -591,7 +597,7 @@ export type PartName =
   | 'chat.changes'
   | 'chat.list'
   | 'chat.list.chat'
-  | 'chat.list.inside'
+  | 'chat.list.inside' | 'chat.list.more'
   | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'
@@ -1265,11 +1271,23 @@ export interface ProjectsApi {
 /** A shared memory note. Since 3.0.0. */
 export interface MemoryNote {
   id: string
-  scope: 'global' | 'project'
+  /** "chat-project" only for a project named in `search` (since 3.2.0). */
+  scope: 'global' | 'project' | 'chat-project'
   title: string
   description: string
-  /** Up to 4000 characters. */
+  /** Up to 20000 characters (4000 before 3.2.0, when a note could hold no more). */
   body: string
+}
+
+/** Options of `MemoryApi.search`. Since 3.2.0. */
+export interface MemorySearchOptions {
+  /**
+   * Also search the notes of this chat project (an id from `api.projects.list()`), as scope
+   * "chat-project". Needs "memory:project:<id>" in plugin.json for that id, as well as
+   * "memory:read": it rejects for a project the plugin doesn't hold it for, and for one that
+   * doesn't exist. Without it, only the global notes and the open folder's are searched.
+   */
+  chatProject?: string
 }
 
 /** Read only: a plugin can't write, change or delete memory. Needs "memory:read". Since 3.0.0. */
@@ -1278,8 +1296,9 @@ export interface MemoryApi {
    * Notes with every word of `query` in the title, description or text (any case), newest
    * first; without a query, the newest. 1 to 30 (default 10). Only the global notes and
    * the open folder's: not other projects', and not notes marked as having read outside content.
+   * With `options.chatProject`, also the notes of that one chat project (since 3.2.0).
    */
-  search(query?: string, limit?: number): Promise<MemoryNote[]>
+  search(query?: string, limit?: number, options?: MemorySearchOptions): Promise<MemoryNote[]>
 }
 
 /** Read only: a plugin can't stop or change a task. */
@@ -2749,12 +2768,6 @@ export interface ChatApi {
    * `claude` line or ask the user to. Since 2.3.0.
    */
   registerChartType(type: ChartTypeDefinition): Disposable
-  /**
-   * Add a look a card can ask for with `skin: <name>`. Since 2.4.0.
-   * @deprecated Use `api.skins.register({ target: 'card:*', name, colors })`: the same
-   * colour-only skin, which themes and the user can also pick. Removed in 3.2.0.
-   */
-  registerSkin(skin: SkinDefinition): Disposable
   /**
    * Ship a card template: a page drawn in a sandbox when a reply has a block of its name.
    * `manifest` is what its card.json would say and `html` its card.html. The user isn't

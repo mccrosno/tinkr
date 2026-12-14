@@ -1,11 +1,9 @@
-import './perf/fakeTauriBoot'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ask } from '@tauri-apps/plugin-dialog'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import './perf/fakeHostBoot'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { ClaudeSidecarProvider } from './agent/claudeSidecar'
 import { setRunners } from './data/gated'
+import { host, onHostEvent } from './host'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
@@ -20,7 +18,6 @@ import { useTour } from './stores/tour'
 import { acceptsWithoutReview } from './app/autoAccept'
 import { opensOnChange, prefs } from './app/preferences'
 import { bootPlugins, pluginLoader, pluginsReady, settingsReady } from './plugins/boot'
-import { loadNativeCapture } from './capture/native'
 import { answerPluginTool } from './plugins/report'
 import { useBrowser } from './stores/browser'
 import { watchSafeModeShortcut } from './plugins/safeMode'
@@ -78,18 +75,22 @@ const chat = useChat()
 const ws = useWorkspace()
 const editor = useEditor()
 const review = useReview()
-// Ask before closing the window would lose something. Tauri closes the window itself
-// unless the handler calls preventDefault (capability core:window:allow-destroy).
-void getCurrentWindow().onCloseRequested(
-  closeHandler({
-    atStake: () => ({ files: editor.dirtyCount, shells: useTerminal().runningCount, replies: chat.runningTurns().length }),
-    ask: ({ title, message, okLabel }) => ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Cancel' }),
-    save: async () => {
-      useLayout().flush()
-      await useSettings().flushPending()
-    },
-  }),
-)
+// Ask before closing the window would lose something. With the guard on, closing the window only
+// sends `window.closeRequested`; the window closes when the handler leaves it alone and we destroy it.
+const onCloseRequested = closeHandler({
+  atStake: () => ({ files: editor.dirtyCount, shells: useTerminal().runningCount, replies: chat.runningTurns().length }),
+  ask: ({ title, message, okLabel }) => host.dialog.ask({ message, title, kind: 'warning', okLabel, cancelLabel: 'Cancel' }),
+  save: async () => {
+    useLayout().flush()
+    await useSettings().flushPending()
+  },
+})
+onHostEvent('window.closeRequested', async () => {
+  let prevented = false
+  await onCloseRequested({ preventDefault: () => void (prevented = true) })
+  if (!prevented) await host.window.destroy().catch((e: unknown) => console.error('closing the window failed', e))
+})
+void host.window.setCloseGuard({ enabled: true }).catch((e: unknown) => console.error('the close guard is off', e))
 // Files changed on disk, in the open folder or the plugins folder.
 function onDiskChange(paths: string[]) {
   editor.onDiskChange(paths)
@@ -143,8 +144,7 @@ watch(
 // The way out if a plugin breaks the window. Listening starts before any plugin loads.
 watchSafeModeShortcut()
 // Panels, commands and buttons: the built-in plugins, then the ones on disk. The dock waits for them.
-// How windows are watched here is asked first, so `api.capture.supported()` is right from the start.
-void loadNativeCapture().then(() => bootPlugins(onDiskChange))
+void bootPlugins(onDiskChange)
 // A newer release: looked for at startup and hourly, in built copies, unless Settings says
 // not to. Each version is announced once; the toast stays until it's dismissed, and a
 // later version's takes its place.
@@ -160,7 +160,7 @@ void settingsReady().then(() => {
         title: `Tinkr ${found.version} is available`,
         text: `You have ${TINKR_VERSION}.`,
         duration: 0,
-        actions: [{ label: 'Open download page', run: () => void openUrl(found.url) }],
+        actions: [{ label: 'Open download page', run: () => void host.shell.openUrl({ url: found.url }) }],
       })
     },
   })

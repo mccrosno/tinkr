@@ -10,7 +10,12 @@ const MAX_TIMEOUT_MS = 10 * 60 * 1000
 /** A bare program name, to be found on PATH: "gh", not "C:\tools\gh.exe" or "./gh". The user approves names, so a name mustn't be able to mean "that file over there". */
 const isProgramName = (name) => !!name && !name.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(name)
 
-/** Resolves to { code, stdout, stderr, truncated }; rejects with a message (a string, like the Rust one) when it can't run or is stopped. */
+/**
+ * Resolves to { code, stdout, stderr, truncated }; rejects with a message (a string, like the Rust one) when it can't run or is stopped.
+ * @param {Partial<import('../../shared/host').ProgramRequest> & { program: string }} request
+ * @param {NodeJS.ProcessEnv} [base]
+ * @returns {Promise<import('../../shared/host').ProgramResult>}
+ */
 function runProgram({ program, args = [], cwd, input, timeoutMs, env }, base = process.env) {
   return new Promise((resolve, reject) => {
     if (!isProgramName(program)) return reject(`"${program}" isn't a program name (use a bare name such as "gh", not a path)`)

@@ -26,7 +26,7 @@ const state = (over: Partial<TitleBarState> = {}): TitleBarState => ({
 })
 
 const noop = () => {}
-const actions: TitleBarActions = { openReleases: noop, toggleRail: noop, toggleFolderMenu: noop, toggleBranchMenu: noop, search: noop, dragWindows: noop, minimize: noop, toggleMaximize: noop, close: noop }
+const actions: TitleBarActions = { openReleases: noop, toggleRail: noop, toggleFolderMenu: noop, toggleBranchMenu: noop, search: noop, minimize: noop, toggleMaximize: noop, close: noop }
 
 describe('titleBarInput', () => {
   test('the branch: git\'s label first, else HEAD\'s; none without either', () => {

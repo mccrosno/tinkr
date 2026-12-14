@@ -52,7 +52,7 @@ const inLayout = (panel: string) => `${dock}.panelIds().includes('${panel}')`
 const stack = (panel: string, on: string) => `${dock}.drop({ panel: '${panel}' }, { to: 'tab', card: ${cardOf(on)}.id })`
 
 // The user's layouts (layouts.json, read at startup), to put back at the end.
-const layoutsFile = join(homedir(), '.config', 'tinkr', 'layouts.json')
+const layoutsFile = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'), 'layouts.json')
 const saved = existsSync(layoutsFile) ? readFileSync(layoutsFile, 'utf8') : null
 
 const settings = store('settings')

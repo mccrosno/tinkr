@@ -3,8 +3,7 @@
 // workspace's FileSystem. The agents write the same files from the sidecar, so everything
 // is read from disk again when the folder changes.
 
-import { invoke } from '@tauri-apps/api/core'
-import { homeDir } from '@tauri-apps/api/path'
+import { host } from '../host'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { isChatProjectId } from '@shared/chatProject'
@@ -64,9 +63,9 @@ export const useMemory = defineStore('memory', () => {
   const system = {
     /** macOS ignores case in paths, which `samePath` can't tell from the path itself. */
     ignoreCase: typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent),
-    homeDir: (): Promise<string | null> => homeDir().catch(() => null),
+    homeDir: (): Promise<string | null> => host.path.home().catch(() => null),
     // The fs plugin only looks inside folders that have been opened, so this asks Rust.
-    folderExists: (path: string): Promise<boolean | null> => invoke<boolean>('folder_exists', { path }).catch(() => null),
+    folderExists: (path: string): Promise<boolean | null> => host.fs.folderExists({ path }).catch(() => null),
   }
 
   const configDir = computed(() => (settings.file ? parentOf(settings.file) : null))

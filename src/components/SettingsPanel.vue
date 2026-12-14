@@ -5,7 +5,7 @@
 // plugin's own. How Tinkr looks is the Appearance panel's.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SubagentModel } from '../../shared/subagentModel'
-import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
 import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
@@ -181,7 +181,7 @@ async function editSettingsFile() {
 }
 const openReleases = () => {
   const page = newVersion.value?.url ?? RELEASES_PAGE
-  return openUrl(page).catch(report(`open ${page}`))
+  return host.shell.openUrl({ url: page }).catch(report(`open ${page}`))
 }
 /** Confirmed by a check, so there is nothing to get. Unsure leaves the button usable. */
 const isLatest = computed(() => upToDate.value && prefs.checkForUpdates.get())
@@ -194,7 +194,7 @@ const about = ref<HTMLElement>()
 const aboutSeen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && checkIfStale())
 onMounted(() => about.value && aboutSeen.observe(about.value))
 onBeforeUnmount(() => aboutSeen.disconnect())
-const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path}`))
+const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(report(`show ${path}`))
 </script>
 
 <template>
@@ -548,6 +548,15 @@ const reveal = (path: string) => revealItemInDir(path).catch(report(`show ${path
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Browsing data" :description="cleared || 'Cookies, cache and sign-ins.'" tip="Of the Browser panel." :changed="false">
             <button v-bind="bind" class="tk-button" :disabled="!browser.supported" @click="clearBrowsingData">Clear browsing data</button>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Chats shown per project"
+            description="0 shows all." tip="How many of a project's chats the Chats list shows before a Show more button. The open chat and any that need you always show."
+            :changed="!prefs.projectChats.isDefault()"
+            @reset="prefs.projectChats.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="project-chats" :min="prefs.projectChats.min" :max="prefs.projectChats.max" step="1" :value="prefs.projectChats.get()" @change="setNumber(prefs.projectChats, $event)" />
           </SettingRow>
         </div>
         </section>

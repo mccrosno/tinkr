@@ -2,7 +2,7 @@
 
 Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). Shipped in 2.4.0:
 steps 1 to 6 of section 11, and the map's own tile fetching. Web access for templates and `from:` is not built.
-**The four built-in skins this document describes were removed in 2.5.0.** `skin:` still works, but only for skins a plugin adds with `api.chat.registerSkin`. Where this document and the code differ, the code wins.
+**The four built-in skins this document describes were removed in 2.5.0.** `skin:` still works, but only for skins a plugin adds with `api.skins.register` (for `card:*`). Where this document and the code differ, the code wins.
 
 ## 1. The goal
 

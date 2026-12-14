@@ -5,7 +5,7 @@
 // card, and so on, in the order they happened. File-change events are passed on to
 // listeners (the review store) instead of being shown.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host as tinkrHost } from '../host'
 import { approveTemplate } from '../chat/templates/templates'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -53,8 +53,6 @@ import { scopedThemes } from '../app/scopedThemes'
 import { useLayout } from './layout'
 import { grantFolder, listFolder } from '../app/projectFolder'
 import { CHAT_PROJECT_LIMITS } from '@shared/chatProject'
-import { downloadDir } from '@tauri-apps/api/path'
-import { readFile as fsReadFile, writeFile as fsWriteFile } from '@tauri-apps/plugin-fs'
 import { exportTo } from '../app/exportRun'
 import { checkExport, runExport, type ExportToolDeps } from '../app/exportTool'
 import { exportChat, exportProject, safeName, type ExportSource } from '../app/exportZip'
@@ -1554,11 +1552,11 @@ export const useChat = defineStore('chat', () => {
       projects: chatProjects,
       files: {
         // The agent may name a path outside the open folder, which the window can't read by itself.
-        stat: (path) => invoke('path_info', { path }),
+        stat: (path) => tinkrHost.fs.pathInfo({ path }),
         // Only reached once the user has approved that one file.
         async readFile(path) {
-          await invoke('allow_file', { path })
-          return fsReadFile(path)
+          await tinkrHost.fs.allowFile({ path })
+          return tinkrHost.fs.readFile({ path })
         },
       },
       asking: from?.sessionId ?? null,
@@ -1582,7 +1580,7 @@ export const useChat = defineStore('chat', () => {
       members: () => chatProjects.members(),
       async projectFile(id, name) {
         const dir = projectFilesDir(id)
-        return dir ? fsReadFile(joinPath(dir, name)).catch(() => null) : null
+        return dir ? tinkrHost.fs.readFile({ path: joinPath(dir, name) }).catch(() => null) : null
       },
       cards: (text, folder) => cardsIn(replyMarkdown, text, (name) => !!blockFor(name), folder),
       async folderFiles(id) {
@@ -1593,13 +1591,13 @@ export const useChat = defineStore('chat', () => {
         return Promise.all(
           [...documents, ...media].slice(0, CHAT_PROJECT_LIMITS.files).map(async (f) => ({
             name: f.name,
-            bytes: f.size <= 20 * 1024 * 1024 ? await fsReadFile(f.path).catch(() => null) : null,
+            bytes: f.size <= 20 * 1024 * 1024 ? await tinkrHost.fs.readFile({ path: f.path }).catch(() => null) : null,
           })),
         )
       },
       async projectMemories(id) {
         const entries = await useMemory().listChatProjectMemories(id)
-        return Promise.all(entries.map(async (e) => ({ id: e.id, text: new TextDecoder().decode(await fsReadFile(e.path)) })))
+        return Promise.all(entries.map(async (e) => ({ id: e.id, text: new TextDecoder().decode(await tinkrHost.fs.readFile({ path: e.path })) })))
       },
       now: () => new Date(),
     }
@@ -1611,11 +1609,11 @@ export const useChat = defineStore('chat', () => {
       projects: () => chatProjects.all(),
       asking: from?.sessionId ?? null,
       sessionOf: (name) => everyConversation().find((c) => c.key === name)?.sessionId ?? undefined,
-      downloads: () => downloadDir(),
-      pathInfo: (path) => invoke('path_info', { path }),
+      downloads: () => tinkrHost.path.downloads(),
+      pathInfo: (path) => tinkrHost.fs.pathInfo({ path }),
       async writeNew(path, bytes) {
-        await invoke('new_export', { path })
-        await fsWriteFile(path, bytes)
+        await tinkrHost.export.newZip({ path })
+        await tinkrHost.fs.writeFile({ path, data: bytes })
       },
     }
   }
@@ -1647,7 +1645,7 @@ export const useChat = defineStore('chat', () => {
   async function folderFor(ask: { op: string; value?: string }) {
     const path = ask.op === 'set_folder' ? ask.value?.trim() : undefined
     if (!path) return null
-    const info = await invoke<{ isDirectory: boolean } | null>('path_info', { path }).catch(() => null)
+    const info = await tinkrHost.fs.pathInfo({ path }).catch(() => null)
     return info?.isDirectory ? path : null
   }
 
@@ -1786,7 +1784,7 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'checkStartChat') report = checkStart(conversationOf(turnId), ask.titles)
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
-      else if (ask.action === 'listProjects') report = listProjects(projectToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'listProjects') report = await listProjects(projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkProject') report = await checkProject(ask, projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'changeProject') report = await changeProject(ask, projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'listSchedules') report = listSchedules(scheduleToolDeps(conversationOf(turnId)).store)
@@ -1930,6 +1928,7 @@ export const useChat = defineStore('chat', () => {
     showSent(conv, item, messageId)
     if (!conv.sessionId && conv.joining === undefined) conv.joining = chatProjects.forFolder(conv.folder)
     const chatProject = chatProjects.context(projectOf(conv))
+    const projectIndex = chatProjects.index()
     // The chat's own model: a queued message may belong to a chat that isn't on screen.
     const picked = pickedModel(models.value, modelOf(conv))
     try {
@@ -1952,6 +1951,7 @@ export const useChat = defineStore('chat', () => {
         mode: conv.sentMode ?? undefined,
         shared: sharedAccess(id),
         chatProject,
+        chatProjects: projectIndex,
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1965,6 +1965,7 @@ export const useChat = defineStore('chat', () => {
         subagentModel: prefs.subagentModel.isDefault() ? undefined : prefs.subagentModel.get(),
         shared: sharedAccess(id),
         chatProject,
+        chatProjects: projectIndex,
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
       })

@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 5 (Desktop-style chat) in the real Tauri window, over
+// End-to-end check of Milestone 5 (Desktop-style chat) in the real window, over
 // CDP. Uses your real Claude Code login: three short turns on Haiku at low effort, about
 // $0.05. Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/history.e2e.ts

@@ -19,6 +19,11 @@ export interface ProjectStoreLike {
   removeFolder(id: string, folder: string): void
   addFile(id: string, name: string, bytes: Uint8Array): Promise<unknown>
   removeFile(id: string, name: string, inFolder?: boolean): Promise<void>
+  renameFile(id: string, name: string, newName: string, inFolder?: boolean): Promise<void>
+  /** The added files as on disk, with the saved list brought into line; their names. */
+  syncFiles(id: string): Promise<string[]>
+  /** The files at the top of the project's own folder. */
+  folderFiles(id: string): Promise<string[]>
 }
 
 /** What it needs of the file system. A path that isn't there is `null`. */
@@ -64,19 +69,31 @@ export function findProject(projects: Pick<ProjectStoreLike, 'all'>, name: strin
   return named.length > 1 ? `Several projects are named "${wanted}": use the id (list_projects).` : `There is no project "${wanted}" (list_projects shows them).`
 }
 
-/** The user's projects. The asking chat's own project is given with its About; the others without it. */
-export function listProjects(deps: ProjectToolDeps): ProjectReport {
+/**
+ * The user's projects. The asking chat's own project is given with its About; the others without it.
+ * `files` is what is on disk now (the saved list is brought into line first); each project's chats
+ * are listed by id and title, so they can be renamed, nested or moved.
+ */
+export async function listProjects(deps: ProjectToolDeps): Promise<ProjectReport> {
   const members = deps.projects.members()
   const own = deps.projects.of(deps.asking)
-  const list = deps.projects.all().map((p) => ({
-    id: p.id,
-    name: p.name,
-    ...(p.id === own ? { thisChat: true, about: p.about } : { aboutCharacters: p.about.length }),
-    folders: p.folders,
-    ...(p.home ? { projectFolder: p.home } : {}),
-    files: p.files,
-    chats: Object.keys(members).filter((c) => members[c] === p.id).length,
-  }))
+  const list = await Promise.all(
+    deps.projects.all().map(async (p) => {
+      const chats = Object.keys(members).filter((c) => members[c] === p.id)
+      const added = await deps.projects.syncFiles(p.id).catch(() => p.files)
+      const inFolder = p.home ? await deps.projects.folderFiles(p.id).catch(() => []) : []
+      return {
+        id: p.id,
+        name: p.name,
+        ...(p.id === own ? { thisChat: true, about: p.about } : { aboutCharacters: p.about.length }),
+        folders: p.folders,
+        ...(p.home ? { projectFolder: p.home, projectFolderFiles: inFolder } : {}),
+        files: added,
+        chatCount: chats.length,
+        chats: chats.map((id) => ({ id, title: deps.titleOf(id) })),
+      }
+    }),
+  )
   return { text: list.length ? JSON.stringify(list, null, 1) : 'There are no chat projects yet. change_project with op "create" makes one.', isError: false }
 }
 
@@ -198,16 +215,43 @@ async function plan(ask: ProjectChange, deps: ProjectToolDeps): Promise<Plan> {
       }
     }
 
+    case 'rename_file': {
+      const file = (ask.file ?? '').trim()
+      const to = (ask.newName ?? '').trim()
+      if (!file) return { error: 'Give the `file` to rename (its name in the project).' }
+      if (!to) return { error: 'Give the `new_name`.' }
+      if (!isFileName(to)) return { error: 'The new name must be a file name only: no folders (no slash or backslash), and none of : * ? " < > |.' }
+      const parts = file.split('/')
+      const last = parts[parts.length - 1]!
+      if (last === to) return { error: `That file is already called "${to}".` }
+      // A file renamed outside Tinkr is found under its new name, not the old one.
+      const added = await deps.projects.syncFiles(project.id).catch(() => project.files)
+      if (added.includes(file)) {
+        if (added.some((f) => f.toLowerCase() === to.toLowerCase() && f !== file)) return { error: `${p} already has a file named "${to}".` }
+        return { summary: `Rename the file ${quote(file)} in ${p} to ${quote(to)}`, async run() { await deps.projects.renameFile(project.id, file, to); return `Renamed to ${quote(to)}.` } }
+      }
+      if (project.home && parts.length <= 2 && parts.every(isFileName)) {
+        const from = parts.reduce(joinPath, project.home)
+        if (!(await deps.files.stat(from))?.isFile) return { error: `${p} has no file "${file}". It has: ${[...added, ...(await deps.projects.folderFiles(project.id).catch(() => []))].join(', ') || 'none'}.` }
+        const target = joinPath(parts.length === 2 ? joinPath(project.home, parts[0]!) : project.home, to)
+        if (last.toLowerCase() !== to.toLowerCase() && (await deps.files.stat(target))) return { error: `The project folder of ${p} already has a file named "${to}".` }
+        return { summary: `Rename the file ${from} in the project folder of ${p} to ${quote(to)}`, async run() { await deps.projects.renameFile(project.id, file, to, true); return `Renamed to ${quote(to)}.` } }
+      }
+      return { error: `${p} doesn’t have a file named "${file}". It has: ${added.join(', ') || 'none'}.` }
+    }
+
     case 'remove_file': {
       const file = (ask.file ?? '').trim()
+      // A file renamed or deleted outside Tinkr is no longer listed under its old name.
+      const added = await deps.projects.syncFiles(project.id).catch(() => project.files)
       const parts = file.split('/')
       // A file of the project folder: its name, or "gallery/name".
-      if (!project.files.includes(file) && project.home && parts.length <= 2 && parts.every(isFileName)) {
+      if (!added.includes(file) && project.home && parts.length <= 2 && parts.every(isFileName)) {
         const path = parts.reduce(joinPath, project.home)
         if (!(await deps.files.stat(path))?.isFile) return { error: `The project folder of ${p} has no file "${file}".` }
         return { summary: `Delete the file ${path} from the project folder of ${p}`, async run() { await deps.projects.removeFile(project.id, file, true); return 'File deleted.' } }
       }
-      if (!project.files.includes(file)) return { error: `${p} doesn’t have a file named "${file}". It has: ${project.files.join(', ') || 'none'}.` }
+      if (!added.includes(file)) return { error: `${p} doesn’t have a file named "${file}". It has: ${added.join(', ') || 'none'}.` }
       return { summary: `Delete the file ${quote(file)} from ${p}`, async run() { await deps.projects.removeFile(project.id, file); return 'File removed.' } }
     }
   }

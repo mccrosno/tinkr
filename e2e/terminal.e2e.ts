@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 3 (terminal) in the real Tauri window, over CDP.
+// End-to-end check of Milestone 3 (terminal) in the real window, over CDP.
 // Keystrokes go to the page through DevTools, not the OS, so your own mouse and
 // keyboard aren't touched. Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/terminal.e2e.ts

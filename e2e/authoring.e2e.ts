@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 10 (Claude writing plugins) in the real Tauri window, over
+// End-to-end check of Milestone 10 (Claude writing plugins) in the real window, over
 // CDP. Uses your real Claude Code login: one turn on Haiku, a few cents. Launch the app as
 // described in e2e/chat.e2e.ts, then:
 //   bun e2e/authoring.e2e.ts
@@ -33,7 +33,7 @@ async function until(label: string, expr: string, timeoutMs = 10_000) {
   throw new Error(`timed out waiting for: ${label}\n  log: ${await js(`JSON.stringify(${plugins}.log.slice(-5).map(l => l.plugin + ': ' + l.text.slice(0, 300)))`)}`)
 }
 
-const root = join(homedir(), '.config', 'tinkr', 'plugins')
+const root = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'), 'plugins')
 const NAME = 'e2e-authored'
 const mine = `${review}.files.filter(f => f.relPath.startsWith('plugins/${NAME}/'))`
 

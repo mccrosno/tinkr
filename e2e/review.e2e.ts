@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 4 (Claude edits files, with review) in the real Tauri
+// End-to-end check of Milestone 4 (Claude edits files, with review) in the real
 // window, over CDP. Uses your real Claude Code login: a few Claude turns, roughly
 // $0.30-0.60 of usage. Launch the app as described in e2e/chat.e2e.ts, then:
 //   bun e2e/review.e2e.ts

@@ -82,7 +82,8 @@ The project folder is treated like a second folder of the chat's own:
 
 ## Other places that change
 
-- `change_project` `add_file` copies into the folder when there is one; `remove_file` deletes from it. Both are still asked about.
+- `change_project` `add_file` copies into the folder when there is one; `remove_file` deletes from it. Both are still asked about. `rename_file` (since 3.2.0) gives a file in the folder, or an added file, another name; it never replaces a file and the file stays where it is.
+- `list_projects` shows the files as they are on disk now, the folder's own files, and each project's chats by id and title.
 - Export zip includes the folder's documents and media, with the size limits it has.
 - `api.projects` gains `home`.
 - `tinkr_help` and the README.

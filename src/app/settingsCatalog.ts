@@ -258,6 +258,7 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.pagedQuestions, "Show Claude's questions one at a time"),
     flag(prefs.progressDetail, "Show what Claude is doing step by step (the file or command in progress, its thinking, sub-agents, tool calls grouped)"),
     flag(prefs.autoPluginEdits, 'Let auto mode edit plugins without asking'),
+    number(prefs.projectChats, "How many of a project's chats the Chats list shows before a Show more button (0 shows them all)"),
     number(prefs.chatDepth, 'How many levels of chats can be nested under a chat (1 to 5)'),
     number(prefs.autoCompactWindow, "Tokens at which Claude compacts a chat by itself, for every model and chat (0 is Claude Code's own size; at least 100000 otherwise)"),
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),

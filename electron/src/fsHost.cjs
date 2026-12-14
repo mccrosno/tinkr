@@ -21,7 +21,8 @@ function createFsHost(scope, send) {
     mkdir: wrap((p, recursive) => { fs.mkdirSync(scope.guard(p), { recursive: !!recursive }) }),
     remove: wrap((p, recursive) => { fs.rmSync(scope.guard(p), { recursive: !!recursive, force: false }) }),
     rename: wrap((a, b) => { fs.renameSync(scope.guard(a), scope.guard(b)) }),
-    write: wrap((p, bytes) => { fs.writeFileSync(scope.guard(p), Buffer.from(bytes)) }),
+    /** `createNew`: fail with "EEXIST" instead of replacing a file that is already there (one 'wx' check, so nothing can slip in between). */
+    write: wrap((p, bytes, options) => { fs.writeFileSync(scope.guard(p), Buffer.from(bytes), { flag: options?.createNew ? 'wx' : 'w' }) }),
     /** One event per change, in notify's shape: { type, paths, attrs }. The UI only looks at `paths` and skips `access`. */
     watch(paths, recursive, channel) {
       let index = 0

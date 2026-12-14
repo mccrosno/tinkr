@@ -4,7 +4,7 @@
 // The page's scripts can't see or fake any of that. What is then read *about* the element
 // runs in the page, so the page can lie there: everything it returns is cleaned and capped
 // here, and labelled as the page's own words wherever an agent reads it.
-// No Tauri imports: this is also used to read prompts back from history.
+// No host imports: this is also used to read prompts back from history.
 
 import type { Devtools } from './control'
 

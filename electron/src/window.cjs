@@ -4,12 +4,16 @@ const { BrowserWindow, screen } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same. Where the title bar has no such attribute (Windows,
-// which asks `start_window_drag` instead), the title bar itself is the handle. Anything that can be clicked is not.
+// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same. Where the title bar has no such attribute (a skin's own title bar,
+// say), the title bar itself is the handle. Anything that can be clicked is not.
 const DRAGGABLE = '[data-tauri-drag-region],[data-tk-part="titlebar"]'
 const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(button,input,a,select,textarea,[role=button],[data-tk-nodrag]){-webkit-app-region:no-drag}`
 
-function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
+/**
+ * `state` is shared with the window commands (handlers.cjs): `closeHandler` makes a close ask the page first, `destroying` lets it through.
+ * `emit(name, payload)` sends the page a named event (`window.closeRequested`, `window.resized`).
+ */
+function createWindow({ preload, stateFile, url, noFocus, devtools, opaque, state, emit }) {
   let saved = {}
   try { saved = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { /* first run */ }
   // A remembered position on a monitor that is gone would put the window off screen: keep it only if it still touches a display.
@@ -21,7 +25,6 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
     webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true },
   })
   if (saved.maximized) win.maximize()
-  const state = { closeHandler: false, destroying: false }
   win.once('ready-to-show', () => (noFocus ? win.showInactive() : win.show()))
   win.webContents.on('did-finish-load', () => win.webContents.insertCSS(DRAG_CSS))
   const remember = () => {
@@ -31,9 +34,11 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque }) {
   }
   let timer = null
   for (const e of ['resize', 'move']) win.on(e, () => { clearTimeout(timer); timer = setTimeout(remember, 400) })
+  // The title bar's maximize button follows these; nothing told the page about them before.
+  for (const e of ['resize', 'maximize', 'unmaximize']) win.on(e, () => emit('window.resized', null))
   win.on('close', (e) => {
     remember()
-    if (state.closeHandler && !state.destroying) { e.preventDefault(); win.webContents.send('tk:push', 'event', 'tauri://close-requested', null) }
+    if (state.closeHandler && !state.destroying) { e.preventDefault(); emit('window.closeRequested', null) }
   })
   win.loadURL(url)
   if (devtools) win.webContents.openDevTools({ mode: 'detach' })

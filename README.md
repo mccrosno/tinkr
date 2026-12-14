@@ -60,12 +60,12 @@ See [docs/plugins.md](docs/plugins.md) to write or install one and the [example 
 ## How it works
 
 ```
-Webview (Vue core + plugins) <-- IPC/events (Tauri's JavaScript API, answered by the preload) --> Electron main process <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
+Webview (Vue core + plugins) <-- typed host: `shared/host.ts` over `window.tinkrHost` --> Electron main process <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
 ```
 
 | Layer | Choice |
 |---|---|
-| Shell | Electron. The page still calls Tauri's JavaScript API (`@tauri-apps/*`); `electron/preload.cjs` answers it |
+| Shell | Electron. The page talks to the main process only through the typed host (`shared/host.ts`, used as `host.fs.readText(...)` from `src/host`) |
 | UI | Vue 3, Vite, TypeScript, Pinia |
 | Docking | Tinkr's own ([`src/layout/`](src/layout)) |
 | Editor | CodeMirror 6 |

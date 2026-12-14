@@ -32,8 +32,8 @@ import { configDir } from './configDir'
 import { DATA_TOOLS, FREE_DATA_TOOLS, GATED_DATA_TOOLS, SHOWING_DATA_TOOLS, dataPrompt, dataToolName, dataTools, sharedAccess, switchedOn } from './dataTools'
 import type { DataContext } from './dataTypes'
 import { chatProjectIndex, memoryIndex } from './memory/store'
-import { checkChatProject, chatProjectPrompt, isProjectFile, placeInFolder } from './chatProject'
-import type { ChatProjectContext } from '../../shared/chatProject'
+import { checkChatProject, checkProjectIndex, chatProjectPrompt, isProjectFile, placeInFolder } from './chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '../../shared/chatProject'
 import { createdTaskId, LIST_TOOLS, resultText, TaskList, savedTasks, taskToCreate, todosOf } from './todos'
 import { OutsideFlag, chatReadOutside, messageReadsOutside, toolReadsOutside } from './outsideContent'
 import { carryLedger, noteEdit } from './checkpoints'
@@ -179,6 +179,8 @@ export interface TurnInput {
   shared?: SharedAccess
   /** The chat project the chat is in, as the request gave it: checked here (`checkChatProject`). */
   chatProject?: unknown
+  /** Every chat project's name and chats, as given: checked here (`checkProjectIndex`). */
+  chatProjects?: unknown
 }
 
 /** The user's reply to a permission request. 'cancelled' = there won't be one. */
@@ -260,6 +262,7 @@ export class Agent {
     const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks, subagentModel = 'auto' } = input
     const shared = sharedAccess(input.shared)
     const chatProject = checkChatProject(input.chatProject)
+    const projectIndex = checkProjectIndex(input.chatProjects)
     const started = Date.now()
     const tasks = new TaskTracker()
     const end = new TurnEnd()
@@ -340,7 +343,7 @@ export class Agent {
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject, projectIndex),
         includePartialMessages: true,
         // Claude Code keeps a copy of each file before its edit tools change it, so a rewind
         // can put the files back too (see checkpoints.ts).
@@ -759,6 +762,8 @@ ${ev.delta.text}` : ev.delta.text
     subagents: { setting: SubagentModel; chatModel?: string } = { setting: 'auto' },
     /** The chat project, checked (`checkChatProject`). Its prompt is rebuilt each turn, so About and membership changes reach the next one. */
     chatProject?: ChatProjectContext,
+    /** Every chat project's name and chats, checked (`checkProjectIndex`): for chats_search. */
+    projectIndex: ChatProjectEntry[] = [],
   ): Options {
     const cwd = chatFolder(project)
     const config = configDir(pluginsDir)
@@ -766,6 +771,7 @@ ${ev.delta.text}` : ev.delta.text
       agent: 'claude',
       ...(project ? { project } : {}),
       ...(chatProject ? { chatProject } : {}),
+      projects: projectIndex,
       configDir: config,
       session: sessionId,
       outside: () => data.outside.value,
@@ -845,7 +851,7 @@ ${ev.delta.text}` : ev.delta.text
         planning: planning() || ((toolName === CALL_PLUGIN_TOOL || toolName === QUERY_DATA_TOOL) && claudePlanning),
         bypass: bypassing(),
         auto: this.modes.get(turnId) === 'auto',
-        data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true, ...(chatProject ? { chatProject } : {}) },
+        data: data && { shared: data.shared, configDir: config, outside: () => data.outside.value, seesAll: true, projects: projectIndex, ...(chatProject ? { chatProject } : {}) },
       })
       if ('stopped' in gated) return stopped
       if ('refused' in gated) return { behavior: 'deny', message: gated.refused }

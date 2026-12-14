@@ -7,7 +7,9 @@
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
-import { chatProjectFileNames, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { chatProjectFileNames, chatProjects, projectSummaries, readChatProjectFile } from '../app/chatProjects'
+import { isChatProjectId } from '@shared/chatProject'
+import type { MemoryEntry } from '../stores/memory'
 import { useMemory } from '../stores/memory'
 import { searchMemory } from './memorySearch'
 import { taskSummaries } from '../app/tasksTool'
@@ -17,7 +19,6 @@ import { registerInline } from '../chat/inline/registry'
 import { registerCompletion } from '../chat/completions'
 import { registerTerminalLinks } from '../terminal/links'
 import { registerChartType } from '../chat/blocks/chartTypes'
-import { registerSkin } from '../chat/blocks/skins'
 import { registerPluginTemplate } from '../chat/templates/templates'
 import { addSource } from '../data/gated'
 import { captureSupported, pickWindow } from '../capture/capture'
@@ -41,7 +42,7 @@ import { loadBytes, webAudio } from '../sound/webAudio'
 import { tokenName } from '../theme/apply'
 import { cssColor } from '../theme/color'
 import { createAppApi, createUiApi, type PluginScope } from '../ui/uiApi'
-import { isInside, joinPath, relativeTo, samePath, tauriFs, type FileSystem } from '../workspace/fs'
+import { isInside, joinPath, relativeTo, samePath, hostFs, type FileSystem } from '../workspace/fs'
 import { createAlerts } from './alerts'
 import { createComponentsApi } from '../kit/api'
 import { createSkinsApi } from '../kit/skin/api'
@@ -56,13 +57,13 @@ import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
-  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
+  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
-import { tauriRunner, type ProgramRunner } from './programs'
+import { hostRunner, type ProgramRunner } from './programs'
 import { createSpawnApi } from './programJobs'
 import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
@@ -117,8 +118,8 @@ function browserState(): BrowserState {
 
 export function createApi(
   plugin: PluginIdentity,
-  fs: FileSystem = tauriFs,
-  runner: ProgramRunner = tauriRunner,
+  fs: FileSystem = hostFs,
+  runner: ProgramRunner = hostRunner,
   audio: AudioOut = webAudio,
 ): PluginHandle {
   const registry = usePlugins()
@@ -549,10 +550,21 @@ export function createApi(
     },
 
     memory: needs('memory:read', 'memory', {
-      async search(query?: string, limit?: number) {
+      async search(query?: string, limit?: number, options?: MemorySearchOptions) {
         const store = useMemory()
         if (!store.loaded) await store.refresh()
-        return searchMemory(store.groups, query ?? '', limit)
+        const id = options?.chatProject
+        let project: MemoryEntry[] = []
+        if (id !== undefined) {
+          // The permission names the project, so it is checked before anything is looked up (which would say whether the project exists).
+          if (typeof id !== 'string' || !isChatProjectId(id)) throw new Error('api.memory.search: chatProject must be the id of a chat project')
+          if (!plugin.builtIn && !granted.has(`memory:project:${id}`)) {
+            throw new Error(`api.memory.search for the chat project "${id}" needs "memory:project:${id}" in the "permissions" list of ${plugin.name}/plugin.json`)
+          }
+          if (!chatProjects.get(id)) throw new Error(`api.memory.search: there is no chat project "${id}"`)
+          project = await store.listChatProjectMemories(id)
+        }
+        return searchMemory(store.groups, query ?? '', limit, project)
       },
     }),
 
@@ -700,7 +712,6 @@ export function createApi(
         return register(() => registerInline(plugin.name, def))
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
-      registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
       registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
       registerDataSource: (def: DataSourceDefinition) =>
         register(() => {

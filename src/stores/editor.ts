@@ -3,7 +3,7 @@
 // and syncs with this store.
 
 import { prefs } from '../app/preferences'
-import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { host } from '../host'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { baseName, joinPath, relativeTo, samePath } from '../workspace/fs'
@@ -23,7 +23,7 @@ export type ChooseSavePath = (suggested: string) => Promise<string | null>
 
 // The system's Save As dialog. Tauri also lets the webview reach the file chosen there,
 // so it can be anywhere, not only in the open folder.
-const askSavePath: ChooseSavePath = (suggested) => saveDialog({ title: 'Save As', defaultPath: suggested })
+const askSavePath: ChooseSavePath = (suggested) => host.dialog.save({ title: 'Save As', defaultPath: suggested })
 
 export interface Tab {
   /** For a new file that has no place yet, a stand-in like "untitled:1". */

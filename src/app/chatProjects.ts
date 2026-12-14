@@ -2,8 +2,8 @@
 // `chat.projectMembers`. Like `git.worktrees`, these stay out of `settingsCatalog.ts`:
 // membership widens what a chat may read, so agents can't change it. Rules: chat/projects.ts.
 
-import { exists, mkdir, readDir, readFile, remove, writeFile } from '@tauri-apps/plugin-fs'
-import type { ChatProjectContext } from '@shared/chatProject'
+import { host } from '../host'
+import type { ChatProjectContext, ChatProjectEntry } from '@shared/chatProject'
 import { CHAT_PROJECT_LIMITS, isChatProjectId } from '@shared/chatProject'
 import { folderProblem } from '@shared/projectFolder'
 import {
@@ -83,7 +83,7 @@ export const chatProjects = {
     const config = configDir()
     if (config && isChatProjectId(id)) {
       for (const dir of [projectFilesDir(id)!, joinPath(joinPath(joinPath(config, 'memory'), 'chat-projects'), id)]) {
-        if (await exists(dir)) await remove(dir, { recursive: true })
+        if (await host.fs.exists({ path: dir })) await host.fs.remove({ path: dir, recursive: true })
       }
     }
     const members = this.members()
@@ -124,12 +124,12 @@ export const chatProjects = {
     const failed: string[] = []
     for (const name of [...(this.get(id)?.files ?? [])]) {
       try {
-        const bytes = await readFile(joinPath(dir, name))
+        const bytes = await host.fs.readFile({ path: joinPath(dir, name) })
         const moved = joinPath(home, await writeIntoFolder(home, name, bytes))
-        const copy = await readFile(moved)
+        const copy = await host.fs.readFile({ path: moved })
         if (copy.length !== bytes.length || copy.some((b, i) => b !== bytes[i])) throw new Error('the copy differs')
         this.change(id, { files: (this.get(id)?.files ?? []).filter((f) => f !== name) })
-        await remove(joinPath(dir, name)).catch(() => {})
+        await host.fs.remove({ path: joinPath(dir, name) }).catch(() => {})
       } catch {
         failed.push(name)
       }
@@ -149,8 +149,8 @@ export const chatProjects = {
     if (!dir) throw new Error('the project isn’t available')
     if (project.files.length >= CHAT_PROJECT_LIMITS.files) throw new Error(`a project holds at most ${CHAT_PROJECT_LIMITS.files} files`)
     const free = freeName(project.files, name)
-    await mkdir(dir, { recursive: true })
-    await writeFile(joinPath(dir, free), bytes)
+    await host.fs.mkdir({ path: dir, recursive: true })
+    await host.fs.writeFile({ path: joinPath(dir, free), data: bytes })
     this.change(id, { files: [...(this.get(id)?.files ?? []), free] })
     return free
   },
@@ -163,17 +163,83 @@ export const chatProjects = {
     if (!inFolder && project?.files.includes(name)) {
       const dir = projectFilesDir(id)
       this.change(id, { files: project.files.filter((f) => f !== name) })
-      if (dir) await remove(joinPath(dir, name)).catch(() => {})
+      if (dir) await host.fs.remove({ path: joinPath(dir, name) }).catch(() => {})
       return
     }
     const parts = name.split('/')
     if (!project?.home || parts.length > 2 || !parts.every(isFileName)) return
     await grantFolder(project.home)
     // Through a linked subfolder, the file would be somewhere else altogether.
-    if (parts.length === 2 && (await readDir(project.home)).find((e) => e.name === parts[0])?.isSymlink) {
+    if (parts.length === 2 && (await host.fs.readDir({ path: project.home })).find((e) => e.name === parts[0])?.isSymlink) {
       throw new Error(`“${parts[0]}” is a link to another folder, so Tinkr won’t delete through it`)
     }
-    await remove(parts.reduce(joinPath, project.home))
+    await host.fs.remove({ path: parts.reduce(joinPath, project.home) })
+  },
+
+  /**
+   * The added files as they are on disk, the list in the settings brought into line with them
+   * (a file renamed or deleted outside Tinkr is no longer listed under its old name). If the
+   * folder can't be read the list is left alone. Returns the names, sorted.
+   */
+  async syncFiles(id: string): Promise<string[]> {
+    const project = this.get(id)
+    if (!project) return []
+    const dir = projectFilesDir(id)
+    if (!dir) return project.files
+    let onDisk: string[]
+    try {
+      onDisk = (await host.fs.exists({ path: dir })) ? (await host.fs.readDir({ path: dir })).filter((e) => e.isFile && !e.isSymlink && isFileName(e.name)).map((e) => e.name).sort() : []
+    } catch {
+      return project.files
+    }
+    onDisk = onDisk.slice(0, CHAT_PROJECT_LIMITS.files)
+    const listed = [...project.files].sort()
+    if (onDisk.length !== listed.length || onDisk.some((n, i) => n !== listed[i])) this.change(id, { files: onDisk })
+    return onDisk
+  },
+  /** The files at the top of the project's own folder (none without one), sorted. */
+  async folderFiles(id: string): Promise<string[]> {
+    const home = this.get(id)?.home
+    if (!home) return []
+    await grantFolder(home)
+    return (await host.fs.readDir({ path: home }).catch(() => [])).filter((e) => e.isFile && !e.isSymlink && isFileName(e.name)).map((e) => e.name).sort()
+  },
+  /**
+   * Give a project's file another name, never over another file. As for `removeFile`, `name` is
+   * an added file, or with `inFolder` one in the project's folder ("gallery/map.png"); `newName`
+   * is a name only, and the file stays where it is. Throws if it can't be done.
+   */
+  async renameFile(id: string, name: string, newName: string, inFolder = false) {
+    const project = this.get(id)
+    if (!project) throw new Error('the project isn’t available')
+    if (!isFileName(newName)) throw new Error('the new name must be a file name, with no folder in it')
+    const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    if (!inFolder && project.files.includes(name)) {
+      const dir = projectFilesDir(id)
+      if (!dir) throw new Error('the project isn’t available')
+      if (!sameName(name, newName) && (project.files.some((f) => sameName(f, newName)) || (await host.fs.exists({ path: joinPath(dir, newName) })))) throw new Error(`there is already a file called “${newName}”`)
+      await host.fs.rename({ from: joinPath(dir, name), to: joinPath(dir, newName) })
+      this.change(id, { files: (this.get(id)?.files ?? []).map((f) => (f === name ? newName : f)) })
+      return
+    }
+    const parts = name.split('/')
+    if (!project.home || parts.length > 2 || !parts.every(isFileName)) throw new Error(`the project has no file “${name.slice(0, 80)}”`)
+    await grantFolder(project.home, true)
+    const parent = parts.length === 2 ? joinPath(project.home, parts[0]!) : project.home
+    if (parts.length === 2 && (await host.fs.readDir({ path: project.home })).find((e) => e.name === parts[0])?.isSymlink) {
+      throw new Error(`“${parts[0]}” is a link to another folder, so Tinkr won’t rename through it`)
+    }
+    const to = joinPath(parent, newName)
+    if (!sameName(parts[parts.length - 1]!, newName) && (await host.fs.exists({ path: to }))) throw new Error(`there is already a file called “${newName}”`)
+    await host.fs.rename({ from: joinPath(parent, parts[parts.length - 1]!), to })
+  },
+
+  /** Every project's id, name and chats, which a turn is told so chats_search can filter by project. */
+  index(): ChatProjectEntry[] {
+    const members = this.members()
+    const byProject = new Map<string, string[]>()
+    for (const [chat, project] of Object.entries(members)) byProject.set(project, [...(byProject.get(project) ?? []), chat])
+    return this.all().map((p) => ({ id: p.id, name: p.name, chats: (byProject.get(p.id) ?? []).slice(-CHAT_PROJECT_LIMITS.chats) }))
   },
 
   /** What a turn of a chat in the project is told. */
@@ -213,7 +279,7 @@ export async function chatProjectFileNames(id: string): Promise<string[]> {
   const names = new Set(project.files)
   if (project.home) {
     await grantFolder(project.home)
-    for (const e of await readDir(project.home).catch(() => [])) if (e.isFile && !e.isSymlink && isFileName(e.name)) names.add(e.name)
+    for (const e of await host.fs.readDir({ path: project.home }).catch(() => [])) if (e.isFile && !e.isSymlink && isFileName(e.name)) names.add(e.name)
   }
   return [...names].sort()
 }
@@ -228,11 +294,11 @@ export async function readChatProjectFile(id: string, name: string): Promise<str
   if (project.files.includes(name) && dir) path = joinPath(dir, name)
   else if (project.home) {
     await grantFolder(project.home)
-    const entry = (await readDir(project.home).catch(() => [])).find((e) => e.name === name)
+    const entry = (await host.fs.readDir({ path: project.home }).catch(() => [])).find((e) => e.name === name)
     if (entry?.isFile && !entry.isSymlink) path = joinPath(project.home, name)
   }
   if (!path) throw new Error(`“${name.slice(0, 80)}” isn’t one of the project’s files`)
-  const bytes = await readFile(path)
+  const bytes = await host.fs.readFile({ path })
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, MAX_READ_CHARS * 4))
   if (text.includes('\u0000')) throw new Error(`“${name.slice(0, 80)}” isn’t a text file`)
   return text.slice(0, MAX_READ_CHARS)

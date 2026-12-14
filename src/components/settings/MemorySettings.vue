@@ -2,8 +2,7 @@
 // Settings, Memory: which agents get shared memory and past-chat search, and the saved
 // memories themselves, to read, correct and delete (stores/memory.ts).
 import { computed, nextTick, ref, watch } from 'vue'
-import { ask } from '@tauri-apps/plugin-dialog'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { host } from '../../host'
 import { AGENT_IDS, AGENT_LABELS, isAgentId } from '@shared/agents'
 import { MEMORY_LIMITS } from '@shared/memory'
 import { matchesQuery } from '../../app/paletteSearch'
@@ -81,7 +80,7 @@ async function save() {
 }
 async function remove(entry: MemoryEntry) {
   error.value = ''
-  const sure = await ask(`Delete the memory “${entry.title}”?\n\nNo agent will see it again. This can’t be undone.`, { title: 'Delete memory', kind: 'warning' })
+  const sure = await host.dialog.ask({ message: `Delete the memory “${entry.title}”?\n\nNo agent will see it again. This can’t be undone.`, title: 'Delete memory', kind: 'warning' })
   if (!sure) return
   if (editing.value?.entry.path === entry.path) editing.value = null
   await memory.remove(entry).catch(failed('delete it'))
@@ -90,7 +89,7 @@ async function move(group: MemoryGroup) {
   error.value = ''
   if (!group.dir || !memory.project) return
   const count = group.entries.length === 1 ? '1 memory' : `${group.entries.length} memories`
-  const sure = await ask(`Move ${count} from “${group.label}” to the open project, ${ws.name}?`, { title: 'Move memories' })
+  const sure = await host.dialog.ask({ message: `Move ${count} from “${group.label}” to the open project, ${ws.name}?`, title: 'Move memories' })
   if (!sure) return
   editing.value = null
   // The filter may have hidden some; the whole folder moves.
@@ -106,7 +105,7 @@ async function openFolder(group: MemoryGroup) {
   let reason: unknown
   for (const path of candidates) {
     try {
-      return await revealItemInDir(path)
+      return await host.shell.reveal({ paths: [path] })
     } catch (e) {
       reason = e
     }

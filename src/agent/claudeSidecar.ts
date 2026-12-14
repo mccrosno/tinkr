@@ -2,8 +2,7 @@
 // Rust events: "sidecar://line" (one protocol line), "sidecar://log" (stderr), "sidecar://exit" (pid).
 
 import type { SavedTask } from '@shared/protocol'
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { host, onHostEvent } from '../host'
 import { parseLine, type Attachment, type BranchKind, type ChatBranch, type ChatMode, type PluginToolCheck, type ReportAttachment, StartCheck, type ReportImage, ReportStill, type ChatSummary, type HistoryItem, type SlashCommandInfo, type UsageReport, type SidecarEvent, type SidecarRequest, type TaskCheck } from '@shared/protocol'
 import type { AgentEvent, AgentId, AgentProvider, Answers, BackgroundFileAccess, BackgroundOutcome, BackgroundRun, FileRewind, McpServerInfo, PermissionDecision, RewindFilesRequest, SendOptions } from './types'
 
@@ -96,7 +95,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
   }
 
   private async request(req: SidecarRequest) {
-    await invoke('sidecar_send', { line: JSON.stringify(req) })
+    await host.sidecar.send({ line: JSON.stringify(req) })
   }
 
   onEvent(listener: (e: AgentEvent) => void) {
@@ -105,21 +104,21 @@ export class ClaudeSidecarProvider implements AgentProvider {
   }
 
   async connect() {
-    await listen<string>('sidecar://line', ({ payload }) => {
+    onHostEvent('sidecar.line', (payload) => {
       const e = parseLine<SidecarEvent>(payload)
       if (e?.type === 'loginUrl') return this.loginUrls.get(e.requestId)?.(e.url)
       if (e && REPLY_TYPES.has(e.type)) return this.settle(e as Reply)
       const mapped = e ? toAgentEvent(e) : { type: 'log' as const, message: `unreadable sidecar line: ${payload}` }
       if (mapped) this.dispatch(mapped)
     })
-    await listen<string>('sidecar://log', ({ payload }) => this.dispatch({ type: 'log', message: payload }))
-    await listen<number>('sidecar://exit', ({ payload }) => {
+    onHostEvent('sidecar.log', (payload) => this.dispatch({ type: 'log', message: payload }))
+    onHostEvent('sidecar.exit', (payload) => {
       if (payload !== this.pid) return
       this.pid = null
       this.failWaiting('the agent process exited')
       this.dispatch({ type: 'disconnected', reason: `the agent process (pid ${payload}) exited` })
     })
-    this.pid = await invoke<number | null>('sidecar_pid')
+    this.pid = await host.sidecar.pid()
     if (this.pid === null) {
       this.dispatch({ type: 'disconnected', reason: 'the agent process failed to start' })
       return
@@ -353,7 +352,7 @@ export class ClaudeSidecarProvider implements AgentProvider {
 
   async restart() {
     this.failWaiting('the agent was restarted')
-    this.pid = await invoke<number>('sidecar_restart')
+    this.pid = await host.sidecar.restart()
     this.dispatch({ type: 'connected' })
     await this.refreshStatus()
   }

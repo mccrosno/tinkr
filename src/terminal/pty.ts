@@ -1,7 +1,7 @@
-// Shells in pseudo-terminals, run by Rust (src-tauri/src/pty.rs). The terminal store
+// Shells in pseudo-terminals, run by the main process (electron/src/pty.cjs). The terminal store
 // uses this interface, so tests can swap in a fake.
 
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { host, openStream } from '../host'
 
 export interface PtyHandlers {
   /** Raw output bytes. xterm.js decodes them, including UTF-8 split across chunks. */
@@ -36,30 +36,33 @@ export interface PtyHost {
   spawn(options: PtyOptions, handlers: PtyHandlers): Promise<PtySession>
 }
 
-/** What `pty_spawn` returns (Rust struct `Spawned`). */
-interface Spawned {
-  id: number
-  pid: number | null
-  shellName: string
-}
-
-export const tauriPty: PtyHost = {
+export const hostPty: PtyHost = {
   async spawn({ cwd, cols, rows, startup = [], env = {} }, handlers) {
-    // One channel per terminal: output arrives as ArrayBuffers, then a single
-    // `{ exitCode }` object when the shell exits (in that order; channels are ordered).
-    const onEvent = new Channel<ArrayBuffer | { exitCode: number }>()
-    onEvent.onmessage = (message) => {
-      if (message instanceof ArrayBuffer) handlers.onData(new Uint8Array(message))
-      else handlers.onExit(message.exitCode)
-    }
-    const { id, pid, shellName } = await invoke<Spawned>('pty_spawn', { cwd, cols, rows, startup: { scripts: startup, env }, onEvent })
-    return {
-      id,
-      pid,
-      shellName,
-      write: (data) => invoke('pty_write', { id, data }),
-      resize: (cols, rows) => invoke('pty_resize', { id, cols, rows }),
-      kill: () => invoke('pty_kill', { id }),
+    // One stream per terminal: output arrives as bytes, then a single `{ exitCode }` object when
+    // the shell exits (in that order). The page picks the stream's id and starts listening before
+    // `pty.spawn`, so nothing the shell prints first is missed.
+    const stream = openStream('pty', (message) => {
+      // Output is bytes (a string where the pty library hands one over); the last message is `{ exitCode }`.
+      if (typeof message === 'string') handlers.onData(new TextEncoder().encode(message))
+      else if (message instanceof Uint8Array) handlers.onData(message)
+      else {
+        stream.close()
+        handlers.onExit(message.exitCode)
+      }
+    })
+    try {
+      const { id, pid, shellName } = await host.pty.spawn({ cwd, cols, rows, startup: { scripts: startup, env }, stream: stream.id })
+      return {
+        id,
+        pid,
+        shellName,
+        write: (data) => host.pty.write({ id, data }),
+        resize: (cols, rows) => host.pty.resize({ id, cols, rows }),
+        kill: () => host.pty.kill({ id }),
+      }
+    } catch (e) {
+      stream.close()
+      throw e
     }
   },
 }

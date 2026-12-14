@@ -8,7 +8,7 @@
 // It starts from the branch checked out in the open folder, as last committed: that is what
 // the user is looking at. Uncommitted changes stay where they are.
 
-import { invoke } from '@tauri-apps/api/core'
+import { host } from '../host'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { isInside, recordFor, worktreeRecords, type WorktreeRecord } from '../app/worktreeRecords'
@@ -27,7 +27,7 @@ import {
   worktreeNames,
   worktreeState,
 } from '../git/worktree'
-import { tauriRunner, type ProgramRunner } from '../plugins/programs'
+import { hostRunner, type ProgramRunner } from '../plugins/programs'
 import { baseName, joinPath, parentOf, samePath } from '../workspace/fs'
 import { useChat, type MadeWorktree } from './chat'
 import { useTerminal } from './terminal'
@@ -81,8 +81,8 @@ export function describeRemoval(plan: RemovalPlan): { title: string; text: strin
 export const useWorktrees = defineStore('worktrees', () => {
   const ws = useWorkspace()
   const chat = useChat()
-  const run = shallowRef<ProgramRunner>(tauriRunner)
-  let folderExists = (path: string) => invoke<boolean>('folder_exists', { path })
+  const run = shallowRef<ProgramRunner>(hostRunner)
+  let folderExists = (path: string) => host.fs.folderExists({ path })
   let setup = async (source: string, folder: string, name: string) => {
     const { runSetup } = await import('../app/runCommands')
     await runSetup(source, folder, name)

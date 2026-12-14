@@ -1,7 +1,7 @@
 // The window's one pointer controller. Made at startup, before any plugin loads.
 
 import { PointerController } from './controller'
-import { tauriPointer } from './native'
+import { hostPointer } from './native'
 import { browserPointerPage } from './page'
 
 let control: PointerController | null = null
@@ -11,7 +11,7 @@ export const pointerControl = () => control
 
 export async function initPointer() {
   if (control) return
-  control = new PointerController(tauriPointer, browserPointerPage())
+  control = new PointerController(hostPointer, browserPointerPage())
   await control.init()
 }
 

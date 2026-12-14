@@ -5,7 +5,7 @@
 import { gatedSource, type GatedSource } from '../../shared/data/sources'
 import { checkSize, DataError, type Table } from '../../shared/data/table'
 import { tableFrom } from '../../shared/data/read'
-import { tauriRunner, type ProgramRunner } from '../plugins/programs'
+import { hostRunner, type ProgramRunner } from '../plugins/programs'
 import { connectionNamed, KIND_LABELS, type Connection } from './connections'
 import { QUERY_MS, runSql, type SqliteRunner } from './database'
 
@@ -39,7 +39,7 @@ const kept = new Map<string, Fetched>()
 const running = new Map<string, Promise<Fetched>>()
 const listeners = new Map<string, Set<() => void>>()
 
-let programs: ProgramRunner = tauriRunner
+let programs: ProgramRunner = hostRunner
 let sqlite: SqliteRunner = async () => {
   throw new DataError('SQLite files are read by the agent\'s process, which isn\'t running.')
 }

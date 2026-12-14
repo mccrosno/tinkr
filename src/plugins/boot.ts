@@ -3,8 +3,7 @@
 // `pluginsReady()` before laying out the saved arrangement, so the panels it mentions
 // exist; new plugins are asked about after that.
 
-import { ask } from '@tauri-apps/plugin-dialog'
-import { exists, mkdir, remove, rename } from '@tauri-apps/plugin-fs'
+import { host } from '../host'
 import { watch } from 'vue'
 import { useChat } from '../stores/chat'
 import { openConfigFolder } from '../app/configFolder'
@@ -12,7 +11,7 @@ import { prefs } from '../app/preferences'
 import { BUILT_IN_PLUGINS } from '../builtins'
 import { initPointer } from '../pointer'
 import { usePlugins } from '../stores/plugins'
-import { joinPath, parentOf, tauriFs } from '../workspace/fs'
+import { joinPath, parentOf, hostFs } from '../workspace/fs'
 import type { PluginManifest } from './api'
 import { approvalPrompt, type ApprovalRequest } from './approval'
 import { setBackgroundBackend, taskPrompt, type TaskDeclaration } from './backgroundTasks'
@@ -23,7 +22,7 @@ import { diskSource } from './diskSource'
 import { Git } from './git'
 import { PluginInstaller, type InstallFs } from './installer'
 import { PluginLoader, type PluginSource } from './loader'
-import { tauriRunner } from './programs'
+import { hostRunner } from './programs'
 import { onLeaveCrashMode } from './safeMode'
 import { StartupGuard } from './startupGuard'
 import { watchUncaughtErrors } from './uncaught'
@@ -47,21 +46,21 @@ export const pluginsReady = () => ready
 /** Plugins are trusted code: say so before running one. */
 async function approveDialog(manifest: PluginManifest, pluginDir: string, request: ApprovalRequest) {
   const { title, message, okLabel } = approvalPrompt(manifest, pluginDir, request)
-  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Keep off' })
+  return host.dialog.ask({ message, title, kind: 'warning', okLabel, cancelLabel: 'Keep off' })
 }
 
 async function approveTaskDialog(manifest: PluginManifest, task: TaskDeclaration) {
   const { title, message, okLabel } = taskPrompt(manifest, task)
-  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: "Don't allow" })
+  return host.dialog.ask({ message, title, kind: 'warning', okLabel, cancelLabel: "Don't allow" })
 }
 
 const installFs: InstallFs = {
-  list: async (dir) => (await tauriFs.readDir(dir)).map((e) => e.name),
-  exists: (path) => exists(path),
-  mkdir: (path) => mkdir(path, { recursive: true }),
-  rename: (from, to) => rename(from, to),
-  removeFolder: (path) => remove(path, { recursive: true }),
-  readText: (path) => tauriFs.readText(path),
+  list: async (dir) => (await hostFs.readDir(dir)).map((e) => e.name),
+  exists: (path) => host.fs.exists({ path }),
+  mkdir: (path) => host.fs.mkdir({ path, recursive: true }),
+  rename: (from, to) => host.fs.rename({ from, to }),
+  removeFolder: (path) => host.fs.remove({ path, recursive: true }),
+  readText: (path) => hostFs.readText(path),
 }
 
 /** `onFilesChanged` hears about changes under the plugins folder, and to Tinkr's own config files. */
@@ -80,7 +79,7 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   resolveSettings()
   if (source) {
     registry.dir = source.dir
-    const kitFs = { ...tauriFs, mkdir: (path: string) => mkdir(path, { recursive: true }) }
+    const kitFs = { ...hostFs, mkdir: (path: string) => host.fs.mkdir({ path, recursive: true }) }
     // Before the watcher starts. Without the kit plugins still load; Claude just has less to go on.
     await writeKit(kitFs, source.dir, KIT).catch((e) => registry.addLog('tinkr', 'warn', `couldn't write the plugin authoring files: ${String(e)}`))
   }
@@ -88,12 +87,12 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
   setBackgroundBackend({ run: (run) => chat.agent().runBackground(run), file: async (access) => chat.agent().backgroundFile(access) })
   loader = new PluginLoader(source, approveDialog, undefined, undefined, approveTaskDialog)
   loader.onFilesChanged(onFilesChanged)
-  const guard = source ? new StartupGuard(tauriFs, joinPath(parentOf(source.dir), 'startup.json')) : null
+  const guard = source ? new StartupGuard(hostFs, joinPath(parentOf(source.dir), 'startup.json')) : null
   await startSafeMode(loader, guard)
   if (source) {
     // Beside the plugins folder, so a finished clone can be moved in without copying.
     const stagingDir = joinPath(parentOf(source.dir), 'staging')
-    installer = new PluginInstaller({ git: new Git(tauriRunner), fs: installFs, pluginsDir: source.dir, themesDir: source.themesDir, stagingDir, loader })
+    installer = new PluginInstaller({ git: new Git(hostRunner), fs: installFs, pluginsDir: source.dir, themesDir: source.themesDir, stagingDir, loader })
   }
   try {
     await loader.loadBuiltIns(BUILT_IN_PLUGINS)

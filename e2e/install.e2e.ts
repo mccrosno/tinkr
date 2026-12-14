@@ -1,4 +1,4 @@
-// End-to-end check of Milestone 11 (plugins from git) in the real Tauri window, over
+// End-to-end check of Milestone 11 (plugins from git) in the real window, over
 // CDP. Free (no Claude turns) and offline. Launch the app as described in
 // e2e/chat.e2e.ts, then:
 //   bun e2e/install.e2e.ts
@@ -33,7 +33,7 @@ async function until(label: string, expr: string, timeoutMs = 20_000) {
 }
 
 const NAME = 'e2e-install'
-const config = join(homedir(), '.config', 'tinkr')
+const config = join(process.env.TINKR_CONFIG_DIR ?? join(homedir(), '.config', 'tinkr'))
 const installed = join(config, 'plugins', NAME)
 const staging = join(config, 'staging')
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'tinkr-install-')))

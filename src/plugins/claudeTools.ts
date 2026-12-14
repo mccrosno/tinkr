@@ -9,7 +9,7 @@
 import type { PluginToolCheck } from '@shared/protocol'
 import type { Report } from '../app/manage'
 import { usePlugins } from '../stores/plugins'
-import { joinPath, tauriFs } from '../workspace/fs'
+import { joinPath, hostFs } from '../workspace/fs'
 import type { ClaudeToolCaller, ClaudeToolDefinition, Disposable } from './api'
 import { ATTACHED, checkDefinition, checkInput, checkResult, pictureOf, TOOL_LIMITS, type CheckedInput, type CheckedTool } from './toolSchema'
 
@@ -96,6 +96,7 @@ function powers(plugin: string): string[] {
     [permissions.includes('pointer'), 'move your mouse pointer'],
     [permissions.includes('projects:files'), 'read the files of your chat projects'],
     [permissions.includes('memory:read'), 'read your saved memory notes'],
+    [permissions.some((p) => p.startsWith('memory:project:')), 'read the memory notes of a chat project'],
     [permissions.includes('tasks'), 'see which tasks your chats are running'],
     [permissions.includes('skins:prompts'), 'redraw the permission cards and the Stop button'],
   ]
@@ -181,7 +182,7 @@ export function checkPluginTool(plugin: string, name: string, input: unknown, ca
   }
 }
 
-export async function callPluginTool(plugin: string, name: string, input: unknown, revision: string, callId: string, caller: Caller | null = null, read: ReadFile = tauriFs.readBytes): Promise<Report> {
+export async function callPluginTool(plugin: string, name: string, input: unknown, revision: string, callId: string, caller: Caller | null = null, read: ReadFile = hostFs.readBytes): Promise<Report> {
   let entry: Offered
   let values: Record<string, unknown>
   try {

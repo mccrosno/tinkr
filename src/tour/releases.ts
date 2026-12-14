@@ -10,6 +10,8 @@ import { PAST_RELEASES } from './pastReleases'
 import { useLayout } from '../stores/layout'
 import aboutPicture from '../assets/whats-new/project-about.webp'
 import foldersPicture from '../assets/whats-new/project-folders.webp'
+import limitPicture from '../assets/whats-new/project-limit.webp'
+import limitSettingPicture from '../assets/whats-new/project-limit-setting.webp'
 
 export interface Release {
   version: string
@@ -202,14 +204,16 @@ function tour320(): RunningTour {
     steps: [
       {
         title: 'A project no longer takes over the list',
-        text: 'Before, opening a project could push every other chat off the screen. Now a project shows its first 5 chats and a "Show more…" button for the rest.\n\nThe chat you have open, and any chat waiting for you, always stay in view even past the limit, so nothing important hides behind the button.',
+        text: 'Before, opening a project could push every other chat off the screen. Now a project shows its first few chats (5, to start with) and a "Show more…" button for the rest. Here the limit is set to 2.\n\nThe chat you have open, and any chat waiting for you, always stay in view even past the limit, so nothing important hides behind the button.',
         target: { part: 'panel', panel: 'chats' },
+        image: limitPicture,
         before: () => show('chats'),
       },
       {
         title: 'Pick your own number',
-        text: 'In Settings, in the Chat section, "Chats shown per project" sets how many to show. Put in 0 to show every chat in a project, the way it used to be.',
+        text: 'In Settings, under Panels, on the Chats page, "Chats shown per project" sets how many to show. Put in 0 to show every chat in a project, the way it used to be.',
         target: { part: 'panel', panel: 'settings' },
+        image: limitSettingPicture,
         before: () => show('settings'),
       },
       {
@@ -236,7 +240,7 @@ export const RELEASES: Release[] = [
     version: '3.2.0',
     headline: 'A shorter project list, and agents that can see which chats and notes belong where',
     features: [
-      'A project in the Chats list shows its first 5 chats, with a "Show more…" button for the rest. The open chat and any chat waiting for you always stay in view. Settings, Chat, "Chats shown per project" changes the number (0 shows them all)',
+      'A project in the Chats list shows its first 5 chats, with a "Show more…" button for the rest. The open chat and any chat waiting for you always stay in view. Settings, Panels, Chats, "Chats shown per project" changes the number (0 shows them all)',
       "Agents can tell which chats are in a project: chats_search takes a project and shows each result's project, and list_projects names every chat in each project, so they can be renamed, nested or moved",
       'change_project can rename a project file, and list_projects keeps the files it lists in line with the folder (a file renamed outside Tinkr no longer shows under its old name)',
       'Memory notes can be paged (memory_search offset), listed a whole scope at a time (brief), moved to another scope, merged into one, and linked with [[title or id]]; a note can now hold 20,000 characters, up from 4,000',

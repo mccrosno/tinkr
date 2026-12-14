@@ -19,7 +19,6 @@ import { registerInline } from '../chat/inline/registry'
 import { registerCompletion } from '../chat/completions'
 import { registerTerminalLinks } from '../terminal/links'
 import { registerChartType } from '../chat/blocks/chartTypes'
-import { registerSkin } from '../chat/blocks/skins'
 import { registerPluginTemplate } from '../chat/templates/templates'
 import { addSource } from '../data/gated'
 import { captureSupported, pickWindow } from '../capture/capture'
@@ -58,7 +57,7 @@ import { mayExecute } from './folderGuard'
 import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
-import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, SkinDefinition, ChartTypeDefinition, DataSourceDefinition,
+import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
   CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
@@ -713,7 +712,6 @@ export function createApi(
         return register(() => registerInline(plugin.name, def))
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
-      registerSkin: (def: SkinDefinition) => register(() => registerSkin(plugin.name, def)),
       registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
       registerDataSource: (def: DataSourceDefinition) =>
         register(() => {

@@ -194,6 +194,7 @@ export const RELEASES: Release[] = [
       `A plugin that lists "memory:project:<id>" in its permissions can search that one chat project's notes with api.memory.search`,
     ],
     enhancements: [
+      'Removed: api.chat.registerSkin, which 3.1.0 deprecated. Use api.skins.register({ target: "card:*", name, colors }) for the same colour-only card skin',
       "Tinkr's page now asks the main process for things through one typed list of commands instead of a Tauri compatibility layer, and the five @tauri-apps packages are gone. Nothing changes on screen; it makes the app simpler and its commands checked",
       "The folder pickers open where they should (for a chat's folder and a project's folder), and the database connection picker offers its SQLite filter",
     ],

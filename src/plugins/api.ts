@@ -116,7 +116,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerSkin` and `registerCardTemplate` need "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -2768,12 +2768,6 @@ export interface ChatApi {
    * `claude` line or ask the user to. Since 2.3.0.
    */
   registerChartType(type: ChartTypeDefinition): Disposable
-  /**
-   * Add a look a card can ask for with `skin: <name>`. Since 2.4.0.
-   * @deprecated Use `api.skins.register({ target: 'card:*', name, colors })`: the same
-   * colour-only skin, which themes and the user can also pick. Still works in 3.2.0; it will be removed in a later release.
-   */
-  registerSkin(skin: SkinDefinition): Disposable
   /**
    * Ship a card template: a page drawn in a sandbox when a reply has a block of its name.
    * `manifest` is what its card.json would say and `html` its card.html. The user isn't

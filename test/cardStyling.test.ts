@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { roundCorners } from '../src/chat/blocks/flowLayout'
 import { adjust, slidersFor } from '../src/chat/blocks/looksMenu'
-import { registerSkin, skinRule } from '../src/chat/blocks/skins'
+import { skinRule } from '../src/chat/blocks/skins'
+import { skinRegistry } from '../src/kit/skin/registry'
 import { color, compileStyles, loads, looksFor, rowMark, settingsOf, takeStyling, underScope } from '../src/chat/blocks/styling'
 
 describe('taking the styling lines out of a card', () => {
@@ -169,6 +170,11 @@ describe('the looks menu', () => {
   })
 })
 
+/** What api.skins.register({ target: 'card:*', ... }) puts on the registry: a card skin offered as "<plugin>.<name>". */
+const registerSkin = (plugin: string, def: { name: string; colors?: Record<string, string>; font?: string; scheme?: 'dark' | 'light'; css?: string }) => ({
+  dispose: skinRegistry.register({ id: `${plugin}.${def.name}`, target: 'card:*', provider: `plugin ${plugin}`, ...def } as never),
+})
+
 describe("plugins' skins", () => {
   const skin = { name: 'blood', colors: { surface: '#200', accent: 'crimson' }, scheme: 'dark' as const }
 
@@ -176,7 +182,6 @@ describe("plugins' skins", () => {
     expect(takeStyling('skin: blood').skin).toBe('')
     const added = registerSkin('p', skin)
     expect(takeStyling('skin: blood').skin).toBe('blood')
-    expect(() => registerSkin('q', skin)).toThrow('already')
     added.dispose()
     expect(takeStyling('skin: blood').skin).toBe('')
   })

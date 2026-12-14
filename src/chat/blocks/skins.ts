@@ -1,12 +1,12 @@
 // What `skin:` can name: card skins, which live in the general skin registry as colour-only
 // skins for the target "card:*" (or "card:<type>" for one kind of card). Plugins add them with
-// `api.chat.registerSkin`; Tinkr has none of its own, so a card follows the theme. A skin is the
+// `api.skins.register`; Tinkr has none of its own, so a card follows the theme. A skin is the
 // theme's colors changed for one card, with CSS of its own if wanted, which is held to the card
 // like any `css:` section. A `skin:` line names one by its short name ("blood" finds
 // "my-plugin.blood"); with no line, the user's or the theme's choice for the card applies.
 
 import type { SkinDefinition } from '../../plugins/api'
-import { colorDeclarations, colorRule } from '../../kit/skin/colors'
+import { colorRule } from '../../kit/skin/colors'
 import { skinRegistry } from '../../kit/skin/registry'
 import type { SkinDef } from '../../kit/skin/types'
 import { blockNames, redrawBlock } from './registry'
@@ -58,22 +58,3 @@ skinRegistry.onDidChange((targets) => {
   writeSheet()
   blockNames().forEach(redrawBlock)
 })
-
-/** `api.chat.registerSkin`: offers a colour-only card skin as "<plugin>.<name>". */
-export function registerSkin(plugin: string, def: SkinDefinition) {
-  if (!/^[a-z][a-z0-9-]{1,29}$/.test(def.name)) throw new Error(`"${def.name}" can't name a skin: use lowercase letters, digits and "-"`)
-  if (skinNames().includes(def.name)) throw new Error(`there is already a "${def.name}" skin`)
-  if (def.css !== undefined && typeof def.css !== 'string') throw new Error("a skin's css is text")
-  colorDeclarations(def)
-  return {
-    dispose: skinRegistry.register({
-      id: `${plugin}.${def.name}`,
-      target: ANY,
-      provider: `plugin ${plugin}`,
-      colors: def.colors,
-      font: def.font,
-      scheme: def.scheme,
-      css: def.css,
-    }),
-  }
-}

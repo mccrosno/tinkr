@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
-import { registerSkin, skinNames, skinRule } from '../src/chat/blocks/skins'
+import { skinNames, skinRule } from '../src/chat/blocks/skins'
 import { applyStyling, takeStyling } from '../src/chat/blocks/styling'
 import { skinRegistry } from '../src/kit/skin/registry'
 import { installDom } from './dom'
@@ -23,6 +23,11 @@ afterAll(() => {
 })
 
 const skin = { name: 'blood', colors: { surface: '#200', accent: 'crimson' }, scheme: 'dark' as const, css: '.x { color: red }' }
+/** What api.skins.register({ target: 'card:*', ... }) puts on the registry: a card skin offered as "<plugin>.<name>". */
+const registerSkin = (plugin: string, def: { name: string; colors?: Record<string, string>; font?: string; scheme?: 'dark' | 'light'; css?: string }) => ({
+  dispose: skinRegistry.register({ id: `${plugin}.${def.name}`, target: 'card:*', provider: `plugin ${plugin}`, ...def } as never),
+})
+
 const OLD_RULE = '[data-tk-skin="blood"] { --tk-surface: #200; --tk-accent: crimson; color-scheme: dark; }'
 
 function dress(source: string, kind = 'chart') {
@@ -42,7 +47,7 @@ afterEach(() => {
 })
 
 describe('card skins on the registry', () => {
-  test('the alias registers a colour-only skin for card:*', () => {
+  test('a colour-only skin is registered for card:*', () => {
     const added = registerSkin('p', skin)
     const def = skinRegistry.skin('card:*', 'p.blood')!
     expect(def.provider).toBe('plugin p')
@@ -68,16 +73,6 @@ describe('card skins on the registry', () => {
     expect(held).toEqual([skin.css])
     undo()
     expect(frame.dataset.tkSkin).toBeUndefined()
-    added.dispose()
-  })
-
-  test('errors are unchanged', () => {
-    expect(() => registerSkin('p', { name: 'Bad' })).toThrow("can't name a skin")
-    expect(() => registerSkin('p', { name: 'ok', colors: { surface: 'red; } body { display: none' } })).toThrow("isn't a color")
-    expect(() => registerSkin('p', { name: 'ok', colors: { nope: 'red' } } as never)).toThrow("isn't a color a skin sets")
-    expect(() => registerSkin('p', { name: 'ok', font: 'a"' })).toThrow('font names')
-    const added = registerSkin('p', skin)
-    expect(() => registerSkin('q', skin)).toThrow('already')
     added.dispose()
   })
 

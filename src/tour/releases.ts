@@ -190,6 +190,7 @@ export const RELEASES: Release[] = [
     enhancements: ['Installers are now one per system: the .exe for Windows, the .AppImage for Linux and the .dmg for macOS (the .msi, .deb and .rpm are no longer built)'],
     fixes: [
       "Opening a PDF or Office file (Word, Excel, PowerPoint, OpenDocument, RTF) from a project's files did nothing since 3.0.0",
+      "The Console no longer starts with \"component tk-segmented isn't available\": Tinkr's own controls asked for a component before it was registered, and it filled in a moment later",
     ],
   },
   {

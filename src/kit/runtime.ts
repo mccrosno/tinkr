@@ -42,6 +42,8 @@ export class Binding {
   private abort: AbortController | null = null
   private disposed = false
   private signature = ''
+  /** Why it is missing, kept so a warning that was held back during startup can still say it. */
+  private missingWhy = ''
 
   constructor(
     private kit: Kit,
@@ -169,7 +171,16 @@ export class Binding {
     const r = this.kit.registry.resolve(this.id)
     const signature = 'problem' in r ? '' : r.signature
     if (signature !== this.signature || (this.state === 'missing' && signature)) this.mount()
-    else if (this.state === 'missing' && 'problem' in r) this.paintMissing(r.problem)
+    else if (this.state === 'missing' && 'problem' in r) {
+      this.missingWhy = r.problem
+      this.paintMissing(r.problem)
+    }
+  }
+
+  /** Startup is over: say now what is still missing, which `missing()` held back for this consumer. */
+  warnIfStillMissing(consumer: string) {
+    if (this.disposed || this.consumer !== consumer || this.state !== 'missing') return
+    this.kit.warnOnce(this.consumer, this.id, `isn't available: ${this.missingWhy}`)
   }
 
   dispose() {
@@ -213,7 +224,10 @@ export class Binding {
 
   private missing(why: string) {
     this.state = 'missing'
-    this.kit.warnOnce(this.consumer, this.id, `isn't available: ${why}`)
+    this.missingWhy = why
+    // Tinkr's own controls are drawn before the plugin that registers its components has run; they fill in
+    // when it does, so the warning waits until startup is over (`finishStartUp`) and only says what is still missing.
+    if (!this.kit.holdsWarnings(this.consumer)) this.kit.warnOnce(this.consumer, this.id, `isn't available: ${why}`)
     this.paintMissing(why)
   }
 
@@ -349,6 +363,24 @@ export class Kit {
 
   log(plugin: string, level: LogLevel, message: string) {
     this.env.log(plugin, level, message)
+  }
+
+  /** Consumers whose "isn't available" warnings are held back until `finishStartUp`. */
+  private starting = new Set<string>()
+
+  /** From now until `finishStartUp(consumer)`, a missing component of this consumer's doesn't warn yet. */
+  beginStartUp(consumer: string) {
+    this.starting.add(consumer)
+  }
+
+  holdsWarnings(consumer: string) {
+    return this.starting.has(consumer)
+  }
+
+  /** Startup is over: whatever this consumer still can't find is a real problem, so warn about it now. */
+  finishStartUp(consumer: string) {
+    if (!this.starting.delete(consumer)) return
+    for (const binding of [...this.bindings]) binding.warnIfStillMissing(consumer)
   }
 
   /** One warning per consumer, component and message; a Console line and a browser console one. */

@@ -16,6 +16,7 @@ import { joinPath, parentOf, tauriFs } from '../workspace/fs'
 import type { PluginManifest } from './api'
 import { approvalPrompt, type ApprovalRequest } from './approval'
 import { setBackgroundBackend, taskPrompt, type TaskDeclaration } from './backgroundTasks'
+import { kit } from '../kit'
 import { KIT } from './authoring/kit'
 import { writeKit } from './authoring/write'
 import { diskSource } from './diskSource'
@@ -99,6 +100,8 @@ export async function bootPlugins(onFilesChanged: (paths: string[]) => void = ()
     await loader.loadFromDisk()
     guard?.loaded()
   } finally {
+    // Whatever Tinkr's own controls still can't find now is a real problem; say so.
+    kit.finishStartUp('tinkr')
     resolveReady()
   }
 }

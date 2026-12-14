@@ -39,6 +39,10 @@ export const kit = new Kit({
   },
 })
 
+// Tinkr's own controls ask for `tk-*` components while the window draws, before the built-in plugin that registers
+// them has run (bootPlugins, which ends the hold). They fill in on their own, so no warning until then.
+kit.beginStartUp('tinkr')
+
 // Skins write to the Console under whoever offers them, and tell the user when one is dropped.
 skinRegistry.env = {
   log(provider, level, message) {

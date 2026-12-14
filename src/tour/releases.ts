@@ -182,6 +182,48 @@ function tour310(): RunningTour {
   }
 }
 
+function tour320(): RunningTour {
+  const layout = useLayout()
+  // The Chats step opens the panel if it was closed, and closes it again when the tour
+  // moves on or ends. A panel the user already had is theirs and is left alone.
+  let opened = false
+  const putBack = () => {
+    if (opened) layout.close('chats')
+    opened = false
+  }
+
+  return {
+    onEnd: putBack,
+    steps: [
+      {
+        title: 'A shorter project list',
+        text: 'A project in the Chats list now shows its first 5 chats, with a "Show more…" button under them for the rest. The chat you have open and any chat waiting for you always stay in view, even past the limit.',
+        target: { part: 'panel', panel: 'chats' },
+        before() {
+          putBack()
+          if (layout.state('chats') === 'closed') opened = true
+          layout.show('chats')
+        },
+      },
+      {
+        title: 'Choose how many to show',
+        text: 'In Settings, under Chat, "Chats shown per project" sets the number. Set it to 0 to show every chat in a project, as before.',
+        before: putBack,
+      },
+      {
+        title: 'Agents know which chats and notes belong where',
+        text: 'Claude can now tell which chats are in a project, rename a project file, and page through, list, move, merge and link your memory notes ([[title]]). A note can hold 20,000 characters, up from 4,000.',
+        before: putBack,
+      },
+      {
+        title: 'For plugin authors',
+        text: 'A plugin that lists "memory:project:<id>" in its permissions can search that one project\'s notes with api.memory.search. api.chat.registerSkin is gone; use api.skins.register({ target: "card:*", name, colors }).',
+        before: putBack,
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
   {
     version: '3.2.0',
@@ -202,6 +244,7 @@ export const RELEASES: Release[] = [
       "Desktop notifications never appeared since 3.0.0, because the notification library Tinkr used belongs to Tauri. They now use the system's",
       "Saving a file that must not overwrite an existing one (a project folder's new file) overwrote it",
     ],
+    tour: tour320,
   },
   {
     version: '3.1.2',

@@ -23,6 +23,7 @@ const { createWindow } = require('./src/window.cjs')
 const { createBrowser } = require('./src/browser.cjs')
 const { createMapTiles } = require('./src/mapTiles.cjs')
 const { readDataFile, newExport } = require('./src/files.cjs')
+const { createOpenDocument } = require('./src/documents.cjs')
 const { iconSide, rgbaToBgra, rawFrame } = require('./src/images.cjs')
 const { createPointer } = require('./src/pointer.cjs')
 const { materialOf, themeSource, permits, originOf, windowIsOpaque } = require('./src/effects.cjs')
@@ -90,6 +91,8 @@ const commands = {
   open_project: ({ path: p }) => { if (!isDir(p)) throw `not a folder: ${p}`; scope.allowDir(p); config.remember(p); return p },
   close_project: () => config.forget(),
   allow_file: ({ path: p }) => { scope.allowFile(p) },
+  // a project's file (a PDF, say) in the system's program for it; documents only (documents.cjs)
+  open_document: createOpenDocument({ scope, projectsDir: path.join(CFG, 'chat-projects'), open: (file) => shell.openPath(file) }),
   allow_folder: ({ path: p, create }) => { if (create) fs.mkdirSync(p, { recursive: true }); scope.allowDir(p) },
   path_info: ({ path: p }) => { try { const s = fs.statSync(p); return { isDirectory: s.isDirectory(), isFile: s.isFile(), size: s.size } } catch { return null } },
   folder_exists: ({ path: p }) => isDir(p),

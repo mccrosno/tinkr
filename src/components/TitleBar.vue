@@ -3,8 +3,8 @@
 // when a newer one is out, the releases page on click), the side bar button, the
 // open folder (a menu), the command search, plugins' buttons, the layout menu and the
 // window buttons. Any part of it that isn't a button drags the window, and a
-// double-click there maximizes: Tauri's `data-tauri-drag-region="deep"` on macOS and
-// Linux, our own handler on Windows (`app/titleBarDrag.ts` says why).
+// double-click there maximizes: the `data-tauri-drag-region` attribute, which
+// electron/src/window.cjs turns into a CSS drag region.
 //
 // What it shows and does is in views/titlebar/model.ts. This file is the markup: Tinkr's own,
 // or, while a skin other than Tinkr's draws view:titlebar, <SkinnedView> with Tinkr's pieces
@@ -37,7 +37,7 @@ const ws = useWorkspace()
 const projectButton = ref<HTMLButtonElement>()
 const branchButton = ref<HTMLButtonElement>()
 const {
-  mac, windows, drag, run, openReleases,
+  mac, run, openReleases,
   projectAt, projectAnchor, projectItems, toggleProject,
   git, branch, branchAt, branchAnchor, toggleBranches,
   skinned, vm: titleVm,
@@ -65,7 +65,7 @@ const {
       <BranchMenu v-if="branchAt" v-bind="branchAt" :anchor="branchAnchor" @close="branchAt = null" />
     </template>
   </SkinnedView>
-  <header v-else class="titlebar" :class="{ mac }" data-tk-part="titlebar" :data-tauri-drag-region="windows ? undefined : 'deep'" @mousedown="windows && drag($event)">
+  <header v-else class="titlebar" :class="{ mac }" data-tk-part="titlebar" data-tauri-drag-region="deep">
     <div class="start">
       <button type="button" class="about" data-tk-part="titlebar.logo" :title="logoHint(newVersion)" :aria-label="logoHint(newVersion)" data-testid="logo-releases" @click="openReleases">
         <AppLogo />

@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(() => dom.uninstall())
 
 const orrery = (file: string) => readFileSync(join(import.meta.dir, '..', 'examples', 'themes', 'orrery', file), 'utf8')
-const inert = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, dragWindows() {}, minimize() {}, toggleMaximize() {}, close() {} }
+const inert = { openReleases() {}, toggleRail() {}, toggleFolderMenu() {}, toggleBranchMenu() {}, search() {}, minimize() {}, toggleMaximize() {}, close() {} }
 
 describe('<SkinnedView>', () => {
   test('Tinkr\'s title bar, ports filled by Teleports, patched by a new VM, redrawn by a theme\'s skin', async () => {

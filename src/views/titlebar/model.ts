@@ -7,7 +7,6 @@
 // `useTitleBarModel` wires it to the stores and the host's window.
 
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { titleBarDrag } from '../../app/titleBarDrag'
 import { newVersion, RELEASES_PAGE } from '../../app/updates'
 import { isHeadFile, readGitBranch } from '../../app/gitBranch'
 import { useSkinned } from '../../components/skinned'
@@ -48,11 +47,6 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
   /** macOS keeps its own window buttons, in the top left corner. */
   const mac = navigator.userAgent.includes('Mac')
   const windows = navigator.userAgent.includes('Windows')
-  const drag = titleBarDrag(() => ({
-    startDragging: async () => {}, // the title bar is a CSS drag region (electron/src/window.cjs); there is no command to ask
-    toggleMaximize: () => host.window.toggleMaximize(),
-  }))
-
   const run = (command: string, ...args: unknown[]) => void plugins.executeCommand(command, ...args).catch(() => {}) // failures are logged to the Console
 
   function openReleases() {
@@ -105,7 +99,6 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
     toggleFolderMenu: (el) => project.toggle(el),
     toggleBranchMenu: (el) => branches.toggle(el),
     search: () => run('commands.palette'),
-    dragWindows: (e) => drag(e),
     minimize: () => void host.window.minimize(),
     toggleMaximize: () => void host.window.toggleMaximize(),
     close: () => void host.window.close(),
@@ -135,7 +128,7 @@ export function useTitleBarModel(buttons: { project: Ref<HTMLElement | undefined
   })
 
   return {
-    mac, windows, drag, run, openReleases,
+    mac, run, openReleases,
     projectAt: project.at, projectAnchor: project.anchor, projectItems, toggleProject: project.toggle,
     git, branch, branchAt: branches.at, branchAnchor: branches.anchor, toggleBranches: branches.toggle,
     skinned, vm,

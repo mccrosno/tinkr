@@ -4,8 +4,8 @@ const { BrowserWindow, screen } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same. Where the title bar has no such attribute (Windows,
-// which asks `start_window_drag` instead), the title bar itself is the handle. Anything that can be clicked is not.
+// Tauri's injected script drags `data-tauri-drag-region`; Electron wants CSS for the same. Where the title bar has no such attribute (a skin's own title bar,
+// say), the title bar itself is the handle. Anything that can be clicked is not.
 const DRAGGABLE = '[data-tauri-drag-region],[data-tk-part="titlebar"]'
 const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(button,input,a,select,textarea,[role=button],[data-tk-nodrag]){-webkit-app-region:no-drag}`
 

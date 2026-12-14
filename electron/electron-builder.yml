@@ -12,12 +12,11 @@ extraResources:
 asar: true
 asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
 electronLanguages: [en-US]
-win: { target: [nsis, msi] }
+win: { target: [nsis] }
 nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true }
 mac: { target: [dmg], category: public.app-category.developer-tools, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
 linux:
-  target: [AppImage, deb, rpm]
+  target: [AppImage]
   category: Development
   maintainer: Matthew Crosno <173039233+mccrosno@users.noreply.github.com>
   files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] # Win32 calls only (pointer, job object)
-deb: { depends: [libgtk-3-0, libnss3, libxss1, libasound2t64 | libasound2] }

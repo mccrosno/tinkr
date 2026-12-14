@@ -48,8 +48,8 @@ gh run watch                                                                # ab
 
 `release.yml` only runs on `main`. It reads the version from `package.json`, refuses to
 continue if `v<version>` is already tagged, runs the checks (`build.yml`),
-builds the installers (`electron.yml`: Windows `.exe`
-and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`), insists on exactly one of each,
+builds the installers (`electron.yml`: Windows `.exe`,
+Linux `.AppImage`, macOS `.dmg`), insists on exactly one of each,
 then tags `v<version>` and publishes a full release, not a draft or pre-release (the update
 check ignores those).
 

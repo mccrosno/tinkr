@@ -85,7 +85,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           files=()
-          for kind in exe msi AppImage deb rpm dmg; do
+          for kind in exe AppImage dmg; do
             mapfile -t found < <(find installers -type f -name "*$VERSION*.$kind")
             if [ "${#found[@]}" != 1 ]; then
               echo "::error::Expected one .$kind installer of $VERSION, found ${#found[@]}"

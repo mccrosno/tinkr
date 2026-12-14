@@ -43,9 +43,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Tools for .rpm packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
       - run: bun install --frozen-lockfile
       - run: npm ci --prefix electron
       - run: bun test electron
@@ -56,8 +53,5 @@ jobs:
           if-no-files-found: error
           path: |
             electron/out/*.exe
-            electron/out/*.msi
             electron/out/*.AppImage
-            electron/out/*.deb
-            electron/out/*.rpm
             electron/out/*.dmg

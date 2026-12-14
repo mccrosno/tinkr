@@ -9,10 +9,9 @@ import { atLeast, TINKR_VERSION } from '../src/plugins/version'
 const root = join(import.meta.dir, '..')
 const read = (file: string) => readFileSync(join(root, file), 'utf8')
 
-test('every file that holds the version agrees', () => {
-  expect(JSON.parse(read('src-tauri/tauri.conf.json')).version).toBe(TINKR_VERSION)
-  expect(/^version = "([^"]+)"/m.exec(read('src-tauri/Cargo.toml'))?.[1]).toBe(TINKR_VERSION)
-  expect(/name = "tinkr"\r?\nversion = "([^"]+)"/.exec(read('src-tauri/Cargo.lock'))?.[1]).toBe(TINKR_VERSION)
+test('the version comes from package.json alone', () => {
+  // Installers take it from there too (electron/scripts/dist.ts), so there is nothing else to keep in step.
+  expect(JSON.parse(read('package.json')).version).toBe(TINKR_VERSION)
 })
 
 test('no plugin note or example names a later version', () => {

@@ -234,6 +234,25 @@ describe('instances', () => {
     expect(handle.el).toBe(el)
     expect(el.querySelector('button')!.textContent).toBe('G')
   })
+  test("a consumer's warning waits out startup, and only what is still missing is said after it", () => {
+    kit.beginStartUp('tinkr')
+    const early = kit.create('tk-late', {}, 'tinkr')
+    const never = kit.create('tk-never', {}, 'tinkr')
+    const other = kit.create('tk-other', {}, 'me') // another consumer isn't held back
+    expect(early.state).toBe('missing')
+    expect(logs.some((l) => l.includes('tk-late'))).toBe(false)
+    expect(logs.some((l) => l.includes('tk-never'))).toBe(false)
+    expect(logs.some((l) => l.includes('tk-other'))).toBe(true)
+    kit.register('tk', true, base('late')) // the built-in plugin runs: the placeholder fills in
+    expect(early.state).toBe('ready')
+    kit.finishStartUp('tinkr')
+    expect(logs.some((l) => l.includes('tk-late'))).toBe(false) // it arrived, so there is nothing to say
+    expect(logs.filter((l) => l.includes('tk-never') && l.includes("isn't available")).length).toBe(1)
+    kit.finishStartUp('tinkr') // a second call says nothing more
+    expect(logs.filter((l) => l.includes('tk-never')).length).toBe(1)
+    expect(never.state).toBe('missing')
+    expect(other.state).toBe('missing')
+  })
   test('unregistering returns consumers to the placeholder and re-registering brings them back', () => {
     const reg = kit.register('me', false, base('x1'))
     const handle = kit.create('me-x1', {}, 'other')

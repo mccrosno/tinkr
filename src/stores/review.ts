@@ -1,4 +1,4 @@
-// Review of Claude's file edits (SPEC.md "Review model").
+// Review of Claude's file edits.
 //
 // Before each edit the sidecar sends the file's text. The first one we see for a file
 // becomes its *baseline*: what the file looked like before Claude touched it. The file

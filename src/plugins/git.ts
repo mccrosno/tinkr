@@ -1,4 +1,4 @@
-// Git, for installing plugins from a repository (SPEC.md "Distribution"). Tinkr runs the
+// Git, for installing plugins from a repository. Tinkr runs the
 // user's own `git`, without a shell, so their saved logins work for private repositories.
 
 import type { ProgramResult } from './api'

@@ -9,7 +9,7 @@ import { installDom, settle } from './dom'
 describe('ids and definitions', () => {
   test('built-ins are tk-*, plugins <plugin>-<name>', () => {
     expect(idFor('chat', true, 'segmented')).toBe('tk-segmented')
-    expect(idFor('lutrosis-sim', false, 'heat')).toBe('lutrosis-sim-heat')
+    expect(idFor('atlas-sim', false, 'heat')).toBe('atlas-sim-heat')
   })
   test('a name or plugin that cannot make a tag name is refused', () => {
     expect(() => idFor('p', false, 'Bad')).toThrow()
@@ -73,9 +73,9 @@ describe('registry', () => {
   beforeEach(() => void (registry = new ComponentRegistry()))
 
   test('the first registration owns an id; a second throws, naming the owner', () => {
-    registry.register('lutrosis-sim', false, make('heat'))
-    expect(() => registry.register('lutrosis', false, make('sim-heat'))).toThrow(/lutrosis-sim/)
-    expect(() => registry.register('lutrosis-sim', false, make('heat'))).toThrow(/this plugin/)
+    registry.register('atlas-sim', false, make('heat'))
+    expect(() => registry.register('atlas', false, make('sim-heat'))).toThrow(/atlas-sim/)
+    expect(() => registry.register('atlas-sim', false, make('heat'))).toThrow(/this plugin/)
   })
   test('dispose removes only its own entry and announces it', () => {
     let changes = 0

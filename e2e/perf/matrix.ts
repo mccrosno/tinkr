@@ -1,10 +1,10 @@
 // Runs the scenarios of src/perf/probe.ts one after another against the running dev copy,
 // sampling CPU (sample.ts) at the same time, and prints one table row per scenario.
-//   bun e2e/perf/matrix.ts <label> [theme ids, default "system lutrosis.lutrosis"] [scenarios, default idle panels]
-// Start the copy with VITE_PERF_SINK=http://127.0.0.1:9350 (see SPEC.md "UI lag").
+//   bun e2e/perf/matrix.ts <label> [theme ids, default "system"] [scenarios, default idle panels]
+// Start the copy with VITE_PERF_SINK=http://127.0.0.1:9350.
 import { $ } from 'bun'
 
-const [label = 'run', themesArg = 'system lutrosis.lutrosis', scenArg = 'idle panels'] = process.argv.slice(2)
+const [label = 'run', themesArg = 'system', scenArg = 'idle panels'] = process.argv.slice(2)
 const secs = 20
 const run = async (jobs: string[]) => {
   const out = await $`bun e2e/perf/sink.ts 9350 --run ${jobs}`.text()

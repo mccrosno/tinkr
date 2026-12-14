@@ -1,6 +1,6 @@
 // The Account page and `/usage` for the agents besides Claude. Everything is asked of the
 // agent's own program, over its own commands or protocol; Tinkr never reads a credential
-// file. What each one offers differs a lot (SPEC.md "Accounts and usage"):
+// file. What each one offers differs a lot:
 //
 //   Codex     `codex app-server` (account and rate limits), `codex logout`
 //   Grok      its ACP extensions `x.ai/auth/info` and `x.ai/billing`, `grok logout`

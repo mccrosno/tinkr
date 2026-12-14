@@ -1,4 +1,4 @@
-// Scheduled chats (SPEC.md "Scheduled chats"): what an entry is, how it is checked, and
+// Scheduled chats: what an entry is, how it is checked, and
 // when it is due. No clock of its own and no DOM, so the tests give it the time.
 //
 // Times of day are local: a slot is built from the day's date and the hour and minute

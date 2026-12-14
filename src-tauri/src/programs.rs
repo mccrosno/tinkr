@@ -1,7 +1,7 @@
-//! Running a program for a plugin (SPEC.md Rust core module 5, host API):
+//! Running a program for a plugin:
 //! `api.programs.run('gh', ['api', 'user'])` waits for it and returns what it printed,
 //! and since 3.0.0 `api.programs.spawn(...)` streams what it prints and can stop it along
-//! with every program it started (see "Streaming programs" below, and in SPEC.md).
+//! with every program it started (see "Streaming programs" below).
 //!
 //! Unlike the terminal (pty.rs), there's no shell and no screen: the program is started
 //! directly with a list of arguments, so nothing in an argument is ever read as shell

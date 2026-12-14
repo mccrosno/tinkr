@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The window's shell: the title bar, the rail of pinned panels and the docking area.
-// Everything inside comes from plugins (SPEC.md "Plugin system"): the panels (Chat, Chats, Files, Editor,
+// Everything inside comes from plugins: the panels (Chat, Chats, Files, Editor,
 // Terminal, Console, Plugins) and the titlebar/statusbar buttons are registered by
 // Tinkr's built-in plugins (src/builtins) through the same API as plugins on disk.
 // Keyboard shortcuts are command keybindings, so plugins can add their own; the user

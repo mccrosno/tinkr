@@ -46,12 +46,12 @@
 | F11 | Each built-in panel is its own Vue app. | `builtins/vueMount.ts:10` | Skin state can't use Vue provide/inject across panels. It lives in a module singleton plus Pinia. |
 | F12 | Panel content is a persistent element that is moved, never rebuilt, because moving it resets scrolling. | `CLAUDE.md` "Layout"; `PanelHost.vue` | Ports must be stable elements that a skin positions but never re-creates. Switching a dock skin moves them once, and that cost is accepted. |
 | F13 | Tests run on happy-dom, which has no layout. | `test/dom.ts:1-4` | Structural conformance is a `bun test` check. Geometric conformance (size, covered, contrast) runs only in the page and in e2e. |
-| F14 | The SPEC's theming principle is "one markup, with different UI styles made by themes". | `SPEC.md:891` | This design deliberately reverses that. SPEC.md must change in the same pull request as the first skin code. |
+| F14 | The earlier theming principle was "one markup, with different UI styles made by themes". | The design notes before 3.1.0 | This design deliberately reverses that. The docs changed in the same pull request as the first skin code. |
 | F15 | The title bar carries window-drag behaviour: Tauri's `data-tauri-drag-region="deep"`, or a mousedown handler on Windows. It hosts 10 child components and 2 menus. | `TitleBar.vue:43-47, 103, 121-154` | A view VM needs a required **drag bundle**, and complex children become ports. |
 
 ### 0.2 The agreed direction, and where I push back
 
-The author has already agreed to: headless parts plus skins; three layers; the two ways to write a skin; protected UI with conformance and fallback; skins off in safe mode; previews, budgets, versioned contracts and conformance tests; and migrating shell first, then chat, then panels, prototype first. I build on all of it. Where I found a real problem, I say so here:
+The maintainer has already agreed to: headless parts plus skins; three layers; the two ways to write a skin; protected UI with conformance and fallback; skins off in safe mode; previews, budgets, versioned contracts and conformance tests; and migrating shell first, then chat, then panels, prototype first. I build on all of it. Where I found a real problem, I say so here:
 
 1. **"Render functions sandboxed or permissioned."** They can only be permissioned (F3). A plugin without the permission can already draw a fake permission card with `document.body.append`. The permissions (`skins`, and `skins:prompts` for protected UI) are consent and labelling, not containment. Under the trust model that's enough. The protections that matter are the ones that catch a skin's *mistakes*, and they apply to code skins and templates alike (D1, §3.2).
 2. **"A thin generated Vue adapter."** Generate the **types**, not the components. One generic runtime component (`Tk.vue`) plus a generated `TkProps` map gives type-checked props for `<Tk name="segmented">` with nothing to regenerate at runtime and no per-component SFC to drift (§6.1).
@@ -474,7 +474,7 @@ These hold under every skin, because the skin can't express their opposite:
 - Keyed lists use a key-to-node map. Lists in controls are short. The chat log is not one template: its view skin gives a **row template per message kind**, and the runtime owns the list (keyed rows, patched only when that message's VM revision changes). So a skin can't make each token O(n).
 - Conformance scoping: a structural re-check covers only changed bundles. Geometric checks are only for protected elements.
 
-**Budgets** (*proposed*, p95, to be measured on the author's slowest engine, WebKitGTK on Linux, in the prototype before they become numbers in docs):
+**Budgets** (*proposed*, p95, to be measured on the slowest supported engine, WebKitGTK on Linux, in the prototype before they become numbers in docs):
 
 | Operation | Budget | Hard limit and what happens |
 |---|---|---|
@@ -580,12 +580,12 @@ Ranking by visibility ÷ cost gives the order of the steps in §7: title bar, ra
 
 | Step | What | Contracts |
 |---|---|---|
-| **1. Foundations** | `IconButton.vue` plus `test/iconButtonNames.test.ts`. Fix the 4 GitPanel buttons. Migrate the call sites in the shell (`TitleBar`, `PanelRail`), `ChatList`'s header and `ComposerToolbar`; the rest move panel by panel (the name test covers raw `<button>`s meanwhile). `Tk.vue` plus `scripts/genTkTypes.ts` plus `tk.generated.ts`, first used for Appearance's "Controls show" radiogroup (`AppearancePanel.vue:316`). The headless split of `tk-segmented` and `tk-tabs` with `src/kit/model/items.ts` (`kitSegmented.test.ts` and the tabs tests pass **unchanged**). The theme-CSS web address rule with `"remote"` (D2), and the trust warning in the approval dialog and docs. SPEC.md: a "Skins" section, and the Theming principle (F14) changed from "one markup" to "one behaviour, many markups". | none public yet |
-| **2. Prototype gate** (branch `skins-prototype`, merged when its exit criteria pass) | `src/kit/skin/`: bundles with delegation, `template/parse.ts` and `compile.ts` (no DOM), `render.ts`, structural and geometric conformance, the pending watch, budgets, the activation registry. Targets `tk-segmented`, `view:titlebar`, `tk-stop` (with arming). `examples/themes/orrery/` (§9), reached through a dev hook (`window.__tinkrSkins.apply('orrery')`, like the existing `window.__tinkr…` hooks). | drafts, reviewed by the author before step 3 |
+| **1. Foundations** | `IconButton.vue` plus `test/iconButtonNames.test.ts`. Fix the 4 GitPanel buttons. Migrate the call sites in the shell (`TitleBar`, `PanelRail`), `ChatList`'s header and `ComposerToolbar`; the rest move panel by panel (the name test covers raw `<button>`s meanwhile). `Tk.vue` plus `scripts/genTkTypes.ts` plus `tk.generated.ts`, first used for Appearance's "Controls show" radiogroup (`AppearancePanel.vue:316`). The headless split of `tk-segmented` and `tk-tabs` with `src/kit/model/items.ts` (`kitSegmented.test.ts` and the tabs tests pass **unchanged**). The theme-CSS web address rule with `"remote"` (D2), and the trust warning in the approval dialog and docs. The design notes: a "Skins" section, and the Theming principle (F14) changed from "one markup" to "one behaviour, many markups". | none public yet |
+| **2. Prototype gate** (branch `skins-prototype`, merged when its exit criteria pass) | `src/kit/skin/`: bundles with delegation, `template/parse.ts` and `compile.ts` (no DOM), `render.ts`, structural and geometric conformance, the pending watch, budgets, the activation registry. Targets `tk-segmented`, `view:titlebar`, `tk-stop` (with arming). `examples/themes/orrery/` (§9), reached through a dev hook (`window.__tinkrSkins.apply('orrery')`, like the existing `window.__tinkr…` hooks). | drafts, reviewed by the maintainer before step 3 |
 | **3. Public layer 2** | `api.skins` (`register`, `use`, `list`, `targets`, `check`, `onDidChange`); `ThemeDefinition.skins` and `remote`; the `skins` and `skins:prompts` permissions. Control skins for `tk-segmented`, `tk-tabs`, `tk-switch`, `tk-chip`, `tk-icon-button`, `tk-section`, `tk-dock-tab`. Colour-only skins, replacing card skins (`registerSkin` alias, `skin:` line, `CardLooks.vue` listing the new skins). | controls `@1` |
 | **4. Shell views** | `view:titlebar`, `view:rail` (§6.4 recipe for each). | `@0` (experimental) |
 | **5. Chat** | `view:composer` (the input is a port). `view:chatlog` with a row template per message kind and runtime-owned keyed rows. Protected `view:permission` (with the start-chat card), `view:question` and `tk-stop`: geometric checks, arming, the pending watch, the plain-look fallback and the top-layer dialog. | composer and chat log `@0`; protected `@1` |
-| **6. Appearance "Skins" and docs** | A choice per target, previews on fixtures (§9), the command "Appearance: use Tinkr's look". The `skins` help article, guide, skill, `docs/plugins.md`, generated `tinkr-views.md`, `RELEASES.md`, the 3.1.0 tour. | — |
+| **6. Appearance "Skins" and docs** | A choice per target, previews on fixtures (§9), the command "Appearance: use Tinkr's look". The `skins` help article, guide, skill, `docs/plugins.md`, generated `tinkr-views.md`, the release notes, the 3.1.0 tour. | — |
 
 **Exit criteria for step 2:**
 - Orrery passes conformance in WebKitGTK, WebView2 and (if available) WKWebView.
@@ -593,9 +593,9 @@ Ranking by visibility ÷ cost gives the order of the steps in §7: title bar, ra
 - The budgets in §5 are measured and either met or revised. The streaming-row budget matters most for step 5.
 - The `IconButton` gate (§6.2) is decided.
 - `@scope` and the `!important`-in-top-layer questions are answered.
-- The author reviews the VM shapes for segmented, title bar and Stop.
+- The maintainer reviews the VM shapes for segmented, title bar and Stop.
 
-**What this costs.** 3.1.0 becomes the largest release so far, and the icon work already built waits for all of it. The chat steps (5) are XL. **If step 5 runs long**, the natural cut line is to publish after step 4 and move step 5 into 3.2.0. The author chose one release; I record the cut line only so the choice can be revisited with evidence (the streaming measurements in step 2).
+**What this costs.** 3.1.0 becomes the largest release so far, and the icon work already built waits for all of it. The chat steps (5) are XL. **If step 5 runs long**, the natural cut line is to publish after step 4 and move step 5 into 3.2.0. The maintainer chose one release; I record the cut line only so the choice can be revisited with evidence (the streaming measurements in step 2).
 
 #### Step 1 as built (2026-12-13)
 
@@ -705,14 +705,14 @@ Done, uncommitted. Two helpers built the control skins and the card skins side b
     - It shows the panel's icon.
   - **Not tested:** the skinned Vue branches have no tests, because bun can't compile SFCs, and haven't been tried in the app. The kit controls themselves are tested.
 - **`inspect_ui`** reads `data-tk-skin` and `data-tk-skin-fallback`.
-- **Docs:** the guide's "Skins" section (templates first), the skill's themes section, `docs/plugins.md`, a new `skins` help topic plus a line under `settings`, SPEC.md, and the deprecation on `registerSkin`/`SkinDefinition`.
+- **Docs:** the guide's "Skins" section (templates first), the skill's themes section, `docs/plugins.md`, a new `skins` help topic plus a line under `settings`, and the deprecation on `registerSkin`/`SkinDefinition`.
 - **Tests:**
   - New: `skinsApi` (14), `skinControls` (19), `cardSkins` (5) and one help test.
   - The §1.7 activation table was already covered in `skinConformance`, so there is no separate `skinActivation` file.
 
 #### Step 4 as built (2026-12-13)
 
-Code done, uncommitted. The gate isn't run yet: the views' e2e scripts and a screenshot comparison in the app need the author's OK. `bun test` 3169 pass and typecheck are clean.
+Code done, uncommitted. The gate isn't run yet: the views' e2e scripts and a screenshot comparison in the app need the maintainer's OK. `bun test` 3169 pass and typecheck are clean.
 
 - **`view:titlebar`**, recipe step 1:
   - The model moved out of `TitleBar.vue` into `src/views/titlebar/`. `model.ts` has `useTitleBarModel`: the stores, Tauri's window, the menus' state, the branch read from HEAD, and the actions made once. `input.ts` has the pure helpers `titleBarInput` and `folderMenuItems`, tested in `test/titleBarModel.test.ts`.
@@ -736,7 +736,7 @@ Code done, uncommitted. The gate isn't run yet: the views' e2e scripts and a scr
 
 #### Step 5 as built (2026-12-13)
 
-Code done, uncommitted. The gate isn't run: the chat e2e scripts and screenshots need the author's OK.
+Code done, uncommitted. The gate isn't run: the chat e2e scripts and screenshots need the maintainer's OK.
 
 - **Protected fallback** (`kit/skin/plain.ts`, `host.ts`; `ui/protected.ts` lists the protected targets and escape hatches in one place):
   - **Stage 1, plain look.** When Tinkr's own skin fails its checks on a protected target (something covers Stop or a permission card), Tinkr turns off the theme's CSS and plugin styles, hides plugins' own elements, logs it, notifies, and checks again. It does this by setting `media="not all"`, counted, and restores everything on release. Skin CSS stays on (changed in the app test below): turning it off left a skinned chat log's scroller as `overflow: visible`, so the card fell out of view and failed again.
@@ -797,10 +797,10 @@ Code done, uncommitted. Tried in the app the same day (below).
   - A skin that fails its checks shows Tinkr's look, and the row says "Not used: <why>".
   - Card targets have no preview: they're colour-only, and Appearance's card previews already show them.
 - **Command** "Appearance: use Tinkr's look" (`appearance.tinkrLook`, `builtins/themes.ts`) does the same as the button, from the palette, without opening Appearance.
-- **`tinkr-views.md`** in the plugins folder (`kit/skin/viewsDoc.ts`, added to the authoring kit). It is written from the contracts: each target's version, whether it is experimental or protected, its ports, its 24 px minimums, the VM as an outline, and the example (bundles shown as their key, icons as their name).
+- **`tinkr-views.md`** in the plugins folder (`kit/skin/viewsDoc.ts`, added to the maintainering kit). It is written from the contracts: each target's version, whether it is experimental or protected, its ports, its 24 px minimums, the VM as an outline, and the example (bundles shown as their key, icons as their name).
 - **Docs:** the `skins` help topic, and the guide's file table and Skins section.
 - **Tests:** `test/skinPreview.test.ts` (Tinkr's look then a theme's skin, with the window's choice unchanged; a failing skin says why and counts no strike) and `test/skinViewsDoc.test.ts`.
-- **Not done:** the 3.1.0 tour entry and `releases.ts`, which wait for the version bump; RELEASES.md has a dated note.
+- **Not done:** the 3.1.0 tour entry and `releases.ts`, which wait for the version bump.
 
 #### Tried in the app (2026-12-13)
 
@@ -838,7 +838,7 @@ The dev copy (Electron 45, Chrome 156) ran with a throwaway config dir. The card
   - **A theme's entry animation failed cards in a background window.** Animations don't advance there, so a row rising in (`lu-rise`, 220 ms) stayed see-through past the settle time, which counts a strike against a good skin. A failure now waits while a running animation or transition that ends within 5 s is on the card, around it or inside it (`Geometry.moving`). Paused or long ones don't count, so CSS can't use one to hold a card back from the plain look.
   - `armed` reads false for an off-page host (a preview), matching its click gate.
   - **Checked in a real window:** Orrery's Stop is Tinkr's (Orrery doesn't skin it); the broken `covered-stop` skin falls back to Tinkr's Stop (`covered`) and arms; a plugin fading the card's buttons to 5% gets the plain look, after which the card arms; a non-plugin element covering the card gets the top-layer dialog above it, armed, about 8 s after the cover appears (two rechecks plus settling).
-- **Decided (2026-12-13): the default cards stay unchecked.** Every check above runs only when a card is drawn through a skin. With no skin chosen, Tinkr's look is still the Vue markup, and a plugin that fades or covers Allow there is not caught, as in 3.0.0. §3.2 meant every pending card to be checked. Drawing the protected targets (Stop, permission, question) through `SkinnedView` always would fix it at little cost (a handful of elements), but changes what everyone sees slightly (radio shading, about 8 px on the question card) until the templates match exactly. The author chose to leave it: safe mode is the answer to a plugin or theme that gets in the way.
+- **Decided (2026-12-13): the default cards stay unchecked.** Every check above runs only when a card is drawn through a skin. With no skin chosen, Tinkr's look is still the Vue markup, and a plugin that fades or covers Allow there is not caught, as in 3.0.0. §3.2 meant every pending card to be checked. Drawing the protected targets (Stop, permission, question) through `SkinnedView` always would fix it at little cost (a handful of elements), but changes what everyone sees slightly (radio shading, about 8 px on the question card) until the templates match exactly. The maintainer chose to leave it: safe mode is the answer to a plugin or theme that gets in the way.
 - **Still open:**
   - the IconButton mount budget;
   - an `unregisterListener` rejection from the Tauri event shim when components unmount, probably older than skins;
@@ -947,7 +947,7 @@ remote?: string[]
   - A "Skins" section with the template grammar, a segmented example, a colour-only example, the conformance rules and the two permissions.
   - The `tinkr-views.md` doc is generated into the plugins folder, as `tinkr-parts.md` is.
   - **Agents writing themes should reach for templates first.**
-- `docs/plugins.md`: the themes section, plus the trust warning: plugins run as code on your computer, so only install ones from people you trust. `SPEC.md`: the "Skins" section, and the Theming change (F14). `RELEASES.md`.
+- `docs/plugins.md`: the themes section, plus the trust warning: plugins run as code on your computer, so only install ones from people you trust. The "Skins" design notes and the Theming change (F14).
 - `src/tour/releases.ts`: the 3.1.0 tour shows the Orrery preview.
 
 ### 8.3 Tests (all for 3.1.0)
@@ -1149,7 +1149,7 @@ How it goes end to end:
 | Risk | Likelihood / impact | Mitigation |
 |---|---|---|
 | **Scope.** All of it is now one release (D3). The chat steps are as large as the rest combined, and the icon work already built waits for the whole release. | High / High | Steps that each merge with the app working (§7.1); the prototype gate before anything public; the cut line after step 4 if step 5 runs long. The dock and panels stay out. |
-| **Contract churn after going public**, made likelier by shipping views in the same release as the prototype | Medium / High | The author reviews VM shapes at the step 2 gate; the title bar, rail, composer and chat log are `@0` (experimental) in 3.1.0; per-target majors with one-release adapters after that. |
+| **Contract churn after going public**, made likelier by shipping views in the same release as the prototype | Medium / High | The maintainer reviews VM shapes at the step 2 gate; the title bar, rail, composer and chat log are `@0` (experimental) in 3.1.0; per-target majors with one-release adapters after that. |
 | **Two renderers creep back** (Vue-native defaults for speed) | Medium / Medium | One renderer by default; the golden-markup test if the §6.2 gate fails. |
 | **Scoped-CSS breakage when moving call sites to `Tk` and `IconButton`** (F8) | High / Low | `class`, `style` and `data-v-*` forwarding; a CSS pass in each migrating pull request; screenshot comparison in the second copy. |
 | **Engine gaps** (`@scope`, top-layer `!important`, `clip-path` performance in WebKitGTK) | Medium / Medium | Questions on the step 2 exit list, with fallbacks named (compile-time prefixing, random attribute names, the `--tk-motion` and "Reduce effects" path). |
@@ -1174,9 +1174,9 @@ How it goes end to end:
 | **Protected UI for templates only** (the first draft of D1) | Safe against hostile code, but that isn't the threat under the trust model, and it would rule out code-drawn prompts entirely. Replaced by `skins:prompts` plus the protections against accidents. |
 | **Skins stacking freely, several plugins per target** | Untestable combinations. Stacking is one explicit level (`base`), plus one hand-off with `ctx.skin`; layer-1 CSS still stacks. |
 | **Keeping card skins beside the new skins** | Two features with the same name doing overlapping things. Colour-only skins do everything card skins did (D6). |
-| **Big-bang rewrite into a new view layer** | Rejected by the author's direction, and by the inventory: XL views (ChatView, DockLayout, ChatList) need their own designs. |
+| **Big-bang rewrite into a new view layer** | Rejected by the maintainer's direction, and by the inventory: XL views (ChatView, DockLayout, ChatList) need their own designs. |
 
-### 10.3 Decisions (taken by the author, 2026-12-13)
+### 10.3 Decisions (taken by the maintainer, 2026-12-13)
 
 | # | Question | Decided | What it means in this design |
 |---|---|---|---|

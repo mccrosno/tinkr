@@ -1,6 +1,6 @@
 # Project folders, living documents and an opt-in Gallery
 
-The design behind project folders, which shipped in 2.4.0. Since then a project also has a main folder (2.6.0; see "Main folder and moving a chat" in `SPEC.md`), which this document doesn't cover.
+The design behind project folders, which shipped in 2.4.0. Since then a project also has a main folder (2.6.0), which this document doesn't cover.
 
 ## What's wrong today
 
@@ -25,8 +25,8 @@ The design behind project folders, which shipped in 2.4.0. Since then a project 
 Layout is by convention, not enforced:
 
 ```
-Lutrosis/
-  Lutrosis.md        documents, at the top
+Atlas/
+  Atlas.md        documents, at the top
   gallery/           what was kept from chats
 ```
 
@@ -85,7 +85,7 @@ The project folder is treated like a second folder of the chat's own:
 - `change_project` `add_file` copies into the folder when there is one; `remove_file` deletes from it. Both are still asked about.
 - Export zip includes the folder's documents and media, with the size limits it has.
 - `api.projects` gains `home`.
-- `tinkr_help`, README and `SPEC.md` ("Chat projects").
+- `tinkr_help` and the README.
 
 ## Order of work
 

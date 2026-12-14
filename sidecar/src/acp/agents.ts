@@ -38,7 +38,7 @@ export interface AcpAgent {
   signIn: string
   /**
    * Settings for the agent's process that make it ask before changing anything. Neither
-   * OpenCode nor Grok does by default, and ACP has no way to say so (SPEC.md "ACP probe").
+   * OpenCode nor Grok does by default, and ACP has no way to say so.
    */
   askFirst?: Record<string, string>
   /**
@@ -49,8 +49,8 @@ export interface AcpAgent {
   apart?: Record<string, string>
   /**
    * Whether a refusal from Tinkr is known to hold: the agent asks over ACP before it
-   * changes anything, and doesn't go on when told no. Tried with a file write (SPEC.md
-   * "ACP probe"). The app must not offer "Manual" as safe for an agent without it.
+   * changes anything, and doesn't go on when told no. Tried with a file write.
+   * The app must not offer "Manual" as safe for an agent without it.
    */
   asksBeforeChanging: boolean
   /**

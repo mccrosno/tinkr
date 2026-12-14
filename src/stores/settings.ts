@@ -1,4 +1,4 @@
-// Tinkr's settings file, ~/.config/tinkr/settings.json (SPEC.md "Storage": JSON in the
+// Tinkr's settings file, ~/.config/tinkr/settings.json (JSON in the
 // config folder). It holds which plugins are allowed to run and each plugin's own
 // settings. Read at startup and again when the file changes on disk (it can be edited
 // by hand); changes made in the app are written 300 ms after the last one.

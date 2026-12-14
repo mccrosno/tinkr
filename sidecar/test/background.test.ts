@@ -25,9 +25,9 @@ afterAll(() => rm(root, { recursive: true, force: true }))
 describe('patterns', () => {
   test('match within the folder only', () => {
     expect(matchesPattern('a/b/c.js', ['<plugin>/**'])).toBe(true)
-    expect(matchesPattern('.tinkr/clawd/x.json', ['<plugin>/.tinkr/clawd/*.json'])).toBe(true)
-    expect(matchesPattern('.tinkr/clawd/sub/x.json', ['<plugin>/.tinkr/clawd/*.json'])).toBe(false)
-    expect(matchesPattern('.tinkr/clawd/x.js', ['<plugin>/.tinkr/clawd/*.json'])).toBe(false)
+    expect(matchesPattern('.tinkr/pet/x.json', ['<plugin>/.tinkr/pet/*.json'])).toBe(true)
+    expect(matchesPattern('.tinkr/pet/sub/x.json', ['<plugin>/.tinkr/pet/*.json'])).toBe(false)
+    expect(matchesPattern('.tinkr/pet/x.js', ['<plugin>/.tinkr/pet/*.json'])).toBe(false)
     for (const bad of ['../x', 'a/../x', '/x', 'C:/x', 'a\\x', 'a/.. /x', 'x.json:stream', '']) {
       expect(matchesPattern(bad, ['<plugin>/**'])).toBe(false)
     }
@@ -36,14 +36,14 @@ describe('patterns', () => {
 
 const file = (path: string, patterns: string[], content?: string, plugin = 'map') =>
   backgroundFile({ pluginsDir: plugins, plugin, path, patterns, ...(content !== undefined ? { content } : {}) })
-const saved = ['<plugin>/.tinkr/clawd/*.json']
+const saved = ['<plugin>/.tinkr/pet/*.json']
 
 describe('files', () => {
   test('writes under .tinkr, making folders, and reads it back', async () => {
-    expect(await file('.tinkr/clawd/panel.json', saved)).toBeNull()
-    await file('.tinkr/clawd/panel.json', saved, '{}')
-    expect(await file('.tinkr/clawd/panel.json', saved)).toBe('{}')
-    expect(await readFile(join(folder, '.tinkr', 'clawd', 'panel.json'), 'utf8')).toBe('{}')
+    expect(await file('.tinkr/pet/panel.json', saved)).toBeNull()
+    await file('.tinkr/pet/panel.json', saved, '{}')
+    expect(await file('.tinkr/pet/panel.json', saved)).toBe('{}')
+    expect(await readFile(join(folder, '.tinkr', 'pet', 'panel.json'), 'utf8')).toBe('{}')
   })
 
   test('refuses writing code, leaving the folder, links and missing plugins', async () => {

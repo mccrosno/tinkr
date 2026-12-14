@@ -1,7 +1,7 @@
 // A small DOM for tests of code that builds elements (src/kit). Tinkr's other tests keep
 // DOM out of the logic; components can't, so this installs happy-dom's window as globals
 // for one test file and puts back what was there. Real behaviour (layout, focus, hover,
-// WebKitGTK) still needs a real browser: see SPEC.md "Plugin UI components".
+// WebKitGTK) still needs a real browser.
 
 import { Window } from 'happy-dom'
 

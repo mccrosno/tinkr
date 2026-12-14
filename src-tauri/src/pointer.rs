@@ -1,5 +1,5 @@
 //! Holding the mouse pointer in a rectangle, and moving it, for plugins and Claude
-//! (SPEC.md "Pointer notes"). Part of the host API module. Windows only: elsewhere the
+//!. Part of the host API module. Windows only: elsewhere the
 //! commands say it isn't supported.
 //!
 //! A *hold* only exists while the primary mouse button is down. The rules that end one

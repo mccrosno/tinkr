@@ -351,7 +351,7 @@ export interface Conversation {
   pendingTitle: string | null
   /** Another chat's Claude started it with `start_chat`. */
   spunOff: boolean
-  /** The scheduled entry whose run it is (SPEC.md "Scheduled chats"). */
+  /** The scheduled entry whose run it is. */
   scheduled: string | null
   /** The session id this chat is to be listed under, until it has one of its own. */
   nestUnder: string | null
@@ -1479,7 +1479,7 @@ export const useChat = defineStore('chat', () => {
   const startedChat = (key: string) => everyConversation().find((c) => c.key === key)
 
   /**
-   * A scheduled entry's run (SPEC.md "Scheduled chats"): a new chat behind the one on
+   * A scheduled entry's run: a new chat behind the one on
    * screen, listed in the Chats panel, that the user opens when they like. Only the
    * Scheduled panel's store calls this; no agent tool or plugin call reaches it.
    */

@@ -43,7 +43,7 @@ export const settingsReady = () => settingsRead
 /** Resolves once the built-in plugins and the approved plugins on disk are loaded. */
 export const pluginsReady = () => ready
 
-/** Plugins are trusted code: say so before running one (SPEC.md "Plugin system"). */
+/** Plugins are trusted code: say so before running one. */
 async function approveDialog(manifest: PluginManifest, pluginDir: string, request: ApprovalRequest) {
   const { title, message, okLabel } = approvalPrompt(manifest, pluginDir, request)
   return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Keep off' })

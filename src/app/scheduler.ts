@@ -1,4 +1,4 @@
-// Runs scheduled chats while Tinkr is open (SPEC.md "Scheduled chats"). It looks every
+// Runs scheduled chats while Tinkr is open. It looks every
 // half minute, and again when the window comes back after sleep, at what is due by the
 // wall clock: a timer that slept doesn't matter, since nothing waits for one to fire.
 //

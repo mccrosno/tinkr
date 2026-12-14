@@ -10,7 +10,7 @@ function gate(over: Partial<ToolGate> = {}, refusal = '') {
   const it: ToolGate = {
     turnId: 't',
     who: 'Claude',
-    askApp: async (ask) => (asked.push(ask), { text: refusal || 'Replace the About of "Lutrosis" with:\n\nA game.', isError: !!refusal }),
+    askApp: async (ask) => (asked.push(ask), { text: refusal || 'Replace the About of "Atlas" with:\n\nA game.', isError: !!refusal }),
     askUser: async (card) => (cards.push({ summary: card.summary, once: card.appChange.once, askInAuto: card.appChange.askInAuto }), 'allowForChat'),
     approvals: new ToolApprovals(),
     grants: new Grants(),
@@ -21,14 +21,14 @@ function gate(over: Partial<ToolGate> = {}, refusal = '') {
   return { it, asked, cards, run: (input: Record<string, unknown>) => gateTinkrTool(CHANGE_PROJECT_TOOL, input, it) }
 }
 
-const ABOUT = { op: 'set_about', project: 'lutrosis', text: 'A game.' }
+const ABOUT = { op: 'set_about', project: 'atlas', text: 'A game.' }
 
 describe('change_project', () => {
   test('the app checks it first, and the user sees what it would do', async () => {
     const g = gate()
     expect(await g.run(ABOUT)).toEqual({ input: ABOUT })
-    expect(g.asked).toEqual([{ action: 'checkProject', op: 'set_about', project: 'lutrosis', text: 'A game.', chatId: undefined }])
-    expect(g.cards).toEqual([{ summary: 'Replace the About of "Lutrosis" with:\n\nA game.', once: false, askInAuto: undefined }])
+    expect(g.asked).toEqual([{ action: 'checkProject', op: 'set_about', project: 'atlas', text: 'A game.', chatId: undefined }])
+    expect(g.cards).toEqual([{ summary: 'Replace the About of "Atlas" with:\n\nA game.', once: false, askInAuto: undefined }])
   })
 
   test('changing the About can be allowed for the chat, as renaming can', async () => {

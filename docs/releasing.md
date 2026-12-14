@@ -11,7 +11,7 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
   features (3.1.x → 3.2.0), the next patch number if it only fixes things (3.1.1 → 3.1.2).
 - However many branches or sessions go into a release, they share that one number. Never
   raise it for a branch, a feature or a test build.
-- Publish only when the author says so.
+- Publish only when the maintainer says so.
 
 ## Before the release
 
@@ -19,8 +19,7 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
    `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` (the `name = "tinkr"` entry).
    `test/version.test.ts` fails if they disagree or a plugin note names a later version.
    `electron/package.json` stays at `0.0.0`.
-2. **Write what it did**, in three places:
-   - `RELEASES.md`: what changed and, honestly, what wasn't tried in the running app.
+2. **Write what it did**, in two places, and say in the pull request what wasn't tried in the running app:
    - `src/tour/releases.ts`: the entry the "What's new" card shows after an update
      (headline, features, enhancements, fixes). The newest entry the user's version has
      reached is the one offered, so a patch with nothing worth announcing isn't listed.
@@ -31,7 +30,7 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
 3. **Check it**: `bun run typecheck` and `bun test` (the full suite is for this step, not
    every edit). Cards, layout and anything that needs a real window have e2e scripts (see
    `CLAUDE.md`); they drive the window and some cost money, so run them one at a time and
-   only when the author agrees.
+   only when the maintainer agrees.
 4. **Merge** through a GitHub pull request with a merge commit. A pull request builds
    installers only if it touches the Rust side, dependencies or the build configuration
    (`scripts/ci/needsInstallers.ts`); run the Build workflow on the branch by hand when

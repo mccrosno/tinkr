@@ -8,7 +8,7 @@
 // Closing the CLI at the first `result` therefore throws that second answer away, and
 // kills the background work with it.
 //
-// What the CLI offers for this (measured against the real CLI, see SPEC.md):
+// What the CLI offers for this (measured against the real CLI):
 //   - `background_tasks_changed`: the full list of live background tasks, each time it changes.
 //   - `command_lifecycle`: what became of each message sent to the CLI. A message pushed
 //     into a running turn ("steering") as it ends is run only after the CLI has already

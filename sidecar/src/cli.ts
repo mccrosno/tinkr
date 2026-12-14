@@ -1,5 +1,5 @@
 // Finding the user's Claude Code CLI and checking its version.
-// Tinkr doesn't bundle the CLI (see SPEC.md "Shipping the CLI"): the user installs and
+// Tinkr doesn't bundle the CLI: the user installs and
 // signs in to Claude Code themselves, and Tinkr reuses it.
 
 import { existsSync } from 'node:fs'

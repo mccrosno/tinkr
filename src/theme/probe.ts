@@ -1,4 +1,4 @@
-// Is blur affordable here? (SPEC.md "Spike findings", spike 4: blur is the one costly
+// Is blur affordable here? (blur is the one costly
 // effect, and only where the webview draws without a GPU, as WebKitGTK can on Linux.)
 // Run for about a second while forcing the blurred page to redraw every frame, and
 // report the 95th-percentile frame time. Over ~25 ms, blur should default to off.

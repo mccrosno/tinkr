@@ -1,6 +1,6 @@
 // "Steering": messages the user sends while a turn runs. The CLI queues them and reads
 // each at its next step. What it does with them was measured against the real CLI (see
-// SPEC.md "Steering notes" and sidecar/scripts/steer-smoke.ts).
+// sidecar/scripts/steer-smoke.ts).
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SteerState } from '../../shared/protocol'

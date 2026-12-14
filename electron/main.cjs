@@ -1,4 +1,4 @@
-// Tinkr's shell in Electron (docs/electron-migration.md). This file only wires the pieces in src/ together:
+// Tinkr's shell in Electron. This file only wires the pieces in src/ together:
 // the `tinkr-app` and `tinkr-plugin` schemes, the window, and one table of commands the page can invoke
 // (the names are the ones the Rust core's commands had, so src/ is unchanged; see preload.cjs).
 //
@@ -105,7 +105,7 @@ const commands = {
   read_data_file: ({ folder, file }) => readDataFile(scope, folder, file),
   new_export: ({ path: p }) => newExport(scope, p),
   map_tile: (a) => mapTile(a),
-  // pictures of the window: `capturePage` draws what the page shows, not what the system draws behind it (docs/electron-migration.md)
+  // pictures of the window: `capturePage` draws what the page shows, not what the system draws behind it
   capture_window: async () => (await grab()).toPNG(),
   capture_frame: async () => { const image = await grab(); const { width, height } = image.getSize(); return rawFrame(width, height, image.toBitmap()) },
   capture_native: () => false, // the page then uses `getDisplayMedia`, answered by the handler below

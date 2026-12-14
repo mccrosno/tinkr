@@ -1,6 +1,5 @@
 // Messages sent into a running turn, and edits outside the project. Nothing here starts
-// Claude; the CLI's messages are cut down from what the real one sent (see SPEC.md
-// "Steering notes").
+// Claude; the CLI's messages are cut down from what the real one sent.
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'

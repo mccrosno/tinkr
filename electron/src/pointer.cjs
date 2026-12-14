@@ -1,5 +1,5 @@
-// Holding the mouse pointer in a rectangle, and moving it, for plugins and Claude (port of src-tauri/src/pointer.rs;
-// SPEC.md "Pointer notes"). Windows only: elsewhere the commands say it isn't supported.
+// Holding the mouse pointer in a rectangle, and moving it, for plugins and Claude (port of src-tauri/src/pointer.rs).
+// Windows only: elsewhere the commands say it isn't supported.
 //
 // A *hold* only exists while the primary mouse button is down. The rules that end one live in the main process, not in the
 // page, so they work when the page's JavaScript is stuck: the button comes up, Tinkr loses focus, Escape is pressed, or the page

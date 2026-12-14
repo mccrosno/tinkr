@@ -659,7 +659,7 @@ written `` `prefix:Value` `` into a styled word, with an optional hover card and
 ```js
 api.chat.registerInline({
   prefix: 'tag',                       // `tag:fire`
-  when: (chat) => chat.projectId === 'lutrosis-ysnl2w', // only in one chat project
+  when: (chat) => chat.projectId === 'atlas-ysnl2w', // only in one chat project
   label: (value) => value.toUpperCase(),
   attrs: (value) => ({ family: value }), // data-tk-family, for your CSS
   hover: (value) => ({ title: value, rows: [{ label: 'Kind', value: 'tag' }] }),
@@ -1545,7 +1545,7 @@ makes a pet change its look. List them in `plugin.json`, with `"minTinkr": "0.9.
 {
   "name": "pet",
   "minTinkr": "0.9.0",
-  "dependencies": { "clawd-sprites": "1.0.0" },
+  "dependencies": { "pet-sprites": "1.0.0" },
   "optionalDependencies": { "harbor-theme": "*" }
 }
 ```
@@ -1557,14 +1557,14 @@ says why. `optionalDependencies` are used when they're there.
 What the other plugin's `activate` returns is what you get as `exports`:
 
 ```js
-// clawd-sprites/index.js: its pictures are in img/
+// pet-sprites/index.js: its pictures are in img/
 export function activate() {
   return { walk: ['img/walk1.png', 'img/walk2.png'] }
 }
 
 // pet/index.js
 export function activate(api) {
-  const sprites = api.dependencies.get('clawd-sprites') // never null: it's required
+  const sprites = api.dependencies.get('pet-sprites') // never null: it's required
   const frames = sprites.exports.walk.map((path) => sprites.url(path)) // URLs for its files
 
   const harbor = api.dependencies.get('harbor-theme') // null while it isn't running

@@ -1,4 +1,4 @@
-// Startup of a production build (docs/electron-migration.md): starts the command, then reports when its window
+// Startup of a production build: starts the command, then reports when its window
 // appeared on screen (Hyprland) and when the process tree's CPU use settled to its idle level.
 //   bun e2e/perf/startup.ts <label> <window class> <command...>     (env is inherited; kills the app afterwards)
 import { readFileSync, readdirSync } from 'node:fs'

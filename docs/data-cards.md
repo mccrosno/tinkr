@@ -2,7 +2,7 @@
 
 Written 2026-12-09 against `main` at `4269efc` (Tinkr 2.2.5), from reading the source. Sections 3 and 4 describe that state.
 
-**Shipped in 2.3.0.** Everything in section 5 except the optional Markdown editor. What was built and decided is in `SPEC.md` "Data cards", which wins where the two differ (`registerDataSource` is under `api.chat`). This document is kept as the brief.
+**Shipped in 2.3.0.** Everything in section 5 except the optional Markdown editor. Where the code and this document differ, the code wins (`registerDataSource` is under `api.chat`). This document is kept as the brief.
 
 ## 1. The goal
 
@@ -12,14 +12,14 @@ Make the cards drawn in replies much more capable:
 - plugins that add new card types;
 - cards that can be laid out together, kept on screen, and answered.
 
-## 2. What the author has decided
+## 2. What the maintainer has decided
 
 - Everything in section 5 belongs in the same release, including dashboards, pinning, database sources and cards talking back. None of it is postponed.
 - Building the data engine first is fine.
 - The release can be 2.3.0, which is what this document assumes.
 - Markdown preview is wanted too, for Markdown in chat code blocks and for Markdown files in the editor (5.10). A Markdown editor is optional.
 - Reply cards must be able to share galleries as other cards do (5.11).
-- Cards should have hover effects, with Flight Deck as the reference (5.12).
+- Cards should have hover effects, consistent with the other cards (5.12).
 - **Imperative:** colors follow themes wherever possible, everything stays highly modular and open to plugins, and it all follows the Tinkr 2.x interface style (7.1).
 
 Section 8 lists choices that were proposed but not yet confirmed.
@@ -215,7 +215,7 @@ New chart types get their hover behavior when they are built, as do sparklines i
 
 ### 7.1 Themes, plugins and style are requirements
 
-The author calls this imperative. It applies to everything above: cards, galleries, hover cards, dashboards, the pinned panel, Markdown preview, chips and dialogs. A part that misses it isn't finished.
+The maintainer calls this imperative. It applies to everything above: cards, galleries, hover cards, dashboards, the pinned panel, Markdown preview, chips and dialogs. A part that misses it isn't finished.
 
 **Follow the theme.**
 
@@ -246,7 +246,7 @@ The author calls this imperative. It applies to everything above: cards, galleri
 - Keep `sidecar/src/replyBlocks.ts` in step with the parsers. Its prompt is part of every chat, so keep it short and put detail behind `card_help`.
 - Check that the ACP agents get the new formats and tools too.
 - Bump `PROTOCOL_VERSION` (33 today) when messages between the app and sidecar change.
-- Update the plugin authoring guide (`src/plugins/authoring/`), `docs/plugins.md` and `SPEC.md` with each part.
+- Update the plugin authoring guide (`src/plugins/authoring/`), and `docs/plugins.md` with each part.
 
 ## 8. Proposed, not yet confirmed
 

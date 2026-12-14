@@ -17,7 +17,7 @@ export interface StoredArtifact {
 }
 
 /**
- * `~/.config/tinkr/artifacts`: the same path on every OS, like the plugins folder (SPEC.md).
+ * `~/.config/tinkr/artifacts`: the same path on every OS, like the plugins folder.
  * `TINKR_CONFIG_DIR` moves the config folder for a second development copy (plugins.rs).
  */
 export const defaultArtifactsDir = () => join(process.env.TINKR_CONFIG_DIR || join(homedir(), '.config', 'tinkr'), 'artifacts')

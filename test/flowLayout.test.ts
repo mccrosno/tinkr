@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { labelRect, layoutFlow, spaced, wrapName, type FlowLayout, type PlacedEdge } from '../src/chat/blocks/flowLayout'
 import { parseFlow } from '../src/chat/blocks/flowModel'
 
-/** The diagrams from Lutrosis that came out tangled. */
+/** The diagrams from Atlas that came out tangled. */
 const FULL_LOOP = `start: New run
 New run -> Round start
 Round start -> Demon round?

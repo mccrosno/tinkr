@@ -1,4 +1,4 @@
-//! PTY (SPEC.md Rust core module 4): run shells in pseudo-terminals for the
+//! PTY: run shells in pseudo-terminals for the
 //! terminal panel.
 //!
 //! A pseudo-terminal (PTY) makes a program believe it is talking to a real terminal

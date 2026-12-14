@@ -19,7 +19,7 @@ beforeAll(() => {
   // The real spelling: Windows can hand out a short one, which counts as guarded.
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tinkr-folder-')))
   code = join(root, 'code')
-  home = join(root, 'Lutrosis')
+  home = join(root, 'Atlas')
   elsewhere = join(root, 'elsewhere')
   plugins = join(root, 'config', 'plugins')
   for (const dir of [code, join(home, 'gallery'), join(home, '.git'), elsewhere, plugins]) mkdirSync(dir, { recursive: true })
@@ -32,7 +32,7 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-const project = (): ChatProjectContext => ({ id: 'lutrosis-1', name: 'Lutrosis', about: '', chats: [], files: [], home })
+const project = (): ChatProjectContext => ({ id: 'atlas-1', name: 'Atlas', about: '', chats: [], files: [], home })
 
 describe('which folders may be a project folder', () => {
   test('an ordinary folder that exists', () => expect(usableFolder(home)).toBe(true))

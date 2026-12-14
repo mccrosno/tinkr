@@ -1,4 +1,4 @@
-//! The Browser panel's native view (SPEC.md "Browser panel"): a second webview, drawn on
+//! The Browser panel's native view: a second webview, drawn on
 //! top of Tinkr's own page, that shows web sites. The page (`src/browser/`) decides where
 //! it goes and when it shows; this file creates it, locks it down and reports what it does.
 //!

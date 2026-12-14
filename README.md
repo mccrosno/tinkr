@@ -45,7 +45,7 @@ Tinkr checks for a newer release at startup and every hour, tells you when one i
 
 A plugin is a folder with a `plugin.json` and an ES module. It can add panels, commands, themes and tools for Claude, restyle the window, or draw over it. Plugins are trusted code: they run inside Tinkr with access to your files, terminals and Claude, so only turn on ones you trust.
 
-See [docs/plugins.md](docs/plugins.md) to write or install one, the [example plugins and themes](examples/plugins), and [tinkr-plugins](https://github.com/mccrosno/tinkr-plugins) for larger ones.
+See [docs/plugins.md](docs/plugins.md) to write or install one and the [example plugins and themes](examples/plugins).
 
 ## Documentation
 
@@ -55,7 +55,7 @@ See [docs/plugins.md](docs/plugins.md) to write or install one, the [example plu
 | [docs/agents.md](docs/agents.md) | Codex, Gemini, Grok, OpenCode and local models; shared memory and past-chat search |
 | [docs/plugins.md](docs/plugins.md) | Writing and installing plugins and themes |
 | [docs/data-cards.md](docs/data-cards.md), [docs/card-templates.md](docs/card-templates.md) | Charts, tables and card templates |
-| [SPEC.md](SPEC.md), [RELEASES.md](RELEASES.md) | Design decisions and release history |
+| [docs/releasing.md](docs/releasing.md) | How a release is published |
 
 ## How it works
 
@@ -72,7 +72,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 | Terminal | xterm.js + `portable-pty` |
 | Agent | A compiled Bun sidecar: the Claude Agent SDK, and the Agent Client Protocol for other agents |
 
-The Rust core stays thin and most of the logic is TypeScript. [SPEC.md](SPEC.md) records the design decisions.
+The Rust core stays thin and most of the logic is TypeScript.
 
 ## Building from source
 
@@ -101,9 +101,8 @@ Layout:
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |
 | `examples/plugins/` | Example plugins and themes |
 | `e2e/` | End-to-end checks that drive the real window over the DevTools protocol |
-| `spikes/` | Throwaway experiments behind the design decisions in SPEC.md |
+| `spikes/` | Throwaway experiments |
 
-On Windows, turn off Smart App Control to build. It blocks the DLLs Rust compiles for itself (see SPEC.md).
 
 ## License
 

@@ -1,4 +1,4 @@
-// The AgentProvider interface (SPEC.md "Agent layer"). UI code talks to agents only
+// The AgentProvider interface. UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type { ChatProjectContext } from '@shared/chatProject'

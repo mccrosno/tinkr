@@ -1,4 +1,4 @@
-// Spike only (docs/perf-ui-lag.md): lets the real UI run in a plain browser, to compare engines.
+// Spike only: lets the real UI run in a plain browser, to compare engines.
 // Active only in a dev server started with VITE_PERF_FAKE=<origin of e2e/perf/sink.ts>, and only
 // when there is no real Tauri. Every `invoke` goes to the sink's /ipc, which answers from the
 // scratch config folder (files) or with a stand-in (everything else). Nothing here ships.

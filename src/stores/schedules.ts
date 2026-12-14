@@ -1,4 +1,4 @@
-// Scheduled chats (SPEC.md "Scheduled chats"): the entries, kept in settings.json under
+// Scheduled chats: the entries, kept in settings.json under
 // `schedule.entries`, and the scheduler that starts their chats while Tinkr is open.
 //
 // Only the user makes or changes an entry, in the Scheduled panel. The key stays out of

@@ -3,7 +3,7 @@
 
 /**
  * The Windows 11 material for the effects asked for: Electron has "acrylic" and "mica", and no plain blur, so "blur" becomes acrylic
- * (a stronger tint than the Rust build's undocumented blur; docs/electron-migration.md). Nothing asked for = 'none'.
+ * (a stronger tint than the Rust build's undocumented blur). Nothing asked for = 'none'.
  */
 function materialOf(value) {
   const list = value && Array.isArray(value.effects) ? value.effects : []

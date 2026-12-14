@@ -15,7 +15,7 @@ export function askClaudeToCreate() {
   useLayout().show('chat')
 }
 
-/** "Ask Claude to fix": a plugin's error, and where its files are (SPEC.md: plugin errors are fed to the agent). */
+/** "Ask Claude to fix": a plugin's error, and where its files are. */
 export function askClaudeToFix(plugin: string, error: string) {
   const record = usePlugins().record(plugin)
   const where = record?.dir ? ` Its files are in ${record.dir}.` : ''

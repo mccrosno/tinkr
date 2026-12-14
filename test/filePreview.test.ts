@@ -32,8 +32,5 @@ describe('previewing a project file', () => {
     expect(of('a.bin', new Uint8Array([200, 201, 202]))).toMatchObject({ kind: 'file', openable: false })
     expect(needsBytes('a.pdf')).toBe(false)
   })
-
-  // The page asks the main process for `open_document`, which Tauri's Rust core answered (and refused anything this list
-  // leaves out). Electron's main process has no such command yet, so there is nothing to compare the list with.
-  test.todo('the main process refuses to open anything this list leaves out')
+  // The main process refuses to open anything this list leaves out: electron/test/documents.test.ts compares the two lists.
 })

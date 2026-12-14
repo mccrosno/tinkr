@@ -1,7 +1,7 @@
 // The AgentProvider interface. UI code talks to agents only
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
-import type { ChatProjectContext } from '@shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '@shared/chatProject'
 import type { SavedTask } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
 import type {
@@ -62,6 +62,8 @@ export interface SendOptions {
   shared?: SharedAccess
   /** The chat project the chat is in (shared/chatProject.ts). */
   chatProject?: ChatProjectContext
+  /** Every chat project's name and chats, for chats_search (shared/chatProject.ts). */
+  chatProjects?: ChatProjectEntry[]
   /** A UUID for the message, to fork or rewind at it later. */
   messageId?: string
   /** Continue the chat from here (a `ChatBranch.resumeAt`). */

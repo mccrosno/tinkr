@@ -96,6 +96,7 @@ function powers(plugin: string): string[] {
     [permissions.includes('pointer'), 'move your mouse pointer'],
     [permissions.includes('projects:files'), 'read the files of your chat projects'],
     [permissions.includes('memory:read'), 'read your saved memory notes'],
+    [permissions.some((p) => p.startsWith('memory:project:')), 'read the memory notes of a chat project'],
     [permissions.includes('tasks'), 'see which tasks your chats are running'],
     [permissions.includes('skins:prompts'), 'redraw the permission cards and the Stop button'],
   ]

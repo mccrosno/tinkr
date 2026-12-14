@@ -19,7 +19,7 @@ import {
 } from '../../../shared/memory'
 import { isChatProjectId } from '../../../shared/chatProject'
 import { chatProjectMemoryDir, memoryDir } from '../configDir'
-import type { SaveInput } from '../dataTypes'
+import type { MergedMemory, SaveInput } from '../dataTypes'
 
 export type ScopedMemory = Memory & { scope: MemoryScope }
 
@@ -40,8 +40,8 @@ const ownChatProject = (reach: MemoryReach) => {
 
 const NO_CHAT_PROJECT = 'This chat is not in a chat project, so it has no chat-project memories. Use scope "project" (the open folder) or "global".'
 
-/** Far more than the limits allow, so only a file that isn't a memory is skipped for size. */
-const MAX_FILE_BYTES = 64 * 1024
+/** More than the limits allow (a full note of four-byte characters is 80 KB), so only a file that isn't a memory is skipped for size. */
+const MAX_FILE_BYTES = 128 * 1024
 
 // ---- Checking what a save asks for ----
 
@@ -58,6 +58,18 @@ export function checkSave(args: unknown): SaveInput | { error: string } {
   if (a.description !== undefined && typeof a.description !== 'string') return { error: 'The description must be text.' }
   if (a.scope !== undefined && a.scope !== 'global' && a.scope !== 'project' && a.scope !== 'chat-project') return { error: 'The scope must be "project", "chat-project" or "global".' }
   if (a.id !== undefined && (typeof a.id !== 'string' || !isMemoryId(a.id))) return { error: 'That is not a memory id.' }
+  const moveTo = a.move_to ?? a.moveTo
+  if (moveTo !== undefined && moveTo !== 'global' && moveTo !== 'project' && moveTo !== 'chat-project') return { error: 'move_to must be "project", "chat-project" or "global".' }
+  if (moveTo !== undefined && a.id === undefined) return { error: 'move_to needs the id of the memory to move.' }
+  let mergeIds: string[] | undefined
+  if (a.merge_ids !== undefined || a.mergeIds !== undefined) {
+    const given = a.merge_ids ?? a.mergeIds
+    if (!Array.isArray(given) || !given.every((x) => typeof x === 'string' && isMemoryId(x))) return { error: 'merge_ids must be a list of memory ids.' }
+    mergeIds = [...new Set(given as string[])]
+    if (a.id !== undefined && mergeIds.includes(a.id as string)) return { error: 'A memory can’t be merged into itself: leave its id out of merge_ids.' }
+    if (mergeIds.length > MEMORY_LIMITS.merge) return { error: `At most ${MEMORY_LIMITS.merge} memories can be merged in one save.` }
+    if (!mergeIds.length) mergeIds = undefined
+  }
   const title = oneLine(a.title)
   const content = a.content.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').trim()
   const description = typeof a.description === 'string' ? oneLine(a.description) : undefined
@@ -73,6 +85,8 @@ export function checkSave(args: unknown): SaveInput | { error: string } {
     ...(description !== undefined && { description }),
     ...(a.scope !== undefined && { scope: a.scope as MemoryScope }),
     ...(a.id !== undefined && { id: a.id as string }),
+    ...(mergeIds && { mergeIds }),
+    ...(moveTo !== undefined && { moveTo: moveTo as MemoryScope }),
   }
 }
 
@@ -287,9 +301,22 @@ export function saveMemory(
   input: SaveInput,
   writer: Writer,
   expected?: string,
-): Promise<{ memory: ScopedMemory; action: 'saved' | 'updated' }> {
+  merged: readonly MergedMemory[] = [],
+): Promise<{ memory: ScopedMemory; action: 'saved' | 'updated'; moved?: boolean; merged: ScopedMemory[] }> {
   return inTurn(async () => {
     const { title, content: body } = input
+    // The notes folded in are checked before anything is written, so a change since the user was asked stops it all.
+    const folded: { memory: ScopedMemory; file: string }[] = []
+    for (const m of merged) {
+      const there = await locate(config, reach, m.id)
+      if (!there) throw new Error(missing(m.id))
+      if (versionOf(there.memory) !== m.expected) throw new Error(CHANGED)
+      folded.push(there)
+    }
+    const drop = async () => {
+      for (const f of folded) await unlink(f.file)
+      return folded.map((f) => f.memory)
+    }
     if (input.id !== undefined) {
       const found = await locate(config, reach, input.id)
       if (!found) throw new Error(missing(input.id))
@@ -298,8 +325,25 @@ export function saveMemory(
       // Later than before even within one millisecond, so `expected` can tell them apart.
       const updated = new Date(Math.max(Date.now(), time(old) + 1)).toISOString()
       const memory: ScopedMemory = { ...old, ...writer, title, body, description: input.description ?? old.description, created: old.created || updated, updated }
+      // Another scope than its own: the note moves there, keeping its id.
+      if (input.moveTo !== undefined && input.moveTo !== old.scope) {
+        const own = projectOf(reachOf(reach).project)
+        const chatProject = ownChatProject(reach)
+        if (input.moveTo === 'project' && !own) throw new Error(`This chat has no project folder, so nothing can be moved to project memories. Use scope "global"${chatProject ? ' or "chat-project"' : ''}.`)
+        if (input.moveTo === 'chat-project' && !chatProject) throw new Error(NO_CHAT_PROJECT)
+        const there = await listMemories(config, reach, input.moveTo)
+        if (there.some((m) => m.id === old.id)) throw new Error(`There is already a ${input.moveTo} memory with the id ${old.id}.`)
+        const twin = there.find((m) => sameTitle(m.title) === sameTitle(title))
+        if (twin) throw new Error(`A ${input.moveTo} memory titled "${twin.title}" already exists (id ${twin.id}). Use another title, or merge into it.`)
+        if (there.length >= MEMORY_LIMITS.perScope) throw new Error(`There are already ${there.length} ${input.moveTo} memories and the limit is ${MEMORY_LIMITS.perScope}. Replace or delete one first.`)
+        const dir = input.moveTo === 'global' ? globalDir(config) : input.moveTo === 'chat-project' ? chatProjectMemoryDir(config, chatProject!) : await ensureProjectFolder(config, own!)
+        await mkdir(dir, { recursive: true })
+        await writeFile(join(dir, `${old.id}.md`), formatMemory(memory), { flag: 'wx' })
+        await unlink(found.file)
+        return { memory: { ...memory, scope: input.moveTo }, action: 'updated' as const, moved: true, merged: await drop() }
+      }
       await replaceFile(found.file, formatMemory(memory))
-      return { memory, action: 'updated' as const }
+      return { memory, action: 'updated' as const, merged: await drop() }
     }
 
     const own = projectOf(reachOf(reach).project)
@@ -322,7 +366,7 @@ export function saveMemory(
       const id = `${slugOf(title)}-${randomBytes(3).toString('hex')}`
       try {
         await writeFile(join(dir, `${id}.md`), formatMemory(meta), { flag: 'wx' })
-        return { memory: { ...meta, id, scope }, action: 'saved' as const }
+        return { memory: { ...meta, id, scope }, action: 'saved' as const, merged: await drop() }
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || attempt === 5) throw e
       }

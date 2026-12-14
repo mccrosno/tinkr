@@ -213,16 +213,20 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'cannot delete the chat you are running in. By default chats nested under it move up a level; `delete_nested` ' +
     'deletes them as well. The user is asked every time, in every mode.',
   list_projects:
-    "List the user's chat projects (groups of chats, such as every chat about one game): id, name, folders, added files and " +
-    "how many chats each has. For the project this chat is in, it also gives the About text. Use the id or exact name with change_project.",
+    "List the user's chat projects (groups of chats, such as every chat about one game): id, name, folders, the files " +
+    "(as they are on disk now, so a file renamed outside Tinkr shows its new name) and the chats in each, by id and title, " +
+    "so they can be renamed (rename_chat), nested (move_chat) or moved between projects (change_project op move_chat). " +
+    "For the project this chat is in, it also gives the About text. Use the id or exact name with change_project.",
   change_project:
     "Change a chat project, only when the user asks. `op` is one of: create (`name`, optional `text` for its About), " +
     'rename (`project`, `name`), set_about (`project`, `text`: replaces the whole About, which every chat in the project is ' +
     'told), append_about (`project`, `text`: adds to the end), delete (`project`: its chats and folders stay, its memories ' +
     'and added files are deleted), add_folder and remove_folder (`project`, `folder`), add_file (`project`, `path` of a ' +
-    'file to copy in, or `paths` for several, which the user approves together: use that rather than one call a file) and remove_file (`project`, `file` name), and move_chat (`chat_id`, and `project`, or "" to take it ' +
+    'file to copy in, or `paths` for several, which the user approves together: use that rather than one call a file) remove_file (`project`, `file` name) and rename_file (`project`, `file`, `new_name`: a name only; the file stays where it is, and never replaces another), and move_chat (`chat_id`, and `project`, or "" to take it ' +
     "out of every project; the chat and what is nested under it move). The user is asked first. delete, add_folder, " +
     'add_file, remove_file and move_chat are asked about every time in every mode, because they widen what chats can read or cannot be undone. ' +
+    "Chats can edit a project's About text and its files with this tool (set_about, append_about, add_file, remove_file, rename_file); " +
+    "editing the added copies by other means (the shell, file tools) is refused. " +
     "What a project's About says is the user's, so write it as they would: plain, readable and complete.",
   list_schedules:
     "List the user's scheduled chats (prompts Tinkr starts on its own at set times): id, name, when, whether it is paused, " +
@@ -675,10 +679,11 @@ export function pluginTools(
         folder: z.string().max(1000).optional().describe('add_folder, remove_folder: a folder path'),
         path: z.string().max(1000).optional().describe('add_file: the path of the file to copy into the project (into its folder, if it has one)'),
         paths: z.array(z.string().max(1000)).max(CHAT_PROJECT_LIMITS.addAtOnce).optional().describe('add_file: several files at once, approved with one question'),
-        file: z.string().max(300).optional().describe('remove_file: the name of the file in the project, or in its folder ("notes.md", "gallery/map.png")'),
+        file: z.string().max(300).optional().describe('remove_file, rename_file: the name of the file in the project, or in its folder ("notes.md", "gallery/map.png")'),
+        new_name: z.string().max(120).optional().describe('rename_file: the new file name (a name only, no folders)'),
         chat_id: z.string().optional().describe('move_chat: the chat to move (a session id from chats_search, or the id start_chat returned); leave out for this chat'),
       },
-      ({ chat_id, ...change }) => answer({ action: 'changeProject', ...change, chatId: chat_id }),
+      ({ chat_id, new_name, ...change }) => answer({ action: 'changeProject', ...change, chatId: chat_id, newName: new_name }),
       listed,
     ),
     tool('list_schedules', DESCRIPTIONS.list_schedules, {}, () => answer({ action: 'listSchedules' }), { ...listed, annotations: { readOnlyHint: true } }),

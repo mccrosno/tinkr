@@ -44,7 +44,12 @@ const MEANS: Record<string, string> = {
 /** The permissions in words, one per line, then the programs. */
 function describe(permissions: string[]) {
   const programs = permissions.filter((p) => p.startsWith('run:')).map((p) => p.slice(4))
-  const lines = permissions.filter((p) => !p.startsWith('run:')).map((p) => (Object.hasOwn(MEANS, p) ? `• ${MEANS[p]} (${p})` : `• use "${p}"`))
+  const lines = permissions.filter((p) => !p.startsWith('run:')).map((p) => {
+    if (Object.hasOwn(MEANS, p)) return `• ${MEANS[p]} (${p})`
+    // One chat project's notes, named in the permission: the user is told which.
+    const project = /^memory:project:([a-z0-9][a-z0-9-]{0,39})$/.exec(p)?.[1]
+    return project ? `• read the saved memory notes of the chat project "${project}", including what is written in them (${p})` : `• use "${p}"`
+  })
   if (programs.length) {
     lines.push(`• run these programs on your computer, as you and with your saved logins, with any arguments: ${programs.join(', ')}`)
   }

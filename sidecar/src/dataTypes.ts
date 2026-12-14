@@ -3,7 +3,7 @@
 // approvals is in dataGate.ts.
 
 import type { AgentId } from '../../shared/agents'
-import type { ChatProjectContext } from '../../shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '../../shared/chatProject'
 import type { MemoryScope } from '../../shared/memory'
 import type { Artifact } from '../../shared/protocol'
 
@@ -18,6 +18,16 @@ export interface SaveInput {
   scope?: MemoryScope
   /** Replace this memory. */
   id?: string
+  /** With `id`: move the memory to this scope as well (the same id). `scope` alone never moves one. */
+  moveTo?: MemoryScope
+  /** Other memories folded into this one: they are deleted once it is saved. */
+  mergeIds?: string[]
+}
+
+/** A memory folded into another, and what the user was shown of it (`versionOf`). */
+export interface MergedMemory {
+  id: string
+  expected: string
 }
 
 export type DataToolName = 'memory_search' | 'memory_read' | 'memory_save' | 'memory_delete' | 'chats_search' | 'chats_read'
@@ -28,7 +38,7 @@ export type DataToolName = 'memory_search' | 'memory_read' | 'memory_save' | 'me
  * version (`versionOf` in memory/store.ts) when the user was asked: refuse if the file has changed since.
  */
 export type DataAsk =
-  | { tool: 'memory_save'; input: SaveInput; expected?: string }
+  | { tool: 'memory_save'; input: SaveInput; expected?: string; merged?: MergedMemory[] }
   | { tool: 'memory_delete'; id: string; expected: string }
   | { tool: 'chats_search' | 'chats_read'; input: Record<string, unknown> }
 
@@ -38,6 +48,8 @@ export interface DataContext {
   project?: string
   /** The chat project the chat is in, as checked by `checkChatProject`; left out = none. */
   chatProject?: ChatProjectContext
+  /** Every chat project's name and chats, as the request gave them (checked); [] when it gave none. */
+  projects?: ChatProjectEntry[]
   /** Tinkr's config folder (configDir.ts). */
   configDir: string
   /** The chat's session id, once there is one. */

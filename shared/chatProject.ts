@@ -19,13 +19,24 @@ export interface ChatProjectContext {
   home?: string
 }
 
+/**
+ * One project in the list every turn is given, so chats_search can filter by project and name each
+ * result's. Only names and chat ids: reading another project's chat is still asked about.
+ */
+export interface ChatProjectEntry {
+  id: string
+  name: string
+  /** Session ids of the project's chats. */
+  chats: string[]
+}
+
 /** `addAtOnce`: files one add_file may copy in, which keeps its approval card readable. */
 export const CHAT_PROJECT_LIMITS = { name: 60, about: 4000, chats: 500, files: 200, projects: 50, addAtOnce: 20 }
 
 export const isChatProjectId = (id: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)
 
 /** What `change_project` can do. */
-export const PROJECT_OPS = ['create', 'rename', 'set_about', 'append_about', 'delete', 'add_folder', 'remove_folder', 'add_file', 'remove_file', 'move_chat'] as const
+export const PROJECT_OPS = ['create', 'rename', 'set_about', 'append_about', 'delete', 'add_folder', 'remove_folder', 'add_file', 'remove_file', 'rename_file', 'move_chat'] as const
 export type ProjectOp = (typeof PROJECT_OPS)[number]
 
 /**
@@ -49,8 +60,10 @@ export interface ProjectChange {
   path?: string
   /** add_file: several files at once, approved together. */
   paths?: string[]
-  /** remove_file: the file's name in the project. */
+  /** remove_file, rename_file: the file's name in the project. */
   file?: string
+  /** rename_file: the new name (a name only, no folders; the extension is kept if it is left off). */
+  newName?: string
   /** move_chat: the chat to move (session id or start_chat id); left out, the asking chat. */
   chatId?: string
 }

@@ -3,7 +3,7 @@
 // membership widens what a chat may read, so agents can't change it. Rules: chat/projects.ts.
 
 import { host } from '../host'
-import type { ChatProjectContext } from '@shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '@shared/chatProject'
 import { CHAT_PROJECT_LIMITS, isChatProjectId } from '@shared/chatProject'
 import { folderProblem } from '@shared/projectFolder'
 import {
@@ -174,6 +174,72 @@ export const chatProjects = {
       throw new Error(`“${parts[0]}” is a link to another folder, so Tinkr won’t delete through it`)
     }
     await host.fs.remove({ path: parts.reduce(joinPath, project.home) })
+  },
+
+  /**
+   * The added files as they are on disk, the list in the settings brought into line with them
+   * (a file renamed or deleted outside Tinkr is no longer listed under its old name). If the
+   * folder can't be read the list is left alone. Returns the names, sorted.
+   */
+  async syncFiles(id: string): Promise<string[]> {
+    const project = this.get(id)
+    if (!project) return []
+    const dir = projectFilesDir(id)
+    if (!dir) return project.files
+    let onDisk: string[]
+    try {
+      onDisk = (await host.fs.exists({ path: dir })) ? (await host.fs.readDir({ path: dir })).filter((e) => e.isFile && !e.isSymlink && isFileName(e.name)).map((e) => e.name).sort() : []
+    } catch {
+      return project.files
+    }
+    onDisk = onDisk.slice(0, CHAT_PROJECT_LIMITS.files)
+    const listed = [...project.files].sort()
+    if (onDisk.length !== listed.length || onDisk.some((n, i) => n !== listed[i])) this.change(id, { files: onDisk })
+    return onDisk
+  },
+  /** The files at the top of the project's own folder (none without one), sorted. */
+  async folderFiles(id: string): Promise<string[]> {
+    const home = this.get(id)?.home
+    if (!home) return []
+    await grantFolder(home)
+    return (await host.fs.readDir({ path: home }).catch(() => [])).filter((e) => e.isFile && !e.isSymlink && isFileName(e.name)).map((e) => e.name).sort()
+  },
+  /**
+   * Give a project's file another name, never over another file. As for `removeFile`, `name` is
+   * an added file, or with `inFolder` one in the project's folder ("gallery/map.png"); `newName`
+   * is a name only, and the file stays where it is. Throws if it can't be done.
+   */
+  async renameFile(id: string, name: string, newName: string, inFolder = false) {
+    const project = this.get(id)
+    if (!project) throw new Error('the project isn’t available')
+    if (!isFileName(newName)) throw new Error('the new name must be a file name, with no folder in it')
+    const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    if (!inFolder && project.files.includes(name)) {
+      const dir = projectFilesDir(id)
+      if (!dir) throw new Error('the project isn’t available')
+      if (!sameName(name, newName) && (project.files.some((f) => sameName(f, newName)) || (await host.fs.exists({ path: joinPath(dir, newName) })))) throw new Error(`there is already a file called “${newName}”`)
+      await host.fs.rename({ from: joinPath(dir, name), to: joinPath(dir, newName) })
+      this.change(id, { files: (this.get(id)?.files ?? []).map((f) => (f === name ? newName : f)) })
+      return
+    }
+    const parts = name.split('/')
+    if (!project.home || parts.length > 2 || !parts.every(isFileName)) throw new Error(`the project has no file “${name.slice(0, 80)}”`)
+    await grantFolder(project.home, true)
+    const parent = parts.length === 2 ? joinPath(project.home, parts[0]!) : project.home
+    if (parts.length === 2 && (await host.fs.readDir({ path: project.home })).find((e) => e.name === parts[0])?.isSymlink) {
+      throw new Error(`“${parts[0]}” is a link to another folder, so Tinkr won’t rename through it`)
+    }
+    const to = joinPath(parent, newName)
+    if (!sameName(parts[parts.length - 1]!, newName) && (await host.fs.exists({ path: to }))) throw new Error(`there is already a file called “${newName}”`)
+    await host.fs.rename({ from: joinPath(parent, parts[parts.length - 1]!), to })
+  },
+
+  /** Every project's id, name and chats, which a turn is told so chats_search can filter by project. */
+  index(): ChatProjectEntry[] {
+    const members = this.members()
+    const byProject = new Map<string, string[]>()
+    for (const [chat, project] of Object.entries(members)) byProject.set(project, [...(byProject.get(project) ?? []), chat])
+    return this.all().map((p) => ({ id: p.id, name: p.name, chats: (byProject.get(p.id) ?? []).slice(-CHAT_PROJECT_LIMITS.chats) }))
   },
 
   /** What a turn of a chat in the project is told. */

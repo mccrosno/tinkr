@@ -1784,7 +1784,7 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'checkStartChat') report = checkStart(conversationOf(turnId), ask.titles)
       else if (ask.action === 'renameChat') report = await renameChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'moveChat') report = moveChatFor(conversationOf(turnId), ask)
-      else if (ask.action === 'listProjects') report = listProjects(projectToolDeps(conversationOf(turnId)))
+      else if (ask.action === 'listProjects') report = await listProjects(projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkProject') report = await checkProject(ask, projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'changeProject') report = await changeProject(ask, projectToolDeps(conversationOf(turnId)))
       else if (ask.action === 'listSchedules') report = listSchedules(scheduleToolDeps(conversationOf(turnId)).store)
@@ -1928,6 +1928,7 @@ export const useChat = defineStore('chat', () => {
     showSent(conv, item, messageId)
     if (!conv.sessionId && conv.joining === undefined) conv.joining = chatProjects.forFolder(conv.folder)
     const chatProject = chatProjects.context(projectOf(conv))
+    const projectIndex = chatProjects.index()
     // The chat's own model: a queued message may belong to a chat that isn't on screen.
     const picked = pickedModel(models.value, modelOf(conv))
     try {
@@ -1950,6 +1951,7 @@ export const useChat = defineStore('chat', () => {
         mode: conv.sentMode ?? undefined,
         shared: sharedAccess(id),
         chatProject,
+        chatProjects: projectIndex,
       }) : await provider.value.send(conv.sessionId, prompt, {
         cwd: conv.folder ?? undefined,
         model: picked && picked.value !== 'default' ? picked.value : undefined,
@@ -1963,6 +1965,7 @@ export const useChat = defineStore('chat', () => {
         subagentModel: prefs.subagentModel.isDefault() ? undefined : prefs.subagentModel.get(),
         shared: sharedAccess(id),
         chatProject,
+        chatProjects: projectIndex,
         messageId,
         resumeAt: conv.resumeAt ?? undefined,
       })

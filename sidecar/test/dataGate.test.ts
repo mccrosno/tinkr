@@ -19,9 +19,9 @@ import { OutsideFlag } from '../src/outsideContent'
 import { CHANGE_TOOLS, PLUGIN_TOOLS } from '../src/pluginTools'
 import { decide, describeTool, inSharedMemory } from '../src/tools'
 import { findMemory, listMemories, saveMemory, versionOf } from '../src/memory/store'
-import type { ChatProjectContext } from '../../shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '../../shared/chatProject'
 import { CHAT_PROJECT_LIMITS } from '../../shared/chatProject'
-import { checkChatProject, chatProjectPrompt } from '../src/chatProject'
+import { checkChatProject, checkProjectIndex, chatProjectPrompt } from '../src/chatProject'
 import { instructionsFor } from '../src/acp/runner'
 import { inChatProjectFiles } from '../src/tools'
 
@@ -74,16 +74,17 @@ interface ClaudeSetup {
   outside?: boolean
   pluginsDir?: string | null
   chatProject?: ChatProjectContext
+  projects?: ChatProjectEntry[]
 }
 
 /** A turn, and calls made the way Claude Code makes them: hooks, then the permission check, then the tool. */
-function claude({ mode = 'default', shared = BOTH, outside = false, pluginsDir, chatProject }: ClaudeSetup = {}) {
+function claude({ mode = 'default', shared = BOTH, outside = false, pluginsDir, chatProject, projects }: ClaudeSetup = {}) {
   const events: SidecarEvent[] = []
   const agent = new Agent(() => '/claude', (e) => events.push(e))
   const flag = new OutsideFlag(outside)
   const options = agent.turnOptions('t1', '/claude', project, pluginsDir === null ? undefined : (pluginsDir ?? plugins), () => 's1', mode, false, undefined, {
     shared, index: '', outside: flag,
-  }, undefined, chatProject)
+  }, undefined, chatProject, projects)
   const signal = new AbortController().signal
   const server = (options.mcpServers as any)?.tinkr
   const handlers: Record<string, { handler: (args: object, extra: object) => Promise<any>; inputSchema?: unknown }> = server?.instance._registeredTools ?? {}
@@ -258,6 +259,53 @@ describe('the permission table, for Claude', () => {
     expect(deleted.appChange).toMatchObject({ verb: 'delete a shared memory', once: false })
   })
 
+  test('a merge shows every note it deletes, is asked about like a replacement, and then runs as shown', async () => {
+    const old = await oldMemory()
+    const other = (await saveMemory(config, project, { title: 'Other', content: 'Use semicolons.' }, { agent: 'claude', chat: '', outside: false })).memory
+    const args = { title: 'Code style', content: 'Tabs and semicolons.', merge_ids: [old.id, other.id] }
+    const denied = claude()
+    expect(await denied.call('memory_save', args, 'deny')).toMatchObject({ outcome: 'refused', asked: true })
+    const card = denied.cards()[0] as any
+    expect(card.detail).toContain('Tabs and semicolons.')
+    expect(card.detail).toContain(`Merged in, then deleted: [${old.id}]`)
+    expect(card.detail).toContain('Use tabs.')
+    expect(card.detail).toContain('Use semicolons.')
+    expect(card.appChange).toMatchObject({ verb: 'merge shared memories into a new one', note: expect.stringContaining("can't be undone") })
+    expect(await listMemories(config, project, 'project')).toHaveLength(2)
+    // Allowed: one question, one new note, the two old ones gone.
+    expect(await claude().call('memory_save', args, 'allow')).toMatchObject({ outcome: 'ran', asked: true })
+    expect((await listMemories(config, project, 'project')).map((m) => m.title)).toEqual(['Code style'])
+  })
+
+  test('a merge into a named note, a move and an unknown merged note', async () => {
+    const old = await oldMemory()
+    const other = (await saveMemory(config, project, { title: 'Other', content: 'Use semicolons.' }, { agent: 'claude', chat: '', outside: false })).memory
+    expect(await claude().call('memory_save', { id: old.id, title: 'Style', content: 'x', merge_ids: ['nope'] })).toMatchObject({ outcome: 'refused', asked: false })
+    const t = claude()
+    await t.call('memory_save', { id: old.id, title: 'Style', content: 'Both.', merge_ids: [other.id] }, 'deny')
+    expect((t.cards()[0] as any).appChange).toMatchObject({ verb: 'merge shared memories' })
+    const moved = claude()
+    await moved.call('memory_save', { id: old.id, title: 'Style', content: 'Use tabs.', move_to: 'global' }, 'deny')
+    expect((moved.cards()[0] as any).detail).toContain('-> moved to global (every project)')
+    expect((moved.cards()[0] as any).appChange).toMatchObject({ verb: 'move a shared memory' })
+    expect(await claude().call('memory_save', { id: old.id, title: 'Style', content: 'Use tabs.', move_to: 'global' }, 'allow')).toMatchObject({ outcome: 'ran' })
+    expect(await findMemory(config, project, old.id)).toMatchObject({ scope: 'global' })
+    // `move_to` needs an id, and a chat without a chat project can't move one into it.
+    expect(await claude().call('memory_save', { title: 'a', content: 'b', move_to: 'global' })).toMatchObject({ outcome: 'refused', asked: false })
+    expect(await claude().call('memory_save', { id: other.id, title: 'Other', content: 'c', move_to: 'chat-project' })).toMatchObject({ outcome: 'refused', asked: false })
+  })
+
+  test('in Auto, a merge is asked about only after outside content, as a replacement is; bypass never', async () => {
+    const old = await oldMemory()
+    const other = (await saveMemory(config, project, { title: 'Other', content: 'x' }, { agent: 'claude', chat: '', outside: false })).memory
+    const args = { id: old.id, title: 'Style', content: 'Both.', merge_ids: [other.id] }
+    expect(await claude({ mode: 'auto' }).call('memory_save', args, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+    const again = (await saveMemory(config, project, { title: 'Third', content: 'x' }, { agent: 'claude', chat: '', outside: false })).memory
+    const outside = { id: old.id, title: 'Style', content: 'Again.', merge_ids: [again.id] }
+    expect(await claude({ mode: 'auto', outside: true }).call('memory_save', outside, 'deny')).toMatchObject({ outcome: 'refused', asked: true })
+    expect(await claude({ mode: 'bypass', outside: true }).call('memory_save', outside, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+  })
+
   test('a memory changed while the user was deciding is left alone', async () => {
     const old = await oldMemory()
     for (const [name, args] of [['memory_save', { id: old.id, title: 'Style', content: 'Mine.' }], ['memory_delete', { id: old.id }]] as const) {
@@ -276,7 +324,7 @@ describe('the permission table, for Claude', () => {
     const t = claude({ mode: 'bypass' })
     expect(await t.call('memory_delete', { id: 'nope' })).toMatchObject({ outcome: 'refused', asked: false })
     expect(await t.call('memory_save', { id: 'nope', title: 'a', content: 'b' })).toMatchObject({ outcome: 'refused', asked: false })
-    expect(await t.call('memory_save', { title: 'a', content: 'x'.repeat(5000) })).toMatchObject({ outcome: 'refused', asked: false })
+    expect(await t.call('memory_save', { title: 'a', content: 'x'.repeat(20001) })).toMatchObject({ outcome: 'refused', asked: false })
     expect(await t.call('chats_read', { chat_id: 'nope' })).toMatchObject({ outcome: 'refused', asked: false })
   })
 
@@ -836,6 +884,46 @@ describe('a chat project, as a request gives it', () => {
     expect(text.match(/<\/tinkr-chat-project>/g)).toHaveLength(1)
     expect(chatProjectPrompt(undefined)).toBe('')
     expect(chatProjectPrompt({ ...ART, about: '' })).not.toContain('<about>')
+  })
+})
+
+describe('the list of every chat project, as a request gives it', () => {
+  test('bad entries are dropped and lists held to their limits', () => {
+    expect(checkProjectIndex(undefined)).toEqual([])
+    expect(checkProjectIndex('art')).toEqual([])
+    const list = checkProjectIndex([
+      { id: 'art', name: 'Art\nwork', chats: ['a', 'a', 'a/b', 3, '', ...Array.from({ length: 600 }, (_, i) => `c${i}`)] },
+      { id: 'art', name: 'Again', chats: [] },
+      { id: '../x', name: 'Bad', chats: [] },
+      { id: 'music', chats: 'no' },
+      null,
+    ])
+    expect(list.map((p) => p.id)).toEqual(['art', 'music'])
+    expect(list[0]!.name).toBe('Art work')
+    expect(list[0]!.chats[0]).toBe('a')
+    expect(list[0]!.chats).not.toContain('a/b')
+    expect(list[0]!.chats.length).toBe(CHAT_PROJECT_LIMITS.chats)
+    expect(list[1]).toEqual({ id: 'music', name: 'music', chats: [] })
+  })
+})
+
+describe('searching one chat project, for Claude', () => {
+  const projects: ChatProjectEntry[] = [{ id: 'art', name: 'Game art', chats: ['there'] }, { id: 'work', name: 'Work', chats: ['far'] }]
+
+  test("the chat's own project is free in every mode; another's is asked about", async () => {
+    for (const mode of ['default', 'auto', 'plan'] as const) {
+      const t = claude({ mode, chatProject: ART, projects })
+      expect(await t.call('chats_search', { project: 'art' }, 'deny')).toMatchObject({ outcome: 'ran', asked: false })
+      expect(await t.call('chats_search', { project: 'Work' }, 'deny')).toMatchObject({ outcome: 'refused', asked: true })
+    }
+  })
+
+  test('an unknown project is refused without asking the user', async () => {
+    expect(await claude({ chatProject: ART, projects }).call('chats_search', { project: 'nope' }, 'deny')).toMatchObject({ outcome: 'refused', asked: false })
+  })
+
+  test('a chat in no project asks for any project', async () => {
+    expect(await claude({ projects }).call('chats_search', { project: 'art' }, 'deny')).toMatchObject({ outcome: 'refused', asked: true })
   })
 })
 

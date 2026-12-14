@@ -37,9 +37,25 @@ export interface ProjectInfo {
   name: string
 }
 
-export const MEMORY_LIMITS = { title: 80, description: 160, body: 4000, perScope: 200, index: 4000 }
+/**
+ * `body`: characters in one note (20000 since 3.2.0, up from 4000: a topic no longer has to be split
+ * over several notes). `merge`: notes one save may fold into another. `index` is the list of titles
+ * an agent is told at the start of a chat, which doesn't grow with the notes.
+ */
+export const MEMORY_LIMITS = { title: 80, description: 160, body: 20000, perScope: 200, index: 4000, merge: 10 }
 
 export const isMemoryId = (id: string) => /^[a-z0-9][a-z0-9-]{0,59}$/.test(id)
+
+/**
+ * The [[links]] in a note's text, as written inside the brackets (an id or a title), without
+ * repeats. A link is only a pointer: the memory tools resolve it to an id for the reader.
+ */
+export function linksIn(body: string): string[] {
+  const found = new Set<string>()
+  for (const m of body.matchAll(/\[\[([^\[\]\n]{1,80})\]\]/g)) found.add(m[1]!.trim())
+  found.delete('')
+  return [...found].slice(0, 20)
+}
 
 /** The readable part of a memory's file name: plain ASCII, safe on every system once a suffix is added. */
 export function slugOf(title: string): string {

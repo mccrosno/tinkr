@@ -6,7 +6,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { CHAT_PROJECT_LIMITS, isChatProjectId, type ChatProjectContext } from '../../shared/chatProject'
+import { CHAT_PROJECT_LIMITS, isChatProjectId, type ChatProjectContext, type ChatProjectEntry } from '../../shared/chatProject'
 import { DOCUMENTS_TOLD, folderProblem, isGuardedPart, isProjectMedia } from '../../shared/projectFolder'
 import { chatProjectsDir } from './configDir'
 import { followLinks } from './tools'
@@ -44,6 +44,41 @@ export function checkChatProject(given: unknown): ChatProjectContext | undefined
     files: list(p.files, isFilePath, CHAT_PROJECT_LIMITS.files),
     ...(isFilePath(p.home) && usableFolder(p.home) ? { home: resolve(p.home) } : {}),
   }
+}
+
+/**
+ * The list of every chat project (id, name, chat ids) as a request gave it, checked: anything
+ * that isn't valid is dropped and the lists are cut to their limits. It only names chats; it
+ * never makes one readable.
+ */
+export function checkProjectIndex(given: unknown): ChatProjectEntry[] {
+  if (!Array.isArray(given)) return []
+  const seen = new Set<string>()
+  const out: ChatProjectEntry[] = []
+  for (const p of given.slice(0, CHAT_PROJECT_LIMITS.projects)) {
+    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !isChatProjectId(p.id) || seen.has(p.id)) continue
+    seen.add(p.id)
+    const name = typeof p.name === 'string' ? oneLine(p.name).slice(0, CHAT_PROJECT_LIMITS.name) : ''
+    const chats = Array.isArray(p.chats) ? [...new Set((p.chats as unknown[]).filter(isSessionId))].slice(0, CHAT_PROJECT_LIMITS.chats) : []
+    out.push({ id: p.id, name: name || p.id, chats })
+  }
+  return out
+}
+
+/** The projects a call may name: the request's list, or at least the chat's own. */
+export function projectsOf(projects: readonly ChatProjectEntry[] | undefined, own: ChatProjectContext | undefined): ChatProjectEntry[] {
+  if (projects?.length) return [...projects]
+  return own ? [{ id: own.id, name: own.name, chats: own.chats }] : []
+}
+
+/** The project a call names (by id, or by exact name when one has it), or a reason it can't be found. */
+export function findProjectEntry(projects: readonly ChatProjectEntry[], name: string): ChatProjectEntry | string {
+  const wanted = name.trim()
+  const byId = projects.find((p) => p.id === wanted)
+  if (byId) return byId
+  const named = projects.filter((p) => p.name.toLowerCase() === wanted.toLowerCase())
+  if (named.length === 1) return named[0]!
+  return named.length > 1 ? `Several projects are named "${wanted}": use the id (list_projects).` : `There is no project "${wanted}" (list_projects shows them).`
 }
 
 /**

@@ -691,6 +691,10 @@ on a call that ends having changed files.
 **Reading what the user keeps.** `api.projects.files(id)` and `readFile(id, name)` need
 "projects:files"; `api.memory.search(query, limit)` needs "memory:read". Both are read
 only, and the user is asked in the approval card. A plugin can't write memory.
+Since 3.2.0, `api.memory.search(query, limit, { chatProject: id })` also finds that chat
+project's notes (scope `"chat-project"`), if `permissions` lists `"memory:project:<id>"` for that
+id as well; the id comes from `api.projects.list()`, and each project needs its own entry.
+Notes can be up to 20000 characters long.
 
 ## Drawing over Tinkr and finding things on screen
 

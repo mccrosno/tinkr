@@ -13,7 +13,7 @@ import { LIMITS, match } from '../src/chats/search'
 import { chatProject, projectTest, type PastChat } from '../src/chats/sources'
 import { chatTools } from '../src/chats/tools'
 import type { DataAsk, DataContext } from '../src/dataTypes'
-import type { ChatProjectContext } from '../../shared/chatProject'
+import type { ChatProjectContext, ChatProjectEntry } from '../../shared/chatProject'
 
 const saved = { claude: process.env.CLAUDE_CONFIG_DIR, tinkr: process.env.TINKR_CONFIG_DIR }
 const limits = { ...LIMITS }
@@ -84,7 +84,7 @@ afterAll(async () => {
 })
 
 /** The tools as a chat would have them. `asks` are the approvals the gate handed out. */
-function tools(over: { project?: string; session?: string; asks?: Record<string, DataAsk>; chatProject?: ChatProjectContext } = {}) {
+function tools(over: { project?: string; session?: string; asks?: Record<string, DataAsk>; chatProject?: ChatProjectContext; projects?: ChatProjectEntry[] } = {}) {
   const asks = new Map(Object.entries(over.asks ?? {}))
   const ctx: DataContext = {
     agent: 'claude',
@@ -92,6 +92,7 @@ function tools(over: { project?: string; session?: string; asks?: Record<string,
     configDir: join(root, 'tinkr'),
     session: () => over.session ?? null,
     ...(over.chatProject ? { chatProject: over.chatProject } : {}),
+    ...(over.projects ? { projects: over.projects } : {}),
     outside: () => false,
     show: () => {},
     approvals: {
@@ -209,7 +210,9 @@ describe('chats_search', () => {
     expect(third.results[0].chat_id).toBe(id(1))
     expect(third.next_cursor).toBeUndefined()
     expect((await tools().search({ cursor: 'nonsense' })).isError).toBe(true)
-    await expect(tools().search({ limit: 21 })).rejects.toThrow()
+    await expect(tools().search({ limit: LIMITS.maxResults + 1 })).rejects.toThrow()
+    // Up to a hundred at once, so a project of seventy chats is listed in one call.
+    expect((await tools().search({ limit: LIMITS.maxResults })).isError).toBe(false)
   })
   test('out of time: one chat per call, and a cursor to go on', async () => {
     LIMITS.timeMs = 0
@@ -329,6 +332,58 @@ describe("a chat project's chats", () => {
     const description = (over: Parameters<typeof tools>[0]) => chatTools({ agent: 'claude', project, configDir: root, session: () => null, outside: () => false, show: () => {}, approvals: { take: () => undefined }, ...over } as DataContext).find((t) => t.name === 'chats_search')!.description
     expect(description({})).not.toContain('chat project')
     expect(description({ chatProject: art([]) })).toContain("this chat's chat project in any folder")
+  })
+})
+
+describe('searching by chat project', () => {
+  const art = (chats: string[]): ChatProjectContext => ({ id: 'art', name: 'Art', about: '', chats, files: [] })
+  const index: ChatProjectEntry[] = [
+    { id: 'art', name: 'Art', chats: [id(3), 'acp-loose'] },
+    { id: 'work', name: 'Work Stuff', chats: [id(1)] },
+  ]
+  const mine = () => tools({ chatProject: art([id(3), 'acp-loose']), projects: index })
+
+  test("the chat's own project: its chats in any folder, free to ask for by id or name", async () => {
+    expect(await mine().ids({ project: 'art' })).toEqual(['acp-loose', id(3)])
+    expect(await mine().ids({ project: 'ART' })).toEqual(['acp-loose', id(3)])
+    expect(await mine().ids({ project: 'art', query: 'crossing' })).toEqual([id(3)])
+  })
+
+  test("another project's chats need the user's OK; the approved arguments are what run", async () => {
+    const refused = await mine().search({ project: 'Work Stuff' })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain("user's OK")
+    const asks: Record<string, DataAsk> = { ok: { tool: 'chats_search', input: { project: 'work' } } }
+    expect(await tools({ chatProject: art([id(3)]), projects: index, asks }).ids({ project: 'ignored', approval: 'ok' })).toEqual([id(1)])
+  })
+
+  test('an unknown project says so', async () => {
+    const r = await mine().search({ project: 'nope' })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('There is no project "nope"')
+  })
+
+  test('each result names its project; a chat in none has no project', async () => {
+    const { body } = await mine().search({ query: 'zebra' })
+    const by = (chat: string) => body.results.find((r: any) => r.chat_id === chat)
+    expect(by(id(3)).project).toBe('Art')
+    expect(by('acp-loose').project).toBe('Art')
+    expect(by('acp-here')).not.toHaveProperty('project')
+    // Chats of a project the asking chat isn't in are named too (the list is the request's).
+    expect((await tools({ projects: index }).search({ query: 'zebra' })).body.results.find((r: any) => r.chat_id === id(1)).project).toBe('Work Stuff')
+  })
+
+  test('a cursor goes on through a project, and the count says how many there are', async () => {
+    const first = (await mine().search({ project: 'art', limit: 1 })).body
+    expect(first.results.map((r: any) => r.chat_id)).toEqual(['acp-loose'])
+    expect(first.searched).toBe('searched 1 of 2')
+    const second = (await mine().search({ project: 'art', limit: 1, cursor: first.next_cursor })).body
+    expect(second.results.map((r: any) => r.chat_id)).toEqual([id(3)])
+    expect(second.next_cursor).toBeUndefined()
+  })
+
+  test('without a list in the request, the chat’s own project can still be named', async () => {
+    expect(await tools({ chatProject: art([id(3)]) }).ids({ project: 'art' })).toEqual([id(3)])
   })
 })
 

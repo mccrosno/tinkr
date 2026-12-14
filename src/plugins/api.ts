@@ -2771,7 +2771,7 @@ export interface ChatApi {
   /**
    * Add a look a card can ask for with `skin: <name>`. Since 2.4.0.
    * @deprecated Use `api.skins.register({ target: 'card:*', name, colors })`: the same
-   * colour-only skin, which themes and the user can also pick. Removed in 3.2.0.
+   * colour-only skin, which themes and the user can also pick. Still works in 3.2.0; it will be removed in a later release.
    */
   registerSkin(skin: SkinDefinition): Disposable
   /**

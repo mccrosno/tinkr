@@ -634,7 +634,7 @@ api.chat.registerBlock({
   'crimson' }, scheme: 'dark' })` (see "Skins" below). A card asks for it with `skin: blood`,
   and a theme or the user can put it on every card. `colors` sets the theme's colors for that
   card only; `font` and `css` are optional, and the CSS reaches only inside the card.
-  `api.chat.registerSkin` (since 2.4.0) still does the same, and is removed in 3.2.0.
+  `api.chat.registerSkin` (since 2.4.0) still does the same, and is deprecated and will be removed in a later release.
 - `api.chat.registerCardTemplate(manifest, html)` ships a card template (`ui` permission,
   since 2.4.0): what `card.json` and `card.html` would hold. It is drawn in a sandbox with
   the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use

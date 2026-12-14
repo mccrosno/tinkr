@@ -99,8 +99,11 @@ const addAnchor = ref<HTMLElement | null>(null)
 /** The "+" button's element: the list is placed beside it and treats it as its anchor. */
 const addEl = computed(() => addAnchor.value ?? addButton.value?.button() ?? null)
 const list = ref<{ x: number; y: number } | null>(null)
-function toggleList(anchor?: HTMLElement) {
+function toggleList(given?: unknown) {
   if (list.value) return void (list.value = null)
+  // Only a skin's own button element is an anchor. A click handler that passes its event
+  // here by accident (`@click="toggleList"`) must not be mistaken for one.
+  const anchor = given instanceof HTMLElement ? given : undefined
   addAnchor.value = anchor ?? null
   const r = (anchor ?? addEl.value!).getBoundingClientRect()
   list.value = { x: r.right + 8, y: r.top }
@@ -178,7 +181,7 @@ watch([skinned, railVm], () => void nextTick(watchFoot))
         <span v-if="p.badge" class="badge" data-testid="rail-badge" />
       </IconButton>
       <div v-if="!stacked" class="divider" role="separator" />
-      <IconButton ref="addButton" class="add" :class="{ 'drop-before': pinDropBefore === null }" :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" label="All panels" haspopup="dialog" :expanded="!!list" data-testid="all-panels" @click="toggleList">
+      <IconButton ref="addButton" class="add" :class="{ 'drop-before': pinDropBefore === null }" :icon="{ path: UI_ICONS.plus }" :size="stacked ? 17 : 20" label="All panels" haspopup="dialog" :expanded="!!list" data-testid="all-panels" @click="toggleList()">
         <span v-if="stacked" class="label">All panels</span>
       </IconButton>
     </div>

@@ -52,9 +52,9 @@ describe('<SkinnedView>', () => {
     expect(view.el.querySelector('[data-tk-key="logo"] [data-tk-port="logoMark"] > .logo')).not.toBeNull()
     expect(view.el.querySelector('[data-tk-key="folder"] .name')!.textContent).toBe('tinkr')
 
-    folder.value = 'lutrosis'
+    folder.value = 'atlas'
     await vue.nextTick()
-    expect(view.el.querySelector('[data-tk-key="folder"] .name')!.textContent).toBe('lutrosis')
+    expect(view.el.querySelector('[data-tk-key="folder"] .name')!.textContent).toBe('atlas')
 
     const run = view.el.querySelector('.run-menu')
     const off = skins.skinRegistry.register(define.templateSkin(skins.skinRegistry, { id: 'orrery.horizon', target: 'view:titlebar', provider: 'theme user.orrery', contract: '0', template: orrery('horizon.html'), css: orrery('horizon.css') }))
@@ -64,7 +64,7 @@ describe('<SkinnedView>', () => {
       expect(view.el.querySelector('header.titlebar')).toBeNull()
       // The same element Vue teleported, moved into Orrery's port.
       expect(view.el.querySelector('.orr-east [data-tk-port="run"] > .run-menu')).toBe(run)
-      expect(view.el.querySelector('.orr-folder')!.textContent).toContain('lutrosis')
+      expect(view.el.querySelector('.orr-folder')!.textContent).toContain('atlas')
     } finally {
       skins.skinRegistry.setTheme({})
       off()

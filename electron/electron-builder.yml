@@ -1,4 +1,4 @@
-# Installers for the Electron shell (docs/electron-migration.md), built beside Tauri's: `bun run release:electron`.
+# Installers for the Electron shell, built beside Tauri's: `bun run release:electron`.
 # The page (../dist) and the compiled sidecar (stage/, put there by scripts/dist.ts) are plain files next to the app, not inside the archive.
 appId: io.github.mccrosno.tinkr
 productName: Tinkr
@@ -18,6 +18,6 @@ mac: { target: [dmg], category: public.app-category.developer-tools, files: [mai
 linux:
   target: [AppImage, deb, rpm]
   category: Development
-  maintainer: Matthew Crosno <mccrosno@gmail.com>
+  maintainer: Matthew Crosno <173039233+mccrosno@users.noreply.github.com>
   files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] # Win32 calls only (pointer, job object)
 deb: { depends: [libgtk-3-0, libnss3, libxss1, libasound2t64 | libasound2] }

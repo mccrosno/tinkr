@@ -316,7 +316,7 @@ try {
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
   } catch {
-    // Windows can keep a fresh folder locked for a while (see SPEC.md); not a failure.
+    // Windows can keep a fresh folder locked for a while; not a failure.
   }
 }
 process.exit(0)

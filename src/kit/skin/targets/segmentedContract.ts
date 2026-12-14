@@ -1,5 +1,5 @@
 // Contract `tk-segmented@1`: what a skin for the segmented control is given. The VM is built
-// by src/kit/model/segmented.ts. A draft until the author reviews it (step 2's exit criteria).
+// by src/kit/model/segmented.ts. A draft until the maintainer reviews it (step 2's exit criteria).
 
 import { makeBundle, type IconRef } from '../../model/bundle'
 import { CONTROL_LABELS } from '../../model/items'

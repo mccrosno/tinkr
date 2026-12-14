@@ -4,8 +4,8 @@
 //
 // Ids: Tinkr's own are `tk-<name>`; a plugin's are `<plugin>-<name>`. A hyphen is what a
 // custom element's name needs, which is why it isn't the dot panels use. Because plugin
-// names can hold hyphens too, two plugins could reach one id (`lutrosis` + `sim-heat` and
-// `lutrosis-sim` + `heat`): the first registration owns it and a second throws.
+// names can hold hyphens too, two plugins could reach one id (`atlas` + `sim-heat` and
+// `atlas-sim` + `heat`): the first registration owns it and a second throws.
 
 import type { ComponentDefinition, ComponentInfo, Disposable, PropSpec } from '../plugins/api'
 import { atLeast, isVersion } from '../plugins/version'

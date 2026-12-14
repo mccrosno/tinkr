@@ -130,13 +130,68 @@ function tour300(): RunningTour {
   }
 }
 
+function tour310(): RunningTour {
+  const layout = useLayout()
+  // The Appearance step opens the panel if it was closed, and closes it again when the
+  // tour moves on or ends. A panel the user already had is theirs and is left alone.
+  let opened = false
+  const putBack = () => {
+    if (opened) layout.close('appearance')
+    opened = false
+  }
+
+  return {
+    onEnd: putBack,
+    steps: [
+      {
+        title: 'Skins: new looks for the parts of Tinkr',
+        text: 'A theme or plugin can now redraw Tinkr\'s controls (buttons, tabs, switches, chips, sections), the title bar, the side bar, the message box\'s toolbar, the chat and its cards, while Tinkr keeps what each one does: keys, focus and names for screen readers.\n\nAppearance > Skins picks a look for each part, with a preview, and a theme can bring its own.',
+        target: { part: 'panel', panel: 'appearance' },
+        before() {
+          putBack()
+          if (layout.state('appearance') === 'closed') opened = true
+          layout.show('appearance')
+        },
+      },
+      {
+        title: 'Back to Tinkr\'s own look, any time',
+        text: 'If a skin isn\'t for you, the command "Appearance: use Tinkr\'s look" (Ctrl+Shift+P) puts every part back.\n\nThe Stop button and the cards where Claude asks you something are checked where they are drawn. A skin that hides or covers them is replaced by Tinkr\'s plain look, and the Console says why.',
+        before: putBack,
+      },
+      {
+        title: 'Arrange the side bar by dragging',
+        text: 'Drag an icon in the side bar to reorder it, or drag it out into the dock to open that panel where you drop it. A tab dropped on the side bar pins its panel where the line shows.',
+        target: 'rail',
+        before: putBack,
+      },
+      {
+        title: 'Projects and chats in your order',
+        text: 'Drag a project by its row to move it, and reorder the chats inside a project. "Sort by date" only resets the ordinary list, so a project keeps its own order.',
+        target: { part: 'panel', panel: 'chats' },
+        before() {
+          putBack()
+          layout.show('chats')
+        },
+      },
+      {
+        title: 'For plugin and theme authors',
+        text: 'Plugins can list what can be skinned and check a skin before using it (api.skins). tinkr-views.md in the plugins folder describes every part, for you and for Claude.',
+        before: putBack,
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
   {
     version: '3.1.1',
-    headline: 'Plugins load again on Windows',
+    headline: 'Plugins load again on Windows, and the "All panels" button works',
     features: [],
-    enhancements: [],
-    fixes: ['On Windows no plugin loaded (the Appearance and panel pickers stayed empty): Tinkr asked for plugin files at an address only the old Tauri build answered'],
+    enhancements: ['Settings > Console has a dev mode: with it on, errors thrown by Tinkr itself show in the Console under "tinkr"'],
+    fixes: [
+      'On Windows no plugin loaded (the Appearance and panel pickers stayed empty): Tinkr asked for plugin files at an address only the old Tauri build answered',
+      'The "All panels" button in the side bar did nothing since 3.1.0',
+    ],
   },
   {
     version: '3.1.0',
@@ -155,6 +210,7 @@ export const RELEASES: Release[] = [
       'The Stop button and the cards where Claude asks for permission are checked where they are drawn: a skin that hides or covers them falls back to Tinkr\'s plain look',
     ],
     fixes: [],
+    tour: tour310,
   },
   {
     version: '3.0.0',

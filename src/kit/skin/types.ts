@@ -43,7 +43,7 @@ export interface SkinDef<VM = unknown> {
   /** "default", or "<provider>.<name>" ("orrery.ring"). */
   readonly id: string
   readonly target: string
-  /** Who offers it, for Console lines: "tinkr", "theme user.orrery", "plugin lutrosis-sim". */
+  /** Who offers it, for Console lines: "tinkr", "theme user.orrery", "plugin atlas-sim". */
   readonly provider: string
   /** What Appearance calls it ("Orrery"); the id when there's none. */
   readonly label?: string

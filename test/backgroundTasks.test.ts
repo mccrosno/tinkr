@@ -11,7 +11,7 @@ const egg = {
   id: 'egg',
   title: 'Design outfits',
   reads: ['<plugin>/**'],
-  writes: ['<plugin>/.tinkr/clawd/*.json'],
+  writes: ['<plugin>/.tinkr/pet/*.json'],
   tools: ['Read' as const, 'Glob' as const],
   model: 'sonnet',
 }
@@ -123,9 +123,9 @@ describe('api.agent.background', () => {
     allow()
     await expect(api().run('egg', { ...request, plugin: '..' })).rejects.toThrow('no plugin')
     await expect(api().writeFile('egg', { plugin: 'map', path: 'index.js' }, 'x')).rejects.toThrow("doesn't declare writing")
-    await api().writeFile('egg', { plugin: 'map', path: '.tinkr/clawd/p.json' }, '{}')
+    await api().writeFile('egg', { plugin: 'map', path: '.tinkr/pet/p.json' }, '{}')
     await api().readFile('egg', { plugin: 'map', path: 'index.js' })
-    expect(files.map((f) => [f.path, f.content])).toEqual([['.tinkr/clawd/p.json', '{}'], ['index.js', undefined]])
+    expect(files.map((f) => [f.path, f.content])).toEqual([['.tinkr/pet/p.json', '{}'], ['index.js', undefined]])
   })
 })
 

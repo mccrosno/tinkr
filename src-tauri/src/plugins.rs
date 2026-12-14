@@ -1,4 +1,4 @@
-//! Plugin files (SPEC.md Rust core module 3, with the file watcher): the plugins
+//! Plugin files: the plugins
 //! folder, and serving plugin modules to the webview.
 //!
 //! Plugins live in `~/.config/tinkr/plugins/<name>/`, and the ones that are themes in
@@ -25,7 +25,7 @@ use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, UriSchemeContext};
 use tauri_plugin_fs::FsExt;
 
-/// `~/.config/tinkr`: plugins and settings. The same path on every OS (SPEC.md).
+/// `~/.config/tinkr`: plugins and settings. The same path on every OS.
 ///
 /// A debug build can be pointed somewhere else with `TINKR_CONFIG_DIR`, so that a second
 /// development copy doesn't share (and overwrite) the settings of the one in use. The

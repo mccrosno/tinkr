@@ -1,12 +1,12 @@
-// Engine comparison (docs/electron-migration.md): runs probe scenarios against one running copy
+// Engine comparison: runs probe scenarios against one running copy
 // and, at the same time, samples the WHOLE process tree under <rootPid>: CPU, memory (PSS and RSS
 // summed over every process) and the NVIDIA GPU's load. Works for Tauri/WebKitGTK and Electron alike.
-//   bun e2e/perf/engine.ts <label> <rootPid> [theme=lutrosis.lutrosis] [scenarios="idle panels"] [secs=20]
+//   bun e2e/perf/engine.ts <label> <rootPid> [theme=system] [scenarios="idle panels"] [secs=20]
 // The page must be served by a vite dev server started with VITE_PERF_SINK=http://127.0.0.1:9350.
 import { readFileSync, readdirSync } from 'node:fs'
 import { $ } from 'bun'
 
-const [label = 'run', rootArg, theme = 'lutrosis.lutrosis', scenArg = 'idle panels', secsArg = '20'] = process.argv.slice(2)
+const [label = 'run', rootArg, theme = 'system', scenArg = 'idle panels', secsArg = '20'] = process.argv.slice(2)
 const root = Number(rootArg)
 const secs = Number(secsArg)
 const HZ = 100

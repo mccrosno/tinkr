@@ -1,8 +1,10 @@
 // Errors a plugin throws after it has loaded (in an event listener, a timer, a promise
 // nobody awaits) don't pass through Tinkr's code, so nothing would log them. The browser
 // reports them on `window`; if the stack points into a plugin's files, they go to the
-// Console under that plugin, where the user and Claude can see them.
+// Console under that plugin, where the user and Claude can see them. Anything else is
+// Tinkr's own, and is logged only in dev mode (app/devMode.ts).
 
+import { reportTinkrError } from '../app/devMode'
 import { pointerControl } from '../pointer'
 import { usePlugins } from '../stores/plugins'
 
@@ -21,7 +23,8 @@ export function logUncaught(error: unknown, from = '') {
   const text = describe(error)
   const name = pluginIn(`${text}\n${from}`)
   const registry = usePlugins()
-  if (!name || !registry.record(name)) return
+  // Not a plugin's: with dev mode on, it is Tinkr's own and goes to the Console as "tinkr".
+  if (!name || !registry.record(name)) return void reportTinkrError(error, from ? `uncaught error (in ${from})` : 'uncaught error')
   // It may be the code that was going to let go of the pointer.
   pointerControl()?.releasePlugin(name, 'error')
   registry.addLog(name, 'error', `uncaught error: ${text}${from ? `\n(in ${from})` : ''}`)

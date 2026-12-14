@@ -12,8 +12,8 @@ mod window_icon;
 use tauri::{Manager, RunEvent};
 use tauri_plugin_window_state::StateFlags;
 
-/// Linux only: avoid WebKitGTK's slow path for themes with blur (SPEC.md "Spike findings",
-/// spike 4). Where WebKitGTK can't use DMA-BUF for drawing (no GPU render device, or
+/// Linux only: avoid WebKitGTK's slow path for themes with blur.
+/// Where WebKitGTK can't use DMA-BUF for drawing (no GPU render device, or
 /// WSL), blur fell to ~25 fps; `WEBKIT_DISABLE_DMABUF_RENDERER=1` brought it back to 60.
 /// It must be set before the webview starts. A value the user set is left alone.
 #[cfg(target_os = "linux")]

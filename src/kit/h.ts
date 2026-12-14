@@ -3,7 +3,7 @@
 // string child), so nothing a component is given can become markup. There is no `html` prop.
 //
 // `chat/blocks/dom.ts` keeps its own `el` for the reply blocks; this one follows the
-// shape plugins already wrote by hand (lutrosis-sim's `h`), which reads shortest.
+// shape plugins already wrote by hand (atlas-sim's `h`), which reads shortest.
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 

@@ -1,4 +1,4 @@
-// Development-only frame-time probe for the performance work (docs: SPEC.md "UI lag").
+// Development-only frame-time probe for the performance work.
 // It is loaded only when the dev server was started with VITE_PERF_SINK=<http origin of
 // e2e/perf/sink.ts>; it asks that sink for scenarios, runs them in the page and posts
 // the numbers back. Nothing here ships: main.ts imports it behind `import.meta.env.DEV`.

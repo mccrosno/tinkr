@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The Scheduled panel: chats Tinkr starts on a schedule while it is open (SPEC.md
-// "Scheduled chats"). The tab is the title; each entry is a row with a ⋯ menu.
+// The Scheduled panel: chats Tinkr starts on a schedule while it is open.
+// The tab is the title; each entry is a row with a ⋯ menu.
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { AGENT_LABELS } from '@shared/agents'

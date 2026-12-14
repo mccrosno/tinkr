@@ -56,7 +56,7 @@ describe('what can be granted', () => {
     expect(candidateFor('codex', run, run, options, folder, env())).toEqual({ kind: 'command', command: 'bun test', cwd: folder })
   })
 
-  // The requests below are the shapes OpenCode 2.4.4, Grok 1.0.100 sent (SPEC.md).
+  // The requests below are the shapes OpenCode 2.4.4, Grok 1.0.100 sent.
   const opencodeOptions = [option('once', 'allow_once'), option('always', 'allow_always'), option('reject', 'reject_once')]
   const shell = (rawInput: object) => ({ toolCallId: 'c', name: 'shell', kind: 'execute', rawInput })
 

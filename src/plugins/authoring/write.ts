@@ -1,5 +1,5 @@
 // Puts the files that teach Claude (and people) to write plugins into the plugins
-// folder: CLAUDE.md, the typed API and a skill (SPEC.md "Claude-authored plugins").
+// folder: CLAUDE.md, the typed API and a skill.
 // Their contents are in kit.ts.
 
 import { joinPath, parentOf } from '../../workspace/fs'

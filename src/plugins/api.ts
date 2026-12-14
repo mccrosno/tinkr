@@ -119,7 +119,7 @@ export interface PluginManifest {
   permissions?: Permission[]
   /**
    * Plugins this one can't run without, each with "*" (any version) or the oldest version
-   * that will do: `{ "clawd-sprites": "1.2.0" }`. They start first, and while one is
+   * that will do: `{ "pet-sprites": "1.2.0" }`. They start first, and while one is
    * missing, off or too old this plugin waits ("blocked"). Since 0.9.0.
    */
   dependencies?: Record<string, string>

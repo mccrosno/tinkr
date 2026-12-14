@@ -1,6 +1,6 @@
 // Windows only: make sure the sidecar (and the Claude CLI it starts) die with the app, even if the app crashes (port of
 // `add_to_kill_on_exit_job` in src-tauri/src/sidecar.rs). A Job Object with "kill on job close" is closed by the OS when this process
-// ends. Not run on any other system, and not tested on Windows yet (docs/electron-migration.md).
+// ends. Not run on any other system, and not tested on Windows yet.
 const koffi = require('koffi')
 const kernel32 = koffi.load('kernel32.dll')
 const CreateJobObjectW = kernel32.func('intptr_t CreateJobObjectW(void *attributes, void *name)')

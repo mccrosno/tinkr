@@ -2,8 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { TurnEnd } from '../src/turnEnd'
 
-// The messages below are the ones the real CLI sent in the probes recorded in SPEC.md
-// ("Background work notes"), cut down to the fields TurnEnd reads.
+// The messages below are the ones the real CLI sent in probes, cut down to the fields TurnEnd reads.
 const as = (m: unknown) => m as SDKMessage
 const state = (s: 'running' | 'idle') => as({ type: 'system', subtype: 'session_state_changed', state: s })
 const tasks = (...ids: string[]) =>

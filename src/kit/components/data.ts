@@ -1,4 +1,4 @@
-// The data components (phase 2 of SPEC.md "Plugin UI components"): Tinkr's reply table,
+// The data components : Tinkr's reply table,
 // Markdown, code colouring and diff card, made into components panels can use. Each wraps
 // the code replies use (chat/blocks/tableView.ts, chat/markdown.ts, chat/highlight.ts,
 // chat/blocks/diff.ts) instead of copying it, so a panel and a reply show data the same way.

@@ -73,6 +73,7 @@ export const PANEL_ROWS: Record<string, PanelRow[]> = {
     flag(prefs.consoleErrorsOnly, 'Start showing errors only'),
     flag(prefs.consoleTimestamps, 'Show timestamps'),
     flag(prefs.consoleErrorDot, 'Dot on the side bar after an error'),
+    flag(prefs.devMode, "Dev mode: show Tinkr's own errors", 'Also writes errors thrown by Tinkr itself (a button that fails, a panel that breaks, a promise nobody handled) to the Console, under "tinkr". Off by default: they are only for finding bugs.'),
   ],
   Tasks: [
     flag(prefs.tasksDot, 'Dot on the side bar while tasks run'),

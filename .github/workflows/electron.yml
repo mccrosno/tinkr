@@ -1,4 +1,4 @@
-# Installers for the Electron shell (docs/electron-migration.md). Runs when the Electron files change, by hand, and from release.yml,
+# Installers for the Electron shell. Runs when the Electron files change, by hand, and from release.yml,
 # which publishes these installers (Tinkr 3.0.0 on). This workflow itself publishes nothing.
 
 name: Electron

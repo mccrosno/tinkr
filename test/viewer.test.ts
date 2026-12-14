@@ -132,7 +132,7 @@ describe('a plugin drawing its own viewer', () => {
   function plugin() {
     const errors: string[] = []
     const scope = {
-      plugin: 'flight-deck',
+      plugin: 'dashboard',
       track: (make: () => never) => make(),
       guard: (what: string, fn: (...a: never[]) => unknown) => (...a: never[]) => {
         try {
@@ -157,7 +157,7 @@ describe('a plugin drawing its own viewer', () => {
         return () => log.push('cleanup')
       },
     })
-    expect(viewer.current).toMatchObject({ title: 'Graph', note: 'last 24 h', owner: 'flight-deck', size: 'fill' })
+    expect(viewer.current).toMatchObject({ title: 'Graph', note: 'last 24 h', owner: 'dashboard', size: 'fill' })
     // The overlay component calls mount once its element exists; do it by hand here.
     viewer.current!.mount({} as HTMLElement)
     expect(log).toEqual(['mount object, true'])
@@ -207,7 +207,7 @@ describe('a plugin drawing its own viewer', () => {
     const { ui } = plugin()
     const viewer = useViewer()
     const handle = ui.showImage({ src: PNG, title: 'Chart', note: 'n' })
-    expect(viewer.current).toMatchObject({ title: 'Chart', note: 'n', owner: 'flight-deck', size: 'fit' })
+    expect(viewer.current).toMatchObject({ title: 'Chart', note: 'n', owner: 'dashboard', size: 'fit' })
     ui.showImage({ src: PNG })
     expect(viewer.current?.title).toBe('Picture')
     handle.close() // replaced since: stays

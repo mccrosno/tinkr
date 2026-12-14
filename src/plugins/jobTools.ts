@@ -1,5 +1,5 @@
 // `api.agent.registerJobTools`: the start / status / cancel trio every plugin that runs a
-// long job for Claude ended up writing by hand (lutrosis-sim's sim_status and waitFor).
+// long job for Claude ended up writing by hand (atlas-sim's sim_status and waitFor).
 // The agent starts a job and gets an id at once, then asks for its status with
 // `wait_seconds`: the call answers when the job finishes or says something new, or when
 // the wait ends, so the agent never sleeps in a loop. Plain logic over `registerTool`

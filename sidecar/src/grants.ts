@@ -10,7 +10,7 @@
 // a diff too large to be shown) is never covered, and is asked about as before.
 //
 // Each agent describes a request its own way, so each has a small reader here, written from
-// requests the real programs sent (SPEC.md "Reusable approvals"). An agent whose requests
+// requests the real programs sent. An agent whose requests
 // haven't been seen gets no reader, and so no offer. Tinkr's own tools (tinkrGate.ts) keep
 // their "for this chat" answers here too, as `tinkr` grants.
 

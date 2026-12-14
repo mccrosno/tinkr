@@ -85,7 +85,7 @@ describe('combobox filtering', () => {
     expect(found[0]!.index).toBe(3)
   })
   test('a word starting with it ranks above a match inside a word', () => {
-    expect(labels(filterItems(items('Xsim', 'lutrosis-sim', 'simple'), 'sim', 'contains', 50))).toEqual(['simple', 'lutrosis-sim', 'Xsim'])
+    expect(labels(filterItems(items('Xsim', 'atlas-sim', 'simple'), 'sim', 'contains', 50))).toEqual(['simple', 'atlas-sim', 'Xsim'])
     // The highlighted occurrence is the one at the word start.
     expect(filterItems(items('basil-bas'), 'bas', 'contains', 5)[0]!.ranges).toEqual([[0, 3]])
     expect(filterItems(items('abas bas'), 'bas', 'contains', 5)[0]!.ranges).toEqual([[5, 8]])

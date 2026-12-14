@@ -1,4 +1,4 @@
-// "Ask Claude" / "Request changes" on selected code (SPEC.md "Selection menu").
+// "Ask Claude" / "Request changes" on selected code.
 // Three ways in: a small popup next to the selection, a shortcut (Ctrl+L / Ctrl+Shift+L
 // unless changed in Settings; see editor/settings.ts), and the right-click menu (drawn
 // by EditorPane.vue; this extension only reports the click).

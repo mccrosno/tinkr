@@ -94,8 +94,8 @@ test('marks are drawn on the surfaces they ask for', () => {
 })
 
 test('a mark limited to a chat project stays code in other chats and where no chat is known', () => {
-  add({ prefix: 'tag', when: (c) => c.projectId === 'lutrosis' })
-  expect(draw('`tag:Fire`', { chat: chat('lutrosis') })).toContain('chat.inline')
+  add({ prefix: 'tag', when: (c) => c.projectId === 'atlas' })
+  expect(draw('`tag:Fire`', { chat: chat('atlas') })).toContain('chat.inline')
   expect(draw('`tag:Fire`', { chat: chat('other') })).not.toContain('chat.inline')
   expect(draw('`tag:Fire`', { chat: chat(null) })).not.toContain('chat.inline')
   expect(draw('`tag:Fire`', {})).not.toContain('chat.inline')
@@ -128,17 +128,17 @@ test('a prefix has to be a plain word', () => {
 })
 
 test('Claude is told about a mark only in the chats it is for', () => {
-  add({ prefix: 'tag', claude: 'Write a Lutrosis tag as `tag:Fire`.', when: (c) => c.projectId === 'lutrosis' })
+  add({ prefix: 'tag', claude: 'Write a Atlas tag as `tag:Fire`.', when: (c) => c.projectId === 'atlas' })
   add({ prefix: 'die', claude: 'Write a die as `die:6`.' })
   const names = (c: ChatContext | null) => blockNotes(c).map((n) => n.name)
-  expect(names(chat('lutrosis'))).toEqual(['die:', 'tag:'])
+  expect(names(chat('atlas'))).toEqual(['die:', 'tag:'])
   expect(names(chat('other'))).toEqual(['die:'])
   expect(names(null)).toEqual(['die:'])
-  expect(blockNotes(chat('lutrosis')).every((n) => n.inline === true)).toBe(true)
+  expect(blockNotes(chat('atlas')).every((n) => n.inline === true)).toBe(true)
 })
 
 test('the instructions describe a mark as a code span, with the plugin that added it', () => {
-  const text = pluginBlocksPrompt([{ name: 'tag:', plugin: 'lutrosis', use: 'Write a tag as `tag:Fire`.', inline: true }])
-  expect(text).toContain('- a code span written `tag:Value` (from the plugin lutrosis): Write a tag as `tag:Fire`.')
+  const text = pluginBlocksPrompt([{ name: 'tag:', plugin: 'atlas', use: 'Write a tag as `tag:Fire`.', inline: true }])
+  expect(text).toContain('- a code span written `tag:Value` (from the plugin atlas): Write a tag as `tag:Fire`.')
   expect(text).toContain('written by plugin code')
 })

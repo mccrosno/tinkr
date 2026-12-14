@@ -425,6 +425,6 @@ api.plugin.url('img/logo.png') // a URL for a file in this plugin
 ## Using other plugins
 
 `"dependencies"` (required) and `"optionalDependencies"` in `plugin.json`, e.g.
-`{ "clawd-sprites": "*" }`, with `"minTinkr": "0.9.0"`. What the other plugin's `activate`
+`{ "pet-sprites": "*" }`, with `"minTinkr": "0.9.0"`. What the other plugin's `activate`
 returns is `api.dependencies.get(name).exports`, and `.url(path)` reaches its files. See
 "Plugins that use other plugins" in `CLAUDE.md`.

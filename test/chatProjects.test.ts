@@ -34,7 +34,7 @@ describe('chat projects', () => {
   })
 
   test('ids are safe as folder names, and file names are not taken twice', () => {
-    expect(isChatProjectId(newProjectId('Lutrosis: The Game!'))).toBe(true)
+    expect(isChatProjectId(newProjectId('Atlas: The Game!'))).toBe(true)
     expect(isChatProjectId(newProjectId('日本'))).toBe(true)
     expect(freeName(['art.png'], 'Art.png')).toBe('Art 2.png')
     expect(freeName([], '..\\..\\evil.txt')).not.toContain('\\')

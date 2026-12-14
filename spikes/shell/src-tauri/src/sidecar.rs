@@ -1,4 +1,4 @@
-//! Sidecar manager (SPEC.md Rust module 2): start the agent sidecar, relay its
+//! Sidecar manager: start the agent sidecar, relay its
 //! output to the webview, write the webview's requests to its stdin, restart it.
 //!
 //! Rust stays a dumb pipe here. It never parses the JSON protocol: each stdout line

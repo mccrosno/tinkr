@@ -1,4 +1,4 @@
-// Turning a theme into the page's look (SPEC.md "Theming"): which base color set
+// Turning a theme into the page's look: which base color set
 // (dark/light), the token overrides, see-through panels over a background picture or the
 // desktop, blur behind them, and the theme's extra CSS. (How see-through each thing is
 // comes from transparency.ts.)

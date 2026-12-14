@@ -1,6 +1,6 @@
 // Tinkr's built-in plugins: the Chat, Chats, Files, Search, Editor and Terminal panels, the
 // Console, Window view, Plugins, Settings and Scheduled panels, and "core" (the app's commands and shortcuts). They use
-// the same `TinkrApi` as plugins on disk (SPEC.md: built-ins are plugins); the only
+// the same `TinkrApi` as plugins on disk; the only
 // difference is that they're compiled in and keep bare ids ("chat", not "chat.chat").
 
 import { CARD_PANEL, forgetPin } from '../app/pinnedCards'
@@ -160,7 +160,7 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
     api.panels.register({ id: 'tasks', title: 'Tasks', location: 'right', icon: icon.tasks, badge, mount: vueMount(TasksPanel) })
   }),
   builtIn('scheduled', 'Scheduled chats', (api) => {
-    // Opening the panel is all a command or plugin can do: entries are made and run by the user (SPEC.md "Scheduled chats").
+    // Opening the panel is all a command or plugin can do: entries are made and run by the user.
     const badge = () => useSchedules().entries.some((e) => useSchedules().running(e.id))
     const buttons = [{ title: 'New scheduled chat\nRuns only while Tinkr is open. A missed run happens once, at the next start.', icon: UI_ICONS.plus, run: () => void (useSchedules().editing = 'new') }]
     api.panels.register({ id: 'scheduled', title: 'Scheduled', location: 'right', icon: icon.scheduled, badge, buttons, mount: vueMount(SchedulePanel) })

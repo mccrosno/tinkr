@@ -12,7 +12,7 @@
     "electron-builder": "^26.18.0"
   },
   "description": "Tinkr, a modular agentic code editor",
-  "author": "Matthew Crosno <mccrosno@gmail.com>",
+  "author": "Matthew Crosno <173039233+mccrosno@users.noreply.github.com>",
   "homepage": "https://github.com/mccrosno/tinkr",
   "license": "MIT"
 }

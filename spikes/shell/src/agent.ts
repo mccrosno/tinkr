@@ -1,5 +1,5 @@
 // Minimal AgentProvider for the spike: wraps the Rust sidecar relay.
-// The real interface (SPEC.md "Agent layer") adds sessions, abort, and permission requests.
+// The real interface adds sessions, abort, and permission requests.
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'

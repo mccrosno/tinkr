@@ -4,32 +4,27 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-Tinkr is a modular agentic code editor: a Tauri 2 desktop app combining a Claude chat with a VSCode-style editor. The chat is the main focus (it's meant to replace Claude Desktop for the author); the editor is for viewing Claude's changes and small hand edits. The core ships minimal; everything else (including the built-in Editor, Chat, File Tree, Terminal, Diff Review) is a plugin, and Claude can write plugins live.
-
-`SPEC.md` is the source of truth for design decisions. Read it before starting any milestone, and update it when a decision changes (don't let code and spec drift apart).
+Tinkr is a modular agentic code editor: a Tauri 2 desktop app combining a Claude chat with a VSCode-style editor. The chat is the main focus (it's meant to replace Claude Desktop); the editor is for viewing Claude's changes and small hand edits. The core ships minimal; everything else (including the built-in Editor, Chat, File Tree, Terminal, Diff Review) is a plugin, and Claude can write plugins live.
 
 ## Current status
 
-The roadmap in `SPEC.md` (Milestones 1 to 12) is done, and work now ships as numbered releases. What each release added, and what was and wasn't checked, is in `RELEASES.md`. Don't read it all; search it for the feature you're working on. New release notes go there, not in this file.
+Work ships as numbered releases. What each one added is in `src/tour/releases.ts` (the in-app "What's new") and in the GitHub release notes. Say in the pull request what was and wasn't tried in the running app.
 
 Work is merged through a GitHub pull request with a merge commit. Tinkr uses the user's installed Claude Code CLI; it doesn't bundle one. `spikes/` is throwaway reference code. When a release has something to show, add it to `src/tour/releases.ts` with its tour (older tours stay, for Settings > About); its pictures go in `src/assets/whats-new/`.
 
-WSL2: the author works on more than one Windows machine. Each one used so far has Ubuntu 24.04 (`wsl -d Ubuntu-24.04 -u root`) with Rust, Bun and the Tauri Linux prerequisites, run as root. A new machine may not: check `wsl -l` first. Build Linux copies in the WSL home folder (e.g. rsync to `~/tinkr`), not on `/mnt/c`.
-
 Windows dev notes:
-- Smart App Control is now off on the author's machine; Rust builds needed that. Never change security settings yourself.
-- Test the running app over the DevTools port (see `spikes/shell/e2e/cdp-check.ts`), not with mouse/keyboard automation. The author may be using the machine. Avoid relaunching the app window unnecessarily, because it can steal focus (the spike window is configured with `"focus": false`).
+- Never change the user's security settings yourself.
+- Test the running app over the DevTools port (see `spikes/shell/e2e/cdp-check.ts`), not with mouse/keyboard automation. The user may be using the machine. Avoid relaunching the app window unnecessarily, because it can steal focus (the spike window is configured with `"focus": false`).
 
 The README is the public front page: no progress notes there. Keep its features, install steps and shortcuts true; plugin documentation is in `docs/plugins.md`.
 
-Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, then run the Release workflow on `main` with the notes in a file (`gh workflow run release.yml --ref main -F notes=@notes.md`; add `-f dry_run=true` to publish nothing). It checks (and builds Tauri's installers as a check only), builds the Electron installers (`electron.yml`: Windows `.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`), tags `v<version>` and publishes those as a full release (not a draft or pre-release, or the update check ignores it). A pull request builds installers only when it touches the Rust side, dependencies or the build's configuration (`scripts/ci/needsInstallers.ts`), so run the Build workflow on a branch by hand when packaging is in doubt.
+Releasing: the full steps, notes format and how to overwrite a published version are in `docs/releasing.md` (repository only; installers don't bundle `docs/`). In short: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, merge, then run the Release workflow on `main` with the notes in a file (`gh workflow run release.yml --ref main -F notes=@notes.md`; add `-f dry_run=true` to publish nothing). It checks (and builds Tauri's installers as a check only), builds the Electron installers (`electron.yml`: Windows `.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, macOS `.dmg`), tags `v<version>` and publishes those as a full release (not a draft or pre-release, or the update check ignores it). A pull request builds installers only when it touches the Rust side, dependencies or the build's configuration (`scripts/ci/needsInstallers.ts`), so run the Build workflow on a branch by hand when packaging is in doubt.
 
-## About the author (affects how to write code)
+## Style
 
-- Experienced in frontend (Vue/TS); **new to Rust**.
-- Keep the Rust layer thin. Push logic into TypeScript where reasonable.
+- Frontend is Vue/TypeScript. Keep the Rust layer thin and push logic into TypeScript where reasonable.
 - When writing or changing Rust, explain it clearly: comment ownership/borrowing, `Result`/`?` error flow, async/threads, and Tauri macros where they're non-obvious. Prefer simple, explicit Rust over clever generics or macros.
-- This is a public portfolio project (MIT): favor readable code, small focused commits, and good docs.
+- This is a public MIT project: favor readable code, small focused commits, and good docs.
 
 ## Stack
 
@@ -50,7 +45,7 @@ Releasing: set the version in `package.json`, `src-tauri/tauri.conf.json`, `src-
 Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun + SDK)
 ```
 
-- **Rust core is limited to six modules:** window/config (including `window_icon.rs`), sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer), browser view (`browser.rs`), watching another window on Linux (`capture.rs`). Don't add new Rust modules without updating `SPEC.md` first.
+- **Rust core is limited to six modules:** window/config (including `window_icon.rs`), sidecar manager, file watcher (also drives plugin hot reload), PTY, host API (permissions, `programs.rs`: running programs for plugins, and `pointer.rs`: holding and moving the mouse pointer), browser view (`browser.rs`), watching another window on Linux (`capture.rs`). Don't add new Rust modules without a reason written down in the pull request.
 - **Agent access goes through the `AgentProvider` interface** (start session, send message, stream events, abort, permission requests). One implementation, which talks to the sidecar; the sidecar picks Claude's SDK or an ACP agent. Never call the SDK directly from UI code.
 - **No sign-in of Tinkr's own.** The sidecar uses the existing Claude Code login or `ANTHROPIC_API_KEY`. The Account page only runs the CLI's own `claude auth` commands. Do not build a claude.ai OAuth flow.
 - **Built-ins use the public plugin API.** If a built-in needs something the API doesn't offer, extend `TinkrApi` rather than reaching into core internals.
@@ -65,7 +60,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 - Sidecar protocol: one JSON object per line on stdio. Keep message types defined in one shared TS file.
 - Panels are any size: a card can be a narrow column, a wide short strip, or as small as 100px. Lay them out fluidly (wrap rows, `min-width: 0`, ellipsis for long text, one part that scrolls; `@container` rather than `@media`), and never float controls over text. Plugin authors get the same advice in `plugins/authoring/guide.md` ("Panels at any size").
 - Where an icon says it, use an icon button with a `title`; confirmations are "Cancel" and the action.
-- Cross-platform: the app targets Windows (WebView2), macOS (WKWebView), and Linux (WebKitGTK). The author develops on Windows; avoid POSIX-only assumptions in scripts and paths.
+- Cross-platform: the app targets Windows (WebView2), macOS (WKWebView), and Linux (WebKitGTK). Development happens mostly on Windows; avoid POSIX-only assumptions in scripts and paths.
 
 ## Versions and releases
 
@@ -73,7 +68,7 @@ Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON l
 - However many branches or sessions go into a release, they share that one number. Never raise it for a branch, a feature or a test build.
 - The number changes once per release, in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` together. If a fixes-only release gains a feature before it is published, raise it then.
 - "Since x.y.z" notes and `minTinkr` use the number being worked on. `test/version.test.ts` fails if the four files disagree or a note names a later version.
-- A release is tagged `vx.y.z` and published with its installers by the Release workflow on `main` (`bun run release` builds the same for the machine it runs on). Publish only when the author says so.
+- A release is tagged `vx.y.z` and published with its installers by the Release workflow on `main` (`bun run release` builds the same for the machine it runs on). Publish only when the maintainer says so.
 
 ## Commands
 
@@ -107,20 +102,20 @@ Run from the repo root:
 | `bun sidecar/scripts/smoke.ts [exe]` | Live stdio test of the sidecar (source, or a compiled exe) |
 | `bun run build:sidecar` | Compile the sidecar to `src-tauri/binaries/` |
 | `bun run release` | Compile the sidecar and build installers (adds `externalBin` via `tauri.release.conf.json`) |
-| `bun run app:electron` | The Electron shell (branch `electron/3.0`, `docs/electron-migration.md`) with hot reload; needs `npm ci --prefix electron` once. `bun test electron` tests its modules |
+| `bun run app:electron` | The Electron shell with hot reload; needs `npm ci --prefix electron` once. `bun test electron` tests its modules |
 | `bun run release:electron` | Installers with Electron, beside Tauri's (`.github/workflows/electron.yml`); `--dir` for an unpacked app only |
 | `bun run --cwd sidecar gen` | Regenerate `sdkVersion.generated.ts` after upgrading the Agent SDK (a test fails until you do) |
 | `bun scripts/genTkTypes.ts` | Regenerate `src/kit/tk.generated.ts` (the `<Tk>` prop types) after changing a built-in component's props, events or `vmodel` (a test fails until you do) |
 
-`e2e`, `editor.e2e.ts`, `review.e2e.ts`, `history.e2e.ts`, `authoring.e2e.ts`, `mode-smoke`, `plugin-smoke` and `smoke` use the real Claude Code login and cost money (cents, more for the review check). The e2e scripts drive the window the author may be using: ask before running them, and don't run them while the author is in the app. After changing sidecar code, restart the sidecar (the agent status dot's menu, or `chat.restart()` over CDP): Vite hot-reloads the UI, but the running sidecar keeps the old code. For Rust: `cargo build` / `cargo clippy` in `src-tauri/`.
+`e2e`, `editor.e2e.ts`, `review.e2e.ts`, `history.e2e.ts`, `authoring.e2e.ts`, `mode-smoke`, `plugin-smoke` and `smoke` use the real Claude Code login and cost money (cents, more for the review check). The e2e scripts drive the window the user may be using: ask before running them, and don't run them while the user is in the app. After changing sidecar code, restart the sidecar (the agent status dot's menu, or `chat.restart()` over CDP): Vite hot-reloads the UI, but the running sidecar keeps the old code. For Rust: `cargo build` / `cargo clippy` in `src-tauri/`.
 
 ## Layout
 
 - `shared/protocol.ts`: the only definition of sidecar messages. Change both sides together and bump `PROTOCOL_VERSION` on breaking changes.
-- Browser panel: `src-tauri/src/browser.rs` (the native view), `src/stores/browser.ts`, `src/browser/` (addresses, placement, console), `components/BrowserPanel.vue`. Agents' tools: `sidecar/src/browserTools.ts` (the question, for every agent) and `src/app/browserTool.ts`. See "Browser panel" in `SPEC.md`.
+- Browser panel: `src-tauri/src/browser.rs` (the native view), `src/stores/browser.ts`, `src/browser/` (addresses, placement, console), `components/BrowserPanel.vue`. Agents' tools: `sidecar/src/browserTools.ts` (the question, for every agent) and `src/app/browserTool.ts`.
 - `sidecar/src/`: `main.ts` (stdio loop), `agent.ts` (SDK turns, auth, model list), `cli.ts` (find `claude`, version check), `history.ts` (list/load/rename/delete stored chats, transcript -> chat rows), `attachments.ts` (files -> content blocks), `pluginTools.ts` (Tinkr's own tools: `reload_plugin` / `plugin_status` / `inspect_ui`, `list_plugins` / `list_settings` / `change_setting` / `set_plugin_enabled`, `list_panels` / `change_layout`, and their system prompt).
-- Other agents (Codex, Gemini, Grok, OpenCode): `shared/agents.ts`, `sidecar/src/acp/`, `components/settings/AgentSettings.vue`; see "Several agents notes" in `SPEC.md`. An agent runs only if `asksBeforeChanging` has been seen to hold; recheck with `bun sidecar/scripts/acp-smoke.ts [agent]` (`CHECK=command` for a shell command) after updating one. Tests: `sidecar/test/acp.test.ts`.
-- Chats: `src/stores/chat.ts` holds several conversations (`current` on screen, `parked` running behind it; see "Parallel chats notes" in `SPEC.md`). Its public members mean the chat on screen. Events are routed by `turnId` (`conversationOf`), so a handler must use the chat it finds, never `current`. `sidecar/src/turnEnd.ts` decides when a turn is over (background work keeps it open).
+- Other agents (Codex, Gemini, Grok, OpenCode): `shared/agents.ts`, `sidecar/src/acp/`, `components/settings/AgentSettings.vue`. An agent runs only if `asksBeforeChanging` has been seen to hold; recheck with `bun sidecar/scripts/acp-smoke.ts [agent]` (`CHECK=command` for a shell command) after updating one. Tests: `sidecar/test/acp.test.ts`.
+- Chats: `src/stores/chat.ts` holds several conversations (`current` on screen, `parked` running behind it). Its public members mean the chat on screen. Events are routed by `turnId` (`conversationOf`), so a handler must use the chat it finds, never `current`. `sidecar/src/turnEnd.ts` decides when a turn is over (background work keeps it open).
 - `src/agent/`: `types.ts` (`AgentProvider`), `claudeSidecar.ts` (Tauri events ↔ protocol). UI code uses only the provider via the `chat` store.
 - `src-tauri/src/sidecar.rs`: spawn/relay/restart. Rust never parses protocol lines.
 - `src-tauri/src/config.rs`: `config.json` (last/recent projects), `open_project`, which adds the folder to the fs plugin scope, `folder_exists` (a yes or no, for Settings > Memory), and `capture_window` (a PNG of Tinkr's own window with the `xcap` crate; Windows and macOS only). The webview can only touch opened folders; grant new fs commands in `capabilities/default.json` deliberately.
@@ -153,7 +148,7 @@ Run from the repo root:
 - The agent's help on card formats: `src/chat/blocks/cardHelp.ts`. A new line a card understands goes there.
 - App icon: `src/theme/mark.ts` (the drawing), `icon.ts` (a theme's own picture instead), `windowIcon.ts` and `src-tauri/src/window_icon.rs`. Tests: `test/themeIcon.test.ts`.
 - Copy buttons: `src/chat/copy.ts` (clipboard, which text is "a reply"), `MessageBody.vue` (code blocks, inside the rendered Markdown), `CopyButton.vue` (under replies). A plugin's folder in the file manager: `src/plugins/folder.ts`.
-- Models: `sidecar/src/pinnedModels.ts` = the hand-kept list of versions added to Claude Code's own (update it when a model is released or retired); `src/chat/models.ts` = names, family grouping, a typed id, `/model` matching (see "Model versions notes" in `SPEC.md`).
+- Models: `sidecar/src/pinnedModels.ts` = the hand-kept list of versions added to Claude Code's own (update it when a model is released or retired); `src/chat/models.ts` = names, family grouping, a typed id, `/model` matching.
 - Search and replace: `src/app/searchPattern.ts` (options as JavaScript and as git arguments), `projectSearch.ts` (`git grep` through `api.programs.run`), `projectReplace.ts` (writing files; never loosen what it skips without a test), `components/SearchPanel.vue`. "@" suggestions: `src/chat/mention.ts`, `components/FileMenu.vue`. The update notice: `src/app/updates.ts`. Tests: `test/projectSearch.test.ts`, `projectReplace.test.ts`, `mention.test.ts`, `updates.test.ts`.
 - Chat history and Desktop-style features: `src/components/ChatList.vue` (Chats tab: list, all folders, rename, delete), `src/chat/attachments.ts` (reading files in the webview, limits), `AttachmentChip.vue`; the mode/model/effort pickers (`PickerMenu.vue`, lists that open upwards) and paste/drop live in `ChatView.vue`. History requests (`listChats`, `loadChat`, ...) are answered by `requestId` (see `ask` in `claudeSidecar.ts`).
 - Plugins: `src/plugins/api.ts` (the public `TinkrApi` contract, no imports), `host.ts` (builds each plugin's API: prefixes, tracking, permissions), `loader.ts` (built-ins + disk, approval, hot reload; disk access behind `PluginSource`), `diskSource.ts` (fs plugin + `tinkr-plugin` URLs), `boot.ts` (startup). `src/stores/plugins.ts` = registry (plugins, panels, commands, actions, presets, Console log), `src/stores/settings.ts` = `~/.config/tinkr/settings.json`. `src/plugins/icons.ts` + `components/AppIcon.vue` = panel and button icons. `src-tauri/src/plugins.rs` = the plugins folder + the `tinkr-plugin` URI scheme (core module 3). Built-ins: `src/builtins/` (`core.ts` = app commands, shortcuts, editor/terminal visibility sync; `index.ts` = the panels, via `vueMount`). Copies of a panel (`multiple`): `openInstance` / `removeInstance` in the registry, `src/app/panelInstances.ts`, and the layout store ending copies it no longer holds; tests `test/panelCopies.test.ts`. Example plugin: `examples/plugins/word-count`.

@@ -1,4 +1,4 @@
-//! Window and config (SPEC.md Rust core module 1): Tinkr's settings file,
+//! Window and config: Tinkr's settings file,
 //! opening a project folder, and taking a picture of Tinkr's own window.
 //!
 //! The webview reads and writes files through Tauri's fs plugin, which only allows

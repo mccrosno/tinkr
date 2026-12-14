@@ -1,15 +1,15 @@
 # Cards: templates, controls, new types and readable diagrams
 
-Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). Shipped in 2.4.0 (see `SPEC.md`, "Card looks and more data steps", "Card templates" and "New cards"):
+Written 2026-12-10 against `main` at `cc72064` (Tinkr 2.3.0). Shipped in 2.4.0:
 steps 1 to 6 of section 11, and the map's own tile fetching. Web access for templates and `from:` is not built.
-**The four built-in skins this document describes were removed in 2.5.0.** `skin:` still works, but only for skins a plugin adds with `api.chat.registerSkin`. Where `SPEC.md` and this document differ, `SPEC.md` wins.
+**The four built-in skins this document describes were removed in 2.5.0.** `skin:` still works, but only for skins a plugin adds with `api.chat.registerSkin`. Where this document and the code differ, the code wins.
 
 ## 1. The goal
 
 Cards that can look and behave however the user wants, without the agent writing them from
 scratch each time.
 
-What the author has asked for:
+What the maintainer has asked for:
 
 - Custom cards through reusable templates.
 - A great deal of customization, for both looks and behaviour.
@@ -333,7 +333,7 @@ placeholder points for long arrows so they get lanes of their own, and one lane 
 arrow.
 
 Test it without a page: count crossings, line overlaps and label collisions on fixture
-diagrams, including the Lutrosis game loop and Growth engine that prompted this.
+diagrams, including larger loops and feedback diagrams that came out tangled.
 
 ## 8. New card types
 
@@ -392,7 +392,7 @@ The packing is a pure function, tested for empty cells at several widths.
 
 ### Hovering
 
-The author likes how the Flight Deck plugin does it, and asked for that here.
+Cards respond to hovering the way the chart and stats cards do.
 
 - **Along a series**, a vertical line and a dot snap to the nearest point, and a card beside the
   pointer gives a title, then labelled values. Offer the related ones too (the change from the
@@ -483,19 +483,19 @@ This is a large release. Each step works without the later ones, so it can ship 
 6. New cards: `compare`, `form`, `graph`, then `timeline`, `tree` and `board`.
 7. Fetching from the web, then `map`, which depends on it.
 
-Shared values follow in a later release. `SPEC.md`, the plugin guide and `src/app/help.ts`
+Shared values follow in a later release. The plugin guide and `src/app/help.ts`
 are updated with each step.
 
 ## 12. Decided
 
-By the author on 2026-12-10:
+By the maintainer on 2026-12-10:
 
 - Templates work everywhere.
 - A changed template asks again, with an option to allow all changes in the chat.
 - Diagram layout is written for Tinkr, with no library, so it stays easy to extend.
 - Templates may play sound, like any other HTML page.
 - `map` uses something free.
-- Hovering follows Flight Deck, and `tree` follows the chat list's nested lines.
+- Hovering follows the chart cards, and `tree` follows the chat list's nested lines.
 - Every card is responsive, down to very narrow panes.
 - Everything for 2.4.0 ships in the one release.
 

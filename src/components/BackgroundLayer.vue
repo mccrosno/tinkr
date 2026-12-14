@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The theme's picture, behind everything (SPEC.md "Theming": image or SVG, static or
+// The theme's picture, behind everything (an image or SVG, static or
 // animated). Panels show it through their see-through colors (src/theme/apply.ts).
 import { computed } from 'vue'
 import { useAppearance } from '../stores/appearance'

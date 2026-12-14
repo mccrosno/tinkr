@@ -141,7 +141,6 @@ const select = (e: Event) => e.target as HTMLSelectElement
 const input = (e: Event) => e.target as HTMLInputElement
 const showWhatsNew = () => useTour().showOffer(RELEASES[0]!)
 /** The releases whose tour can be taken again, newest first. */
-const tours = RELEASES.filter((r) => r.tour)
 
 /** A <select>'s choice, as the option's own value (the DOM only has text). */
 function pick<T>(pref: Preference<T>, options: Option<T>[], e: Event) {
@@ -621,9 +620,6 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           </SettingRow>
           <SettingRow label="What's new" description="What changed in this and earlier versions.">
             <button type="button" class="tk-button" data-testid="open-whats-new" @click="showWhatsNew">Open</button>
-          </SettingRow>
-          <SettingRow v-for="r in tours" :key="r.version" :label="`Tour of ${r.version}`" :description="r.headline">
-            <button type="button" class="tk-button" :data-testid="`take-tour-${r.version}`" @click="useTour().start(r.tour!())">Take the tour</button>
           </SettingRow>
         </div>
         </section>

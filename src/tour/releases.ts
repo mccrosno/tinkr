@@ -184,40 +184,47 @@ function tour310(): RunningTour {
 
 function tour320(): RunningTour {
   const layout = useLayout()
-  // The Chats step opens the panel if it was closed, and closes it again when the tour
-  // moves on or ends. A panel the user already had is theirs and is left alone.
-  let opened = false
+  // The steps that point at a panel open it if it was closed, and close it again when the
+  // tour moves on or ends. A panel the user already had open is theirs and is left alone.
+  const opened = new Set<'chats' | 'settings'>()
   const putBack = () => {
-    if (opened) layout.close('chats')
-    opened = false
+    for (const panel of opened) layout.close(panel)
+    opened.clear()
+  }
+  const show = (panel: 'chats' | 'settings') => {
+    putBack()
+    if (layout.state(panel) === 'closed') opened.add(panel)
+    layout.show(panel)
   }
 
   return {
     onEnd: putBack,
     steps: [
       {
-        title: 'A shorter project list',
-        text: 'A project in the Chats list now shows its first 5 chats, with a "Show more…" button under them for the rest. The chat you have open and any chat waiting for you always stay in view, even past the limit.',
+        title: 'A project no longer takes over the list',
+        text: 'Before, opening a project could push every other chat off the screen. Now a project shows its first 5 chats and a "Show more…" button for the rest.\n\nThe chat you have open, and any chat waiting for you, always stay in view even past the limit, so nothing important hides behind the button.',
         target: { part: 'panel', panel: 'chats' },
-        before() {
-          putBack()
-          if (layout.state('chats') === 'closed') opened = true
-          layout.show('chats')
-        },
+        before: () => show('chats'),
       },
       {
-        title: 'Choose how many to show',
-        text: 'In Settings, under Chat, "Chats shown per project" sets the number. Set it to 0 to show every chat in a project, as before.',
+        title: 'Pick your own number',
+        text: 'In Settings, in the Chat section, "Chats shown per project" sets how many to show. Put in 0 to show every chat in a project, the way it used to be.',
+        target: { part: 'panel', panel: 'settings' },
+        before: () => show('settings'),
+      },
+      {
+        title: 'Claude can see where chats belong',
+        text: "Claude can now tell which chats are in a project, and sees each project's chats by name, so it can find, rename or move them for you.\n\nIt can also rename the files in a project, and the file list it shows now matches the folder even after you rename one outside Tinkr.",
         before: putBack,
       },
       {
-        title: 'Agents know which chats and notes belong where',
-        text: 'Claude can now tell which chats are in a project, rename a project file, and page through, list, move, merge and link your memory notes ([[title]]). A note can hold 20,000 characters, up from 4,000.',
+        title: 'Memory notes are easier to keep tidy',
+        text: 'Claude can now page through a long list of notes, list a whole group at a time, move a note between "this project" and "everywhere", and merge several into one.\n\nNotes can link to each other with [[a note\'s title]], and a note can hold 20,000 characters, up from 4,000.',
         before: putBack,
       },
       {
         title: 'For plugin authors',
-        text: 'A plugin that lists "memory:project:<id>" in its permissions can search that one project\'s notes with api.memory.search. api.chat.registerSkin is gone; use api.skins.register({ target: "card:*", name, colors }).',
+        text: 'A plugin that lists "memory:project:<id>" in its permissions can search the notes of that one chat project with api.memory.search.\n\napi.chat.registerSkin, which 3.1.0 deprecated, is gone. Use api.skins.register({ target: "card:*", name, colors }) instead.',
         before: putBack,
       },
     ],

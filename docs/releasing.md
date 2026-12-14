@@ -24,7 +24,7 @@ installers bundle the built page and the sidecar (`electron/electron-builder.yml
      reached is the one offered, so a patch with nothing worth announcing isn't listed.
      Add a `tour` only for a release with something to show; its pictures go in
      `src/assets/whats-new/` and ship in the app, so keep them few and small. Older tours
-     stay, to be taken again from Settings > About, so a step has to still make sense later.
+     stay, to be taken again from the What's new window (Settings > About > What's new, then pick the version), so a step has to still make sense later.
    - `src/app/help.ts`: the article for any interface that changed, in the same pull request.
 3. **Check it**: `bun run typecheck` and `bun test` (the full suite is for this step, not
    every edit). Cards, layout and anything that needs a real window have e2e scripts (see

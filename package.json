@@ -7,15 +7,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "tauri": "tauri",
-    "app": "tauri dev",
+    "app": "bun electron/scripts/dev.ts",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit && bun run --cwd sidecar typecheck",
     "test": "bun test",
     "e2e": "bun e2e/chat.e2e.ts",
     "build:sidecar": "bun run --cwd sidecar build",
-    "release": "bun run build:sidecar && tauri build --config src-tauri/tauri.release.conf.json",
-    "app:electron": "bun electron/scripts/dev.ts",
-    "release:electron": "bun electron/scripts/dist.ts"
+    "release": "bun electron/scripts/dist.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
@@ -51,7 +48,6 @@
     "vue": "^3.5.13"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2",
     "@types/bun": "latest",
     "@types/katex": "^0.16.8",
     "@types/markdown-it": "^14",

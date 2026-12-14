@@ -1,5 +1,6 @@
-# Installers for the Electron shell. Runs when the Electron files change, by hand, and from release.yml,
-# which publishes these installers (Tinkr 3.0.0 on). This workflow itself publishes nothing.
+# Tinkr's installers. Runs on a pull request when what packaging depends on changes (the Electron files, the
+# sidecar, dependencies or the build's configuration), by hand, and from release.yml, which publishes these
+# installers. This workflow itself publishes nothing.
 
 name: Electron
 
@@ -7,7 +8,12 @@ on:
   pull_request:
     paths:
       - electron/**
-      - .github/workflows/electron.yml
+      - sidecar/**
+      - package.json
+      - bun.lock
+      - vite.config.ts
+      - vite/**
+      - .github/workflows/**
   workflow_dispatch:
   workflow_call:
 
@@ -37,8 +43,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # `rustc --print host-tuple` names the compiled sidecar (sidecar/scripts/build.ts).
-      - uses: dtolnay/rust-toolchain@stable
       - name: Tools for .rpm packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm

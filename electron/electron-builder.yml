@@ -1,10 +1,10 @@
-# Installers for the Electron shell, built beside Tauri's: `bun run release:electron`.
+# Installers: `bun run release`.
 # The page (../dist) and the compiled sidecar (stage/, put there by scripts/dist.ts) are plain files next to the app, not inside the archive.
 appId: io.github.mccrosno.tinkr
 productName: Tinkr
 executableName: tinkr
 copyright: MIT
-directories: { output: out, buildResources: ../src-tauri/icons } # icon.ico, icon.icns and icon.png are found by name
+directories: { output: out, buildResources: icons } # icon.ico, icon.icns and icon.png are found by name
 files: [main.cjs, preload.cjs, "src/**", package.json]
 extraResources:
   - { from: ../dist, to: ui }

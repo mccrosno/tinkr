@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
-import { OPENABLE, TEXT_SHOWN, needsBytes, previewOf } from '../src/chat/filePreview'
+import { TEXT_SHOWN, needsBytes, previewOf } from '../src/chat/filePreview'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 const of = (name: string, content: Uint8Array | null = bytes('hello')) => previewOf(name, `/p/${name}`, content)
@@ -34,8 +33,7 @@ describe('previewing a project file', () => {
     expect(needsBytes('a.pdf')).toBe(false)
   })
 
-  test('the app refuses to open anything this list leaves out', () => {
-    const rust = readFileSync('src-tauri/src/plugins.rs', 'utf8').match(/const DOCUMENTS[^=]*= \[([^\]]*)\]/)![1]!
-    expect([...rust.matchAll(/"(\w+)"/g)].map((m) => m[1])).toEqual(OPENABLE)
-  })
+  // The page asks the main process for `open_document`, which Tauri's Rust core answered (and refused anything this list
+  // leaves out). Electron's main process has no such command yet, so there is nothing to compare the list with.
+  test.todo('the main process refuses to open anything this list leaves out')
 })

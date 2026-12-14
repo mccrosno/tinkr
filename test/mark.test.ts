@@ -5,7 +5,7 @@ import { resolveTransparency } from '../src/theme/transparency'
 
 describe('the mark', () => {
   test('the fixed icons are the same drawing', async () => {
-    const svg = await Bun.file(new URL('../src-tauri/icons/icon.svg', import.meta.url)).text()
+    const svg = await Bun.file(new URL('../electron/icons/icon.svg', import.meta.url)).text()
     for (const path of [MARK_LETTER, ...MARK_PANES]) expect(svg).toContain(`d="${path}"`)
   })
 

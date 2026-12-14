@@ -60,29 +60,30 @@ See [docs/plugins.md](docs/plugins.md) to write or install one and the [example 
 ## How it works
 
 ```
-Webview (Vue core + plugins) <-- Tauri IPC/events --> Rust core <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
+Webview (Vue core + plugins) <-- IPC/events (Tauri's JavaScript API, answered by the preload) --> Electron main process <-- stdio JSON lines --> Agent sidecar (Bun) --> Claude Agent SDK, or another agent over ACP
 ```
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri 2 (Rust) |
+| Shell | Electron. The page still calls Tauri's JavaScript API (`@tauri-apps/*`); `electron/preload.cjs` answers it |
 | UI | Vue 3, Vite, TypeScript, Pinia |
 | Docking | Tinkr's own ([`src/layout/`](src/layout)) |
 | Editor | CodeMirror 6 |
 | Terminal | xterm.js + `portable-pty` |
 | Agent | A compiled Bun sidecar: the Claude Agent SDK, and the Agent Client Protocol for other agents |
 
-The Rust core stays thin and most of the logic is TypeScript.
+The Electron main process stays thin and most of the logic is TypeScript.
 
 ## Building from source
 
 You'll need:
 
-- [Rust](https://rustup.rs), [Bun](https://bun.sh), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+- [Bun](https://bun.sh) and [Node.js](https://nodejs.org) (for the Electron packages: `npm ci --prefix electron`, once).
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in (`claude`, then `/login`), or `ANTHROPIC_API_KEY` set. Tinkr reuses that installation and login; it has no login of its own.
 
 ```bash
 bun install
+npm ci --prefix electron
 bun run app        # start Tinkr in dev mode (hot reload for the UI)
 bun test           # unit tests
 bun run typecheck
@@ -96,12 +97,11 @@ Layout:
 | Path | What |
 |---|---|
 | `src/` | Vue UI: `agent/` (the `AgentProvider` interface and the Claude implementation), `stores/` (app state), `plugins/` (the plugin API and loader), `builtins/` (the built-in plugins), `layout/` (the dock), `theme/`, `chat/`, `markup/` (marking up pictures), `editor/` (CodeMirror languages and theme), `terminal/` (PTY access and xterm.js colors), `workspace/` (file access), `components/` |
-| `src-tauri/` | Rust core: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view |
+| `electron/` | The main process: window/config (open project, recent folders), the sidecar manager, the PTY (terminal shells), the plugins folder, running programs for plugins, the mouse pointer, and the browser view; also the installers (`electron-builder.yml`, `scripts/dist.ts`) |
 | `sidecar/` | Bun process that drives the Claude Agent SDK and the other agents |
 | `shared/protocol.ts` | The JSON-lines messages between UI and sidecar |
 | `examples/plugins/` | Example plugins and themes |
 | `e2e/` | End-to-end checks that drive the real window over the DevTools protocol |
-| `spikes/` | Throwaway experiments |
 
 
 ## License

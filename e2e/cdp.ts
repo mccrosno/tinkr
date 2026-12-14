@@ -1,5 +1,5 @@
-// Tiny Chrome DevTools Protocol client for driving the running Tauri window.
-// WebView2 (Windows): start the app with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222.
+// Tiny Chrome DevTools Protocol client for driving the running Tinkr window.
+// Start the app with `bun run app --remote-debugging-port=9222`.
 
 export async function connect(port = 9222) {
   const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as {
@@ -7,7 +7,7 @@ export async function connect(port = 9222) {
     url: string
     webSocketDebuggerUrl: string
   }[]
-  const page = targets.find((t) => t.type === 'page' && (/localhost:14\d\d/.test(t.url) || t.url.includes('tauri.localhost')))
+  const page = targets.find((t) => t.type === 'page' && (/localhost:14\d\d/.test(t.url) || t.url.startsWith('tinkr-app://')))
   if (!page) throw new Error('Tinkr window not found on the debug port')
 
   const ws = new WebSocket(page.webSocketDebuggerUrl)

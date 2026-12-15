@@ -145,3 +145,43 @@ test('relativeTo', () => {
   expect(relativeTo('C:\\Proj', 'c:\\proj\\src\\a.ts')).toBe('src/a.ts')
   expect(relativeTo(null, '/p/a.ts')).toBe('/p/a.ts')
 })
+
+describe('review with CRLF files', () => {
+  test('a CRLF file Claude edits is compared by its text, not by its line endings', async () => {
+    fs.put('/p/c.cs', 'one\r\ntwo\r\n')
+    await claudeEdits('/p/c.cs', 'one\r\nTWO\r\n')
+    const f = review.files[0]
+    expect(f.baseline).toBe('one\ntwo\n')
+    expect(f.current).toBe('one\nTWO\n')
+    expect([f.added, f.removed]).toEqual([1, 1])
+  })
+
+  test('Claude changing only the line endings is no change to review', async () => {
+    fs.put('/p/c.cs', 'one\ntwo\n')
+    await claudeEdits('/p/c.cs', 'one\r\ntwo\r\n')
+    expect(review.count).toBe(0)
+  })
+
+  test('rejecting writes the file back exactly as it was, CRLF included', async () => {
+    fs.put('/p/c.cs', 'one\r\ntwo\r\n')
+    await claudeEdits('/p/c.cs', 'one\r\nTWO\r\nthree\r\n')
+    await review.reject('/p/c.cs')
+    expect(fs.files.get('/p/c.cs')).toBe('one\r\ntwo\r\n')
+  })
+
+  test('accepting one chunk in the editor moves the baseline on and keeps the file\'s endings', async () => {
+    fs.put('/p/c.cs', 'one\r\ntwo\r\nthree\r\n')
+    await claudeEdits('/p/c.cs', 'ONE\r\ntwo\r\nTHREE\r\n')
+    review.setBaseline('/p/c.cs', 'ONE\ntwo\nthree\n')
+    expect(review.files[0].baseline).toBe('ONE\ntwo\nthree\n')
+    await review.reject('/p/c.cs')
+    expect(fs.files.get('/p/c.cs')).toBe('ONE\r\ntwo\r\nthree\r\n')
+  })
+
+  test('the editor saving a CRLF file with its own edit leaves the review intact', async () => {
+    fs.put('/p/c.cs', 'one\r\ntwo\r\n')
+    await claudeEdits('/p/c.cs', 'one\r\nTWO\r\n')
+    review.noteText('/p/c.cs', 'one\nTWO\n')
+    expect([review.files[0].added, review.files[0].removed]).toEqual([1, 1])
+  })
+})

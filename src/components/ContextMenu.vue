@@ -27,6 +27,8 @@ defineProps<{
   title?: string
   /** The button that opened the menu. */
   anchor?: HTMLElement | null
+  /** True: `y` is where the menu's bottom edge goes, so it opens upwards (from a bar at the bottom). */
+  above?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -38,7 +40,7 @@ function choose(item: MenuItem) {
 </script>
 
 <template>
-  <PopupBox class="context-menu" :x="x" :y="y" :label="title" :anchor="anchor" @close="emit('close')">
+  <PopupBox class="context-menu" :x="x" :y="y" :label="title" :anchor="anchor" :above="above" @close="emit('close')">
     <div v-if="title" class="tk-menu-title">{{ title }}</div>
     <template v-for="(item, i) in items" :key="i">
       <div v-if="item.separator" class="tk-menu-sep" role="separator" />

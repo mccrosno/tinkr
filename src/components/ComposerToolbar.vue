@@ -22,7 +22,7 @@ import SkinnedView from './SkinnedView'
 import { useSkinned } from './skinned'
 import { composerVM, type ComposerActions, type ComposerVM } from '../kit/skin/targets/composer'
 import { stopVM } from '../kit/skin/targets/stop'
-import { composerInput } from '../views/composer/input'
+import { composerInput, queueHint } from '../views/composer/input'
 import { useWorktrees } from '../stores/worktrees'
 
 const props = defineProps<{ canSubmit: boolean; sendKey: string; newLineKey: string }>()
@@ -300,7 +300,7 @@ const composerVm = computed<ComposerVM | null>(() => {
         type="submit"
         class="round"
         aria-label="Queue message"
-        :title="chat.features.steering ? `Add at Claude's next step (${sendKey})` : `Send after this reply (${sendKey})`"
+        :title="queueHint(chat.features.steering, sendKey, chat.agentId)"
         data-testid="queue-add"
       >
         <AppIcon :icon="{ path: UI_ICONS.send }" :size="16" />

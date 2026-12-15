@@ -1573,7 +1573,7 @@ describe('which chat is which, for plugins', () => {
     chat.setAgent('codex')
     const before = api.app.chat()
     expect(before).toMatchObject({ agent: 'codex', sessionId: null, mode: 'default' })
-    expect(before.capabilities).toMatchObject({ steering: false, pluginTools: true, reusableApprovals: true, modes: ['default', 'auto', 'bypass'] })
+    expect(before.capabilities).toMatchObject({ attachments: true, steering: true, branching: false, pluginTools: true, reusableApprovals: true, modes: ['default', 'auto', 'bypass'] })
     await chat.send('go')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
     expect(api.app.chat()).toMatchObject({ id: before.id, sessionId: 'x1' })
@@ -1676,12 +1676,28 @@ describe('choosing an agent', () => {
     expect(fake.sent[1]).toMatchObject({ sessionId: 'x1', agent: 'codex' })
   })
 
-  test('a message written while it works waits for the reply to finish', async () => {
+  test("a message written while another agent works is handed to its turn, and goes after the reply", async () => {
     chat.setAgent('codex')
     await chat.send('go')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
     await chat.send('and this')
-    expect(fake.steered).toEqual([])
+    // The agent holds it until its reply ends (no way into a reply that is still going).
+    expect(fake.steered.map((x) => x.text)).toEqual(['and this'])
+    expect(fake.sent).toHaveLength(1)
+    fake.emit({ type: 'steered', turnId: 'turn1', messageId: fake.steered[0].messageId, state: 'taken' })
+    expect(chat.queue).toHaveLength(0)
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 'x1', outcome: 'success', durationMs: 1 })
+    await Bun.sleep(0)
+    // Taken: nothing is sent again as a turn of its own.
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  test('a message another agent hands back is sent as a turn of its own', async () => {
+    chat.setAgent('codex')
+    await chat.send('go')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 'x1', model: 'gpt' })
+    await chat.send('and this')
+    fake.emit({ type: 'steered', turnId: 'turn1', messageId: fake.steered[0].messageId, state: 'returned' })
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 'x1', outcome: 'success', durationMs: 1 })
     await Bun.sleep(0)
     expect(fake.sent[1]).toMatchObject({ text: 'and this', agent: 'codex' })

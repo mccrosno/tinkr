@@ -640,6 +640,47 @@ api.chat.registerBlock({
   the `tk` object, so unlike `registerBlock` its page can't touch Tinkr. Use
   `registerBlock` when the card needs the plugin's own powers.
 
+## Reply layouts (3.3.0)
+
+A reply can arrange text and cards with a container: a line `:::name props`, Markdown (cards
+too), then a line `:::`. Tinkr has `beside` (a card next to the text that goes with it,
+centered), `columns` (sections split by a line of `---`) and `row` (each child in a cell).
+All of this is since 3.3.0, so `"minTinkr": "3.3.0"`.
+
+```js
+api.chat.registerLayout({
+  name: 'pair',                                    // `:::pair wide`
+  claude: 'Two things to compare, side by side.',  // optional; needs "agent:tools"
+  props: {                                         // the only things a reply may set
+    wide: { flag: true },                          // also { enum: [...], default }, { number: [min, max], default }, { text: max }
+  },
+  slots: true,                                     // a line of --- splits the inside into sections (child.slot)
+  render(host, layout) {                           // host is empty
+    host.dataset.wide = String(layout.props.wide)
+    for (const slot of [0, 1]) {
+      const cell = host.appendChild(document.createElement('div'))
+      layout.mount(cell, (child) => child.slot === slot)   // Tinkr draws these children, and keeps them current
+    }
+  },
+})
+```
+
+- `layout.children` lists what is inside (`kind` is `text`, `card` or `layout`; also `name`,
+  `slot`, `index`). Look at it to decide where things go; `mount(parent, which)` draws them.
+  `which` is asked again as the reply streams, so it must only look at those fields.
+- The layout is drawn again only when the children change in kind, name or section, not for
+  each new word. Throwing shows the content plainly.
+- Style it with `api.styles.add`: the host is `[data-tk-part="chat.layout"][data-layout="pair"]`.
+  Use `var(--tk-...)` tokens. A container narrower than 560px is a good place to stack.
+- Registering `beside`, `columns` or `row` replaces Tinkr's own until the plugin is unloaded.
+- A name nobody registered is not an error: its content shows as if it were not there.
+
+`api.chat.onReplyTree((tree) => newTree)` reshapes a reply before it is drawn: wrap parts in
+a layout, move them, drop some. Parts are `{ kind: 'html' | 'block' | 'layout', ... }`.
+Text (`html`) can only be a part you were given, never made up, and layouts and blocks you
+return must exist. Return nothing to leave the reply alone. A hook that throws, or returns
+something not allowed, is skipped. It runs while the reply streams: keep it quick.
+
 ## Beside the words, marks in a reply, and more (3.0.0)
 
 All of this is since 3.0.0, so `"minTinkr": "3.0.0"`.

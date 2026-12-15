@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Reply cards that stand together (see groupBlocks in chat/blocks/split.ts), paged one at a
 // time. Every card stays drawn, stacked in one cell with only the current one visible: the
-// gallery takes the tallest card's height, so it doesn't jump while paging, charts measure
+// gallery takes the shown card's height, charts measure
 // their width properly, and ticks and sliders aren't redrawn.
 import { ref, watch } from 'vue'
 import { UI_ICONS } from '../builtins/icons'
@@ -51,7 +51,8 @@ function onKeydown(e: KeyboardEvent) {
 <style scoped>
 .card-gallery { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0.8em 0; }
 .card { grid-area: 1 / 1; margin: 0; }
-.away { visibility: hidden; }
+/* Hidden cards stay drawn (charts measure their width) but add no height: the gallery is as tall as the card shown. */
+.away { visibility: hidden; max-height: 0; overflow: hidden; }
 .nav { min-width: 22px; height: 22px; }
 .count { flex: none; min-width: 34px; margin-right: 4px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

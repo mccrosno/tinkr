@@ -7,11 +7,14 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { prefs } from '../app/preferences'
 import { blockFor } from '../chat/blocks/registry'
+import { flowLook } from '../chat/blocks/flowLayout'
 import { hoverCardFor } from '../chat/blocks/hover'
 import { ask, type RenderEnv } from '../chat/inline/rule'
 import { inlineFor, inlineRevision } from '../chat/inline/registry'
 import { CHAT_SCOPE } from '../chat/renderScope'
 import { groupBlocks, splitReply } from '../chat/blocks/split'
+import { layoutRevision, layoutRules, layoutFor } from '../chat/layouts/registry'
+import { applyReplyTree, treeRevision } from '../chat/layouts/tree'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { highlightRevision } from '../chat/highlight'
 import { replyLink } from '../chat/links'
@@ -27,6 +30,7 @@ import { useWorkspace } from '../stores/workspace'
 import AsideGallery from './AsideGallery.vue'
 import CardGallery from './CardGallery.vue'
 import ReplyBlock from './ReplyBlock.vue'
+import ReplyLayout from './ReplyLayout.vue'
 
 /**
  * `own`: the user's message, drawn as Markdown too, but with their line breaks and no reply
@@ -36,13 +40,21 @@ import ReplyBlock from './ReplyBlock.vue'
 const props = defineProps<{ text: string; streaming?: boolean; own?: boolean; base?: string }>()
 /** The chat these messages are in, when there is one (ChatView provides it). */
 const scope = inject(CHAT_SCOPE, null)
+// Flow charts draw their crossings the way the setting says (set before any card is drawn).
+watch(() => prefs.flowCrossing.get(), (crossing) => (flowLook.crossing = crossing), { immediate: true })
 const parts = computed(() => {
   // Draw again when a language for code colors has loaded, or a plugin's inline mark came or went.
   void highlightRevision.value
   void inlineRevision()
   const md = props.base !== undefined ? documentMarkdown : props.own ? userMarkdown : replyMarkdown
   const env: RenderEnv = { chat: scope?.value ?? null, surface: props.base !== undefined ? 'document' : props.own ? 'user' : 'reply' }
-  return splitReply(md, props.text, (name) => !props.own && props.base === undefined && !!blockFor(name), env)
+  // Only a reply's own text has layouts: not what the user wrote, nor a file being previewed.
+  const reply = !props.own && props.base === undefined
+  void layoutRevision()
+  void treeRevision()
+  const isBlock = (name: string) => reply && !!blockFor(name)
+  const found = splitReply(md, props.text, isBlock, env, reply ? layoutRules : undefined)
+  return reply ? applyReplyTree(found, scope?.value ?? null, { isBlock, isLayout: (name) => !!layoutFor(name) }) : found
 })
 
 const rows = computed(() =>
@@ -239,6 +251,7 @@ function onAuxClick(e: MouseEvent) {
       <div v-if="row.kind === 'html'" class="md-part" v-html="row.html" />
       <CardGallery v-else-if="row.kind === 'cards'" :cards="row.cards" :streaming="streaming" />
       <AsideGallery v-else-if="row.kind === 'asides'" :blocks="row.blocks" :streaming="streaming" />
+      <ReplyLayout v-else-if="row.kind === 'layout'" :row="row" :streaming="streaming" />
       <ReplyBlock v-else v-bind="row.block" :streaming="streaming" />
     </template>
   </div>

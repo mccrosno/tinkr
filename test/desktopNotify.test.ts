@@ -71,8 +71,16 @@ describe('startDesktopNotifications', () => {
     emit({ type: 'turnStarted', turnId: 't1', sessionId: 's1', model: 'm' } as AgentEvent)
     const finish = (outcome: 'success' | 'aborted' | 'error') => emit({ type: 'turnFinished', turnId: 't1', sessionId: 's1', outcome, durationMs: 1 })
     const ask = () => emit({ type: 'permissionRequest', turnId: 't1', requestId: 'r', toolName: 'Bash', summary: 'ls' } as AgentEvent)
-    return { sent, finish, ask }
+    const parked = () => emit({ type: 'replyFinished', turnId: 't1' })
+    return { sent, finish, ask, parked }
   }
+
+  test('an answer that leaves a background task running says "finished" without waiting for the turn to end', async () => {
+    const run = await running(() => false)
+    run.parked()
+    expect(run.sent.map((n) => n.title)).toEqual(['Claude finished'])
+    expect(run.sent[0]!.body).toBe('Fix the header')
+  })
 
   test('a finished reply, a question and an error each send one while away, named for the chat', async () => {
     const run = await running(() => false)

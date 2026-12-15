@@ -17,6 +17,8 @@ export interface FlowLink {
   from: string
   to: string
   label?: string
+  /** Set when the layout folded the way back into this line: it points both ways. */
+  both?: boolean
 }
 
 export interface FlowGroup {

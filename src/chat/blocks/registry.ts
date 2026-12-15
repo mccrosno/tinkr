@@ -9,6 +9,7 @@ import type { BlockNote } from '../../../shared/protocol'
 import { MAX_BLOCK_NOTE_CHARS } from '../../../shared/protocol'
 import { appliesTo } from '../appliesTo'
 import { inlineNotes } from '../inline/registry'
+import { layoutNotes } from '../layouts/registry'
 
 export interface RegisteredBlock {
   plugin: string
@@ -77,5 +78,5 @@ export function blockNotes(chat: ChatContext | null = null): BlockNote[] {
       const use = def.claude?.replace(/\s+/g, ' ').trim()
       return builtIn || !use || !appliesTo(def.when, chat) ? [] : [{ name, plugin, use: use.slice(0, MAX_BLOCK_NOTE_CHARS) }]
     })
-  return [...blocks, ...inlineNotes(chat)]
+  return [...blocks, ...inlineNotes(chat), ...layoutNotes(chat)]
 }

@@ -306,6 +306,11 @@ defineExpose({ items })
 
 <style scoped>
 .reply-block { margin: 0.8em 0; min-width: 0; }
+/* The card measures itself: in a narrow column the header keeps its room for the title. */
+.reply-block { container: tk-card / inline-size; }
+@container tk-card (max-width: 340px) {
+  header .small:not([aria-haspopup='menu']) { display: none; }
+}
 /* Beside the text: the paragraphs after it run past, so it is a float. A table, a code block, a
    heading or another card clears it (MessageBody.vue), so nothing is squeezed into a sliver. */
 .aside-left, .aside-right { width: min(var(--tk-aside-width, 260px), 45%); margin-top: 0.3em; margin-bottom: 0.6em; }
@@ -323,6 +328,7 @@ defineExpose({ items })
 .framed { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; }
 header { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text); font-weight: 600; }
+.title::first-letter { text-transform: uppercase; }
 .spacer { flex: 1; }
 .runs-on { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 .small { min-width: 22px; height: 22px; }

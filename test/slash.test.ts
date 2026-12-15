@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { matchCommands, parseSlash, typedName, type SlashEntry } from '../src/chat/slash'
+import { applySlash, commandsFor, matchCommands, parseSlash, slashAt, typedName, type SlashEntry } from '../src/chat/slash'
 import { formatAgentUsage, formatHelp, formatModels, formatReset, formatUsage } from '../src/chat/slashOutput'
 
 const entry = (name: string, description = '', over: Partial<SlashEntry> = {}): SlashEntry => ({ name, description, argumentHint: '', aliases: [], source: 'tinkr', ...over })
@@ -107,5 +107,46 @@ describe('commands that make no sense in Tinkr', () => {
     slash.setClaudeCommands(['color', 'mcp', 'Computer-Use', 'morning', 'compact'].map(info))
     expect(slash.claude.map((c) => c.name)).toEqual(['morning', 'compact'])
     expect(slash.resolve('color')).toBeNull()
+  })
+})
+
+describe('a "/" word in the middle of a message', () => {
+  const entry = (name: string, source: SlashEntry['source']): SlashEntry => ({ name, description: '', argumentHint: '', aliases: [], source })
+
+  test('a command at the start is found as before', () => {
+    expect(slashAt('/mo', 3)).toEqual({ start: 0, end: 3, query: 'mo', atStart: true })
+    expect(slashAt('/', 1)).toEqual({ start: 0, end: 1, query: '', atStart: true })
+  })
+
+  test('a "/" that starts a word is found wherever it is, up to the caret', () => {
+    expect(slashAt('use /git', 8)).toEqual({ start: 4, end: 8, query: 'git', atStart: false })
+    expect(slashAt('first line\n/re', 14)).toEqual({ start: 11, end: 14, query: 're', atStart: false })
+    // The word goes on past the caret.
+    expect(slashAt('use /gitconv', 8)).toEqual({ start: 4, end: 12, query: 'git', atStart: false })
+  })
+
+  test('paths, addresses and a slash inside a word are not commands', () => {
+    expect(slashAt('open src/app', 12)).toBeNull()
+    expect(slashAt('see https://x.com', 17)).toBeNull()
+    expect(slashAt('a/b', 3)).toBeNull()
+    expect(slashAt('and /usr/bin', 12)).toBeNull()
+  })
+
+  test('only once the caret is in the word, and not for a command followed by its arguments', () => {
+    expect(slashAt('use /git then more', 18)).toBeNull()
+    expect(slashAt('/model opus', 11)).toBeNull()
+    expect(slashAt('/model opus', 3)).toBeNull()
+    expect(slashAt(' /model', 7)).toBeNull()
+  })
+
+  test('only skills are offered in the middle of a message, everything at the start', () => {
+    const entries = [entry('model', 'tinkr'), entry('git-conventions', 'claude'), entry('compact', 'agent')]
+    expect(commandsFor(entries, slashAt('/m', 2)!).map((e) => e.name)).toEqual(['model', 'git-conventions', 'compact'])
+    expect(commandsFor(entries, slashAt('use /g', 6)!).map((e) => e.name)).toEqual(['git-conventions'])
+  })
+
+  test('picking puts the name in the word and keeps the rest of the message', () => {
+    expect(applySlash('use /gi and more', slashAt('use /gi and more', 7)!, 'git-conventions')).toEqual({ text: 'use /git-conventions and more', caret: 21 })
+    expect(applySlash('use /gi', slashAt('use /gi', 7)!, 'git-conventions')).toEqual({ text: 'use /git-conventions ', caret: 21 })
   })
 })

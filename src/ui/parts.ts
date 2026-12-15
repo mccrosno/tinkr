@@ -86,6 +86,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.working.dots': { element: 'The three moving dots of the working line (each is an <i> inside)' },
   'chat.rewind': { element: "The popup asked before rewinding to a message" },
   'chat.toolGroup': { element: 'A run of tool calls folded into one line ("Read 3 files, ran 1 command"), which opens to the list', repeats: true, states: ['running', 'error'] },
+  'chat.layout': { element: "A `:::name` container of a reply (beside, columns, row, or a plugin's layout) that the layout fills with the reply's text and cards", repeats: true, attributes: { 'data-layout': "the layout's name" } },
   'chat.aside-gallery': { element: 'Two or more cards placed on the same side with nothing between them: one slot beside the text with a pager', repeats: true },
   component: { element: "The root of any component from the shared library (`api.components`); `data-tk-component` holds its id. Each also carries `component.<id>` and its pieces `component.<id>.<piece>` (listed by the Components panel and `list_components`)", repeats: true, attributes: { 'data-tk-component': "the component's id, such as tk-segmented" } },
   'component.missing': { element: 'The placeholder shown where a component is used that nothing provides (its plugin is off, blocked or too old)', repeats: true },

@@ -8,8 +8,11 @@
 // shortcuts (stores/keybindings.ts).
 
 import { AGENT_IDS, type AgentId } from '@shared/agents'
+import type { ReplyStyle } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
 import type { SearchEngine } from '../browser/address'
+import type { Crossing } from '../chat/blocks/flowLayout'
+import { DEFAULT_LANGUAGES, LANGUAGES } from '../editor/languages'
 import { useSettings } from '../stores/settings'
 import { relativeTo } from '../workspace/fs'
 import { IGNORED } from '../workspace/tree'
@@ -64,6 +67,22 @@ function agentList(key: string): Preference<AgentId[]> {
       else base.reset()
     },
     isDefault: () => !base.get().length,
+  }
+}
+
+/** The editor languages that are switched on; the defaults are the ones the catalog marks on. */
+function languageList(key: string): Preference<string[]> {
+  const read = (v: unknown) => (Array.isArray(v) ? LANGUAGES.map((l) => l.id).filter((id) => v.includes(id)) : undefined)
+  const base = preference<string[]>(key, DEFAULT_LANGUAGES, read)
+  const same = (a: string[]) => a.length === DEFAULT_LANGUAGES.length && a.every((id, i) => id === DEFAULT_LANGUAGES[i])
+  return {
+    ...base,
+    set: (value) => {
+      const usable = read(value) ?? DEFAULT_LANGUAGES
+      if (same(usable)) base.reset()
+      else useSettings().setAppValue(key, usable)
+    },
+    isDefault: () => same(base.get()),
   }
 }
 
@@ -122,6 +141,19 @@ export const INDENT_SIZES: Option<number>[] = [
   { value: 8, label: '8 spaces' },
 ]
 
+export type MinimapText = 'colored' | 'plain'
+export const MINIMAP_TEXTS: Option<MinimapText>[] = [
+  { value: 'colored', label: 'Colored code' },
+  { value: 'plain', label: 'Plain blocks' },
+]
+
+/** Where a file you open goes: into the side you are in, or into a new side beside it. */
+export type OpenIn = 'same' | 'beside'
+export const OPEN_IN: Option<OpenIn>[] = [
+  { value: 'same', label: 'Same side' },
+  { value: 'beside', label: 'Beside' },
+]
+
 /** Which key sends a chat message; the other starts a new line. */
 export type SendKey = 'enter' | 'ctrlEnter'
 
@@ -147,6 +179,21 @@ export const CURSOR_STYLES: Option<CursorStyle>[] = [
   { value: 'smooth', label: 'Smooth' },
   { value: 'steady', label: 'Steady' },
   { value: 'off', label: 'Off' },
+]
+
+/** How replies are laid out (told to every agent in its instructions: sidecar/src/replyBlocks.ts). */
+export const REPLY_STYLE_OPTIONS: Option<ReplyStyle>[] = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'visual', label: 'Visual' },
+]
+
+/** How a flow chart's line is drawn where it crosses another (drawn by chat/blocks/flowLayout.ts). */
+export const FLOW_CROSSINGS: Option<Crossing>[] = [
+  { value: 'break', label: 'Break with ticks' },
+  { value: 'hop', label: 'Round hop' },
+  { value: 'square', label: 'Square hop' },
+  { value: 'plain', label: 'Plain crossing' },
 ]
 
 export const SEND_KEYS: Option<SendKey>[] = [
@@ -181,6 +228,13 @@ export type MarkdownView = 'text' | 'preview'
 export const MARKDOWN_VIEWS: { value: MarkdownView; label: string }[] = [
   { value: 'text', label: 'Text' },
   { value: 'preview', label: 'Preview' },
+]
+
+/** How a file Claude changed is shown for review: one column with the old lines above the new ones, or two. */
+export type ReviewLayout = 'inline' | 'side'
+export const REVIEW_LAYOUTS: { value: ReviewLayout; label: string }[] = [
+  { value: 'inline', label: 'Inline' },
+  { value: 'side', label: 'Side by side' },
 ]
 
 export const prefs = {
@@ -230,6 +284,10 @@ export const prefs = {
   chatFontSize: numberBetween('chat.fontSize', 14, 11, 24),
   /** The widest the messages and the message box get, in pixels (a wide chat panel keeps its margins otherwise). */
   chatWidth: numberBetween('chat.contentWidth', 780, 480, 2400, 20),
+  /** Compact: short text. Balanced: cards where they help. Visual: structure and pictures beside each item. */
+  replyStyle: oneOf<ReplyStyle>('chat.replyStyle', REPLY_STYLE_OPTIONS, 'balanced'),
+  /** Where one line in a flow chart crosses another: it breaks with a tick each side, hops, or just crosses. */
+  flowCrossing: oneOf<Crossing>('chat.flowCrossing', FLOW_CROSSINGS, 'break'),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
   composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
@@ -259,7 +317,22 @@ export const prefs = {
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),
+  /** Color brackets by how deeply they are nested. */
+  bracketColors: flag('editor.bracketColors', true),
+  /** The languages the editor colors and completes; the others show as plain text. */
+  languages: languageList('editor.languages'),
+  /** A small overview of the whole file on the right edge. */
+  minimap: flag('editor.minimap', true),
+  /** Colored code or plain blocks in the minimap. */
+  minimapText: oneOf<MinimapText>('editor.minimapText', MINIMAP_TEXTS, 'colored'),
+  /** Suggest words from the file (and the language's own words) while typing. */
+  autocomplete: flag('editor.autocomplete', true),
+  /** Where files open when the editor is split. */
+  openIn: oneOf<OpenIn>('editor.openIn', OPEN_IN, 'same'),
+  /** Dim the side of a split editor that you are not typing in. */
+  dimSide: flag('editor.dimSide', true),
   markdownView: oneOf<MarkdownView>('editor.markdownView', MARKDOWN_VIEWS, 'text'),
+  reviewLayout: oneOf<ReviewLayout>('editor.reviewLayout', REVIEW_LAYOUTS, 'inline'),
   terminalFontSize: numberBetween('terminal.fontSize', 13, 8, 32, 0.5),
   terminalScrollback: numberBetween('terminal.scrollback', 5000, 100, 100_000, 100),
   cursorBlink: flag('terminal.cursorBlink', true),

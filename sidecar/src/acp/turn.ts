@@ -8,16 +8,20 @@
 // Every tool call is also noted if it reads from outside the chat's folder
 // (outsideContent.ts), for what shared memory asks about.
 //
-// Not covered yet: attachments and steering.
+// Attachments go with the message as the agent allows (promptBlocks.ts). ACP has no way to
+// hand an agent a message while it is still answering, so one handed to a running turn waits
+// in it and goes as the next prompt of the same session as soon as the reply ends: the chat
+// shows one turn, with no gap in between, and the message can be taken back until it goes.
 
 import { resolve } from 'node:path'
-import type { AgentId } from '../../../shared/agents'
-import type { AppChange, Artifact, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
+import { AGENT_LABELS, type AgentId } from '../../../shared/agents'
+import type { AppChange, Artifact, Attachment, ChatMode, PermissionDecision, PluginEdit, SidecarEvent, TurnOutcome } from '../../../shared/protocol'
 import { candidateFor, editedFiles, hookCandidate, offerFor, pluginGrant, type Candidate, type Grants, anywhereGrant, editsCandidate, openCodeTarget } from '../grants'
 import { expandHome, decide, isInside, isOrdinaryPluginFile, readBaseline, coveredAnywhere, isSensitivePath } from '../tools'
-import { acpReadsOutside, grokReadsOutside, type OutsideFlag } from '../outsideContent'
+import { acpReadsOutside, grokReadsOutside, messageReadsOutside, type OutsideFlag } from '../outsideContent'
 import { Connection, type Transport } from './connection'
 import { pictureArtifact } from './pictures'
+import { promptBlocks, promptCapabilities, type PromptCapabilities } from './promptBlocks'
 import { Subagents, type ChildChange } from './subagents'
 
 export interface AcpTurnInput {
@@ -25,6 +29,8 @@ export interface AcpTurnInput {
   /** Continue this session; null starts one. */
   sessionId: string | null
   text: string
+  /** Files sent with the message. */
+  attachments?: Attachment[]
   cwd: string
   /** Given to the agent ahead of this message: a new session's first, or when they've changed. */
   instructions?: string
@@ -125,6 +131,12 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
   let command: string | undefined
   /** Updates before the prompt is sent are a loaded session's history, already on screen. */
   let live = false
+  /** What the agent takes in a message: known once it has answered `initialize`. */
+  let caps: PromptCapabilities = { image: false, embeddedContext: false }
+  /** Messages handed to the turn, waiting for the reply to end. */
+  const followUps: { messageId: string; text: string; attachments: Attachment[] }[] = []
+  /** The turn takes no more messages: it's finishing, or was stopped. */
+  let closing = false
   const asking = new Map<string, (decision: PermissionDecision | null) => void>()
   /** What each tool call said about itself, by id (a permission request may not repeat it). */
   const tools = new Map<string, any>()
@@ -486,6 +498,7 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
 
   async function run() {
     const init = await connection.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, subagents: {} } })
+    caps = promptCapabilities(init)
     const hooks = { 'x.ai/hooks': { PreToolUse: [{ hookCallbackIds: ['tinkr'], timeout: HOOK_TIMEOUT_S }] } }
     const where = { cwd: input.cwd, mcpServers: input.mcpServers ?? [], ...(input.grokHooks ? { _meta: hooks } : {}) }
     let session: any
@@ -517,7 +530,21 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
     live = true
     const text = promptText(input.text, input.commands ?? [], input.instructions, input.prompts)
     if (text.startsWith('/') && (input.commands ?? []).includes(text.slice(1).split(/ |$/)[0]!)) command = text.split(' ')[0]
-    const result = await connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+    const prompt = async (message: string, files: readonly Attachment[]) => {
+      const { blocks, notes } = promptBlocks(message, files, caps, AGENT_LABELS[input.agent as Exclude<AgentId, 'claude'>] ?? 'The agent')
+      for (const note of notes) emit({ type: 'error', message: note })
+      return connection.request('session/prompt', { sessionId, prompt: blocks })
+    }
+    let result = await prompt(text, input.attachments ?? [])
+    // Messages handed over meanwhile go next, one prompt each, in the same turn.
+    while (!aborted && result?.stopReason !== 'refusal' && result?.stopReason !== 'cancelled') {
+      const next = followUps.shift()
+      if (!next) break
+      emit({ type: 'steered', turnId, messageId: next.messageId, state: 'taken' })
+      result = await prompt(promptText(next.text, [], undefined, {}), next.attachments)
+    }
+    // No await since the check above: nothing can be handed over between it and this.
+    closing = true
     // The reply ending doesn't mean its sub-agents have: closing now would cut them off.
     if (!aborted && subagents.running()) {
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -541,6 +568,9 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       ;[outcome, message] = ['error', e instanceof Error ? e.message : String(e)]
     }
     if (aborted) [outcome, message] = ['aborted', undefined]
+    closing = true
+    // Whatever never went: the app sends it as a message of its own.
+    for (const m of followUps.splice(0)) emit({ type: 'steered', turnId, messageId: m.messageId, state: 'returned' })
     for (const call of tools.values()) note(call) // those it never reported the end of
     // Some commands answer with nothing at all, which looks like a failure.
     if (command && !said && outcome === 'success') emit({ type: 'textDelta', turnId, text: `The agent accepted ${command} and replied with nothing.` })
@@ -569,6 +599,21 @@ export function startAcpTurn(input: AcpTurnInput, transport: Transport, emit: (e
       // screenshot does): remember it, so it isn't shown a second time.
       if (artifact.kind === 'image') pictures.add(artifact.data)
       emit({ type: 'artifact', turnId, artifact })
+    },
+    /** Hand the turn another message; false if it takes no more (the app then sends it on its own). */
+    steer(messageId: string, text: string, attachments: Attachment[] = []) {
+      if (closing || aborted) return false
+      if (messageReadsOutside(text, attachments.length, input.folder)) input.outside?.mark()
+      followUps.push({ messageId, text, attachments })
+      return true
+    },
+    /** Take a handed-over message back, if it hasn't gone yet. */
+    unsteer(messageId: string) {
+      const at = followUps.findIndex((m) => m.messageId === messageId)
+      if (at < 0) return false
+      followUps.splice(at, 1)
+      emit({ type: 'steered', turnId, messageId, state: 'withdrawn' })
+      return true
     },
     /** The chat's mode changed while the turn runs. */
     modeChanged() {

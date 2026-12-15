@@ -201,7 +201,9 @@ function columns(host: HTMLElement, chart: Chart, look: Look, settings: ChartSet
     const names = members.map((i) => chart.series[i]!.name.toLowerCase())
     const lines = look.lines.filter((l) => !panelled || !l.column || names.includes(l.column.toLowerCase()))
     const values = members.flatMap((i) => (stacks ? stacks[i]!.flatMap((p) => p ?? []) : chart.series[i]!.values.filter((v) => v !== null)))
-    const scale = valueScale([...values, ...lines.map((l) => l.value)], { log: look.log, zero: true })
+    // Bars and areas are read by their size, so they keep zero. A line is read by its shape: zero would
+    // squash values like 99.1 to 99.99 into a flat line at the top.
+    const scale = valueScale([...values, ...lines.map((l) => l.value)], { log: look.log, zero: type !== 'line' })
     return { members, lines, scale, unit: units(chart.series[members[0]!]!.name), title: panelled ? chart.series[members[0]!]!.name : look.yTitle }
   })
   if (panelled && look.lines.some((l) => l.column && !chart.series.some((s) => s.name.toLowerCase() === l.column!.toLowerCase()))) say("A line: names a column that isn't drawn, so it isn't shown.")

@@ -36,6 +36,45 @@ describe('TurnEnd', () => {
     expect(end.take(state('idle'))).toBe(true)
   })
 
+  test('answered with a background command still running: reported once as parked, the turn stays open', () => {
+    const end = new TurnEnd()
+    for (const m of [state('running'), tasks('b1'), result()]) end.take(m)
+    expect(end.takeParked()).toBe(false) // not idle yet
+    expect(end.take(state('idle'))).toBe(false)
+    expect(end.takeParked()).toBe(true)
+    expect(end.takeParked()).toBe(false) // only once
+    // The command ends and Claude answers again: that is a second "finished", then the turn is over.
+    for (const m of [tasks(), state('running'), result(fromNotification)]) end.take(m)
+    expect(end.take(state('idle'))).toBe(true)
+    expect(end.takeParked()).toBe(false)
+  })
+
+  test('a follow-up answer that leaves new tasks running is parked again', () => {
+    const end = new TurnEnd()
+    for (const m of [state('running'), tasks('b1'), result(), state('idle')]) end.take(m)
+    expect(end.takeParked()).toBe(true)
+    for (const m of [state('running'), tasks('b2'), result(fromNotification), state('idle')]) end.take(m)
+    expect(end.takeParked()).toBe(true)
+  })
+
+  test('idle again without a new answer is not parked again', () => {
+    const end = new TurnEnd()
+    for (const m of [state('running'), tasks('b1'), result(), state('idle')]) end.take(m)
+    expect(end.takeParked()).toBe(true)
+    for (const m of [state('running'), state('idle')]) end.take(m)
+    expect(end.takeParked()).toBe(false)
+  })
+
+  test('an ordinary turn, or one with only ambient tasks, is never parked', () => {
+    const end = new TurnEnd()
+    run([state('running'), result(), state('idle')], end)
+    expect(end.takeParked()).toBe(false)
+    const ambient = as({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'x', task_type: 'local_bash', description: '', ambient: true }] })
+    const other = new TurnEnd()
+    run([state('running'), ambient, result(), state('idle')], other)
+    expect(other.takeParked()).toBe(false)
+  })
+
   test('background agent that finishes before the first result: the follow-up round is still waited for', () => {
     const end = new TurnEnd()
     // No idle between the two results, so nothing ends the turn at the first one.

@@ -14,6 +14,7 @@ import type { FileEvent } from './chat'
 import { usePlugins } from './plugins'
 import { useWorkspace } from './workspace'
 import { chatProjects } from '../app/chatProjects'
+import { detectEndings, normalizeEol, restoreEndings } from '../editor/lineEndings'
 import { baseName, relativeTo, samePath } from '../workspace/fs'
 
 export interface ReviewFile {
@@ -21,9 +22,11 @@ export interface ReviewFile {
   path: string
   /** For display: relative to the project, or "plugins/..." in Tinkr's plugins folder. */
   relPath: string
-  /** The text before Claude's edits; null if Claude created the file. */
+  /** The text before Claude's edits, with LF line breaks; null if Claude created the file. */
   baseline: string | null
-  /** The text on disk now; null if the file is gone. */
+  /** The same text as the file had it (CRLF and all): what Reject writes back. */
+  baselineRaw: string | null
+  /** The text on disk now, with LF line breaks; null if the file is gone. */
   current: string | null
   added: number
   removed: number
@@ -77,9 +80,10 @@ export const useReview = defineStore('review', () => {
   const find = (path: string) => files.value.find((f) => samePath(f.path, path))
   const pendingKey = (path: string) => [...pending.keys()].find((k) => samePath(k, path))
 
+  /** The file's text with LF line breaks, so CRLF against LF is never a change. */
   async function readDisk(path: string): Promise<string | null> {
     try {
-      return await fs().readText(path)
+      return normalizeEol(await fs().readText(path))
     } catch {
       return null // deleted (or unreadable)
     }
@@ -98,15 +102,15 @@ export const useReview = defineStore('review', () => {
   }
 
   /** Add, update or drop a file's entry for its current text. */
-  function update(path: string, baseline: string | null, current: string | null) {
+  function update(path: string, baseline: string | null, current: string | null, baselineRaw: string | null = baseline) {
     const existing = find(path)
     if (current === baseline) {
       if (existing) files.value.splice(files.value.indexOf(existing), 1)
       return false
     }
     const stats = lineStats(baseline, current)
-    if (existing) Object.assign(existing, { baseline, current, ...stats })
-    else files.value.push({ path, relPath: displayPath(path), baseline, current, ...stats })
+    if (existing) Object.assign(existing, { baseline, baselineRaw, current, ...stats })
+    else files.value.push({ path, relPath: displayPath(path), baseline, baselineRaw, current, ...stats })
     return true
   }
 
@@ -120,9 +124,9 @@ export const useReview = defineStore('review', () => {
     const key = pendingKey(e.path)
     const tracked = find(e.path)
     if (!tracked && key === undefined) return
-    const baseline = tracked ? tracked.baseline : pending.get(key!)!
+    const raw = tracked ? tracked.baselineRaw : pending.get(key!)!
     if (key !== undefined) pending.delete(key)
-    if (update(tracked?.path ?? e.path, baseline, await readDisk(e.path))) {
+    if (update(tracked?.path ?? e.path, raw === null ? null : normalizeEol(raw), await readDisk(e.path), raw)) {
       for (const l of changeListeners) l(tracked?.path ?? e.path)
     }
   }
@@ -130,20 +134,23 @@ export const useReview = defineStore('review', () => {
   /** A file's text changed outside Claude's tools (the user saved, or another program wrote it). */
   function noteText(path: string, text: string) {
     const f = find(path)
-    if (f) update(f.path, f.baseline, text)
+    if (f) update(f.path, f.baseline, text, f.baselineRaw)
   }
 
   /** Files changed on disk (workspace watcher): refresh the ones under review. */
   async function onDiskChange(paths: string[]) {
     for (const f of [...files.value]) {
-      if (paths.some((p) => samePath(p, f.path))) update(f.path, f.baseline, await readDisk(f.path))
+      if (paths.some((p) => samePath(p, f.path))) update(f.path, f.baseline, await readDisk(f.path), f.baselineRaw)
     }
   }
 
   /** Accepted part of a file's changes in the editor: `baseline` is the new reference text. */
   function setBaseline(path: string, baseline: string) {
     const f = find(path)
-    if (f) update(f.path, baseline, f.current)
+    if (!f) return
+    // The accepted text comes from the editor (all LF): give it the endings the file had.
+    const raw = f.baselineRaw === null ? baseline : restoreEndings(baseline, f.baselineRaw, detectEndings(f.baselineRaw).eol)
+    update(f.path, baseline, f.current, raw)
   }
 
   /** Keep all of Claude's changes to a file. */
@@ -157,7 +164,7 @@ export const useReview = defineStore('review', () => {
     const f = find(path)
     if (!f) return
     if (f.baseline === null) await fs().remove(f.path)
-    else await fs().writeText(f.path, f.baseline)
+    else await fs().writeText(f.path, f.baselineRaw ?? f.baseline)
     files.value.splice(files.value.indexOf(f), 1)
   }
 

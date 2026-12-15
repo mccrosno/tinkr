@@ -27,7 +27,8 @@ export interface ComposerState {
 export const sendHint = (sendKey: string, newLineKey: string) => `Send (${sendKey})\n${newLineKey} for a new line`
 
 /** Queue message's tooltip: what happens to the message depends on whether the agent can be steered. */
-export const queueHint = (steering: boolean, sendKey: string) => (steering ? `Add at Claude's next step (${sendKey})` : `Send after this reply (${sendKey})`)
+export const queueHint = (steering: boolean, sendKey: string, agentId = 'claude') =>
+  steering ? (agentId === 'claude' ? `Add at Claude's next step (${sendKey})` : `Add to this turn, after the reply (${sendKey})`) : `Send after this reply (${sendKey})`
 
 /** The agent's name as plain text: only for another agent, in a chat where it can't be changed. */
 export const shownAgentName = (s: Pick<ComposerState, 'canChangeAgent' | 'agentId' | 'agentLabel'>) => (!s.canChangeAgent && s.agentId !== 'claude' ? s.agentLabel : null)
@@ -40,7 +41,7 @@ export function composerInput(s: ComposerState): ComposerInput {
     agentName: shownAgentName(s),
     contextPercent: s.contextPercent,
     sendHint: sendHint(s.sendKey, s.newLineKey),
-    queueHint: queueHint(s.steering, s.sendKey),
+    queueHint: queueHint(s.steering, s.sendKey, s.agentId),
     labels: s.labels,
   }
 }

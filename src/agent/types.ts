@@ -7,7 +7,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck, TokenCount,
+  OutsideEdit, ReplyStyle, SteerState, BranchKind, ChatBranch, BackgroundFileRequest, BackgroundOutcome, BackgroundRunRequest, TodoItem, TaskCheck, TokenCount,
 } from '@shared/protocol'
 import type { AgentId, AgentInfo } from '@shared/agents'
 import type { FileRewind, McpServerInfo, RewindFile } from '@shared/protocol'
@@ -50,6 +50,8 @@ export interface SendOptions {
   pluginsDir?: string
   /** Reply blocks plugins added, for Claude's instructions. */
   blocks?: BlockNote[]
+  /** How the user likes replies laid out; omitted = balanced. */
+  replyStyle?: ReplyStyle
   /** How much the agent may do without asking; omitted = manual. */
   mode?: ChatMode
   /** In auto mode, change plugin files without asking (the user's setting). */
@@ -87,6 +89,8 @@ export type AgentEvent =
   | { type: 'todos'; turnId: string; items: TodoItem[] }
   /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
   | { type: 'backgroundTasks'; turnId: string; count: number }
+  /** Claude finished answering but background tasks keep the turn open (no `turnFinished` yet). */
+  | { type: 'replyFinished'; turnId: string }
   /** Claude shows the user a picture or a small page. */
   | { type: 'artifact'; turnId: string; artifact: Artifact }
   /** A task or sub-agent changed: its whole state. */

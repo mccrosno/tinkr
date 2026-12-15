@@ -31,6 +31,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'toolResult':
     case 'todos':
     case 'backgroundTasks':
+    case 'replyFinished':
     case 'artifact':
     case 'task':
     case 'subagentStep':

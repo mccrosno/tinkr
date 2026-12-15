@@ -77,3 +77,46 @@ export function typedName(draft: string): string | null {
   const m = /^\/([^\s/]*)$/.exec(draft)
   return m ? m[1] : null
 }
+
+/** The "/" word being typed: a command at the start of the message, or a name in the middle of one. */
+export interface SlashWord {
+  /** Where the "/" is, and where the word it starts ends. */
+  start: number
+  end: number
+  /** What has been typed after the "/", up to the caret. */
+  query: string
+  /** The whole message is this command's name (it runs as a command when sent). */
+  atStart: boolean
+}
+
+/**
+ * The "/" word to offer commands for. At the start of the message that's as before: the draft
+ * is only "/name". Anywhere else the "/" has to start a word (so "src/app" and "https://" don't
+ * count) and the caret has to be in it, as with "@" for files. A command typed first and
+ * followed by its arguments is not offered again.
+ */
+export function slashAt(text: string, caret: number): SlashWord | null {
+  const whole = typedName(text)
+  if (whole !== null) return { start: 0, end: text.length, query: whole, atStart: true }
+  const typed = /(?:^|\s)\/([^\s/]*)$/.exec(text.slice(0, caret))
+  if (!typed) return null
+  const start = caret - typed[1]!.length - 1
+  if (!text.slice(0, start).trim()) return null
+  const rest = /^[^\s]*/.exec(text.slice(caret))![0]
+  return { start, end: caret + rest.length, query: typed[1]!, atStart: false }
+}
+
+/**
+ * What is offered for a "/" word. In the middle of a message nothing runs as a command, so
+ * only the names an agent understands in text (Claude's skills) are offered there, not Tinkr's
+ * own commands, which would do nothing.
+ */
+export const commandsFor = (entries: SlashEntry[], word: SlashWord) => (word.atStart ? entries : entries.filter((e) => e.source === 'claude'))
+
+/** The message with the "/" word replaced by `/name `, and where the caret goes. */
+export function applySlash(text: string, word: SlashWord, name: string) {
+  const insert = `/${name} `
+  // Keep the space that followed the word, if there was one.
+  const after = text.slice(word.end).replace(/^ /, '')
+  return { text: text.slice(0, word.start) + insert + after, caret: word.start + insert.length }
+}

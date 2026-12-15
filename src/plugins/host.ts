@@ -16,6 +16,8 @@ import { taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
 import { registerInline } from '../chat/inline/registry'
+import { registerLayout } from '../chat/layouts/registry'
+import { addReplyTreeHook } from '../chat/layouts/tree'
 import { registerCompletion } from '../chat/completions'
 import { registerTerminalLinks } from '../terminal/links'
 import { registerChartType } from '../chat/blocks/chartTypes'
@@ -58,7 +60,7 @@ import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
-  CompletionDefinition, TerminalLinkDefinition, InlineDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, ChatApi, InlineDefinition, LayoutDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, saveFileAs } from './pluginFiles'
@@ -705,6 +707,13 @@ export function createApi(
         }
         return register(() => registerBlock(plugin.name, !!plugin.builtIn, def))
       },
+      registerLayout(def: LayoutDefinition) {
+        if (def?.claude && !plugin.builtIn && !granted.has('agent:tools')) {
+          throw new Error(`api.chat.registerLayout with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)
+        }
+        return register(() => registerLayout(plugin.name, !!plugin.builtIn, def))
+      },
+      onReplyTree: (hook: Parameters<ChatApi['onReplyTree']>[0]) => register(() => addReplyTreeHook(plugin.name, hook)),
       registerInline(def: InlineDefinition) {
         if (def?.claude && !plugin.builtIn && !granted.has('agent:tools')) {
           throw new Error(`api.chat.registerInline with "claude" needs "agent:tools" in the "permissions" list of ${plugin.name}/plugin.json`)

@@ -42,6 +42,21 @@ export class TurnEnd {
   private finished = false
   /** Ids of messages pushed into the turn that the CLI hasn't started on or dropped yet. */
   private expected = new Set<string>()
+  /** Claude has answered in the round that is still going (a result came and the CLI isn't idle yet). */
+  private answered = false
+  /** The CLI went idle after an answer with background tasks alive; `takeParked` reports it once. */
+  private parked = false
+
+  /**
+   * Did Claude just finish answering while background tasks keep the turn open? True once
+   * per such answer, so the app can say "finished" without the turn being over (the sound,
+   * the desktop notification). A follow-up answer parks again, and says so again.
+   */
+  takeParked() {
+    const was = this.parked
+    this.parked = false
+    return was
+  }
 
   /** A message was pushed into the turn: it isn't over until the CLI has dealt with it. */
   expect(messageId: string) {
@@ -90,6 +105,10 @@ export class TurnEnd {
     if (m.type === 'system' && m.subtype === 'session_state_changed') {
       this.state = m.state === 'idle' ? 'idle' : 'running' // "requires_action" is still a running turn
       if (m.state === 'idle' && this.sawResult && this.quiet) return (this.finished = true)
+      if (m.state === 'idle') {
+        if (this.answered && this.live.size > 0) this.parked = true
+        this.answered = false
+      }
       return false
     }
 
@@ -103,6 +122,7 @@ export class TurnEnd {
       const fromNotification = m.origin?.kind === 'task-notification'
       if (this.state !== null || !fromNotification) {
         this.sawResult = true
+        this.answered = true
         this.last = info
         if (!info.success) this.failure ??= info
       }

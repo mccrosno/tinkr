@@ -38,19 +38,28 @@
 .tkb-node.tkb-start rect, .tkb-node.tkb-end rect { rx: 17px; }
 .tkb-node:focus-visible polygon, .tkb-node:hover polygon { stroke: var(--tk-accent); }
 .tkb-group rect { fill: none; stroke: var(--tk-border); stroke-dasharray: 4 3; rx: var(--tk-radius); }
+/* A group's own color (--tkb-hue, a chart palette color): frame, boxes and the lines leaving them. */
+.tkb-group.tkb-hued rect { fill: color-mix(in srgb, var(--tkb-hue) 6%, transparent); stroke: color-mix(in srgb, var(--tkb-hue) 55%, var(--tk-border)); }
+.tkb .tkb-group.tkb-hued text { fill: color-mix(in srgb, var(--tkb-hue) 80%, var(--tk-text)); }
+.tkb-node.tkb-hued rect, .tkb-node.tkb-hued polygon { fill: color-mix(in srgb, var(--tkb-hue) 14%, var(--tk-surface-2)); stroke: color-mix(in srgb, var(--tkb-hue) 60%, var(--tk-border)); }
+.tkb-edge.tkb-hued { stroke: color-mix(in srgb, var(--tkb-hue) 75%, var(--tk-text-muted)); }
+/* A label wears its line's color, mixed with the theme's text so it stays readable in light and dark; its
+   outline matches the lane's tint, so no darker patch shows around it. */
+.tkb .tkb-edge-label.tkb-hued { fill: color-mix(in srgb, var(--tkb-hue) 55%, var(--tk-text)); stroke: color-mix(in srgb, var(--tkb-hue) 6%, var(--tk-surface)); }
 /* An outline in the card's color keeps a label readable where a line crosses it. */
 .tkb .tkb-group text, .tkb .tkb-edge-label { paint-order: stroke; stroke: var(--tk-surface); stroke-width: 3px; }
-.tkb .tkb-edge-label { transition: opacity calc(0.12s * var(--tk-motion)) ease-out; }
+.tkb .tkb-edge-label { stroke-width: 6px; stroke-linejoin: round; transition: opacity calc(0.12s * var(--tk-motion)) ease-out; }
 .tkb .tkb-edge-label.tkb-on { fill: var(--tk-text); }
 @media (prefers-reduced-motion: reduce) { .tkb .tkb-edge-label { transition: none; } }
 
 .tkb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; }
 .tkb-stat { min-width: 0; overflow-wrap: anywhere; }
 .tkb-stat small { display: block; color: var(--tk-text-muted); }
-.tkb-stat strong { font-size: 1.6em; line-height: 1.3; }
-.tkb-stat em { margin-left: 6px; font-style: normal; font-size: 0.85em; color: var(--tk-ok); }
+/* The value keeps its own line and the note sits under it: sharing a line, a long value wrapped in the middle with the note beside its last word. */
+.tkb-stat strong { display: block; font-size: 1.6em; line-height: 1.25; text-wrap: balance; }
+.tkb-stat em { display: block; margin: 1px 0 0; font-style: normal; font-size: 0.85em; line-height: 1.35; color: var(--tk-text-muted); }
 .tkb-meter { height: 4px; margin: 6px 0; border-radius: min(4px, var(--tk-radius-sm)); background: var(--tk-surface-2); }
-.tkb-meter i { display: block; height: 100%; border-radius: min(4px, var(--tk-radius-sm)); background: var(--tk-accent); }
+.tkb-meter i { display: block; height: 100%; border-radius: min(4px, var(--tk-radius-sm)); background: color-mix(in srgb, var(--tk-accent) 88%, var(--tk-surface-2)); }
 
 .tkb-count { margin-bottom: 4px; font-size: calc(12px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 /* The "next" card, styled like the question card (components/QuestionCard.vue). */
@@ -78,7 +87,7 @@
 
 .tkb-steps { margin: 0; padding: 0; list-style: none; }
 .tkb-steps li { display: flex; gap: 10px; }
-.tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-accent); }
+.tkb-number { display: flex; flex: none; flex-direction: column; align-items: center; min-width: 18px; color: var(--tk-text-muted); font-variant-numeric: tabular-nums; }
 .tkb-number::after { content: ''; flex: 1; width: 1px; background: var(--tk-border); }
 .tkb-steps li:last-child .tkb-number::after { display: none; }
 .tkb-steps li > div { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }

@@ -56,7 +56,8 @@ const items = computed(() => [...props.cards.map((artifact) => ({ artifact, bloc
 .mixed-gallery { display: grid; grid-template-columns: minmax(0, 1fr); }
 .item { grid-area: 1 / 1; min-width: 0; }
 .item :deep(.reply-block) { margin: 0; height: 100%; }
-.away { visibility: hidden; }
+/* Hidden cards stay drawn (charts measure their width) but add no height: the gallery is as tall as the card shown. */
+.away { visibility: hidden; max-height: 0; overflow: hidden; }
 .nav { min-width: 22px; height: 22px; }
 .count { flex: none; min-width: 34px; margin-right: 4px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

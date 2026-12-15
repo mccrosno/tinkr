@@ -1,7 +1,7 @@
 // The readability rules for diagrams (section 7 of docs/card-templates.md), measured.
 
 import { describe, expect, test } from 'bun:test'
-import { labelRect, layoutFlow, spaced, wrapName, type FlowLayout, type PlacedEdge } from '../src/chat/blocks/flowLayout'
+import { flowLook, labelRect, layoutFlow, mergePairs, spaced, splitLabel, wrapName, type FlowLayout, type PlacedEdge } from '../src/chat/blocks/flowLayout'
 import { parseFlow } from '../src/chat/blocks/flowModel'
 
 /** The diagrams from Atlas that came out tangled. */
@@ -68,7 +68,39 @@ decision: Rolls left?
 end: Round won
 end: Run lost`
 
+/** Groups, decisions with loops back to a side, a two-way pair, and a group that comes round twice. */
+const ORDER = `group: Customer | Place order | Pay | Receive package | Review the order
+group: Shop | Validate cart | Stock available? | Apply discount code | Send confirmation email
+group: Payments | Charge card | Payment gateway | Payment approved? | Refund
+group: Warehouse | Pick and pack | Ship
+start: Place order
+end: Review the order
+decision: Stock available?
+decision: Payment approved?
+Place order -> Validate cart -> Stock available?
+Stock available? ->|yes| Apply discount code
+Stock available? ->|no, offer a back-order and tell them| Place order
+Apply discount code -> Pay -> Charge card
+Charge card ->|request| Payment gateway
+Payment gateway ->|response| Charge card
+Charge card -> Payment approved?
+Payment approved? ->|yes| Send confirmation email
+Payment approved? ->|no, ask for another card| Pay
+Send confirmation email -> Pick and pack -> Ship
+Ship ->|tracking number sent by email| Receive package
+Receive package -> Review the order
+Receive package ->|damaged| Refund
+Refund ->|money back in 3 days| Review the order`
+
+/** A long chain with two side steps and a retry: tall enough to be cut into columns. */
+const LONG = `${Array.from({ length: 14 }, (_, i) => `Step ${i + 1}`).join(' -> ')}
+Step 3 -> Side a -> Step 6
+Step 9 ->|retry| Step 7
+Step 11 -> Side b -> Step 13`
+
 const FIXTURES = {
+  'an order with groups, loops and a two-way pair': ORDER,
+  'a long chain in columns': LONG,
   'the full loop': FULL_LOOP,
   'the short loop': SHORT_LOOP,
   'one round': ONE_ROUND,
@@ -85,6 +117,8 @@ function runs(layout: FlowLayout): Run[] {
     e.points.slice(1).flatMap(([x, y], i) => {
       const [x0, y0] = e.points[i]!
       const flat = Math.abs(y - y0) < 0.5
+      // A slanted line is neither a run along nor across; it is checked on its own.
+      if (!flat && Math.abs(x - x0) >= 0.5) return []
       const [low, high] = flat ? [Math.min(x, x0), Math.max(x, x0)] : [Math.min(y, y0), Math.max(y, y0)]
       return high - low < 0.5 ? [] : [{ edge, flat, at: flat ? y : x, low, high }]
     }),
@@ -127,11 +161,12 @@ function through(layout: FlowLayout) {
 }
 
 function labelClashes(layout: FlowLayout) {
-  const rects = layout.edges.flatMap((e) => (e.label ? [{ name: `${e.from}>${e.to}`, ...labelRect(e.text!, e.label) }] : []))
+  const rects = layout.edges.flatMap((e, edge) => (e.label ? [{ name: `${e.from}>${e.to}`, edge, ...labelRect(e.text!, e.label) }] : []))
   const boxes = layout.boxes.map((b) => ({ name: b.name, left: b.x - b.width / 2, right: b.x + b.width / 2, top: b.y - b.height / 2, bottom: b.y + b.height / 2 }))
-  const lines = runs(layout).map((r) => ({ name: 'a line', left: r.flat ? r.low : r.at, right: r.flat ? r.high : r.at, top: r.flat ? r.at : r.low, bottom: r.flat ? r.at : r.high }))
+  // A label sits on its own line, so only the other lines count.
+  const lines = runs(layout).map((r) => ({ name: 'a line', edge: r.edge, left: r.flat ? r.low : r.at, right: r.flat ? r.high : r.at, top: r.flat ? r.at : r.low, bottom: r.flat ? r.at : r.high }))
   return rects.flatMap((a, i) =>
-    [...boxes, ...lines, ...rects.slice(i + 1)].filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map((b) => `${a.name} over ${b.name}`),
+    [...boxes, ...lines.filter((l) => l.edge !== a.edge), ...rects.slice(i + 1)].filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map((b) => `${a.name} over ${b.name}`),
   )
 }
 
@@ -146,6 +181,13 @@ describe('readable diagrams', () => {
           expect(shared(layout)).toEqual([])
           expect(labelClashes(layout)).toEqual([])
           expect(layout.width).toBeLessThanOrEqual(width)
+          // A frame holds its own group's boxes only.
+          const groups = parseFlow(`direction: ${direction}\n${source}`).groups
+          for (const frame of layout.frames) {
+            const members = groups[frame.group]!.members
+            const held = layout.boxes.filter((b) => !b.jump && !members.includes(b.name) && b.x + b.width / 2 > frame.x && b.x - b.width / 2 < frame.x + frame.width && b.y + b.height / 2 > frame.y && b.y - b.height / 2 < frame.y + frame.height)
+            expect(held.map((b) => b.name)).toEqual([])
+          }
           const boxes = layout.boxes
           for (const [i, a] of boxes.entries()) {
             for (const b of boxes.slice(i + 1)) expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
@@ -167,8 +209,31 @@ describe('readable diagrams', () => {
     for (const source of [FULL_LOOP, SHORT_LOOP, ONE_ROUND]) expect(layoutFlow(parseFlow(source), 500).list).toBe(false)
   })
 
+  test('a tall chart is cut into columns where the card has the width, and a line between them ends at a marker', () => {
+    const long = parseFlow(LONG)
+    const single = layoutFlow(long, 740, {}, false, false)
+    const columns = layoutFlow(long, 740, {}, true, false)
+    expect(single.height).toBeGreaterThan(800)
+    expect(columns.height).toBeLessThan(single.height * 0.72)
+    expect(columns.width).toBeLessThanOrEqual(740)
+    // Two columns side by side: boxes sit in two bands of x.
+    const left = columns.boxes.filter((b) => b.x < 370)
+    const right = columns.boxes.filter((b) => b.x >= 370)
+    expect(left.length).toBeGreaterThan(0)
+    expect(right.length).toBeGreaterThan(0)
+    // The line that crosses ends at a marker that names the box it carries on at.
+    const marker = columns.boxes.find((b) => b.jump)!
+    expect(marker.lines[0]).toBe(`→ ${marker.jump}`)
+    const into = columns.edges.find((e) => e.into === `→ ${marker.jump}`)!
+    expect(into.to).toBe(marker.jump!)
+    // Every box of the chart is still there once.
+    expect(columns.boxes.filter((b) => !b.jump).map((b) => b.name).sort()).toEqual(single.boxes.filter((b) => !b.jump).map((b) => b.name).sort())
+    // Narrow cards stay a single column.
+    expect(layoutFlow(long, 400).boxes.every((b) => b.x < 400)).toBe(true)
+  })
+
   test('the main path is one straight line down', () => {
-    const layout = layoutFlow(parseFlow(FULL_LOOP), 760)
+    const layout = layoutFlow(parseFlow(FULL_LOOP), 760, {}, false, false)
     const x = new Map(layout.boxes.map((b) => [b.name, b.x]))
     const spine = ['New run', 'Round start', 'Demon round?', 'Roll 5 dice', 'Quota met?', 'Round 30?', 'Earn Offerings', 'Shop', 'Next round']
     expect(new Set(spine.map((n) => x.get(n))).size).toBe(1)
@@ -178,7 +243,7 @@ describe('readable diagrams', () => {
   })
 
   test('a line across most of the chart becomes a marker naming where it goes', () => {
-    const layout = layoutFlow(parseFlow(FULL_LOOP), 760)
+    const layout = layoutFlow(parseFlow(FULL_LOOP), 760, {}, false, false)
     expect(layout.boxes.filter((b) => b.jump).map((b) => b.lines[0])).toEqual(['↻ Round start'])
     expect(layout.edges.find((e) => e.into)).toMatchObject({ from: 'Next round', to: 'Round start' })
     const tallest = Math.max(...layout.edges.flatMap((e) => e.points.slice(1).map(([, y], i) => Math.abs(y - e.points[i]![1]))))
@@ -186,7 +251,7 @@ describe('readable diagrams', () => {
   })
 
   test("a decision's branch leaves from its side and turns once, with its answer in words", () => {
-    const layout = layoutFlow(parseFlow(ONE_ROUND), 760)
+    const layout = layoutFlow(parseFlow(ONE_ROUND), 760, {}, true, false)
     const box = layout.boxes.find((b) => b.name === 'Quota met?')!
     const side = layout.edges.find((e) => e.from === 'Quota met?' && !e.main)!
     expect(side.points[0]).toEqual([box.x + box.width / 2, box.y])
@@ -194,13 +259,87 @@ describe('readable diagrams', () => {
     expect(layout.legend).toEqual([])
   })
 
-  test('few lines cross, and a crossing hops', () => {
+  test('a loop back leaves its decision by the side and comes into the box it returns to by the side', () => {
+    const layout = layoutFlow(parseFlow(ORDER), 760)
+    const box = (name: string) => layout.boxes.find((b) => b.name === name)!
+    const loop = layout.edges.find((e) => e.from === 'Payment approved?' && e.to === 'Pay')!
+    const [from, to] = [box('Payment approved?'), box('Pay')]
+    const [start, end] = [loop.points[0]!, loop.points.at(-1)!]
+    // Out of one of the diamond's side corners, level with its middle; into a side edge of Pay, level with its middle.
+    expect(Math.min(Math.abs(start[0] - (from.x - from.width / 2)), Math.abs(start[0] - (from.x + from.width / 2)))).toBeLessThan(0.5)
+    expect(start[1]).toBeCloseTo(from.y, 0)
+    expect(Math.min(Math.abs(end[0] - (to.x - to.width / 2)), Math.abs(end[0] - (to.x + to.width / 2)))).toBeLessThan(0.5)
+    expect(end[1]).toBeCloseTo(to.y, 0)
+  })
+
+  test('a line coming down from beside a box comes in at its side, level with its middle', () => {
+    const layout = layoutFlow(parseFlow(LONG), 740)
+    for (const [from, to] of [['Side a', 'Step 6'], ['Side b', 'Step 13']] as const) {
+      const target = layout.boxes.find((b) => b.name === to)!
+      const edge = layout.edges.find((e) => e.from === from && e.to === to)!
+      const [last, before] = [edge.points.at(-1)!, edge.points.at(-2)!]
+      expect(last[0]).toBeCloseTo(target.x + target.width / 2, 0)
+      expect(last[1]).toBeCloseTo(target.y, 0)
+      // The last stretch runs across, and the one before it straight down.
+      expect(before[1]).toBeCloseTo(last[1], 0)
+      expect(before[0]).toBeGreaterThan(last[0])
+    }
+  })
+
+  test('a retry loop between two plain steps leaves and enters by their sides, in three runs', () => {
+    const layout = layoutFlow(parseFlow(LONG), 740)
+    const [from, to] = [layout.boxes.find((b) => b.name === 'Step 9')!, layout.boxes.find((b) => b.name === 'Step 7')!]
+    const loop = layout.edges.find((e) => e.from === 'Step 9' && e.to === 'Step 7')!
+    expect(loop.points[0]![0]).toBeCloseTo(from.x - from.width / 2, 0)
+    expect(loop.points[0]![1]).toBeCloseTo(from.y, 0)
+    expect(loop.points.at(-1)![0]).toBeCloseTo(to.x - to.width / 2, 0)
+    expect(loop.points.at(-1)![1]).toBeCloseTo(to.y, 0)
+    // Out, up, in: two turns.
+    expect(loop.points.length).toBe(4)
+  })
+
+  test('few lines cross', () => {
     expect(crossings(layoutFlow(parseFlow(SHORT_LOOP), 760))).toBeLessThanOrEqual(1)
     expect(crossings(layoutFlow(parseFlow(ONE_ROUND), 760))).toBeLessThanOrEqual(1)
     expect(crossings(layoutFlow(parseFlow(FULL_LOOP), 760))).toBeLessThanOrEqual(3)
+  })
+
+  test('lines that must cross between two ranks slant, with a straight stretch at each end for the arrowhead', () => {
     const knot = layoutFlow(parseFlow('A -> C\nA -> D\nB -> C\nB -> D'), 400)
-    expect(crossings(knot)).toBeGreaterThan(0)
-    expect(knot.edges.some((e) => e.path.includes('A4 4'))).toBe(true)
+    const line = (from: string, to: string) => knot.edges.find((e) => e.from === from && e.to === to)!
+    for (const [from, to] of [['A', 'D'], ['B', 'C']] as const) expect(line(from, to).path).toMatch(/^M[\d. ]+V[\d. ]+L.*V[\d. ]+$/)
+    // Where the two cross, one is broken with a flat tick each side and the other passes whole.
+    const moves = [line('A', 'D'), line('B', 'C')].map((e) => (e.path.match(/M/g) ?? []).length)
+    expect(moves.sort()).toEqual([1, 4])
+    for (const [from, to] of [['A', 'C'], ['B', 'D']] as const) expect(line(from, to).path).not.toContain('L')
+    // Lines from different boxes never arrive at the same point.
+    for (const target of ['C', 'D']) {
+      const ends = knot.edges.filter((e) => e.to === target).map((e) => e.points.at(-1)![0])
+      expect(new Set(ends).size).toBe(ends.length)
+    }
+  })
+
+  test('a crossing is drawn the way the setting says', () => {
+    const before = flowLook.crossing
+    const paths = (crossing: typeof before) => {
+      flowLook.crossing = crossing
+      return layoutFlow(parseFlow('A -> B -> C -> D\nA -> F\nE -> C\nB -> F'), 600).edges.map((e) => e.path)
+    }
+    try {
+      // The default breaks the crossed line with a flat tick each side: extra moves, no arcs.
+      expect(before).toBe('break')
+      const broken = paths('break')
+      expect(broken.some((p) => (p.match(/M/g) ?? []).length > 1)).toBe(true)
+      expect(broken.some((p) => p.includes('A4 4'))).toBe(false)
+      expect(paths('hop').some((p) => p.includes('A4 4'))).toBe(true)
+      const square = paths('square')
+      expect(square.some((p) => p.includes('L'))).toBe(true)
+      expect(square.some((p) => p.includes('A4 4'))).toBe(false)
+      // Plain: nothing but the line itself.
+      expect(paths('plain').every((p) => !p.includes('A') && !p.includes('L') && (p.match(/M/g) ?? []).length === 1)).toBe(true)
+    } finally {
+      flowLook.crossing = before
+    }
   })
 
   test('a label used three times becomes a kind of line', () => {
@@ -246,5 +385,212 @@ describe('readable diagrams', () => {
     expect(spaced([50, 50], [1, 1], [20, 20], 0, 100)).toEqual([40, 60])
     expect(spaced([0, 100], [1, 1], [20, 20], 0, 100)).toEqual([10, 90])
     expect(spaced([90, 95, 99], [1, 1, 1], [20, 20, 20], 0, 100)).toEqual([50, 70, 90])
+  })
+})
+
+describe('boxes that point at each other', () => {
+  const pair = 'Client ->|request| Server\nServer ->|response| Client\nServer ->|write| Database'
+
+  test('become one line that points both ways, with both words on it', () => {
+    const merged = mergePairs(parseFlow(pair))
+    expect(merged.links).toEqual([
+      { from: 'Client', to: 'Server', both: true, label: 'request / response' },
+      { from: 'Server', to: 'Database', label: 'write' },
+    ])
+  })
+
+  test('keep the line going down the rows, whichever way round they were written', () => {
+    const merged = mergePairs(parseFlow('Server ->|response| Client\nClient ->|request| Server'))
+    expect(merged.links).toHaveLength(1)
+    expect(merged.links[0]).toMatchObject({ both: true })
+    const rank = (n: string) => merged.rows.findIndex((r) => r.includes(n))
+    expect(rank(merged.links[0]!.to)).toBeGreaterThanOrEqual(rank(merged.links[0]!.from))
+  })
+
+  test('a same word on both is written once, and a diagram without pairs is left as it was', () => {
+    expect(mergePairs(parseFlow('A ->|sync| B\nB ->|sync| A')).links[0]!.label).toBe('sync')
+    const plain = parseFlow('A -> B -> C')
+    expect(mergePairs(plain)).toBe(plain)
+  })
+
+  test('are drawn with an arrowhead at each end, and nothing else gets one', () => {
+    const layout = layoutFlow(parseFlow(pair), 600)
+    const both = layout.edges.find((e) => e.from === 'Client')!
+    expect(both.both).toBe(true)
+    expect(both.tail).toBeTruthy()
+    expect(both.text).toBe('request / response')
+    expect(layout.edges.filter((e) => e.tail)).toHaveLength(1)
+    expect(layout.edges).toHaveLength(2)
+  })
+})
+
+/** Corners a line turns: a line of two points has none, each further point is one more. */
+const turns = (e: PlacedEdge) => Math.max(0, e.points.length - 2)
+
+describe('free placement', () => {
+  test('a big chart is placed freely: much shorter than rows, with every line clean', () => {
+    for (const [source, width, most] of [[ONE_ROUND, 760, 300], [ORDER, 760, 760]] as const) {
+      const free = layoutFlow(parseFlow(source), width, {}, false, true)
+      const layered = layoutFlow(parseFlow(source), width, {}, false, false)
+      expect(free.height).toBeLessThan(most)
+      expect(free.height).toBeLessThan(layered.height)
+      expect(through(free)).toEqual([])
+      expect(shared(free)).toEqual([])
+      expect(free.width).toBeLessThanOrEqual(width + 0.5)
+      // Nothing is cut off, and every box is inside the card.
+      for (const b of free.boxes) {
+        expect(b.cut).toBe(false)
+        expect(b.x - b.width / 2).toBeGreaterThanOrEqual(0)
+        expect(b.x + b.width / 2).toBeLessThanOrEqual(width + 0.5)
+      }
+    }
+  })
+
+  test('a loop in a free chart leaves a decision by a side corner and enters its target by a side, level with the middle', () => {
+    const layout = layoutFlow(parseFlow(ORDER), 760, {}, false, true)
+    const loop = layout.edges.find((e) => e.from === 'Payment approved?' && e.to === 'Pay')!
+    const [from, to] = [layout.boxes.find((b) => b.name === "Payment approved?")!, layout.boxes.find((b) => b.name === "Pay")!]
+    const [start, end] = [loop.points[0]!, loop.points.at(-1)!]
+    expect(Math.min(Math.abs(start[0] - (from.x - from.width / 2)), Math.abs(start[0] - (from.x + from.width / 2)))).toBeLessThan(0.5)
+    expect(start[1]).toBeCloseTo(from.y, 0)
+    expect(Math.min(Math.abs(end[0] - (to.x - to.width / 2)), Math.abs(end[0] - (to.x + to.width / 2)))).toBeLessThan(0.5)
+    expect(end[1]).toBeCloseTo(to.y, 0)
+  })
+})
+
+describe('routes', () => {
+  const BOX_HEIGHT = 34
+  const box = (layout: FlowLayout, name: string) => layout.boxes.find((b) => b.name === name)!
+  const edge = (layout: FlowLayout, from: string, to: string) => layout.edges.find((e) => e.from === from && e.to === to)!
+
+  test('a line from a box beside its target drops down its own column and turns once, into the side', () => {
+    const layout = layoutFlow(parseFlow(LONG), 740)
+    for (const [from, to] of [['Side a', 'Step 6'], ['Side b', 'Step 13']] as const) expect(turns(edge(layout, from, to))).toBe(1)
+  })
+
+  test('a decision leaves a branch by its corner with one turn, where its target is beside it', () => {
+    const layout = layoutFlow(parseFlow(ONE_ROUND), 760, {}, true, false)
+    expect(turns(edge(layout, 'Quota met?', 'Round won'))).toBe(1)
+    // And the loop from the next decision down goes round the outside of its target: out, along, in.
+    expect(turns(edge(layout, 'Demon round?', 'Roll 5 dice'))).toBe(2)
+  })
+
+  test("a decision's loop back leaves by a corner, never by the top or the bottom point", () => {
+    for (const source of [FULL_LOOP, ONE_ROUND, ORDER]) {
+      const flow = parseFlow(source)
+      const layout = layoutFlow(flow, 760, {}, false)
+      for (const link of flow.links) {
+        const from = box(layout, link.from)
+        const to = layout.boxes.find((b) => b.name === link.to)
+        if (from.shape !== 'decision' || !to || to.rank >= from.rank) continue
+        const start = layout.edges.find((e) => e.from === link.from && e.to === link.to)!.points[0]!
+        expect(Math.abs(start[0] - from.x)).toBeCloseTo(from.width / 2, 0)
+        expect(start[1]).toBeCloseTo(from.y, 0)
+      }
+    }
+  })
+
+  test('a loop between two neighbouring ranks goes out, along and in by the sides, with two turns', () => {
+    const layout = layoutFlow(parseFlow('Charge card -> Approved?\ndecision: Approved?\nApproved? ->|yes| Done\nApproved? ->|no, try another card| Charge card'), 700)
+    const loop = edge(layout, 'Approved?', 'Charge card')
+    const [from, to] = [box(layout, 'Approved?'), box(layout, 'Charge card')]
+    expect(turns(loop)).toBe(2)
+    expect(loop.points[0]![1]).toBeCloseTo(from.y, 0)
+    expect(loop.points.at(-1)![1]).toBeCloseTo(to.y, 0)
+    // The same side of both boxes: the loop runs up outside them.
+    expect(Math.sign(loop.points[0]![0] - from.x)).toBe(Math.sign(loop.points.at(-1)![0] - to.x))
+  })
+
+  test('lines from different boxes never arrive at one point', () => {
+    for (const source of Object.values(FIXTURES)) {
+      for (const width of [400, 760, 1100]) {
+        const layout = layoutFlow(parseFlow(source), width)
+        if (layout.list) continue
+        for (const [i, a] of layout.edges.entries()) {
+          for (const b of layout.edges.slice(i + 1)) {
+            if (a.to !== b.to || a.from === b.from) continue
+            const [p, q] = [a.points.at(-1)!, b.points.at(-1)!]
+            expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeGreaterThan(3)
+          }
+        }
+      }
+    }
+  })
+
+  test('no route has more turns than it needs: a line between plain neighbours is straight or has two turns', () => {
+    const layout = layoutFlow(parseFlow(LONG), 400, {}, false)
+    for (const e of layout.edges) expect(turns(e)).toBeLessThanOrEqual(2)
+  })
+
+  test('a gap is only as tall as its routes need: room for words only where a labelled line has nothing longer to sit on', () => {
+    const layout = layoutFlow(parseFlow(LONG), 400, {}, false)
+    const step = (n: number) => box(layout, `Step ${n}`)
+    // A plain hop between unlabelled steps is as short as an arrowhead allows.
+    expect(step(2).y - step(1).y).toBe(BOX_HEIGHT + 32)
+    // The retry loop rides a long run of its own, so the steps it passes need no more room either.
+    expect(step(8).y - step(7).y).toBe(BOX_HEIGHT + 32)
+    const labelled = layoutFlow(parseFlow('A ->|word| B\nB -> C'), 400, {}, false)
+    expect(box(labelled, 'B').y - box(labelled, 'A').y).toBeGreaterThan(BOX_HEIGHT + 32)
+  })
+
+  test('boxes are not each a full gap below the last: the order flow fits well under what rows a full gap apart took', () => {
+    const layout = layoutFlow(parseFlow(ORDER), 760, {}, false)
+    // And the whole order flow fits in one column well under what rows a full gap apart took (1205).
+    expect(layout.height).toBeLessThan(850)
+    expect(through(layout)).toEqual([])
+    expect(shared(layout)).toEqual([])
+  })
+
+  test('every way of drawing a crossing works on a slanted crossing too', () => {
+    const before = flowLook.crossing
+    const knot = (crossing: typeof before) => {
+      flowLook.crossing = crossing
+      return layoutFlow(parseFlow('A -> C\nA -> D\nB -> C\nB -> D'), 400).edges.find((e) => e.from === 'B' && e.to === 'C')!.path
+    }
+    try {
+      const flat = (p: string) => p.replace(/\d+\.\d+/g, '0')
+      // Plain: one unbroken stroke.
+      expect((knot('plain').match(/M/g) ?? []).length).toBe(1)
+      // Break: the line stops at a flat tick each side of the one that passes.
+      const broken = knot('break')
+      expect((broken.match(/M/g) ?? []).length).toBe(4)
+      expect(broken).not.toContain('A')
+      // Hop: a round arc over it.
+      expect(knot('hop')).toMatch(/A\d/)
+      // Square: a bump of its own, made of straight pieces.
+      const square = knot('square')
+      expect(square).not.toMatch(/A\d/)
+      expect((square.match(/L/g) ?? []).length).toBeGreaterThan((flat(knot('plain')).match(/L/g) ?? []).length)
+    } finally {
+      flowLook.crossing = before
+    }
+  })
+})
+
+describe('long labels', () => {
+  test('are broken in two at the space nearest the middle, and short ones are left whole', () => {
+    expect(splitLabel('yes, up to three more times')).toEqual(['yes, up to three', 'more times'])
+    expect(splitLabel('tool call / result')).toEqual(['tool call', '/ result'])
+    expect(splitLabel('yes')).toBeNull()
+    expect(splitLabel('averyveryverylonglabelwithnospace')).toBeNull()
+  })
+
+  test('a label measures as wide as its longest line and as tall as its lines', () => {
+    const one = labelRect('yes, up to three more times', { x: 100, y: 50, anchor: 'middle' })
+    const two = labelRect('yes, up to three more times', { x: 100, y: 50, anchor: 'middle', lines: ['yes, up to three', 'more times'] })
+    expect(two.right - two.left).toBeLessThan(one.right - one.left)
+    expect(two.bottom - two.top).toBeGreaterThan(one.bottom - one.top)
+  })
+
+  test('stay on their line when they only fit in two, and never over a box or another line', () => {
+    const source = 'decision: Retries left?\nSubmit -> Retries left?\nRetries left? ->|yes, up to three more times| Wait\nRetries left? ->|no| Give up\nWait -> Submit'
+    for (const width of [380, 520, 700]) {
+      const layout = layoutFlow(parseFlow(source), width)
+      if (layout.list) continue
+      const long = layout.edges.find((e) => e.to === 'Wait')!
+      expect(long.label).toBeDefined()
+      if (long.label!.lines) expect(long.label!.lines.join(' ')).toBe(long.text!)
+      expect(labelClashes(layout)).toEqual([])
+    }
   })
 })

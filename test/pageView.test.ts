@@ -27,6 +27,15 @@ describe('a shown page', () => {
     expect(PAGE_POLICY).not.toContain('frame-src')
   })
 
+  test('the large view keeps its own names out of the page, so the page can declare any', () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(inside(pageDocument('', colors, true)))![1]!
+    // Scripts of one page share a global scope, so a top-level `var z` or `function set` of
+    // Tinkr's would make the page's own `let set` fail with "already declared" (found 2026-12-15).
+    expect(script.startsWith('(function(){')).toBe(true)
+    expect(script.endsWith('})()')).toBe(true)
+    expect(() => new Function(script)).not.toThrow()
+  })
+
   test('takes the theme color scheme, and nothing else from it', () => {
     expect(pageDocument('', { ...colors, scheme: 'light' })).toContain(':root{color-scheme:light}')
     expect(pageDocument('', { ...colors, scheme: '</style><p>' })).toContain(':root{color-scheme:dark}')

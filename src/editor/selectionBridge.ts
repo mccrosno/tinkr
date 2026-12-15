@@ -4,29 +4,40 @@
 
 import type { SelectionInfo } from '../plugins/api'
 
-let read: (() => SelectionInfo | null) | null = null
+// Every side of a split has a view; each one answers null unless it is the side being
+// worked in, so the first answer found is the right one.
+const readers = new Set<() => SelectionInfo | null>()
 const listeners = new Set<() => void>()
 let queued = false
 
 export function provideSelection(reader: () => SelectionInfo | null) {
-  read = reader
-  return () => {
-    if (read === reader) read = null
-  }
+  readers.add(reader)
+  return () => void readers.delete(reader)
 }
 
-export const currentSelection = (): SelectionInfo | null => read?.() ?? null
-
-let readCursor: (() => { path: string; line: number } | null) | null = null
-
-export function provideCursor(reader: NonNullable<typeof readCursor>) {
-  readCursor = reader
-  return () => {
-    if (readCursor === reader) readCursor = null
+export function currentSelection(): SelectionInfo | null {
+  for (const read of readers) {
+    const found = read()
+    if (found) return found
   }
+  return null
 }
 
-export const currentCursor = () => readCursor?.() ?? null
+type CursorInfo = { path: string; line: number } | null
+const cursorReaders = new Set<() => CursorInfo>()
+
+export function provideCursor(reader: () => CursorInfo) {
+  cursorReaders.add(reader)
+  return () => void cursorReaders.delete(reader)
+}
+
+export function currentCursor(): CursorInfo {
+  for (const read of cursorReaders) {
+    const found = read()
+    if (found) return found
+  }
+  return null
+}
 
 export function onSelectionMaybeChanged(listener: () => void) {
   listeners.add(listener)

@@ -634,6 +634,7 @@ export type PartName =
   | 'search.match'
   | 'editor'
   | 'editor.tabs'
+  | 'editor.status'
   | 'editor.preview'
   | 'editor.preview.button'
   // A plugin's view of a file, its button, and a plugin's mark in the margin (since 2.5.0).

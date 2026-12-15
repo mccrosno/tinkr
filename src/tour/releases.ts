@@ -237,6 +237,25 @@ function tour320(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.3.0',
+    headline: 'A better editor, reply layouts, and tidier flow charts',
+    features: [
+      'The editor has several cursors, folding, bracket colors, suggestions, a minimap, Go to line, find and replace, split sides, file icons on tabs, more languages, and a side-by-side view for reviewing Claude\'s changes',
+      'Replies can be laid out in ":::beside", ":::columns" and ":::row" containers, and plugins can add layouts with api.chat.registerLayout',
+      'Settings, Chat, "Reply style": Compact, Balanced or Visual tells agents how much structure to use',
+      'Codex, Gemini, Grok and OpenCode accept pictures and files, and take a message sent while they work',
+      'A "/" command can be typed anywhere in the message',
+    ],
+    enhancements: [
+      'Flow charts: slanted lines with breaks or hops where they cross (Settings, Chat, "Flow chart crossings"), tall flows wrap into columns, retry loops and side entries are drawn cleanly',
+      'Settings, Chat has "Load pictures automatically" for web pictures in replies',
+      'A CRLF file opened and saved in the editor stays CRLF',
+    ],
+    fixes: [
+      "The expanded view of a page Claude shows ran none of the page's scripts when they declared names such as set or z",
+    ],
+  },
+  {
     version: '3.2.1',
     headline: 'Panel tabs can be clicked again, and terminals stay open when you change folder',
     features: [],

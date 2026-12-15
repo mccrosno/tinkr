@@ -170,6 +170,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'search.action': { element: 'A button that replaces: all, one file, or one match', repeats: true },
   editor: { element: 'The editor panel' },
   'editor.tabs': { element: "The editor's row of open files" },
+  'editor.status': { element: "The editor's status line: position, minimap, language and line endings" },
   'editor.preview': { element: 'A Markdown file shown as a document, in place of its text' },
   'editor.preview.button': { element: 'The button that switches a Markdown file between text and preview' },
   'editor.view': { element: "A file shown by a plugin's own view, in place of its text", attributes: { 'data-tk-slot': "the plugin's name" } },

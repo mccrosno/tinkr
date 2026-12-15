@@ -310,15 +310,13 @@ describe('making and removing from the store', () => {
 
 describe('switching folders', () => {
   beforeEach(() => setActivePinia(createPinia()))
-  test("terminals already working in the folder being opened (a worktree's Setup) aren't asked about or closed", async () => {
+  test('running terminals are not asked about, and nothing here closes them', async () => {
     const { confirmLeave } = await import('../src/app/workspace')
     const terminal = useTerminal()
-    const setup = terminal.create('/x/proj-a', 'Setup: proj-a')
-    expect(await confirmLeave('/x/proj-a')).toBe(true) // nothing to ask: the dialog would throw here
-    const other = terminal.create('/x/proj')
-    terminal.closeAll((t) => isInside(t.cwd, '/x/proj-a'))
-    expect(terminal.tabs.map((t) => t.key)).toEqual([setup])
-    expect(other).not.toBe(setup)
+    const a = terminal.create('/x/proj-a')
+    const b = terminal.create('/x/proj')
+    expect(await confirmLeave()).toBe(true) // nothing to ask: the dialog would throw here
+    expect(terminal.tabs.map((t) => t.key)).toEqual([a, b])
   })
 })
 

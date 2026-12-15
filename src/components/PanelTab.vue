@@ -72,7 +72,8 @@ onBeforeUnmount(() => {
   <span v-if="skinned" ref="wrapper" class="tk-tab-host" style="display: contents">
     <Tk name="dock-tab" :title="title" :panel="panel" :active="active" :icon="icon" :close-hint="hint" :close-label="`Close ${title}`" @close="layout.close(panel)" />
   </span>
-  <div v-else class="tk-tab" role="tab" tabindex="0" :aria-selected="active" data-tk-part="tab" :data-tk-panel="panel" :data-tk-state="active ? 'active' : undefined">
+  <!-- `inheritAttrs` is off (the skinned branch forwards listeners by hand), so the dock's listeners are bound here. -->
+  <div v-else v-bind="attrs" class="tk-tab" role="tab" tabindex="0" :aria-selected="active" data-tk-part="tab" :data-tk-panel="panel" :data-tk-state="active ? 'active' : undefined">
     <span class="title" :title="title">{{ title }}</span>
     <!-- `.stop` on the press: it isn't picking or dragging the tab. -->
     <button type="button" class="tk-tab-close" tabindex="-1" :aria-label="`Close ${title}`" :title="hint" @pointerdown.stop.prevent @click.stop="layout.close(panel)">

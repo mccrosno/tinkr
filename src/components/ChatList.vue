@@ -517,12 +517,13 @@ const menuItems = computed(() => {
 // Projects: made from the section's +, opened by their name, folded by their caret.
 const naming = ref(false)
 const newName = ref('')
-const newInput = ref<HTMLInputElement>()
+// In a v-for, so Vue gives an array (as for renameInput and projectInput).
+const newInput = ref<HTMLInputElement[]>()
 async function startProject() {
   naming.value = true
   newName.value = ''
   await nextTick()
-  newInput.value?.focus()
+  newInput.value?.[0]?.focus()
 }
 function finishProject(save: boolean) {
   if (!naming.value) return

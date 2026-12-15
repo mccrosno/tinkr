@@ -8,12 +8,10 @@ import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
-import { useTerminal } from '../stores/terminal'
 import { useWorkspace } from '../stores/workspace'
 import { samePath } from '../workspace/fs'
 import { mainFolder } from '../chat/projects'
 import { chatProjects } from './chatProjects'
-import { isInside } from './worktreeRecords'
 
 /**
  * The chat works in the open folder, and switching folders starts a new conversation.
@@ -27,37 +25,26 @@ export function keepChatInFolder() {
 }
 
 /**
- * Ask before leaving the folder if that would discard unsaved edits or kill running
- * shells (a dev server, say). Returns true if it's OK to continue. Claude's unreviewed
- * changes stay on disk either way, so they don't need a warning.
+ * Ask before leaving the folder if that would discard unsaved edits. Returns true if it's OK
+ * to continue. Claude's unreviewed changes stay on disk either way, so they don't need a
+ * warning, and terminals stay open (each tab keeps the folder it was started in), so
+ * nothing running in them is lost.
  */
-export async function confirmLeave(destination?: string) {
+export async function confirmLeave() {
   const files = useEditor().dirtyCount
-  const terminal = useTerminal()
-  const shells = terminal.tabs.filter((t) => terminal.isRunning(t.key) && !staysOpen(t.cwd, destination)).length
-  if (!files && !shells) return true
-  const lines = []
-  if (files) lines.push(`You have unsaved changes in ${files} file(s).`)
-  if (shells) lines.push(`${shells} open terminal(s) will be closed, stopping anything running in them.`)
+  if (!files) return true
   return host.dialog.ask({
-    message: `${lines.join('\n')}\n\nContinue?`,
-    title: files ? 'Unsaved changes' : 'Close terminals',
+    message: `You have unsaved changes in ${files} file(s).\n\nContinue?`,
+    title: 'Unsaved changes',
     kind: 'warning',
-    okLabel: files ? 'Discard changes' : 'Close terminals',
+    okLabel: 'Discard changes',
     cancelLabel: 'Cancel',
   })
 }
 
-/**
- * A terminal working in the folder being opened stays open: one started there while
- * another folder was on screen (a new worktree's Setup command) belongs to it already.
- */
-const staysOpen = (cwd: string, destination: string | null | undefined) => !!destination && isInside(cwd, destination)
-
-/** Everything that belongs to the old folder: its tabs, terminals and pending review. */
-function leaveFolder(destination: string | null) {
+/** Everything that belongs to the old folder: its tabs and pending review. Terminals stay open. */
+function leaveFolder() {
   useEditor().closeAll()
-  useTerminal().closeAll((t) => staysOpen(t.cwd, destination))
   useReview().clear()
 }
 
@@ -68,14 +55,14 @@ function leaveFolder(destination: string | null) {
  * with `confirmLeave`.
  */
 export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {}, confirmed = false } = {}) {
-  if (!confirmed && !(await confirmLeave(path))) return
+  if (!confirmed && !(await confirmLeave())) return
   onLeaving() // the user can't cancel from here on
   const ws = useWorkspace()
   const before = ws.root
   if (path) await ws.openFolder(path)
   else await ws.pickAndOpen()
   if (ws.root !== before) {
-    leaveFolder(ws.root)
+    leaveFolder()
     if (showFiles) useLayout().show('files')
   }
 }
@@ -83,7 +70,7 @@ export async function openFolder(path?: string, { showFiles = true, onLeaving = 
 export async function closeFolder({ onLeaving = () => {} } = {}) {
   if (!(await confirmLeave())) return
   onLeaving()
-  leaveFolder(null)
+  leaveFolder()
   await useWorkspace().closeFolder()
 }
 

@@ -1,26 +1,24 @@
 # Tinkr architecture
 
-A map of the source for someone new to it. [SPEC.md](../SPEC.md) holds the design decisions, [CLAUDE.md](../CLAUDE.md) the working rules and a longer file-by-file index, [plugins.md](plugins.md) the plugin API, and [features.md](features.md) what the app does.
+A map of the source for someone new to it. [CLAUDE.md](../CLAUDE.md) holds the working rules and a longer file-by-file index, [design/](design) the design notes, [plugins.md](plugins.md) the plugin API, and [features.md](features.md) what the app does.
 
 ## What it is
 
 Tinkr is a desktop app that puts a Claude chat (and other agents) beside a small code editor. The chat is the main window. The editor, file tree, terminal, browser and review views are plugins that use the same public API as plugins you write.
 
-It runs in two shells that share one UI:
-
-- **Tauri 2** (`src-tauri/`, Rust): the original shell.
-- **Electron** (`electron/`): installers for Windows, macOS and Linux are built with it (`electron.yml`).
+The window is **Electron** (`electron/`). Tinkr was first built on Tauri, so older notes and comments may still say "Rust core"; the main process is JavaScript now.
 
 ## The three processes
 
 ```
-Webview (Vue 3 UI + plugins)  <-- IPC / events -->  Rust core (src-tauri)  <-- stdio JSON lines -->  Agent sidecar (Bun + SDK)
+Webview (Vue 3 UI + plugins)  <-- host bridge (preload) -->  Electron main process  <-- stdio JSON lines -->  Agent sidecar (Bun + SDK)
 ```
 
 | Part | Where | Job |
 |---|---|---|
 | UI | `src/` | Vue 3, Pinia, TypeScript. All app logic that can live here does. |
-| Rust core | `src-tauri/src/` | Thin by design: window and config (`config.rs`, `window_icon.rs`), sidecar manager (`sidecar.rs`), file watcher, shells (`pty.rs`), host API for plugins (`plugins.rs`, `programs.rs`, `pointer.rs`), the browser view (`browser.rs`), window capture (`capture.rs`). |
+| Main process | `electron/` | Window and config (`window.cjs`, `config.cjs`), the sidecar manager (`sidecar.cjs`), shells (`pty.cjs`), files and watching (`files.cjs`, `fsHost.cjs`), the plugin scheme and folder (`pluginScheme.cjs`), programs run for plugins (`programs.cjs`, `programJobs.cjs`), the mouse pointer (`pointer.cjs`), the browser view (`browser.cjs`), dialogs. `preload.cjs` puts the bridge on `window.tinkrHost`. |
+| Host bridge | `src/host/`, `shared/host.ts` | The UI's only way to the main process: `import { host } from '../host'`, then `await host.fs.readText({ path })`. `shared/host.ts` lists every command, event and stream. |
 | Sidecar | `sidecar/src/` | A Bun program compiled with `bun build --compile`. Runs the Claude Agent SDK (or an ACP agent such as Codex, Gemini, Grok, OpenCode), Tinkr's own tools for agents, history, memory and permissions. |
 | Protocol | `shared/protocol.ts` | The only definition of the messages between UI and sidecar, one JSON object per line. Bump `PROTOCOL_VERSION` on breaking changes. |
 
@@ -30,10 +28,11 @@ Tinkr has no sign-in of its own: the sidecar uses the installed Claude Code logi
 
 | Folder | What is there |
 |---|---|
-| `agent/` | `AgentProvider` (the interface UI code uses) and `claudeSidecar.ts`, which turns Tauri events into protocol messages. UI never calls the SDK directly. |
+| `agent/` | `AgentProvider` (the interface UI code uses) and `claudeSidecar.ts`, which turns host events into protocol messages. UI never calls the SDK directly. |
 | `stores/` | Pinia stores: `chat.ts` (all conversations; events are routed by `turnId`), `layout.ts`, `plugins.ts` (registry of panels, commands, actions), `settings.ts`, `editor.ts`, `workspace.ts`, `terminal.ts`, `keybindings.ts`, and others. |
 | `layout/` | Tinkr's own dock, as plain TypeScript: `tree.ts` (rows and columns of cards), `geometry.ts`, `dock.ts` (`Dock`: presets, show/hide/close/move), `saved.ts`, `floats.ts`. Tested without a page. |
 | `components/` | Vue components. `DockLayout.vue` draws cards, tabs and sashes and handles pointer dragging; `PanelTab.vue` is one tab; `PanelHost.vue` holds a panel's persistent element; `ChatView.vue` is the chat. |
+| `host/` | The typed bridge to the main process (see above). |
 | `plugins/` | `api.ts` (the public `TinkrApi`, no imports), `host.ts` (builds each plugin's API and checks permissions), `loader.ts` (built-ins and disk, approval, hot reload), `installer.ts`, `authoring/` (the kit written for Claude when it writes plugins). |
 | `builtins/` | The built-in panels and commands, registered through the public plugin API. |
 | `chat/` | Chat logic without the DOM: slash commands, attachments, rewind, reply blocks (`blocks/`), markdown. |
@@ -65,9 +64,9 @@ When you add interface, open it to plugins in the same change: a part name in `s
 | Command | What |
 |---|---|
 | `bun install` | Install the UI and sidecar workspaces |
-| `bun run app` | Tauri dev app with hot reload (`bun run app:electron` for Electron) |
+| `bun run app` | Tinkr in dev mode with hot reload (needs `npm ci --prefix electron` once) |
 | `bun test` | Unit tests in `test/`, `sidecar/test/`, `vite/` |
 | `bun run typecheck` | `vue-tsc` and `tsc` |
 | `bun e2e/*.e2e.ts` | Checks against the running app over CDP; several use a real Claude login and cost money (see `CLAUDE.md`) |
 
-Versions are published GitHub releases; the number lives in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `Cargo.lock` together. What each release added and checked is in `RELEASES.md`.
+Versions are published GitHub releases; [releasing.md](releasing.md) has the steps. The number lives in `package.json` (the installers take it from there). What each release added and checked is in `RELEASES.md`.

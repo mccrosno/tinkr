@@ -2,10 +2,17 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { AgentEvent, AgentProvider } from '../src/agent/types'
 import { notifyEventPref, prefs } from '../src/app/preferences'
-import { noticeText, shouldNotify, startDesktopNotifications } from '../src/app/desktopNotify'
+import { inFront, noticeText, shouldNotify, startDesktopNotifications } from '../src/app/desktopNotify'
 import { BUILT_IN_EVENTS } from '../src/sound/catalog'
 import { useChat } from '../src/stores/chat'
 import { useSettings } from '../src/stores/settings'
+
+describe('inFront', () => {
+  test('a focused window is in front anywhere', () => expect(inFront({ hasFocus: true, visible: true, linux: false })).toBe(true))
+  test('on Linux a showing window counts, focused or not', () => expect(inFront({ hasFocus: false, visible: true, linux: true })).toBe(true))
+  test('elsewhere a showing window that has lost focus is away', () => expect(inFront({ hasFocus: false, visible: true, linux: false })).toBe(false))
+  test('a hidden window is away on Linux too', () => expect(inFront({ hasFocus: false, visible: false, linux: true })).toBe(false))
+})
 
 describe('shouldNotify', () => {
   const on = { enabled: true, eventOn: true, onlyWhenAway: true, focused: false }

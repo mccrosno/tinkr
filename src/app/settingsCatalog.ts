@@ -287,7 +287,7 @@ function fixedSettings(): CatalogSetting[] {
     ...panelPageSettings(),
     ...soundEventSettings(),
     flag(prefs.notifyEnabled, 'Desktop notifications when Claude finishes, hits an error or needs you'),
-    flag(prefs.notifyOnlyWhenAway, "No desktop notification while Tinkr is the window in front"),
+    flag(prefs.notifyOnlyWhenAway, "No desktop notification while Tinkr is the window in front (on Linux, while it is showing at all)"),
     ...Object.entries(BUILT_IN_EVENTS).map(([id, e]) => flag(notifyEventPref(id), `Desktop notification: "${e.title}"`)),
   ]
 }

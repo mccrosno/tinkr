@@ -237,6 +237,18 @@ function tour320(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.2.1',
+    headline: 'Panel tabs can be clicked again, and terminals stay open when you change folder',
+    features: [],
+    enhancements: [
+      'Terminals now stay open when you open or close a folder, each keeping the folder it was started in, and you are only asked about unsaved editor changes (before, they were closed after a warning, which looked like the other chats stopping)',
+    ],
+    fixes: [
+      'Clicking a panel tab (the chat, Tasks and the others sharing a card) did nothing since 3.1.0, and tabs could not be dragged',
+      'The box for a new project in the Chats list now has the cursor in it, so clicking away closes it instead of leaving it open until you press Escape',
+    ],
+  },
+  {
     version: '3.2.0',
     headline: 'A shorter project list, and agents that can see which chats and notes belong where',
     features: [

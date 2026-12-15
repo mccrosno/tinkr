@@ -781,6 +781,14 @@ describe('opening files Claude changes', () => {
 describe('attachments', () => {
   const file = (name: string, type: string, body: BlobPart) => new File([body], name, { type })
 
+  test("a chat with another agent sends the files too", async () => {
+    chat.setAgent('codex')
+    await chat.addAttachments([file('shot.png', 'image/png', new Uint8Array([1, 2, 3]))])
+    expect(await chat.send('what is this?')).toBe(true)
+    expect(fake.sent[0].agent).toBe('codex')
+    expect(fake.sent[0].attachments).toEqual([{ name: 'shot.png', mediaType: 'image/png', data: 'AQID' }])
+  })
+
   test('files are read into the composer, sent as base64, and shown on the message', async () => {
     await chat.addAttachments([file('notes.md', '', '# Hi'), file('shot.png', 'image/png', new Uint8Array([1, 2, 3]))])
     expect(chat.draftAttachments.map((a) => [a.name, a.mediaType])).toEqual([

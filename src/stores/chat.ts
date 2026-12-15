@@ -1945,6 +1945,7 @@ export const useChat = defineStore('chat', () => {
         // As saved: if it's no longer offered the agent says so, rather than another being used.
         model: own !== 'default' ? own : undefined,
         effort: effortOf(conv) ?? undefined,
+        attachments: attachmentsOf(files),
         localServer: id === 'opencode' ? localServer.value || undefined : undefined,
         blocks: blockNotes(chatInfo(conv)),
         replyStyle: prefs.replyStyle.isDefault() ? undefined : prefs.replyStyle.get(),

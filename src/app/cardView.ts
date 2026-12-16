@@ -21,7 +21,9 @@ function itemFor(card: ExpandableCard, folder: string | null): ViewerItem {
     mount: (el) => {
       // A card of its own, centered at a reading width, that the wheel and dragging zoom and move.
       const frame = document.createElement('div')
-      const width = Math.round(Math.min(960, Math.max(480, el.clientWidth * 0.7)))
+      // A flow chart is let wider, since a tall one folds into columns only where it has the room.
+      const wide = card.name === 'flow'
+      const width = Math.round(wide ? Math.min(1280, Math.max(480, el.clientWidth * 0.85)) : Math.min(960, Math.max(480, el.clientWidth * 0.7)))
       frame.style.cssText =
         `width:${width}px;box-sizing:border-box;padding:16px;background:var(--tk-surface);border:1px solid var(--tk-border);` +
         'border-radius:var(--tk-radius);box-shadow:var(--tk-shadow)'

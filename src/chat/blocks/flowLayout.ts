@@ -1299,8 +1299,11 @@ export function layoutFlow(written: Flow, width: number, pins: Pins = {}, column
   const isFree = freeLayouts.has(whole)
   const layered = isFree ? withoutFree(() => layoutOne(written, width, pins)) : whole
   const folded = columns ? withoutFree(() => inColumns(mergePairs(written), layered, width, pins)) : null
-  if (!folded) return whole
-  return isFree && whole.height <= folded.height ? whole : folded
+  const down = !folded ? whole : isFree && whole.height <= folded.height ? whole : folded
+  // A chart asked to run left to right that had to turn downwards is cut into bands instead,
+  // unless that would be much taller than the chart drawn downwards.
+  const banded = columns && written.direction === 'right' && layered.direction === 'down' && !layered.list ? withoutFree(() => inBands(mergePairs(written), width, pins)) : null
+  return banded && banded.height <= down.height * BAND_TOLERANCE ? banded : down
 }
 
 let freeAllowed = true
@@ -1317,21 +1320,72 @@ function withoutFree<T>(make: () => T): T {
 
 /** A chart taller than this is cut into columns, if the card has the width. */
 const COLUMN_MIN_HEIGHT = 520
-const COLUMN_GAP = 28
-const COLUMN_MIN_WIDTH = 300
+const COLUMN_GAP = 16
+const COLUMN_MIN_WIDTH = 220
 /** Columns are used only if they make the chart this much shorter, or a further column this much shorter again. */
 const COLUMN_GAIN = 0.72
 const COLUMN_STEP = 0.9
+/** How many cuts are tried for a number of columns before it is given up. */
+const CUT_TRIES = 12
 
-/** A drawn line moved right by `dx`. */
-function shiftPath(path: string, dx: number): string {
+/** A drawn line moved right by `dx` and down by `dy`. */
+function shiftPathBy(path: string, dx: number, dy: number): string {
+  const r = (v: number) => Math.round(v * 10) / 10
   return path.replace(/([MHVLA])([^MHVLA]*)/g, (_, cmd: string, args: string) => {
     const n = args.trim().split(/[ ,]+/).filter(Boolean).map(Number)
-    if (cmd === 'V') return `V${args}`
-    if (cmd === 'H') return `H${n.map((x) => Math.round((x + dx) * 10) / 10).join(' ')}`
-    if (cmd === 'A') return `A${n.map((x, i) => (i === 5 ? Math.round((x + dx) * 10) / 10 : x)).join(' ')}`
-    return `${cmd}${n.map((x, i) => (i % 2 ? x : Math.round((x + dx) * 10) / 10)).join(' ')}`
+    if (cmd === 'V') return `V${n.map((y) => r(y + dy)).join(' ')}`
+    if (cmd === 'H') return `H${n.map((x) => r(x + dx)).join(' ')}`
+    if (cmd === 'A') return `A${n.map((v, i) => (i === 5 ? r(v + dx) : i === 6 ? r(v + dy) : v)).join(' ')}`
+    return `${cmd}${n.map((v, i) => r(v + (i % 2 ? dy : dx))).join(' ')}`
   })
+}
+
+/**
+ * The part of a chart that holds `mine`, as a flow of its own. A line leaving for another part ends at
+ * a marker, named "→ box" (on to a later part) or "↻ box" (back to an earlier one); `columnOf` says
+ * which part a box is in.
+ */
+function subFlow(flow: Flow, mine: Set<string>, columnOf: (name: string) => number, col: number, direction: Axis) {
+  const marker = new Set<string>()
+  const links = flow.links.flatMap((l): FlowLink[] => {
+    if (mine.has(l.from) && mine.has(l.to)) return [l]
+    if (!mine.has(l.from)) return []
+    const name = `${columnOf(l.to) > col ? '→' : '↻'} ${l.to}`
+    marker.add(name)
+    return [{ from: l.from, to: name, ...(l.label ? { label: l.label } : {}) }]
+  })
+  // A marker stands in the lane of the box its line leaves, not in a lane of its own, which would
+  // take a whole extra column of width for one small box.
+  const homeOf = (name: string) => flow.groups.findIndex((g) => links.some((l) => l.to === name && g.members.includes(l.from)))
+  const members = new Map(flow.groups.map((g, i) => [i, [...g.members.filter((m) => mine.has(m)), ...[...marker].filter((m) => homeOf(m) === i)] as string[]] as const))
+  const keep = [...members].filter(([, m]) => m.length)
+  const shapes = new Map([...flow.shapes].filter(([n]) => mine.has(n)))
+  const sub = rankFlow(new Set([...mine, ...marker]), links, direction, shapes, keep.map(([i, m]) => ({ title: flow.groups[i]!.title, members: m })))
+  return { sub, marker, keep }
+}
+
+/** A drawn part of a chart moved by (`dx`, `dy`), its markers turned into the small boxes that say where a line carries on. */
+function moved(part: FlowLayout, markers: Set<string>, dx: number, dy: number) {
+  const isMarker = (n: string) => markers.has(n)
+  return {
+    boxes: part.boxes.map((b): PlacedBox => {
+      const at = { ...b, x: b.x + dx, y: b.y + dy }
+      if (!isMarker(b.name)) return at
+      const room = Math.floor((b.width - 12) / NAME_CHAR)
+      const text = b.name.length > room ? `${b.name.slice(0, room - 1)}…` : b.name
+      return { ...at, shape: 'jump', jump: b.name.slice(2), lines: [text], cut: b.name.length > room, height: BOX }
+    }),
+    edges: part.edges.map((e): PlacedEdge => ({
+      ...e,
+      ...(isMarker(e.to) ? { to: e.to.slice(2), into: e.to } : {}),
+      path: shiftPathBy(e.path, dx, dy),
+      head: shiftPathBy(e.head, dx, dy),
+      ...(e.tail ? { tail: shiftPathBy(e.tail, dx, dy) } : {}),
+      points: e.points.map(([x, y]): [number, number] => [x + dx, y + dy]),
+      ...(e.label ? { label: { ...e.label, x: e.label.x + dx, y: e.label.y + dy } } : {}),
+    })),
+    frames: part.frames.map((f) => ({ ...f, x: f.x + dx, y: f.y + dy })),
+  }
 }
 
 /**
@@ -1370,90 +1424,123 @@ function inColumns(flow: Flow, whole: FlowLayout, width: number, pins: Pins): Fl
         return { cuts, lanes, crossing, spread: Math.max(...sizes) - Math.min(...sizes) }
       })
       .sort((a, b) => a.lanes - b.lanes || a.crossing - b.crossing || a.spread - b.spread)
-    const chosen = scored[0]
-    if (!chosen) continue
-    const columnOf = (name: string) => chosen.cuts.filter((c) => rankOf.get(name)! >= c).length
+    // The best cut may need more width than the card has (three lanes in one column, say), so the
+    // next ones are tried, in the same order, until one draws without cutting a name and fits.
+    for (const chosen of scored.slice(0, CUT_TRIES)) {
+      const columnOf = (name: string) => chosen.cuts.filter((c) => rankOf.get(name)! >= c).length
 
-    const parts: FlowLayout[] = []
-    const markers: Set<string>[] = []
-    let used = 0
-    for (let col = 0; col < k; col++) {
-      const mine = new Set(names.filter((n) => columnOf(n) === col))
-      if (!mine.size) break
-      const marker = new Set<string>()
-      const links = flow.links.flatMap((l): FlowLink[] => {
-        if (mine.has(l.from) && mine.has(l.to)) return [l]
-        if (!mine.has(l.from)) return []
-        const name = `${columnOf(l.to) > col ? '→' : '↻'} ${l.to}`
-        marker.add(name)
-        return [{ from: l.from, to: name, ...(l.label ? { label: l.label } : {}) }]
-      })
-      // A marker stands in the lane of the box its line leaves, not in a lane of its own, which would
-      // take a whole extra column of width for one small box.
-      const homeOf = (marker: string) => flow.groups.findIndex((g) => links.some((l) => l.to === marker && g.members.includes(l.from)))
-      const members = new Map(flow.groups.map((g, i) => [i, [...g.members.filter((m) => mine.has(m)), ...[...marker].filter((m) => homeOf(m) === i)] as string[]] as const))
-      const keep = [...members].filter(([, m]) => m.length)
-      const shapes = new Map([...flow.shapes].filter(([n]) => mine.has(n)))
-      const sub = rankFlow(new Set([...mine, ...marker]), links, 'down', shapes, keep.map(([i, m]) => ({ title: flow.groups[i]!.title, members: m })))
-      // A column that doesn't fit its share asks for more, as long as the rest keep their minimum.
-      const most = width - used - (k - 1 - col) * (COLUMN_GAP + COLUMN_MIN_WIDTH)
-      const again = (at: number) => layoutOne({ ...sub, ...(flow.icons ? { icons: flow.icons } : {}) }, at, pins)
-      const first = Math.min(room, most)
-      let drawn = again(first)
-      for (let more = first + 50; drawn.list && more <= most; more += 50) drawn = again(more)
-      if (drawn.list || drawn.legend.length) break
-      // Boxes squeezed until a name is cut off are not a neater chart, only a shorter one.
-      if (drawn.boxes.some((b) => b.cut && !b.jump)) break
-      used += drawn.width + COLUMN_GAP
-      // Frames keep their place among the whole chart's groups, which is what colours them.
-      drawn.frames = drawn.frames.map((f) => ({ ...f, group: keep[f.group]![0] }))
-      parts.push(drawn)
-      markers.push(marker)
-    }
-    if (parts.length !== k) continue
-
-    // Side by side, each as wide as it came out.
-    let left = 0
-    const placed = parts.map((part, col) => {
-      const dx = left
-      left += part.width + COLUMN_GAP
-      const isMarker = (n: string) => markers[col]!.has(n)
-      return {
-        dx,
-        boxes: part.boxes.map((b): PlacedBox => {
-          const moved = { ...b, x: b.x + dx }
-          if (!isMarker(b.name)) return moved
-          const room = Math.floor((b.width - 12) / NAME_CHAR)
-          const text = b.name.length > room ? `${b.name.slice(0, room - 1)}…` : b.name
-          return { ...moved, shape: 'jump', jump: b.name.slice(2), lines: [text], cut: b.name.length > room, height: BOX }
-        }),
-        edges: part.edges.map((e): PlacedEdge => ({
-          ...e,
-          ...(isMarker(e.to) ? { to: e.to.slice(2), into: e.to } : {}),
-          path: shiftPath(e.path, dx),
-          head: shiftPath(e.head, dx),
-          ...(e.tail ? { tail: shiftPath(e.tail, dx) } : {}),
-          points: e.points.map(([x, y]): [number, number] => [x + dx, y]),
-          ...(e.label ? { label: { ...e.label, x: e.label.x + dx } } : {}),
-        })),
-        frames: part.frames.map((f) => ({ ...f, x: f.x + dx })),
+      const parts: FlowLayout[] = []
+      const markers: Set<string>[] = []
+      let used = 0
+      for (let col = 0; col < k; col++) {
+        const mine = new Set(names.filter((n) => columnOf(n) === col))
+        if (!mine.size) break
+        const { sub, marker, keep } = subFlow(flow, mine, columnOf, col, 'down')
+        // A column that doesn't fit its share asks for more, as long as the rest keep their minimum.
+        const most = width - used - (k - 1 - col) * (COLUMN_GAP + COLUMN_MIN_WIDTH)
+        const again = (at: number) => layoutOne({ ...sub, ...(flow.icons ? { icons: flow.icons } : {}) }, at, pins)
+        const first = Math.min(room, most)
+        let drawn = again(first)
+        const squeezed = (d: FlowLayout) => d.list || d.boxes.some((b) => b.cut && !b.jump)
+        for (let more = first + 50; squeezed(drawn) && more <= most; more += 50) drawn = again(more)
+        if (drawn.list || drawn.legend.length) break
+        // Boxes squeezed until a name is cut off are not a neater chart, only a shorter one.
+        if (drawn.boxes.some((b) => b.cut && !b.jump)) break
+        used += drawn.width + COLUMN_GAP
+        // Frames keep their place among the whole chart's groups, which is what colours them.
+        drawn.frames = drawn.frames.map((f) => ({ ...f, group: keep[f.group]![0] }))
+        parts.push(drawn)
+        markers.push(marker)
       }
-    })
-    const result: FlowLayout = {
-      width: left - COLUMN_GAP,
-      height: Math.max(...parts.map((p) => p.height)),
-      direction: 'down',
-      list: false,
-      boxes: placed.flatMap((p) => p.boxes),
-      edges: placed.flatMap((p) => p.edges),
-      frames: placed.flatMap((p) => p.frames),
-      legend: [],
+      if (parts.length !== k) continue
+
+      // Side by side, each as wide as it came out.
+      let left = 0
+      const placed = parts.map((part, col) => {
+        const dx = left
+        left += part.width + COLUMN_GAP
+        return moved(part, markers[col]!, dx, 0)
+      })
+      const result: FlowLayout = {
+        width: left - COLUMN_GAP,
+        height: Math.max(...parts.map((p) => p.height)),
+        direction: 'down',
+        list: false,
+        boxes: placed.flatMap((p) => p.boxes),
+        edges: placed.flatMap((p) => p.edges),
+        frames: placed.flatMap((p) => p.frames),
+        legend: [],
+      }
+      if (result.width > width + 0.5) continue
+      const gain = result.height / (best?.height ?? whole.height)
+      if (gain <= (best ? COLUMN_STEP : COLUMN_GAIN)) best = result
+      // The first cut (fewest lanes, fewest crossing lines) that draws cleanly and fits is the one.
+      break
     }
-    if (result.width > width + 0.5) continue
-    const gain = result.height / (best?.height ?? whole.height)
-    if (gain <= (best ? COLUMN_STEP : COLUMN_GAIN)) best = result
   }
   return best
+}
+
+/** A chart cut into rows of a left-to-right chart each, stacked, where one row can't hold it all. */
+const BAND_GAP = 30
+const BAND_TRIES = 12
+/** Bands are used for a chart that was asked to go left to right if they are at most this much taller than it going down. */
+const BAND_TOLERANCE = 1.15
+
+/**
+ * A chart that was asked to run left to right, but is too long for the card's width, cut by rank
+ * into bands: each is a left-to-right chart of its own, one under the other, and a line that
+ * crosses to another band ends at a marker naming where it carries on. Null if no cut draws.
+ */
+function inBands(flow: Flow, width: number, pins: Pins): FlowLayout | null {
+  const names = flow.rows.flat()
+  const ranks = flow.rows.length
+  if (ranks < 4) return null
+  const rankOf = new Map(flow.rows.flatMap((row, r) => row.map((n): [string, number] => [n, r])))
+  for (const bands of [2, 3, 4]) {
+    if (ranks < bands * 2) break
+    const ideal = Array.from({ length: bands - 1 }, (_, i) => Math.round((ranks * (i + 1)) / bands))
+    const choices = ideal.reduce<number[][]>((all, cut) => all.flatMap((c) => [0, -1, 1, -2, 2].map((d) => [...c, cut + d])), [[]])
+    const scored = choices
+      .filter((cuts) => cuts.every((c, i) => c >= 2 && c <= ranks - 2 && (!i || c - cuts[i - 1]! >= 2)))
+      .map((cuts) => {
+        const bandOf = (name: string) => cuts.filter((c) => rankOf.get(name)! >= c).length
+        const sizes = [0, ...cuts, ranks].slice(1).map((c, i) => c - [0, ...cuts][i]!)
+        return { cuts, crossing: flow.links.filter((l) => bandOf(l.from) !== bandOf(l.to)).length, spread: Math.max(...sizes) - Math.min(...sizes) }
+      })
+      .sort((a, b) => a.crossing - b.crossing || a.spread - b.spread)
+    for (const { cuts } of scored.slice(0, BAND_TRIES)) {
+      const bandOf = (name: string) => cuts.filter((c) => rankOf.get(name)! >= c).length
+      const drawn: { part: FlowLayout; marker: Set<string> }[] = []
+      for (let band = 0; band <= cuts.length; band++) {
+        const mine = new Set(names.filter((n) => bandOf(n) === band))
+        const { sub, marker, keep } = subFlow(flow, mine, bandOf, band, 'right')
+        const part = layoutOne({ ...sub, ...(flow.icons ? { icons: flow.icons } : {}) }, width, pins)
+        if (part.list || part.direction !== 'right' || part.legend.length || part.width > width + 0.5) break
+        if (part.boxes.some((b) => b.cut && !b.jump)) break
+        part.frames = part.frames.map((f) => ({ ...f, group: keep[f.group]![0] }))
+        drawn.push({ part, marker })
+      }
+      if (drawn.length !== cuts.length + 1) continue
+      let top = 0
+      const placed = drawn.map(({ part, marker }) => {
+        const at = top
+        top += part.height + BAND_GAP
+        return moved(part, marker, 0, at)
+      })
+      return {
+        width: Math.max(...drawn.map((d) => d.part.width)),
+        height: top - BAND_GAP,
+        direction: 'right',
+        list: false,
+        boxes: placed.flatMap((p) => p.boxes),
+        edges: placed.flatMap((p) => p.edges),
+        frames: placed.flatMap((p) => p.frames),
+        legend: [],
+      }
+    }
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------------------------------

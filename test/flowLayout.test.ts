@@ -273,7 +273,7 @@ describe('readable diagrams', () => {
   })
 
   test('a line coming down from beside a box comes in at its side, level with its middle', () => {
-    const layout = layoutFlow(parseFlow(LONG), 740)
+    const layout = layoutFlow(parseFlow(LONG), 740, {}, false)
     for (const [from, to] of [['Side a', 'Step 6'], ['Side b', 'Step 13']] as const) {
       const target = layout.boxes.find((b) => b.name === to)!
       const edge = layout.edges.find((e) => e.from === from && e.to === to)!
@@ -287,7 +287,7 @@ describe('readable diagrams', () => {
   })
 
   test('a retry loop between two plain steps leaves and enters by their sides, in three runs', () => {
-    const layout = layoutFlow(parseFlow(LONG), 740)
+    const layout = layoutFlow(parseFlow(LONG), 740, {}, false)
     const [from, to] = [layout.boxes.find((b) => b.name === 'Step 9')!, layout.boxes.find((b) => b.name === 'Step 7')!]
     const loop = layout.edges.find((e) => e.from === 'Step 9' && e.to === 'Step 7')!
     expect(loop.points[0]![0]).toBeCloseTo(from.x - from.width / 2, 0)
@@ -464,7 +464,7 @@ describe('routes', () => {
   const edge = (layout: FlowLayout, from: string, to: string) => layout.edges.find((e) => e.from === from && e.to === to)!
 
   test('a line from a box beside its target drops down its own column and turns once, into the side', () => {
-    const layout = layoutFlow(parseFlow(LONG), 740)
+    const layout = layoutFlow(parseFlow(LONG), 740, {}, false)
     for (const [from, to] of [['Side a', 'Step 6'], ['Side b', 'Step 13']] as const) expect(turns(edge(layout, from, to))).toBe(1)
   })
 
@@ -592,5 +592,68 @@ describe('long labels', () => {
       if (long.label!.lines) expect(long.label!.lines.join(' ')).toBe(long.text!)
       expect(labelClashes(layout)).toEqual([])
     }
+  })
+})
+
+describe('tall charts in columns and bands', () => {
+  const SUPPORT = `group: Customer | Submit ticket | Reply with details | Confirm fix
+group: Support | Triage | Known issue? | Send help article | Assign engineer | Ask for details
+group: Engineering | Reproduce bug | Write fix | Code review | Ship fix
+start: Submit ticket
+end: Confirm fix
+decision: Known issue?
+decision: Code review
+Submit ticket -> Triage -> Known issue?
+Known issue? ->|yes| Send help article -> Confirm fix
+Known issue? ->|no| Ask for details -> Reply with details -> Assign engineer
+Assign engineer -> Reproduce bug -> Write fix -> Code review
+Code review ->|approved| Ship fix -> Confirm fix
+Code review ->|changes requested| Write fix`
+  const CICD = `group: Developer | Push commit | Open pull request | Merge to main
+group: CI | Run unit tests | Build image | Run integration tests | Tests green?
+group: Release | Deploy to staging | Smoke test | Approve release | Deploy to production | Roll back
+start: Push commit
+end: Deploy to production
+decision: Tests green?
+Push commit -> Open pull request -> Run unit tests -> Build image -> Run integration tests -> Tests green?
+Tests green? ->|yes| Merge to main
+Tests green? ->|no, fix and push again| Push commit
+Merge to main -> Deploy to staging -> Smoke test -> Approve release
+Approve release -> Deploy to production
+Smoke test ->|failed| Roll back
+Deploy to production ->|errors spike| Roll back`
+
+  const inside = (l: FlowLayout) => l.boxes.every((b) => b.x - b.width / 2 >= -0.5 && b.x + b.width / 2 <= l.width + 0.5 && b.y - b.height / 2 >= -0.5 && b.y + b.height / 2 <= l.height + 0.5)
+
+  test('a cut that needs more room than the card has gives way to the next one', () => {
+    const one = layoutFlow(parseFlow(SUPPORT), 900, {}, false)
+    const cut = layoutFlow(parseFlow(SUPPORT), 900)
+    expect(cut.height).toBeLessThan(one.height * 0.85)
+    expect(cut.width).toBeLessThanOrEqual(900.5)
+    expect(inside(cut)).toBe(true)
+    expect(cut.boxes.filter((b) => b.cut && !b.jump)).toEqual([])
+  })
+
+  test('a long chart asked to run left to right is cut into bands when the card is too narrow', () => {
+    const layout = layoutFlow(parseFlow(`direction: right\n${CICD}`), 900)
+    expect(layout.direction).toBe('right')
+    expect(layout.list).toBe(false)
+    expect(layout.width).toBeLessThanOrEqual(900.5)
+    expect(inside(layout)).toBe(true)
+    // Every real box is drawn once, and a line that leaves a band ends at a marker naming where it goes on.
+    const real = layout.boxes.filter((b) => !b.jump).map((b) => b.name).sort()
+    expect(real).toEqual([...parseFlow(CICD).rows.flat()].sort())
+    const markers = layout.boxes.filter((b) => b.jump)
+    expect(markers.length).toBeGreaterThan(0)
+    for (const e of layout.edges.filter((e) => e.into)) expect(markers.some((m) => m.jump === e.to)).toBe(true)
+    // Bands run left to right: a box's neighbour along a line is to its right, within a band.
+    const spans = layout.boxes.filter((b) => !b.jump)
+    expect(Math.max(...spans.map((b) => b.y)) - Math.min(...spans.map((b) => b.y))).toBeGreaterThan(100)
+  })
+
+  test('left to right is given up for downwards when the bands would be much taller', () => {
+    const down = layoutFlow(parseFlow(SUPPORT), 740)
+    const right = layoutFlow(parseFlow(`direction: right\n${SUPPORT}`), 740)
+    expect(right.height).toBeLessThanOrEqual(down.height * 1.15 + 1)
   })
 })

@@ -18,7 +18,7 @@ Still to do: show a dev-copy render of the expanded view in the chat (Matthew as
 
 ## Flow router redesign (chat-47, in progress)
 Matthew approved a ground-up redesign of the routing in `src/chat/blocks/flowLayout.ts` (ports, candidate routes, scoring on turns/length/crossings, track packing). It may only touch `flowLayout.ts`, `test/flowLayout.test.ts` and underscore-named e2e scripts. Check its state before building on the current routing. Do not add more special cases to the old router. The 40 flow tests were passing when this was written.
-Known gaps: a big grouped flow stays one tall column at 740px; `direction: right` long chains fall back to one tall column; list view does not merge two-way pairs; open flow charts don't redraw when the crossing setting changes.
+Done 2026-12-15: column cuts that don't fit the card give way to the next-best cut; `direction: right` too long for the card is cut into bands (`inBands`); an expanded flow card may be up to 1280px wide. Known gaps: a big grouped flow (4 groups) still needs about 905px to fold, so it is one column at the chat's 740px; adjacent group frames in a folded column can sit 6px apart; list view does not merge two-way pairs; open flow charts don't redraw when the crossing setting changes.
 
 ## Before the 3.3.0 release
 - What's new entry and a real tour in `src/tour/releases.ts` (inline webp pictures in `src/assets/whats-new/`, from a clean dev copy with fake data).

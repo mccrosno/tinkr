@@ -247,7 +247,7 @@ export const RELEASES: Release[] = [
       'A "/" command can be typed anywhere in the message',
     ],
     enhancements: [
-      'Flow charts: slanted lines with breaks or hops where they cross (Settings, Chat, "Flow chart crossings"), tall flows wrap into columns, retry loops and side entries are drawn cleanly',
+      'Flow charts: slanted lines with breaks or hops where they cross (Settings, Chat, "Flow chart crossings"), tall flows wrap into columns (more often than before, and wider when expanded), a flow set to run left to right is cut into rows when it is too long for the card, retry loops and side entries are drawn cleanly',
       'Settings, Chat has "Load pictures automatically" for web pictures in replies',
       'A CRLF file opened and saved in the editor stays CRLF',
     ],

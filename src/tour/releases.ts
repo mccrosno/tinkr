@@ -7,8 +7,12 @@
 
 import type { RunningTour } from '../stores/tour'
 import { PAST_RELEASES } from './pastReleases'
+import { useBrowser } from '../stores/browser'
+import { useChat } from '../stores/chat'
 import { useLayout } from '../stores/layout'
+import { useNotifications } from '../stores/notifications'
 import aboutPicture from '../assets/whats-new/project-about.webp'
+import browserToastPicture from '../assets/whats-new/browser-toast.webp'
 import foldersPicture from '../assets/whats-new/project-folders.webp'
 import limitPicture from '../assets/whats-new/project-limit.webp'
 import limitSettingPicture from '../assets/whats-new/project-limit-setting.webp'
@@ -235,7 +239,72 @@ function tour320(): RunningTour {
   }
 }
 
+function tour331(): RunningTour {
+  const layout = useLayout()
+  const browser = useBrowser()
+  // The first step shows the Browser panel with a sample notification over a page. If the panel was closed, it is
+  // closed again when the tour moves on or ends, and a blank page the tour loaded for it goes with it. A panel
+  // (and a page) the user already had is theirs and is left alone.
+  let opened = false
+  let loadedBlank = false
+  const putBack = () => {
+    if (loadedBlank) void browser.close()
+    if (opened) layout.close('browser')
+    opened = loadedBlank = false
+  }
+
+  return {
+    onEnd: putBack,
+    steps: [
+      {
+        title: 'Notifications no longer cover the page',
+        text: "Before, a notification from another chat could blank the Browser panel while it was up, because the page was a separate layer above all of Tinkr. Now the page is drawn inside the panel, so notifications, menus and dialogs sit on top of it like anything else.\n\nA sample notification is on its way up over the page here.",
+        target: { part: 'panel', panel: 'browser' },
+        image: browserToastPicture,
+        async before() {
+          putBack()
+          if (layout.state('browser') === 'closed') opened = true
+          layout.show('browser')
+          if (!browser.open) {
+            loadedBlank = true
+            await browser.load('about:blank').catch(() => (loadedBlank = false))
+          }
+          useNotifications().show({ toast: true, level: 'info', title: 'Another chat finished', text: 'This is a sample notification.', position: 'bottom-end', duration: 6000 })
+        },
+      },
+      {
+        title: 'Claude can picture a panel that is not open',
+        text: "The screenshot tool used to need the panel on screen. Now Claude can ask for a panel in a closed card, a background tab or one you never opened: Tinkr shows it for the picture and puts everything back the way it was.\n\nTry it: the button asks for a picture of the Terminal.",
+        target: 'chat.composer',
+        before: putBack,
+        action: { label: 'Ask for the Terminal', run: () => useChat().insertDraft('Take a screenshot of the Terminal panel.') },
+      },
+      {
+        title: 'One thing that changed',
+        text: "Because the page is part of the panel now, moving the panel, or closing and opening it again, reloads the page. Its address comes back, but not where you had scrolled to or its back history.\n\nFor plugin authors: the page is a webview, so the old rule that menus must carry data-tk-floating to cut a hole in it no longer matters for the Browser panel.",
+        before: putBack,
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
+  {
+    version: '3.3.1',
+    headline: 'The Browser panel stays visible under notifications, and Claude can picture any panel',
+    features: [
+      'The screenshot tool can take a picture of a panel that is closed, hidden or a background tab: Tinkr shows it for the picture and puts the layout back as it was',
+    ],
+    enhancements: [
+      "The Browser panel's page is now a webview drawn inside the panel instead of a separate window layer above all of Tinkr, so notifications, menus, dialogs and drags draw over it like anything else, and Tinkr no longer has to hide the whole page to make room for them",
+      "The page's address, history, console capture and the agents' browser tools work as before, and it is still limited to its own cookie store, web addresses only, no permissions and no downloads",
+      'Moving the Browser panel, or closing and opening it again, reloads the page: its address comes back, but not the scroll position or back history',
+    ],
+    fixes: [
+      'A notification from another chat (a finished reply, say) hid the whole Browser page until it went away',
+    ],
+    tour: tour331,
+  },
   {
     version: '3.3.0',
     headline: 'A better editor, reply layouts, and tidier flow charts',

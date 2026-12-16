@@ -52,13 +52,6 @@ export type BrowserEvent =
 
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'focus' | 'unfocus' | 'devtools' | 'clear'
 
-/** Where the Browser panel's view goes. Physical pixels, from the top left of the page (`holes`: of the view). */
-export interface Placement {
-  bounds: Box
-  holes: Box[]
-  visible: boolean
-}
-
 /** What the window shows behind it. "clear" is nothing. Only Windows 11 has the others. */
 export type Backdrop = 'clear' | 'blur' | 'acrylic' | 'mica'
 
@@ -280,10 +273,9 @@ export interface HostCommands {
 
   // The Browser panel's native view (electron/src/browser.cjs). What it reports is the `browser.event` event.
   'browser.supported': { args: void; result: boolean }
-  'browser.open': { args: { url: string; bounds: Box }; result: void }
+  'browser.open': { args: { url: string }; result: void }
   'browser.close': { args: void; result: void }
   'browser.navigate': { args: { url: string }; result: void }
-  'browser.place': { args: Placement; result: void }
   'browser.action': { args: { action: BrowserAction }; result: void }
   'browser.keys': { args: { chords: Chord[] }; result: void }
   'browser.consoleCapture': { args: { enabled: boolean }; result: void }
@@ -388,7 +380,7 @@ export const HOST_COMMAND_NAMES = [
   'fs.exists', 'fs.readDir', 'fs.readFile', 'fs.readText', 'fs.stat', 'fs.mkdir', 'fs.remove', 'fs.rename', 'fs.writeFile', 'fs.watch', 'fs.unwatch',
   'program.run', 'program.spawn', 'program.cancel',
   'pty.spawn', 'pty.write', 'pty.resize', 'pty.kill',
-  'browser.supported', 'browser.open', 'browser.close', 'browser.navigate', 'browser.place', 'browser.action', 'browser.keys',
+  'browser.supported', 'browser.open', 'browser.close', 'browser.navigate', 'browser.action', 'browser.keys',
   'browser.consoleCapture', 'browser.text', 'browser.snapshot', 'browser.devtools',
   'pointer.supported', 'pointer.hold', 'pointer.area', 'pointer.alive', 'pointer.release', 'pointer.move',
   'map.tile',

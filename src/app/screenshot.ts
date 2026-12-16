@@ -3,6 +3,8 @@
 // already asked the user; this only does the capturing.
 
 import { host } from '../host'
+import { useLayout } from '../stores/layout'
+import { usePlugins } from '../stores/plugins'
 import type { ReportImage } from '@shared/protocol'
 
 export interface Box {
@@ -80,38 +82,78 @@ export interface Shot {
   height: number
 }
 
+const panelElement = (panel: string) => document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`)
+const sized = (el: Element | null) => {
+  const rect = el?.getBoundingClientRect()
+  return !!rect && rect.width >= 2 && rect.height >= 2
+}
+
 /**
- * A picture of the window, of the panel with this id (which must be on screen), or of a
- * `region` of either. Throws with a message Claude can act on.
+ * Brings a panel that is closed or hidden onto the screen for the picture, and gives back what puts the layout as it
+ * was: a closed panel is closed again, a hidden card hidden again, and the tab that was in front is put back in front.
+ * A panel already drawn is left alone.
+ */
+async function bringForward(panel: string): Promise<() => void> {
+  const layout = useLayout()
+  if (!usePlugins().panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
+  const before = layout.state(panel)
+  // "Open" also counts a tab behind another on a visible card, which isn't drawn: that one is brought to the front.
+  if (before === 'open' && sized(panelElement(panel))) return () => {}
+  if (!layout.view()) throw new Error("Tinkr's panels aren't laid out yet.")
+  const card = layout.view()?.cards.find((c) => c.tabs.includes(panel))
+  const floating = !!layout.floatOf(panel)
+  const front = card?.front
+  const cardHidden = !!card?.hidden
+  layout.show(panel)
+  return () => {
+    if (before === 'closed') layout.close(panel)
+    else if (floating) layout.hide(panel)
+    else if (cardHidden) layout.hide(panel)
+    else if (front && front !== panel) layout.show(front)
+  }
+}
+
+/** Waits (a few seconds at most) for a panel that was just shown to be drawn, since a plugin's panel mounts after it. */
+async function drawn(panel: string) {
+  const until = performance.now() + 3000
+  while (!sized(panelElement(panel)) && performance.now() < until) await new Promise<void>((done) => requestAnimationFrame(() => done()))
+}
+
+/**
+ * A picture of the window, of the panel with this id, or of a `region` of either. A panel that is closed or hidden
+ * is shown for the picture and put back afterwards. Throws with a message Claude can act on.
  */
 export async function takeScreenshot(panel?: string, region?: Region): Promise<Shot> {
-  // Check the panel and the region first: nothing is captured for ones that can't be found.
-  const element = panel ? document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`) : null
-  if (panel) {
-    const rect = element?.getBoundingClientRect()
-    if (!element || !rect || rect.width < 2 || rect.height < 2) {
-      throw new Error(`The panel "${panel}" isn't on screen. Show it first (the panel list or the layout), then try again.`)
-    }
-  }
+  // Check the region first: nothing is opened or captured for one that can't be right.
   if (region && !(Number.isFinite(region.x) && Number.isFinite(region.y) && region.width > 0 && region.height > 0 && Number.isFinite(region.width) && Number.isFinite(region.height))) {
     throw new Error('The region needs numbers for x and y, and a width and height above 0 (CSS pixels, from the top-left corner).')
   }
-  await painted()
-  const target = region ? regionRect(region, element?.getBoundingClientRect()) : null
-  if (region && !target) {
-    const of = panel ? `the "${panel}" panel` : 'the window'
-    throw new Error(`The region is outside ${of}. x and y count from ${of === 'the window' ? "the window's" : "the panel's"} top-left corner, in CSS pixels.`)
-  }
-  let bytes: Uint8Array
+  const putBack = panel ? await bringForward(panel) : () => {}
   try {
-    bytes = new Uint8Array(await host.window.capturePng())
-  } catch (e) {
-    throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
-  }
-  if (!panel && !region) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
+    if (panel) {
+      await drawn(panel)
+      if (!sized(panelElement(panel))) throw new Error(`The panel "${panel}" has no size on screen, even shown. It may be collapsed or have nothing to draw yet.`)
+    }
+    const element = panel ? panelElement(panel) : null
+    await painted()
+    const target = region ? regionRect(region, element?.getBoundingClientRect()) : null
+    if (region && !target) {
+      const of = panel ? `the "${panel}" panel` : 'the window'
+      throw new Error(`The region is outside ${of}. x and y count from ${of === 'the window' ? "the window's" : "the panel's"} top-left corner, in CSS pixels.`)
+    }
+    let bytes: Uint8Array
+    try {
+      bytes = new Uint8Array(await host.window.capturePng())
+    } catch (e) {
+      throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+    }
+    if (!panel && !region) return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
 
-  const cut = await cropped(bytes, target ?? element!.getBoundingClientRect(), region ? 'The region is outside the window.' : `The panel "${panel}" is outside the window.`)
-  return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await cut.blob.arrayBuffer())) }, width: cut.width, height: cut.height }
+    const cut = await cropped(bytes, target ?? element!.getBoundingClientRect(), region ? 'The region is outside the window.' : `The panel "${panel}" is outside the window.`)
+    return { image: { mediaType: 'image/png', data: toBase64(new Uint8Array(await cut.blob.arrayBuffer())) }, width: cut.width, height: cut.height }
+  } finally {
+    putBack()
+  }
 }
 
 /** The part of a picture of the window inside `rect` (CSS pixels). */

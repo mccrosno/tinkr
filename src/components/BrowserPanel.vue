@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The Browser panel: the toolbar, messages and console. The page itself isn't an element
-// here: it's a native view that the browser store keeps over `.view`.
+// The Browser panel: the toolbar, messages and console. The page is a <webview> that
+// src/browser/native.ts draws inside `.view`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ActionSlot from './ActionSlot.vue'
 import { UI_ICONS } from '../builtins/icons'
@@ -121,8 +121,6 @@ onMounted(() => {
   visibility = props.ctx.onDidChangeVisibility((visible) => {
     restore(visible)
     if (!visible) void browser.stopPick()
-    // After the page has been redrawn, so the view moves (or hides) with it.
-    void nextTick(browser.sync)
   })
   restore(props.ctx.visible)
 })
@@ -210,7 +208,7 @@ function choose(run: () => unknown) {
       <button class="tk-button" @click="browser.crashed = false; browser.action('reload')">Reload</button>
     </p>
 
-    <!-- The native view covers this. What's written in it shows only while there is none. -->
+    <!-- The page is drawn over this. What's written in it shows only while there is none. -->
     <div ref="view" class="view" data-tk-part="browser.view">
       <p v-if="browser.supported === false" class="tk-empty">The browser isn't available on this system yet. Links open in your system browser.</p>
       <p v-else-if="!browser.open" class="tk-empty">Type an address above, or follow a link in the chat.</p>
@@ -272,7 +270,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; font-size: calc(12px * var(--tk-text-scale)); background: var(--tk-surface-2); }
 .notice span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 /* Room on three sides, so the card's rounded corners and the window's edges stay free. */
-.view { flex: 1; min-height: 0; margin: 4px; display: flex; flex-direction: column; justify-content: center; overflow: auto; }
+.view { position: relative; flex: 1; min-height: 0; margin: 4px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
 .console { max-height: 45%; overflow: auto; border-top: 1px solid var(--tk-border); font-size: calc(12px * var(--tk-text-scale)); }
 .capture { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
 .console ul { list-style: none; margin: 0; padding: 0; font-family: var(--tk-font-mono); }

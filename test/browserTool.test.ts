@@ -18,7 +18,6 @@ const fake: BrowserHost = {
   open: async () => {},
   close: async () => {},
   navigate: async () => {},
-  place: async () => {},
   action: async () => {},
   keys: async () => {},
   consoleCapture: async () => {},
@@ -31,6 +30,7 @@ const fake: BrowserHost = {
 async function onPage() {
   const browser = useBrowser()
   browser.supported = true
+  browser.attach({} as Element) // the panel has been drawn
   await browser.load(`${ORIGIN}/`)
   return browser
 }

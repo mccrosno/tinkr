@@ -1,7 +1,7 @@
-// The Browser panel's state and the only code that talks to the native view
-// (src-tauri/src/browser.rs). There is one view, so one of these. It keeps the view over
-// the panel's page area, cuts holes in it where Tinkr draws over it, and turns what the
-// view reports into the panel's address, title and console.
+// The Browser panel's state and the only code that talks to the page (electron/src/browser.cjs).
+// There is one page, so one of these. The page is a <webview> inside the panel's page area,
+// so nothing needs cutting out of it for menus or toasts. This turns what the page reports
+// into the panel's address, title and console.
 
 import { host as hostBridge } from '../host'
 import { defineStore } from 'pinia'
@@ -13,8 +13,6 @@ import { consoleEntry, withEntry, type ConsoleEntry } from '../browser/console'
 import { setBrowserFocus } from '../browser/focus'
 import { nativeBrowser, type BrowserAction, type BrowserEvent, type BrowserHost } from '../browser/native'
 import { describeNode, startInspect, stopInspect, type PickResult } from '../browser/pick'
-import { floatingElements, placementOf, type Box, type Placement } from '../browser/placement'
-import { visibleRect } from '../ui/visible'
 import { useKeybindings } from './keybindings'
 import { useLayout } from './layout'
 import { usePlugins } from './plugins'
@@ -23,9 +21,6 @@ import { useSettings } from './settings'
 /** The panel's id, and the key its last address is saved under. */
 export const BROWSER_PANEL = 'browser'
 const LAST_URL = 'browser.lastUrl'
-
-/** Where a view goes before the panel has been drawn (it stays hidden until then). */
-const NOT_DRAWN: Box = { x: 0, y: 0, width: 800, height: 600 }
 
 let host: BrowserHost = nativeBrowser
 /** Tests put a fake here. */
@@ -36,7 +31,7 @@ export const setBrowserHost = (fake: BrowserHost) => {
 export const useBrowser = defineStore('browser', () => {
   /** Null until asked. */
   const supported = ref<boolean | null>(null)
-  /** The native view exists. */
+  /** The page exists. */
   const open = ref(false)
   const url = ref('')
   const title = ref('')
@@ -57,7 +52,7 @@ export const useBrowser = defineStore('browser', () => {
 
   // --- The view, one operation at a time ------------------------------------
   // `open` takes a while and `close` doesn't, so sent together they could arrive the
-  // wrong way round and leave a view behind.
+  // wrong way round and leave a page behind.
   let queue: Promise<unknown> = Promise.resolve()
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
     const done = queue.then(work)
@@ -65,48 +60,28 @@ export const useBrowser = defineStore('browser', () => {
     return done
   }
 
-  // --- Following the panel ---------------------------------------------------
-  /** The element the page should cover. */
+  // --- The panel ---------------------------------------------------------------
+  /** The element the page is drawn in. */
   let area: Element | null = null
-  let frame = 0
-  let sent = ''
-  let lastBounds = NOT_DRAWN
-
-  function wanted(): Placement {
-    const rect = area ? visibleRect(area) : null
-    const placed = rect ? placementOf(rect, floatingElements(area), window.devicePixelRatio) : null
-    if (placed) lastBounds = placed.bounds
-    return placed ?? { bounds: lastBounds, holes: [], visible: false }
-  }
-
-  /** Move the view to match the page now, if anything changed. */
-  function sync() {
-    if (!open.value) return
-    const placement = wanted()
-    const text = JSON.stringify(placement)
-    if (text === sent) return
-    sent = text
-    void host.place(placement).catch(() => (sent = ''))
-  }
-
-  // Every frame, because a panel can move without changing size, and menus come and go.
-  function follow() {
-    sync()
-    frame = open.value ? requestAnimationFrame(follow) : 0
-  }
-  function startFollowing() {
-    sent = ''
-    if (!frame && typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(follow)
-  }
+  let waiting: (() => void)[] = []
 
   /** The panel's page area, or null when the panel goes away. */
   function attach(element: Element | null) {
     area = element
-    sync()
+    if (element) waiting.splice(0).forEach((go) => go())
+  }
+
+  /** The page area, waiting a moment for the panel to be drawn if it was only just asked to show. */
+  function whenDrawn(): Promise<Element> {
+    if (area) return Promise.resolve(area)
+    return new Promise((done, fail) => {
+      const timer = setTimeout(() => fail(new Error('Show the Browser panel first.')), 5000)
+      waiting.push(() => { clearTimeout(timer); done(area!) })
+    })
   }
 
   // --- Doing things ----------------------------------------------------------
-  /** A page has been asked for. Known at once, while `open` waits for the view. */
+  /** A page has been asked for. Known at once, while `open` waits for the page. */
   let asked = false
 
   /** Load a web address, creating the view if need be. Rejects with why it couldn't. */
@@ -119,14 +94,15 @@ export const useBrowser = defineStore('browser', () => {
     return inTurn(async () => {
       if (open.value) return host.navigate(address)
       url.value = address
-      await host.open(address, wanted().bounds).catch((e) => {
+      const where = await whenDrawn().catch((e) => {
+        asked = false
+        throw e
+      })
+      await host.open(address, where).catch((e) => {
         asked = false
         throw e
       })
       open.value = true
-      sent = ''
-      sync()
-      startFollowing()
     })
   }
 
@@ -179,9 +155,8 @@ export const useBrowser = defineStore('browser', () => {
     setBrowserFocus(false)
   }
 
-  /** Cookies, cache and storage. Makes a hidden view to do it with, if there is none. */
+  /** Cookies, cache and storage. */
   async function clearData() {
-    if (!open.value) await load('about:blank')
     await host.action('clear')
   }
 
@@ -252,10 +227,7 @@ export const useBrowser = defineStore('browser', () => {
     return host.devtools(method, params)
   }
   /** A PNG of the page, for `browser_screenshot`. */
-  async function picture() {
-    sync()
-    return host.snapshot()
-  }
+  const picture = () => host.snapshot()
 
   /** Open this page in the system's own browser. */
   const openOutside = (target = url.value) => (webUrl(target) ? hostBridge.shell.openUrl({ url: target }).catch(() => {}) : undefined)
@@ -367,7 +339,7 @@ export const useBrowser = defineStore('browser', () => {
     started = true
     supported.value = await host.supported().catch(() => false)
     if (!supported.value) return
-    // A reload of Tinkr's page (development) would leave the old view behind.
+    // A reload of Tinkr's page (development) would leave the old guest behind.
     await host.close().catch(() => {})
     await host.listen(onEvent)
     const keys = useKeybindings()
@@ -385,6 +357,6 @@ export const useBrowser = defineStore('browser', () => {
   return {
     supported, open, url, title, loading, canBack, canForward, crashed, notice, entries,
     errorCount, capturing, captureAnyway, addressFocus, picking, picked, startPick, stopPick,
-    attach, sync, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture, devtools,
+    attach, load, show, restore, go, action, close, clearData, openOutside, lastUrl, init, onEvent, readText, picture, devtools,
   }
 })

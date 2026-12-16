@@ -1053,8 +1053,8 @@ nothing are only a note: fix the ones that should have matched.
 Don't guess how a plugin looks from positions: call `screenshot` (the user is asked first).
 For something that moves, `record` captures a few seconds and shows you frames from it. Saved as
 `.webp` or `.gif` it plays in a README; `.mp4` and `.webm` are videos.
-With `panel: "<plugin>.<panel>"` it captures just that panel, which must be on screen, so
-open it first and call `reload_plugin` before. The picture comes back to you and is shown
+With `panel: "<plugin>.<panel>"` it captures just that panel, which is shown for the picture if it is closed or hidden (and put back after), so
+call `reload_plugin` first and the plugin is loaded. The picture comes back to you and is shown
 in the chat. With `save_to: "docs/notes.png"` it is also saved as a PNG in the project: use
 that for a plugin's README, then link it with `![Notes panel](docs/notes.png)`. It
 captures the real window, so themes and blur show up. It only takes Tinkr's own window.

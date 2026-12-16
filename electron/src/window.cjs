@@ -22,7 +22,9 @@ function createWindow({ preload, stateFile, url, noFocus, devtools, opaque, stat
     width: saved.width ?? 1100, height: saved.height ?? 760, ...(visible ? { x: saved.x, y: saved.y } : {}), minWidth: 480, minHeight: 360,
     frame: false, transparent: !opaque, backgroundColor: opaque ? '#000000' : '#00000000', show: false,
     // `nodeIntegrationInSubFrames` only makes the preload run in frames too, where it does nothing but the sandbox rule (preload.cjs)
-    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true },
+    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true,
+      // The Browser panel's page (browser.cjs `watch` decides what a <webview> may be).
+      webviewTag: true },
   })
   if (saved.maximized) win.maximize()
   win.once('ready-to-show', () => (noFocus ? win.showInactive() : win.show()))

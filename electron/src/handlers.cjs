@@ -124,10 +124,9 @@ function createHandlers(d) {
 
     // The Browser panel's view
     'browser.supported': () => browser.supported(),
-    'browser.open': ({ url, bounds }) => browser.open(url, bounds),
+    'browser.open': ({ url }) => browser.open(url),
     'browser.close': () => browser.close(),
     'browser.navigate': ({ url }) => browser.navigate(url),
-    'browser.place': ({ bounds, holes, visible }) => browser.place(bounds, holes, visible),
     'browser.action': ({ action }) => browser.action(action),
     'browser.keys': ({ chords }) => browser.keys(chords),
     'browser.consoleCapture': ({ enabled }) => browser.consoleCapture(enabled),

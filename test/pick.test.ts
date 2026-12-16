@@ -111,6 +111,7 @@ describe('the store', () => {
 
   async function picking() {
     const browser = useBrowser()
+    browser.attach({} as Element) // the panel has been drawn
     await browser.load('http://localhost:3000')
     await browser.startPick()
     expect(browser.picking).toBe(true)
@@ -128,6 +129,7 @@ describe('the store', () => {
 
   test('nothing is picked unless the user started it', async () => {
     const browser = useBrowser()
+    browser.attach({} as Element) // the panel has been drawn
     await browser.load('http://localhost:3000')
     browser.onEvent(clicked)
     await settle()

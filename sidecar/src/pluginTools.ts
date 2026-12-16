@@ -271,7 +271,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'The user may be asked first. Only change what the user asked for.',
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
-    '"files" or "notes.panel"), only that panel, which must be on screen. With `region` (`x`, `y`, `width`, `height` in CSS ' +
+    '"files" or "notes.panel"), only that panel; one that is closed or hidden is shown for the picture and put back after. With `region` (`x`, `y`, `width`, `height` in CSS ' +
     'pixels, the same window coordinates `inspect_ui` and `move_pointer` use), only that rectangle: from the window\u2019s top-left ' +
     'corner, or from the panel\u2019s when `panel` is given too (then it is cut to the panel). Use it to look closely at one ' +
     'element or area. The user is asked first, and the picture is also ' +

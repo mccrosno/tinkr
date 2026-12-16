@@ -1,6 +1,8 @@
-// The Browser panel's view (port of src-tauri/src/browser.rs): a `WebContentsView` above Tinkr's page, with its own
-// cookies, only web addresses, no permissions, no downloads. The helpers up top are plain functions (test/browser.test.ts);
-// `createBrowser` is the part that needs Electron, which it is handed rather than requires, so the tests can fake it.
+// The Browser panel's page: a `<webview>` that Tinkr's own page draws inside the panel, so menus, dialogs and toasts
+// stack above it like anything else. It has its own cookies, only web addresses, no permissions, no downloads. This
+// side adopts the guest the page attached (`watch`), locks down what it may be, and does what the panel asks of it.
+// The helpers up top are plain functions (test/browser.test.ts); `createBrowser` is the part that needs Electron,
+// which it is handed rather than requires, so the tests can fake it.
 
 /** The only addresses the view may load. Everything else is refused, however it was asked for. */
 function allowed(url) {
@@ -60,22 +62,17 @@ const withLimit = (promise, ms, what) => new Promise((resolve, reject) => {
 })
 
 /**
- * `electron`: { WebContentsView, session, screen }. `getWindow()` is the main window, `emit(payload)` sends a
- * `browser.event` to the page. `partition` is the name of the view's own cookie store.
+ * `electron`: { session }. `getWindow()` is the main window, `emit(payload)` sends a `browser.event` to the page.
+ * `partition` is the name of the page's own cookie store.
  */
 function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-browser' }) {
-  const { WebContentsView, session, screen } = electron
-  let view = null
+  const { session } = electron
+  let guest = null // the page's webContents: the <webview> Tinkr's page drew
   let chords = []
   let consoleOn = false
-  let holesHide = false
-  let last = null // { bounds, visible }
   let sessionReady = false
 
-  const need = () => { if (!view || view.webContents.isDestroyed()) throw 'The browser isn\'t open.'; return view }
-  const scaleOf = () => { const w = getWindow(); return w ? screen.getDisplayMatching(w.getBounds()).scaleFactor || 1 : 1 }
-  // The page works in physical pixels; Electron's bounds are in device-independent ones.
-  const rectOf = (b) => { const s = scaleOf(); return { x: Math.round(b.x / s), y: Math.round(b.y / s), width: Math.max(1, Math.round(b.width / s)), height: Math.max(1, Math.round(b.height / s)) } }
+  const need = () => { if (!guest || guest.isDestroyed()) throw 'The browser isn\'t open.'; return guest }
 
   function history(wc) { emit({ type: 'history', canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward() }) }
 
@@ -88,11 +85,14 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
     ses.on('will-download', (e, item) => { e.preventDefault(); emit({ type: 'download', url: item.getURL() }) }) // cancelled, and told
   }
 
-  function build(url, bounds) {
+  /** Takes over the page the <webview> made: the same guards the native view had, on its webContents. */
+  function adopt(wc) {
     prepareSession()
-    const v = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: true } })
-    const wc = v.webContents
-    v.setBackgroundColor('#ffffff')
+    // The panel being moved or closed and opened again makes a new guest (Electron reloads a <webview> that was
+    // detached): the console capture the old one had carries over.
+    const captureAgain = consoleOn
+    guest = wc
+    consoleOn = false
     const refuse = (e, to) => { if (!allowed(to)) { e.preventDefault(); emit({ type: 'external', url: to }); return true } return false }
     wc.on('will-navigate', (e, to) => { if (!refuse(e, to)) emit({ type: 'loading', loading: true }) })
     wc.on('will-redirect', (e, to) => { refuse(e, to) })
@@ -111,6 +111,7 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
     wc.on('focus', () => emit({ type: 'focus', focused: true }))
     wc.on('blur', () => emit({ type: 'focus', focused: false }))
     wc.on('render-process-gone', () => emit({ type: 'crashed' }))
+    wc.on('destroyed', () => { if (guest === wc) { guest = null; consoleOn = false } })
     // Tinkr's own shortcuts are taken from the page while it has the keyboard, and told to Tinkr instead.
     wc.on('before-input-event', (e, input) => {
       if (input.type !== 'keyDown') return
@@ -122,36 +123,44 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
       emit({ type: 'key', ...chord })
     })
     wc.debugger.on('message', (_e, method, params) => { const ev = devtoolsEvent(method, params); if (ev) emit(ev) })
-    const win = getWindow()
-    if (!win) throw "Tinkr's window is gone."
-    win.contentView.addChildView(v)
-    v.setBounds(rectOf(bounds))
-    wc.loadURL(url).catch(() => {}) // a failed load is shown by the page itself; the rejection is only for aborted navigations
-    return v
+    if (captureAgain) {
+      const d = attach()
+      consoleOn = true
+      Promise.all([d.sendCommand('Runtime.enable'), d.sendCommand('Log.enable')]).catch(() => { consoleOn = false })
+    }
   }
 
-  const attach = () => { const wc = need().webContents; if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); return wc.debugger }
+  const attach = () => { const wc = need(); if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); return wc.debugger }
 
   return {
     supported: () => true,
-    open(url, bounds) {
+    /**
+     * Watches the window's page for the <webview> it draws. Whatever the page asks for, the guest gets this view's
+     * cookie store, no preload and no Node, and only web addresses; a plugin can't make it something else.
+     */
+    watch(pageContents) {
+      pageContents.on('will-attach-webview', (e, preferences, params) => {
+        delete preferences.preload
+        delete preferences.preloadURL
+        Object.assign(preferences, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, devTools: true })
+        params.partition = partition
+        params.allowpopups = 'false'
+        delete params.webpreferences
+        delete params.preload
+        if (!allowed(params.src || 'about:blank')) e.preventDefault()
+      })
+      pageContents.on('did-attach-webview', (_e, wc) => adopt(wc))
+    },
+    /** Loads an address in the page the panel has drawn (the page waits for its <webview> before asking). */
+    open(url) {
       if (!allowed(url)) throw 'Only web addresses can be opened.'
-      if (view && !view.webContents.isDestroyed()) { view.setBounds(rectOf(bounds)); view.webContents.loadURL(url).catch(() => {}); return }
-      view = build(url, bounds)
-      last = { bounds, visible: true }
+      need().loadURL(url).catch(() => {}) // a failed load is shown by the page itself; the rejection is only for aborted navigations
     },
-    // Holes can't be cut out of a WebContentsView, so anything in the way hides the whole view (as on Linux with the Rust core).
-    place(bounds, holes, visible) {
-      if (!view || view.webContents.isDestroyed()) return
-      holesHide = holes.length > 0
-      last = { bounds, visible }
-      view.setBounds(rectOf(bounds))
-      view.setVisible(visible && !holesHide)
-    },
-    navigate(url) { if (!allowed(url)) throw 'Only web addresses can be opened.'; need().webContents.loadURL(url).catch(() => {}) },
+    navigate(url) { if (!allowed(url)) throw 'Only web addresses can be opened.'; need().loadURL(url).catch(() => {}) },
     action(name) {
       if (name === 'unfocus') { getWindow()?.webContents.focus(); return }
-      const wc = need().webContents
+      if (name === 'clear') return session.fromPartition(partition).clearStorageData().then(() => session.fromPartition(partition).clearCache())
+      const wc = need()
       switch (name) {
         case 'back': wc.navigationHistory.goBack(); break
         case 'forward': wc.navigationHistory.goForward(); break
@@ -159,20 +168,19 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
         case 'stop': wc.stop(); break
         case 'focus': wc.focus(); break
         case 'devtools': wc.openDevTools({ mode: 'detach' }); break
-        case 'clear': return session.fromPartition(partition).clearStorageData().then(() => session.fromPartition(partition).clearCache())
         default: throw `unknown browser action: ${name}`
       }
     },
     keys(list) { chords = list },
+    // The page takes its <webview> out of the panel; this lets go of the guest.
     close() {
-      const v = view
-      view = null
-      if (!v) return
-      try { getWindow()?.contentView.removeChildView(v) } catch { /* the window is closing */ }
-      if (!v.webContents.isDestroyed()) { try { v.webContents.debugger.detach() } catch { /* not attached */ } v.webContents.close() }
+      const wc = guest
+      guest = null
+      consoleOn = false
+      if (wc && !wc.isDestroyed()) { try { wc.debugger.detach() } catch { /* not attached */ } }
     },
     async text() {
-      const result = await withLimit(need().webContents.executeJavaScript(READ_PAGE), 10_000, 'The page') // a page stuck in a loop never answers
+      const result = await withLimit(need().executeJavaScript(READ_PAGE), 10_000, 'The page') // a page stuck in a loop never answers
       return JSON.stringify(result)
     },
     async devtools(method, params) {
@@ -183,7 +191,7 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
       return JSON.stringify(result ?? {})
     },
     async snapshot() {
-      const wc = need().webContents
+      const wc = need()
       const image = await withLimit(wc.capturePage(), 5_000, 'The page')
       return image.toPNG()
     },
@@ -193,7 +201,7 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
       await d.sendCommand(enabled ? 'Runtime.enable' : 'Runtime.disable')
       await d.sendCommand(enabled ? 'Log.enable' : 'Log.disable')
     },
-    state: () => ({ open: !!view, consoleOn, holesHide, last }),
+    state: () => ({ open: !!guest, consoleOn }),
   }
 }
 

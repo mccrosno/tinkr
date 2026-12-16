@@ -2,8 +2,6 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
-import { coversArea } from '../src/browser/placement'
 import { changeLayout, listPanels } from '../src/app/panels'
 import { ChatRecords, MAX_RECORDS, panelsInSaved } from '../src/layout/chatRecords'
 import { Dock } from '../src/layout/dock'
@@ -316,20 +314,5 @@ describe('change_layout', () => {
     expect(cardOf('studio')).toBeDefined()
     changeLayout({ op: 'chat_layout', on: true }, A)
     expect(useLayout().hasOwnLayout).toBe(true)
-  })
-})
-
-describe('the browser’s page', () => {
-  const area = {}
-  const holds = { contains: () => true }
-  const other = { contains: () => false }
-
-  test('is not cut by what holds it, or by floats under that one', async () => {
-    await nextTick()
-    expect(coversArea(holds, 5, area, 5)).toBe(false)
-    expect(coversArea(other, 4, area, 5)).toBe(false)
-    expect(coversArea(other, 6, area, 5)).toBe(true)
-    expect(coversArea(other, 6, area, null)).toBe(true)
-    expect(coversArea(other, null, area, 5)).toBe(true)
   })
 })

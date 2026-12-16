@@ -111,6 +111,8 @@ app.whenReady().then(() => {
     preload: path.join(__dirname, 'preload.cjs'), stateFile: path.join(APP_CFG, 'window-state.json'),
     url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS, opaque: windowIsOpaque(process.platform, process.env),
   })
+  // The Browser panel's page is a <webview> the page draws; this adopts it and locks it down (src/browser.cjs).
+  browser.watch(main.win.webContents)
   // A page that starts loading (a reload) knows nothing of the programs plugins in the last one spawned, so nothing could stop them later: stop them now.
   main.win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) void programJobs.stopAll() })
   // macOS: the login shell's PATH, for everything Tinkr starts (programs, terminals, the sidecar), before the sidecar does.

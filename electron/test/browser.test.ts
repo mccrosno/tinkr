@@ -1,4 +1,4 @@
-// Ports of the tests in src-tauri/src/browser.rs, plus the view's behaviour with a fake Electron.
+// Ports of the tests in src-tauri/src/browser.rs, plus the page's behaviour with a fake Electron.
 import { expect, test } from 'bun:test'
 // @ts-expect-error plain CommonJS
 import { allowed, keyCode, claims, devtoolsEvent, createBrowser, ALLOWED_DEVTOOLS } from '../src/browser.cjs'
@@ -45,8 +45,8 @@ test('the commands an agent may send are the same eleven', () => {
   expect(ALLOWED_DEVTOOLS).not.toContain('Page.navigate')
 })
 
-// A small stand-in for the parts of Electron the view uses.
-function fake() {
+// A small stand-in for the parts of Electron the page uses: the window's contents, and the guest a <webview> becomes.
+function fake(adopted = true) {
   const events: any[] = []
   const handlers: Record<string, Function> = {}
   const sent: [string, any][] = []
@@ -59,36 +59,47 @@ function fake() {
     capturePage: async () => ({ toPNG: () => Buffer.from([1, 2, 3]) }),
     debugger: { on: () => {}, isAttached: () => attached, attach: () => { attached = true }, detach: () => { attached = false }, sendCommand: async (m: string, p: any) => { sent.push([m, p]); return { ok: 1 } } },
   }
-  const child: any = { bounds: null, visible: true }
-  class View { webContents = wc; setBounds(b: any) { child.bounds = b }; setVisible(v: boolean) { child.visible = v }; setBackgroundColor() {} }
-  const win: any = { getBounds: () => ({}), contentView: { addChildView: () => {}, removeChildView: () => {} }, webContents: { focus: () => { win.focused = true } } }
+  const win: any = { webContents: { focus: () => { win.focused = true } } }
   const electron = {
-    WebContentsView: View, screen: { getDisplayMatching: () => ({ scaleFactor: 2 }) },
     session: { fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, on: () => {}, clearStorageData: async () => {}, clearCache: async () => {} }) },
   }
   const b = createBrowser({ electron, getWindow: () => win, emit: (e: any) => events.push(e) })
-  return { b, events, handlers, child, wc, sent, win }
+  // The window's page, which tells the browser when it has drawn a <webview>.
+  const page: Record<string, Function> = {}
+  b.watch({ on: (n: string, f: Function) => { page[n] = f } })
+  const adopt = () => page['did-attach-webview']({}, wc)
+  if (adopted) adopt()
+  return { b, events, handlers, wc, sent, win, page, adopt }
 }
 
-test('opening refuses other addresses and places the view in device-independent pixels', () => {
-  const { b, child } = fake()
-  expect(() => b.open('file:///etc/passwd', { x: 0, y: 0, width: 10, height: 10 })).toThrow('Only web addresses can be opened.')
-  b.open('https://example.com', { x: 200, y: 100, width: 800, height: 600 })
-  expect(child.bounds).toEqual({ x: 100, y: 50, width: 400, height: 300 })
+test('opening refuses other addresses and loads web ones in the page', () => {
+  const { b, wc } = fake()
+  expect(() => b.open('file:///etc/passwd')).toThrow('Only web addresses can be opened.')
+  b.open('https://example.com')
+  expect(wc.url).toBe('https://example.com')
 })
 
-test('anything in the way hides the whole view', () => {
-  const { b, child } = fake()
-  b.open('https://example.com', { x: 0, y: 0, width: 800, height: 600 })
-  b.place({ x: 0, y: 0, width: 800, height: 600 }, [{ x: 0, y: 0, width: 5, height: 5 }], true)
-  expect(child.visible).toBe(false)
-  b.place({ x: 0, y: 0, width: 800, height: 600 }, [], true)
-  expect(child.visible).toBe(true)
+test('the page is locked down whatever the <webview> asks for', () => {
+  const { page } = fake()
+  const prefs: any = { preload: 'evil.js', preloadURL: 'file:///evil.js', nodeIntegration: true, sandbox: false, contextIsolation: false }
+  const params: any = { src: 'https://example.com', partition: 'persist:other', allowpopups: 'true', webpreferences: 'nodeIntegration=yes', preload: 'evil.js' }
+  let stopped = false
+  page['will-attach-webview']({ preventDefault: () => { stopped = true } }, prefs, params)
+  expect(stopped).toBe(false)
+  expect(prefs.preload).toBeUndefined()
+  expect(prefs.preloadURL).toBeUndefined()
+  expect(prefs).toMatchObject({ nodeIntegration: false, sandbox: true, contextIsolation: true })
+  expect(params.partition).toBe('persist:tinkr-browser')
+  expect(params.allowpopups).toBe('false')
+  expect(params.webpreferences).toBeUndefined()
+  expect(params.preload).toBeUndefined()
+  page['will-attach-webview']({ preventDefault: () => { stopped = true } }, {}, { src: 'file:///C:/Windows/win.ini' })
+  expect(stopped).toBe(true)
 })
 
 test('navigation to a non-web address is stopped and reported', () => {
   const { b, handlers, events } = fake()
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  b.open('https://example.com')
   let stopped = false
   handlers['will-navigate']({ preventDefault: () => { stopped = true } }, 'mailto:a@b.c')
   expect(stopped).toBe(true)
@@ -97,7 +108,7 @@ test('navigation to a non-web address is stopped and reported', () => {
 
 test('popups with a size stay connected, other new windows load in the view', () => {
   const { b, wc } = fake()
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  b.open('https://example.com')
   expect(wc.open({ url: 'https://login.example.com', features: 'width=500,height=600' })).toEqual({ action: 'allow' })
   expect(wc.open({ url: 'https://other.example.com', features: '' })).toEqual({ action: 'deny' })
   expect(wc.url).toBe('https://other.example.com')
@@ -106,7 +117,7 @@ test('popups with a size stay connected, other new windows load in the view', ()
 
 test('claimed shortcuts are told to Tinkr and kept from the page', () => {
   const { b, handlers, events } = fake()
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  b.open('https://example.com')
   b.keys([{ key: 0x50, ctrl: true, shift: true, alt: false }])
   let stopped = false
   handlers['before-input-event']({ preventDefault: () => { stopped = true } }, { type: 'keyDown', key: 'P', code: 'KeyP', control: true, shift: true, alt: false })
@@ -119,28 +130,40 @@ test('claimed shortcuts are told to Tinkr and kept from the page', () => {
 
 test('devtools commands outside the list are refused and others are run', async () => {
   const { b, sent } = fake()
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  b.open('https://example.com')
   await expect(b.devtools('Page.navigate', '{}')).rejects.toBe("That command isn't allowed.")
   expect(await b.devtools('Runtime.evaluate', '{"expression":"1"}')).toBe('{"ok":1}')
   expect(sent).toEqual([['Runtime.evaluate', { expression: '1' }]])
 })
 
 test('text, snapshot and console capture', async () => {
-  const { b, sent } = fake()
+  const { b, sent, adopt } = fake(false)
   expect(() => b.navigate('https://x.example')).toThrow("The browser isn't open.")
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  adopt()
+  b.open('https://example.com')
   expect(JSON.parse(await b.text())).toEqual({ url: 'https://a', title: 't', text: 'hi', length: 2 })
   expect([...(await b.snapshot())]).toEqual([1, 2, 3])
   await b.consoleCapture(true)
   expect(sent.map((s: any) => s[0])).toEqual(['Runtime.enable', 'Log.enable'])
 })
 
-test('unfocus works without a view, and closing leaves nothing open', () => {
-  const { b, win } = fake()
+test('unfocus works without a page, and closing leaves nothing open', () => {
+  const { b, win, adopt } = fake(false)
   b.action('unfocus')
   expect(win.focused).toBe(true)
   expect(() => b.action('back')).toThrow("The browser isn't open.")
-  b.open('https://example.com', { x: 0, y: 0, width: 10, height: 10 })
+  adopt()
+  b.open('https://example.com')
   b.close()
   expect(b.state().open).toBe(false)
+})
+
+test('a new page, after the panel was moved or reopened, keeps the console capture', async () => {
+  const { b, sent, adopt } = fake()
+  await b.consoleCapture(true)
+  sent.length = 0
+  adopt()
+  await Promise.resolve()
+  expect(sent.map((s: any) => s[0])).toEqual(['Runtime.enable', 'Log.enable'])
+  expect(b.state().consoleOn).toBe(true)
 })

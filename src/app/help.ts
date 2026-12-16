@@ -205,6 +205,8 @@ const ARTICLES: Record<string, Article> = {
       '- Agents can open a page there, read its text and console, take a picture of it, and on Windows click, type and scroll with a cursor you can watch, or run JavaScript. Tinkr asks you before each; "Allow for this chat" covers one site. JavaScript is asked about even in Bypass permissions, and its "for this chat" is separate: it covers any script on that one site. A password field, or a value from an environment variable (which the agent isn\'t told), is asked every time, even in Bypass. "Mark up page" in the "…" menu opens a picture of the page in the viewer, to mark up and add to a message. OpenCode may ask its own question first.',
       '- Pick an element (Windows): the button in the panel\'s header. Click an element on the page to add it to your message (its selector, text, size, styles, component name and, for Claude, a picture). Esc cancels.',
       '- Downloads are not saved, and pages are refused the camera, microphone, location and notifications.',
+      '- The page is drawn inside the panel, so notifications and menus appear over it. Moving the panel, or closing and opening it again, reloads the page: the address comes back, but not the scroll position or back history.',
+      '- When an agent takes a picture of a panel that is closed, hidden or a background tab, Tinkr shows it for the picture and puts the layout back afterwards.',
       '- Windows and Linux are supported; macOS is untested.',
     ],
   },

@@ -1,5 +1,5 @@
-// The Browser panel's logic: addresses, where the native view goes, shortcuts, console
-// events and the store, with a fake in place of browser.rs.
+// The Browser panel's logic: addresses, shortcuts, console events and the store, with a
+// fake in place of the <webview> and electron/src/browser.cjs.
 
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
@@ -7,7 +7,6 @@ import { addressToUrl, isLocalUrl, originOf, rememberedUrl, webUrl } from '../sr
 import { chordOf, keyEventOf } from '../src/browser/chords'
 import { CONSOLE_LIMIT, consoleEntry, withEntry } from '../src/browser/console'
 import type { BrowserHost } from '../src/browser/native'
-import { placementOf } from '../src/browser/placement'
 import { keybindingOf } from '../src/app/keys'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
 import { useSettings } from '../src/stores/settings'
@@ -52,28 +51,6 @@ describe('addresses', () => {
   })
 })
 
-describe('placing the view', () => {
-  const view = { x: 100, y: 50, width: 400, height: 300 }
-
-  test('uses physical pixels', () => {
-    expect(placementOf(view, [], 1.5)).toEqual({ bounds: { x: 150, y: 75, width: 600, height: 450 }, holes: [], visible: true })
-  })
-
-  test('cuts a hole for what floats over it, counted from the view', () => {
-    const menu = { box: { x: 450, y: 20, width: 200, height: 100 }, all: false }
-    expect(placementOf(view, [menu], 1)?.holes).toEqual([{ x: 350, y: 0, width: 50, height: 70 }])
-  })
-
-  test('ignores what floats elsewhere', () => {
-    expect(placementOf(view, [{ box: { x: 0, y: 0, width: 100, height: 50 }, all: false }], 1)?.holes).toEqual([])
-  })
-
-  test('hides for a drag, wherever it is, and when the panel is off screen', () => {
-    expect(placementOf(view, [{ box: { x: 900, y: 900, width: 5, height: 5 }, all: true }], 1)).toBeNull()
-    expect(placementOf(null, [], 1)).toBeNull()
-  })
-})
-
 describe('shortcuts taken from the page', () => {
   test('go to key codes and back to the same binding', () => {
     for (const binding of ['ctrl+shift+p', 'ctrl+n', 'ctrl+alt+1', 'ctrl+`', 'ctrl+,', 'f5', 'ctrl+pageup']) {
@@ -115,7 +92,6 @@ describe('the store', () => {
     },
     close: async () => void calls.push('close'),
     navigate: async (url) => void calls.push(`navigate ${url}`),
-    place: async () => {},
     action: async (action) => void calls.push(action),
     keys: async () => {},
     consoleCapture: async (on) => void calls.push(`capture ${on}`),
@@ -130,6 +106,18 @@ describe('the store', () => {
     setActivePinia(createPinia())
     setBrowserHost(fake)
     Object.assign(globalThis, { window: globalThis.window ?? { devicePixelRatio: 1 } })
+    useBrowser().attach({} as Element) // the panel has been drawn
+  })
+
+  test('waits for the panel to be drawn, then opens', async () => {
+    setActivePinia(createPinia())
+    const browser = useBrowser()
+    const asked = browser.load('https://a.com')
+    await new Promise((r) => setTimeout(r, 10))
+    expect(calls).toEqual([])
+    browser.attach({} as Element)
+    await asked
+    expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://a.com/'])
   })
 
   test('opens once, then navigates', async () => {
@@ -138,7 +126,7 @@ describe('the store', () => {
     expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://a.com/', 'navigate https://b.com/'])
   })
 
-  test('a close sent during an open waits for it, so no view is left behind', async () => {
+  test('a close sent during an open waits for it, so no page is left behind', async () => {
     const browser = useBrowser()
     await Promise.all([browser.load('https://a.com'), browser.close()])
     expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://a.com/', 'close'])

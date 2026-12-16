@@ -89,12 +89,30 @@ export interface Fence {
 }
 
 /**
+ * A Markdown-style table written straight into the block (`a | b` lines, maybe with outer pipes
+ * and a `---|---` line) as CSV, or null when the text isn't one. An agent that writes a table
+ * this way means "these rows", so the card reads it instead of refusing it.
+ */
+export function pipeTableAsCsv(source: string): string | null {
+  const lines = source.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines.length < 2 || /^[a-z]+\s*:/i.test(lines[0]!) || !lines.every((l) => l.includes('|'))) return null
+  const cells = (l: string) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+  const body = lines.filter((l) => !/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(l)).map(cells)
+  if (body.length < 2 || body.some((r) => r.length !== body[0]!.length)) return null
+  const field = (c: string) => (/[",]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)
+  return body.map((r) => r.map(field).join(',')).join('\n')
+}
+
+/**
  * Read a card's text: `name: value` lines, with `options` the names this card has besides
- * the steps. `rows:` on its own line takes everything after it as CSV.
+ * the steps. `rows:` on its own line takes everything after it as CSV; so does a plain
+ * pipe table (see `pipeTableAsCsv`).
  */
 export function parseFence(source: string, options: string[] = []): Fence {
   const query: Query = { from: null, rows: null, where: [], derive: [], group: [], value: [], sort: [], limit: null, columns: [] }
   const own: Record<string, string> = {}
+  const piped = pipeTableAsCsv(source)
+  if (piped) source = `rows:\n${piped}`
   const all = source.split('\n')
   for (let i = 0; i < all.length; i++) {
     const line = all[i]!.trim()

@@ -289,8 +289,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'recording, each with its time: ask for more to follow a quick movement. You can do nothing else while it records, ' +
     'so set the window up first, and tell the user beforehand if they are meant to do something during it.',
   show:
-    'Show the user something in the chat: a picture file from the project (`image_path`: png, jpg, gif or webp), a sound ' +
-    'file from the project (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), or a small ' +
+    'Show the user something in the chat: a picture file (`image_path`: png, jpg, gif or webp), a sound ' +
+    'file (`audio_path`: mp3, wav, m4a or aac, up to 16 MB; the user plays it in the chat), both from the project or, if the user ' +
+    'says yes when asked, from any other folder, or a small ' +
     'web page (`html` as text, or `html_path` to a file in the project) drawn in a sandboxed frame. The page can run scripts but ' +
     "can't reach the network, Tinkr or the user's files, so put everything it needs inside it. It may use the theme's CSS " +
     'variables, such as var(--tk-text), var(--tk-surface), var(--tk-accent) and var(--tk-font), which are defined in it. Use it to preview a UI, a diagram or ' +
@@ -316,6 +317,7 @@ export function pluginTools(
   pages: PageApprovals = { take: () => undefined },
   reads: { take(approval: string): string | undefined } = { take: () => undefined },
   queries: { take(approval: string): string | undefined } = { take: () => undefined },
+  shows: { take(approval: string): string | undefined } = { take: () => undefined },
 ) {
   const answer = async (request: PluginAsk) => {
     const report = await ask(request)
@@ -546,19 +548,22 @@ export function pluginTools(
       'show',
       DESCRIPTIONS.show,
       {
-        image_path: z.string().optional().describe('A picture file inside the project'),
-        audio_path: z.string().optional().describe('A sound file inside the project, played in the chat'),
+        image_path: z.string().optional().describe('A picture file: inside the project, or anywhere else if the user allows it'),
+        audio_path: z.string().optional().describe('A sound file, played in the chat: inside the project, or anywhere else if the user allows it'),
         html: z.string().optional().describe('A small web page, as text'),
         html_path: z.string().optional().describe('An HTML file inside the project'),
         title: z.string().optional().describe('A caption'),
         group: groupArg,
+        approval: z.string().optional().describe('Filled in by Tinkr. Leave it out.'),
       },
-      ({ image_path, audio_path, html, html_path, title, group }) => {
+      ({ image_path, audio_path, html, html_path, title, group, approval }) => {
+        // What is shown is the file the user was asked about, not the path given here.
+        const approved = approval === undefined ? undefined : shows.take(approval)
         if ([image_path, audio_path, html, html_path].filter((x) => x !== undefined).length !== 1) {
           return Promise.resolve({ content: [{ type: 'text' as const, text: 'Give exactly one of image_path, audio_path, html and html_path.' }], isError: true })
         }
-        if (image_path !== undefined) return showing((id) => imageArtifact(id, image_path, title, env.roots), group)
-        if (audio_path !== undefined) return showing((id) => audioArtifact(id, audio_path, title, env.roots), group)
+        if (image_path !== undefined) return showing((id) => imageArtifact(id, image_path, title, env.roots, approved), group)
+        if (audio_path !== undefined) return showing((id) => audioArtifact(id, audio_path, title, env.roots, approved), group)
         return showing((id) => htmlArtifact(id, { html, path: html_path }, title, env.roots), group)
       },
       { ...listed, annotations: { readOnlyHint: true } },

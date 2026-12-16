@@ -11,7 +11,7 @@ import { applyCompletion, completionsFor, typingAt } from '../chat/completions'
 import type { CompletionItem } from '../plugins/api'
 import { turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
-import { matchCommands, typedName, type SlashEntry } from '../chat/slash'
+import { applySlash, commandsFor, matchCommands, slashAt, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
 import { useChat, type ChatMessage } from '../stores/chat'
 import { usePlugins } from '../stores/plugins'
@@ -156,9 +156,18 @@ async function submit() {
   if (await submitComposer()) chat.draft = ''
 }
 
-// Slash commands: typing "/" at the start opens a list; the arrows, Tab and Enter pick from it.
-const typed = computed(() => typedName(chat.draft))
-const menuItems = computed(() => (typed.value === null ? [] : matchCommands(slash.entries, typed.value).slice(0, 60)))
+const caret = ref(0)
+const focused = ref(false)
+
+// Slash commands: typing "/" at the start of a message, or at the start of a word in it, opens a
+// list; the arrows, Tab and Enter pick from it.
+const slashWord = computed(() => {
+  const word = slashAt(chat.draft, caret.value)
+  // In the middle of a message the caret must be there to be in the word.
+  return word && (word.atStart || focused.value) ? word : null
+})
+const typed = computed(() => slashWord.value?.query ?? null)
+const menuItems = computed(() => (slashWord.value ? matchCommands(commandsFor(slash.entries, slashWord.value), slashWord.value.query).slice(0, 60) : []))
 const menuIndex = ref(0)
 /** Esc closes the list until the text changes. */
 const menuDismissed = ref(false)
@@ -176,13 +185,17 @@ watch(typed, (now, before) => {
 
 /** Put the picked command in the box, ready for its arguments. */
 function pickCommand(e: SlashEntry) {
-  chat.draft = `/${e.name} `
-  nextTick(() => input.value?.focus())
+  const word = slashWord.value
+  const next = word && !word.atStart ? applySlash(chat.draft, word, e.name) : { text: `/${e.name} `, caret: e.name.length + 2 }
+  chat.draft = next.text
+  caret.value = next.caret
+  nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelection(next.caret)
+  })
 }
 
 // Files: typing "@" offers the open folder's files, picked with the same keys.
-const caret = ref(0)
-const focused = ref(false)
 const mention = computed(() => (ws.root && focused.value ? mentionAt(chat.draft, caret.value) : null))
 /** The folder's files, listed again each time the list opens. */
 const folderFiles = shallowRef<string[]>([])
@@ -407,7 +420,7 @@ const placeholder = computed(() => {
   if (last) return last.element ? 'Ask about the picked element' : 'Ask about the selected code'
   if (chat.currentProject && !chat.sessionId && !chat.messages.length) return `Start a new chat in ${chatProjects.get(chat.currentProject)?.name}`
   if (chat.draftAttachments.length) return 'Ask about the attached files'
-  if (chat.busy) return chat.features.steering ? "Add to Claude's next step" : 'Queue for after this reply'
+  if (chat.busy) return chat.features.steering && chat.agentId === 'claude' ? "Add to Claude's next step" : 'Queue for after this reply'
   return `Message ${chat.agentLabel} · / commands${ws.root ? ' · @ files' : ''}`
 })
 

@@ -31,7 +31,14 @@ export interface AgentFeatures {
 const ALL: AgentFeatures = { allModes: true, attachments: true, steering: true, branching: true, sideQuestions: true }
 const NONE: AgentFeatures = { allModes: false, attachments: false, steering: false, branching: false, sideQuestions: false }
 
-export const agentFeatures = (id: AgentId): AgentFeatures => (id === 'claude' ? ALL : NONE)
+/**
+ * The other agents take pictures and files as the agent allows (`acp/promptBlocks.ts`), and
+ * messages handed to a running turn (they wait for the reply to end). They have no forking,
+ * rewinding or side questions, and their modes are their own.
+ */
+const ACP: AgentFeatures = { ...NONE, attachments: true, steering: true }
+
+export const agentFeatures = (id: AgentId): AgentFeatures => (id === 'claude' ? ALL : ACP)
 
 /**
  * The agents' own slash commands Tinkr lets through. Anything else starting with "/" is

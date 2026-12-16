@@ -62,7 +62,8 @@ async function running({ focused = false, chatPanel = true } = {}) {
   await chat.send('hello')
   const finish = (outcome: 'success' | 'aborted' | 'error') => emit({ type: 'turnFinished', turnId: 't1', sessionId: 's', outcome, durationMs: 1 })
   const ask = () => emit({ type: 'permissionRequest', turnId: 't1', requestId: 'r', toolName: 'Bash', summary: 'ls' } as AgentEvent)
-  return { ...audio, emit, finish, ask }
+  const parked = () => emit({ type: 'replyFinished', turnId: 't1' })
+  return { ...audio, emit, finish, ask, parked }
 }
 
 const turnOn = (id: string) => useSounds().prefsFor(id).enabled.set(true)
@@ -74,6 +75,13 @@ describe("Tinkr's events", () => {
     run.finish('success')
     await settle()
     expect(run.heard).toEqual([pitch('attention'), pitch('done')])
+  })
+
+  test('an answer that leaves a background task running plays the "done" sound at once', async () => {
+    const run = await running()
+    run.parked()
+    await settle()
+    expect(run.heard).toEqual([pitch('done')])
   })
 
   test('an event the user turns off stays quiet', async () => {

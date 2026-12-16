@@ -1945,8 +1945,10 @@ export const useChat = defineStore('chat', () => {
         // As saved: if it's no longer offered the agent says so, rather than another being used.
         model: own !== 'default' ? own : undefined,
         effort: effortOf(conv) ?? undefined,
+        attachments: attachmentsOf(files),
         localServer: id === 'opencode' ? localServer.value || undefined : undefined,
         blocks: blockNotes(chatInfo(conv)),
+        replyStyle: prefs.replyStyle.isDefault() ? undefined : prefs.replyStyle.get(),
         pluginsDir: usePlugins().dir ?? undefined,
         mode: conv.sentMode ?? undefined,
         shared: sharedAccess(id),
@@ -1959,6 +1961,7 @@ export const useChat = defineStore('chat', () => {
         attachments: attachmentsOf(files),
         pluginsDir: usePlugins().dir ?? undefined,
         blocks: blockNotes(chatInfo(conv)),
+        replyStyle: prefs.replyStyle.isDefault() ? undefined : prefs.replyStyle.get(),
         mode: conv.sentMode ?? undefined,
         autoPluginEdits: prefs.autoPluginEdits.get() || undefined,
         autoCompactWindow: prefs.autoCompactWindow.get() || undefined,

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { AGENT_COMMANDS, AGENT_LABELS, type AgentInfo } from '../../../shared/agents'
-import type { Artifact, BlockNote, ChatMode, HistoryItem, ModelOption, PermissionDecision, SharedAccess, SidecarEvent } from '../../../shared/protocol'
+import type { Artifact, Attachment, BlockNote, ChatMode, HistoryItem, ModelOption, PermissionDecision, SharedAccess, SidecarEvent } from '../../../shared/protocol'
 import { BROWSER_TOOL_NAMES } from '../browserTools'
 import { configDir } from '../configDir'
 import { dataPrompt, dataTools, sharedAccess } from '../dataTools'
@@ -15,11 +15,12 @@ import { Grants, grantableFolder } from '../grants'
 import { BASIC_TOOLS_PROMPT, pluginPrompt, pluginTools, type PluginReport } from '../pluginTools'
 import { AppRequests, gateTinkrTool } from '../tinkrGate'
 import { accountDeps, logOutAgent, readAgentAccount, readAgentUsage, resetAgentLimits } from './account'
-import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt } from '../replyBlocks'
+import { AGENT_BLOCKS_PROMPT, pluginBlocksPrompt, replyStylePrompt } from '../replyBlocks'
 import { ACP_AGENTS, installCommand, realEnv, spawnAgent, type AcpAgentId, type Env } from './agents'
 import { ChatStore, titleFrom, type StoredChat } from './chatStore'
 import { agentEnv, readModels } from './models'
 import { startTinkrServer } from './tinkrServer'
+import { previewsOf } from './promptBlocks'
 import { startAcpTurn } from './turn'
 
 /** Given to an agent ahead of a new chat's first message, and again when they change. */
@@ -30,13 +31,14 @@ The user is asked before you change a file or run a command. If they say no, don
 /** The tools offered when there's no plugins folder: help, data, showing things and the browser. */
 const BASIC_TOOLS = new Set<string>(['tinkr_help', 'card_help', 'reload_card', 'query_data', 'show', 'run_command', ...BROWSER_TOOL_NAMES])
 
-export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess, chatProject?: ChatProjectContext) {
+export function instructionsFor(pluginsDir: string | undefined, blocks: BlockNote[] | undefined, shared?: SharedAccess, chatProject?: ChatProjectContext, replyStyle?: unknown) {
   return [
     INSTRUCTIONS,
     pluginsDir ? pluginPrompt(pluginsDir) : BASIC_TOOLS_PROMPT,
     dataPrompt(sharedAccess(shared), chatProject),
     AGENT_BLOCKS_PROMPT,
     pluginBlocksPrompt(blocks),
+    replyStylePrompt(replyStyle),
     // Part of what's compared, so a changed About, name, file list or membership sends everything again.
     chatProjectPrompt(chatProject),
   ]
@@ -59,6 +61,8 @@ export interface SendToAgent {
   agent: AcpAgentId
   sessionId: string | null
   text: string
+  /** Files sent with the message. */
+  attachments?: Attachment[]
   cwd?: string
   model?: string
   effort?: string
@@ -66,6 +70,8 @@ export interface SendToAgent {
   localServer?: string
   /** Reply blocks plugins added. */
   blocks?: BlockNote[]
+  /** How the user likes replies laid out. */
+  replyStyle?: unknown
   /** Tinkr's plugins folder; with it, the agent gets Tinkr's plugin tools. */
   pluginsDir?: string
   /** "bypass" = ask about nothing; otherwise the agent's manual mode. */
@@ -85,6 +91,8 @@ export class AcpRunner {
   /** The turns in "Bypass permissions". */
   private bypassing = new Set<string>()
   private autos = new Set<string>()
+  /** Messages handed to running turns, by id, until they go (the chat's saved copy gets them then). */
+  private handed = new Map<string, { text: string; attachments: Attachment[] }>()
   /** Calls to Tinkr's tools: what the app is asked, and the approvals they run on. */
   private app: AppRequests
 
@@ -140,7 +148,7 @@ export class AcpRunner {
     this.models.clear() // the next account may be offered others
   }
 
-  async send({ turnId, agent: id, sessionId, text, cwd: folder, model, effort, localServer, blocks, pluginsDir, mode, shared: switches, chatProject: givenProject, chatProjects: givenIndex }: SendToAgent) {
+  async send({ turnId, agent: id, sessionId, text, attachments = [], cwd: folder, model, effort, localServer, blocks, replyStyle, pluginsDir, mode, shared: switches, chatProject: givenProject, chatProjects: givenIndex }: SendToAgent) {
     const cwd = folder ?? homedir()
     const shared = sharedAccess(switches)
     const chatProject = checkChatProject(givenProject)
@@ -172,7 +180,7 @@ export class AcpRunner {
       const stored = sessionId ? await this.chats.read(sessionId) : null
       // A new chat has read nothing yet; a resumed one needs a clear "false" on record.
       const flag = new OutsideFlag(!!sessionId && stored?.outside !== false)
-      if (messageReadsOutside(text, 0, folder)) flag.mark()
+      if (messageReadsOutside(text, attachments.length, folder)) flag.mark()
       /** True whenever Tinkr can't see everything this agent reads. */
       const outside = () => !agent.reportsAllTools || (turn ? turn.outsideNow() : flag.value)
       const tools = [
@@ -183,6 +191,7 @@ export class AcpRunner {
           { take: (approval, tool) => this.app.approvals.takePage(turnId, approval, tool) },
           { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
           { take: (approval) => this.app.approvals.takeQuery(turnId, approval) },
+          { take: (approval) => this.app.approvals.takeShow(turnId, approval) },
         ).filter((t) => pluginsDir || BASIC_TOOLS.has(t.name)),
         // Not held to the basic set: they don't need a plugins folder.
         ...dataTools(
@@ -203,6 +212,7 @@ export class AcpRunner {
           session: () => session,
           project: folder,
           pluginsDir,
+          ...(chatProject?.home ? { chatFolder: chatProject.home } : {}),
           planning: false,
           bypass: this.bypassing.has(turnId),
           auto: this.autos.has(turnId),
@@ -213,7 +223,7 @@ export class AcpRunner {
       })
       // Instructions go with a new chat's first message, and again with the next one when
       // they've changed (a plugin added a reply block, say). Not ahead of a command.
-      const instructions = instructionsFor(pluginsDir, blocks, shared, chatProject)
+      const instructions = instructionsFor(pluginsDir, blocks, shared, chatProject, replyStyle)
       const told = createHash('sha1').update(instructions).digest('hex')
       const isCommand = /^\s*\//.test(text)
       const telling = stored?.told === told || isCommand ? undefined : instructions
@@ -228,7 +238,7 @@ export class AcpRunner {
       const projectIndexing = shared.memory && !!chatProject && stored?.chatProjectMemoryTold !== chatProject.id && !isCommand
       const projectIndex = projectIndexing ? await chatProjectIndex(config, chatProject!.id).catch(() => '') : ''
       // What the chat is marked as when saved: as read, or, unseen, as outside.
-      const record = this.recorder(id, folder ?? null, text, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools, {
+      const record = this.recorder(id, folder ?? null, text, attachments, telling ? told : undefined, indexing, () => flag.value || !agent.reportsAllTools, {
         ...(telling ? { told: chatProject?.id ?? null } : {}),
         ...(projectIndexing ? { memoryTold: chatProject!.id } : {}),
       })
@@ -240,7 +250,7 @@ export class AcpRunner {
       turn = startAcpTurn(
         // Never a mode of the agent's but manual, or its own auto (`nativeAuto`). Bypass,
         // and Auto for the others, are Tinkr answering.
-        { turnId, sessionId, text, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), outside: flag, instructions: [left, telling, index, projectIndex].filter(Boolean).join('\n\n') || undefined, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
+        { turnId, sessionId, text, attachments, cwd, model, effort, mode: 'default', bypass: () => this.bypassing.has(turnId), auto: () => this.autos.has(turnId), nativeAuto, folder: folder ?? null, agent: id, grants: this.grants, pluginsDir, tinkrTools: tools.map((t) => t.name), outside: flag, instructions: [left, telling, index, projectIndex].filter(Boolean).join('\n\n') || undefined, mcpServers: [server.entry], grokHooks: agent.grokHooks, commands: AGENT_COMMANDS[id].filter((c) => !c.asPrompt).map((c) => c.name),
           prompts: Object.fromEntries(AGENT_COMMANDS[id].flatMap((c) => (c.asPrompt ? [[c.name, c.asPrompt]] : []))) },
         this.spawn(command, cwd, env),
         (e) => {
@@ -283,13 +293,14 @@ export class AcpRunner {
     agent: AcpAgentId,
     folder: string | null,
     prompt: string,
+    sent: readonly Attachment[],
     told: string | undefined,
     memoryTold: boolean,
     outside: () => boolean,
     /** What was told about the chat project: `told` is its id (null = none) when the instructions went; `memoryTold` the id whose index went. */
     project: { told?: string | null; memoryTold?: string } = {},
   ) {
-    const items: HistoryItem[] = [{ kind: 'user', text: prompt, attachments: [] }]
+    const items: HistoryItem[] = [{ kind: 'user', text: prompt, attachments: previewsOf(sent) }]
     let sessionId: string | null = null
     let before: HistoryItem[] | null = null
     /** Until the turn has ended the chat is saved as outside, in case it never does. */
@@ -316,7 +327,7 @@ export class AcpRunner {
         })
         .catch((e) => this.emit({ type: 'error', message: `couldn't save the chat: ${e instanceof Error ? e.message : String(e)}` }))
     }
-    return (e: SidecarEvent): Promise<void> | undefined => {
+    const handle = (e: SidecarEvent): Promise<void> | undefined => {
       if (e.type === 'turnStarted') {
         sessionId = e.sessionId
         save()
@@ -329,9 +340,36 @@ export class AcpRunner {
       else if (e.type === 'toolResult') {
         const tool = items.find((i) => i.kind === 'tool' && i.toolUseId === e.toolUseId)
         if (tool?.kind === 'tool') tool.isError = e.isError
+      } else if (e.type === 'steered') {
+        // A message handed to the turn becomes a row of the chat when it goes.
+        const message = this.handed.get(e.messageId)
+        this.handed.delete(e.messageId)
+        if (message && e.state === 'taken') items.push({ kind: 'user', text: message.text, attachments: previewsOf(message.attachments), messageId: e.messageId })
       } else if (e.type === 'turnFinished') return save(true)
       return undefined
     }
+    return handle
+  }
+
+  /**
+   * Give a running turn another message. It waits there and goes as the agent's next prompt
+   * once the reply ends (ACP can't put it into a reply that's still going); the turn says
+   * `steered` when it goes. A turn that takes no more hands it back, and the app sends it
+   * as a turn of its own.
+   */
+  /** Is this one of this runner's turns (as against Claude's)? Turns being set up count. */
+  has(turnId: string) {
+    return this.turns.has(turnId) || this.starting.has(turnId)
+  }
+
+  steer(turnId: string, messageId: string, text: string, attachments: Attachment[] = []) {
+    const turn = this.turns.get(turnId)
+    if (!turn?.steer(messageId, text, attachments)) return this.emit({ type: 'steered', turnId, messageId, state: 'returned' })
+    this.handed.set(messageId, { text, attachments })
+  }
+
+  unsteer(turnId: string, messageId: string) {
+    if (this.turns.get(turnId)?.unsteer(messageId)) this.handed.delete(messageId)
   }
 
   abort(turnId: string) {

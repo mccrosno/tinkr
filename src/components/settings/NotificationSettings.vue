@@ -15,7 +15,7 @@ const rows = Object.entries(BUILT_IN_EVENTS).map(([id, e]) => ({ id, label: e.ti
     <SettingRow v-slot="{ bind }" label="Send desktop notifications" tip="A system notification when a reply finishes, ends in an error, or Claude is waiting for you." :changed="!prefs.notifyEnabled.isDefault()" @reset="prefs.notifyEnabled.reset()">
       <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="notify-enabled" :checked="prefs.notifyEnabled.get()" @change="prefs.notifyEnabled.set(input($event).checked)" />
     </SettingRow>
-    <SettingRow v-slot="{ bind }" label="Only when Tinkr isn’t in front" tip="Stay quiet while you are looking at Tinkr, since its chat and sounds already tell you." :changed="!prefs.notifyOnlyWhenAway.isDefault()" @reset="prefs.notifyOnlyWhenAway.reset()">
+    <SettingRow v-slot="{ bind }" label="Only when Tinkr isn’t in front" tip="Stay quiet while you are looking at Tinkr, since its chat and sounds already tell you. On Linux, any showing Tinkr window counts, even one that is not focused." :changed="!prefs.notifyOnlyWhenAway.isDefault()" @reset="prefs.notifyOnlyWhenAway.reset()">
       <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="notify-only-away" :checked="prefs.notifyOnlyWhenAway.get()" @change="prefs.notifyOnlyWhenAway.set(input($event).checked)" />
     </SettingRow>
   </div>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseFence, runQuery, typedRows } from '../shared/data/query'
+import { parseFence, pipeTableAsCsv, runQuery, typedRows } from '../shared/data/query'
 import { readDelimited } from '../shared/data/read'
 import { formatValue, type Table } from '../shared/data/table'
 import { loadData } from '../src/data/load'
@@ -91,5 +91,22 @@ describe('reading the joined file', () => {
     await expect(loadData(parseFence('from: a.csv\njoin: https://example.com/b.csv on k').query, '/folder', read)).rejects.toThrow("isn't a file")
     await expect(loadData(parseFence('from: a.csv\njoin: db:main on k').query, '/folder', read)).rejects.toThrow()
     await expect(loadData(parseFence('join: b.csv on k\nrows:\nk\n1').query, null, read)).rejects.toThrow('no folder')
+  })
+})
+
+describe('a pipe table written straight into a data block', () => {
+  test('is read as its rows, with or without outer pipes and a divider line', () => {
+    const plain = parseFence('Framework | Bundle (KB) | Jobs\nReact | 45 | High\nVue | 34 | Medium').query
+    expect(plain.rows).toBe('Framework,Bundle (KB),Jobs\nReact,45,High\nVue,34,Medium')
+    const markdown = parseFence('| Framework | Jobs |\n|---|:---:|\n| React | High, steady |\n| Vue | Medium |').query
+    expect(markdown.rows).toBe('Framework,Jobs\nReact,"High, steady"\nVue,Medium')
+  })
+
+  test('is left alone when it is not a table, so real mistakes still say what is wrong', () => {
+    expect(pipeTableAsCsv('from: a.csv')).toBeNull()
+    expect(pipeTableAsCsv('a | b\nc')).toBeNull()
+    expect(pipeTableAsCsv('a | b\nc | d | e')).toBeNull()
+    expect(() => parseFence('just some words')).toThrow("isn't \"name: value\"")
+    expect(parseFence('rows:\nx | y').query.rows).toBe('x | y')
   })
 })

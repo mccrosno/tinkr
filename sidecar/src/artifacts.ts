@@ -67,6 +67,34 @@ async function realParts(path: string): Promise<{ base: string; rest: string[] }
   }
 }
 
+/** Where `path` really is (links followed), and whether that is inside the folders files may be read from and saved in. */
+export async function locate(path: string, roots: Roots): Promise<{ real: string; inside: boolean }> {
+  const places = rootsOf(roots)
+  const absolute = isAbsolute(path) ? path : resolve(places[0] ?? process.cwd(), path)
+  const { base, rest } = await realParts(absolute)
+  const real = join(base, ...rest)
+  for (const root of places) {
+    const realRoot = await realpath(root).catch(() => resolve(root))
+    if (within(real, realRoot)) return { real, inside: true }
+  }
+  return { real, inside: false }
+}
+
+/**
+ * The picture or sound file `show` was asked for, if it lies outside the folders above: the
+ * user is asked before it is shown. Null for everything else (inside the folders, a page, a
+ * file that isn't a picture or sound, or one that doesn't exist, which the tool reports itself).
+ */
+export async function shownOutside(input: { image_path?: unknown; audio_path?: unknown }, roots: Roots): Promise<string | null> {
+  const path = typeof input.image_path === 'string' ? input.image_path : typeof input.audio_path === 'string' ? input.audio_path : null
+  if (!path) return null
+  const { real, inside } = await locate(path, roots).catch(() => ({ real: '', inside: true }))
+  if (inside) return null
+  const ext = extname(real).toLowerCase()
+  if (!(ext in IMAGE_TYPES) && !(ext in AUDIO_TYPES)) return null
+  return (await stat(real).catch(() => null))?.isFile() ? real : null
+}
+
 /**
  * Where `path` really is, if that's inside the project or the plugins folder. A relative
  * path is from the project (or the plugins folder when there is no project). The file
@@ -75,20 +103,16 @@ async function realParts(path: string): Promise<{ base: string; rest: string[] }
 export async function resolveInside(path: string, roots: Roots): Promise<string> {
   const places = rootsOf(roots)
   if (!places.length) throw new Error('No project folder is open, so there is nowhere to read or save files for this.')
-  const absolute = isAbsolute(path) ? path : resolve(places[0], path)
-  const { base, rest } = await realParts(absolute)
-  const real = join(base, ...rest)
-  for (const root of places) {
-    const realRoot = await realpath(root).catch(() => resolve(root))
-    if (within(real, realRoot)) return real
-  }
+  const { real, inside } = await locate(path, roots)
+  if (inside) return real
   const others = [...(roots.pluginsDir ? ['the plugins folder'] : []), ...(roots.chatFolder ? ["the chat project's folder"] : [])]
   throw new Error(`${path} is outside the project folder${others.map((o) => ` and ${o}`).join('')}. Tinkr only reads and saves files there.`)
 }
 
 /** A picture file as an artifact. */
-export async function imageArtifact(id: string, path: string, title: string | undefined, roots: Roots): Promise<Artifact> {
-  const real = await resolveInside(path, roots)
+export async function imageArtifact(id: string, path: string, title: string | undefined, roots: Roots, approved?: string): Promise<Artifact> {
+  // `approved`: a file outside the folders that the user said yes to (shown to them as this real path).
+  const real = approved ?? (await resolveInside(path, roots))
   const mediaType = IMAGE_TYPES[extname(real).toLowerCase()]
   if (!mediaType) throw new Error(`${basename(real)} isn't a picture Tinkr can show. Use .png, .jpg, .gif or .webp.`)
   const info = await stat(real).catch(() => null)
@@ -98,8 +122,8 @@ export async function imageArtifact(id: string, path: string, title: string | un
 }
 
 /** A sound file as an artifact, played in the chat card itself. */
-export async function audioArtifact(id: string, path: string, title: string | undefined, roots: Roots): Promise<Artifact> {
-  const real = await resolveInside(path, roots)
+export async function audioArtifact(id: string, path: string, title: string | undefined, roots: Roots, approved?: string): Promise<Artifact> {
+  const real = approved ?? (await resolveInside(path, roots))
   const mediaType = AUDIO_TYPES[extname(real).toLowerCase()]
   if (!mediaType) throw new Error(`${basename(real)} isn't a sound file Tinkr can play. Use ${Object.keys(AUDIO_TYPES).join(', ')}.`)
   const info = await stat(real).catch(() => null)

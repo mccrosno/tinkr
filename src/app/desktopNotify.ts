@@ -1,15 +1,29 @@
 // Desktop notifications for the events Tinkr plays sounds for (sound/catalog.ts): Claude
 // finished, an error, Claude waiting for you. Sent through the system, so they show while
 // Tinkr is behind another window or minimized. By default only then: while Tinkr is in
-// front, the chat and its sounds already say so.
+// front, the chat and its sounds already say so (on Linux, any showing window counts as in front).
 
 import { browserHasFocus } from '../browser/focus'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 import { useChat } from '../stores/chat'
 import { notifyEventPref, prefs } from './preferences'
 
-/** Is Tinkr the window in front? */
-const focused = () => typeof document !== 'undefined' && (document.hasFocus() || browserHasFocus())
+/**
+ * Is Tinkr the window in front? On Linux a window that is showing counts, focused or not: with
+ * several windows on screen the desktop rarely says which is "in front", and a notification
+ * about a chat you can see is only noise.
+ */
+export function inFront(input: { hasFocus: boolean; visible: boolean; linux: boolean }) {
+  return input.hasFocus || (input.linux && input.visible)
+}
+
+const focused = () =>
+  typeof document !== 'undefined' &&
+  inFront({
+    hasFocus: document.hasFocus() || browserHasFocus(),
+    visible: document.visibilityState === 'visible',
+    linux: typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent),
+  })
 
 /** Should this event show a notification now? Pure, so it can be tested. */
 export function shouldNotify(input: { enabled: boolean; eventOn: boolean; onlyWhenAway: boolean; focused: boolean }) {

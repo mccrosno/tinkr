@@ -35,6 +35,8 @@ export interface BlockNote {
   template?: boolean
   /** An inline mark, written `name` + a value in a code span, not a fenced block. */
   inline?: boolean
+  /** A layout, written `:::name` … `:::` around text and cards. */
+  layout?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +80,8 @@ export type SidecarRequest =
       pluginsDir?: string
       /** Reply blocks plugins added, for Claude's instructions. */
       blocks?: BlockNote[]
+      /** How the user likes replies laid out (Settings > Chat); omitted = balanced. */
+      replyStyle?: ReplyStyle
       mode?: ChatMode
       autoPluginEdits?: boolean
       /** Tokens at which Claude Code compacts the chat by itself (at least 100000); omitted = its own size. Claude only. */
@@ -457,6 +461,10 @@ export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type ChatMode = 'default' | 'plan' | 'auto' | 'bypass'
 
 /** A file sent with a message. Images and PDFs go to Claude as-is; text files as text documents; any other file is saved by the sidecar and Claude is told its path. */
+/** How the user likes replies laid out: told to every agent in its instructions (`sidecar/src/replyBlocks.ts`). */
+export const REPLY_STYLES = ['compact', 'balanced', 'visual'] as const
+export type ReplyStyle = (typeof REPLY_STYLES)[number]
+
 export interface Attachment {
   name: string
   /** image/png, image/jpeg, image/gif, image/webp, application/pdf, text/plain, or application/octet-stream for any other file. */
@@ -871,6 +879,12 @@ export type SidecarEvent =
    * done and Claude has answered again. Sent when the number changes; 0 = none.
    */
   | { type: 'backgroundTasks'; turnId: string; count: number }
+  /**
+   * Claude finished answering, but background tasks keep the turn open, so no
+   * `turnFinished` follows yet. Lets the app say "finished" (sound, notification) now.
+   * Sent again for each later answer that leaves tasks running.
+   */
+  | { type: 'replyFinished'; turnId: string }
   /** A task or sub-agent started, made progress or ended: its whole state, to replace what the app has. */
   | { type: 'task'; turnId: string; task: TaskInfo }
   /** A step of a sub-agent's work (see `TaskInfo.toolUseId`). */

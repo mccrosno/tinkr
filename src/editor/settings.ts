@@ -5,6 +5,9 @@ import { Prec, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { indentUnit } from '@codemirror/language'
 import { prefs } from '../app/preferences'
+import { bracketColors } from './bracketColors'
+import { completion } from './completion'
+import { minimap } from './minimap'
 import { useKeybindings, type EditorShortcutId } from '../stores/keybindings'
 
 /**
@@ -27,10 +30,13 @@ export function editorShortcuts(actions: Record<EditorShortcutId, () => void>): 
 }
 
 /** The extensions for the current preferences. Reconfigure a compartment with this when they change. */
-export function editorPreferences(): Extension {
+export function editorPreferences(fits = true): Extension {
   return [
+    minimap({ on: prefs.minimap.get(), fits, text: prefs.minimapText.get() }),
     indentUnit.of(' '.repeat(prefs.indentSize.get())),
     prefs.wordWrap.get() ? EditorView.lineWrapping : [],
+    prefs.bracketColors.get() ? bracketColors : [],
+    completion(prefs.autocomplete.get()),
     EditorView.theme({ '&': { fontSize: `${prefs.editorFontSize.get()}px` } }),
   ]
 }

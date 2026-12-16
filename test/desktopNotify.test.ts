@@ -2,10 +2,17 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { AgentEvent, AgentProvider } from '../src/agent/types'
 import { notifyEventPref, prefs } from '../src/app/preferences'
-import { noticeText, shouldNotify, startDesktopNotifications } from '../src/app/desktopNotify'
+import { inFront, noticeText, shouldNotify, startDesktopNotifications } from '../src/app/desktopNotify'
 import { BUILT_IN_EVENTS } from '../src/sound/catalog'
 import { useChat } from '../src/stores/chat'
 import { useSettings } from '../src/stores/settings'
+
+describe('inFront', () => {
+  test('a focused window is in front anywhere', () => expect(inFront({ hasFocus: true, visible: true, linux: false })).toBe(true))
+  test('on Linux a showing window counts, focused or not', () => expect(inFront({ hasFocus: false, visible: true, linux: true })).toBe(true))
+  test('elsewhere a showing window that has lost focus is away', () => expect(inFront({ hasFocus: false, visible: true, linux: false })).toBe(false))
+  test('a hidden window is away on Linux too', () => expect(inFront({ hasFocus: false, visible: false, linux: true })).toBe(false))
+})
 
 describe('shouldNotify', () => {
   const on = { enabled: true, eventOn: true, onlyWhenAway: true, focused: false }
@@ -71,8 +78,16 @@ describe('startDesktopNotifications', () => {
     emit({ type: 'turnStarted', turnId: 't1', sessionId: 's1', model: 'm' } as AgentEvent)
     const finish = (outcome: 'success' | 'aborted' | 'error') => emit({ type: 'turnFinished', turnId: 't1', sessionId: 's1', outcome, durationMs: 1 })
     const ask = () => emit({ type: 'permissionRequest', turnId: 't1', requestId: 'r', toolName: 'Bash', summary: 'ls' } as AgentEvent)
-    return { sent, finish, ask }
+    const parked = () => emit({ type: 'replyFinished', turnId: 't1' })
+    return { sent, finish, ask, parked }
   }
+
+  test('an answer that leaves a background task running says "finished" without waiting for the turn to end', async () => {
+    const run = await running(() => false)
+    run.parked()
+    expect(run.sent.map((n) => n.title)).toEqual(['Claude finished'])
+    expect(run.sent[0]!.body).toBe('Fix the header')
+  })
 
   test('a finished reply, a question and an error each send one while away, named for the chat', async () => {
     const run = await running(() => false)

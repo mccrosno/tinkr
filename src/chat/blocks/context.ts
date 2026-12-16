@@ -174,7 +174,7 @@ export function drawPicture(el: HTMLElement, address: string, alt: string, onCle
     root: useWorkspace().root,
     read: hostFs.readBytes,
     shown: (wanted: string) => shownPicture(useChat().messages, wanted),
-    allowed: (host: string) => isAllowedSite(host, pictureSites.get()),
+    allowed: (host: string) => pictureSites.autoLoad.get() || isAllowedSite(host, pictureSites.get()),
     remember: (host: string) => pictureSites.allow(host),
     // A web picture is only drawn after the user pressed to load it (or allowed its site), so zooming it loads nothing new.
     enlarge: (src: string, title: string) =>

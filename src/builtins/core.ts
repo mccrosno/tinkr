@@ -178,6 +178,21 @@ function activate(api: TinkrApi) {
     },
   })
   command({
+    id: 'editor.split',
+    title: 'Split the editor to the right',
+    keybinding: 'Ctrl+\\',
+    run() {
+      editor.splitActive('right')
+    },
+  })
+  command({
+    id: 'editor.splitDown',
+    title: 'Split the editor down',
+    run() {
+      editor.splitActive('bottom')
+    },
+  })
+  command({
     id: 'editor.markdownPreview',
     title: 'Preview the Markdown file',
     run() {

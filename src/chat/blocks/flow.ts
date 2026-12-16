@@ -63,19 +63,27 @@ function pointedAt(root: SVGSVGElement, line: SVGElement, edge: PlacedEdge, tips
       n.classList.toggle('tkb-dim', !mine)
       n.classList.toggle('tkb-on', mine)
     })
-    tips?.show({ x: e.clientX, y: e.clientY }, { title: edge.text, rows: [{ label: `${edge.from} → ${edge.to}` }] })
+    tips?.show({ x: e.clientX, y: e.clientY }, { title: edge.text, rows: [{ label: `${edge.from} ${edge.both ? '↔' : '→'} ${edge.to}` }] })
   })
   line.addEventListener('pointerleave', off)
 }
 
 function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SVGGElement, box: PlacedBox) => void, rules?: StyleRule[]) {
   const root = svg('svg', { width: layout.width, height: layout.height, role: 'group', 'aria-label': 'flow diagram' })
+  // A group has a color of its own (the chart palette, in turn): its frame, its boxes and the
+  // lines leaving them wear it, so a path can be followed from lane to lane.
+  const hueOf = (name: string) => {
+    const i = flow.groups.findIndex((g) => g.members.includes(name))
+    return i < 0 ? {} : { style: `--tkb-hue: var(--tk-chart-${(i % 8) + 1})` }
+  }
+  const hued = (name: string, base: string) => (hueOf(name).style ? `${base} tkb-hued` : base)
   for (const edge of layout.edges) {
-    const ends = { 'data-from': edge.from, 'data-to': edge.to }
+    const ends = { 'data-from': edge.from, 'data-to': edge.to, ...hueOf(edge.from) }
     const dashes = edge.style ? { 'stroke-dasharray': DASHES[edge.style]! } : {}
-    const line = edge.main ? 'tkb-edge tkb-main' : 'tkb-edge'
+    const line = hued(edge.from, edge.main ? 'tkb-edge tkb-main' : 'tkb-edge')
     const path = 'curved' in looksFor(rules, 'line', edge.from, edge.to) ? roundCorners(edge.path) : edge.path
     root.append(svg('path', { class: line, d: path, ...dashes, ...ends }), svg('path', { class: `${line} tkb-head`, d: edge.head, ...ends }))
+    if (edge.tail) root.append(svg('path', { class: `${line} tkb-head`, d: edge.tail, ...ends }))
     // A wide unseen copy, so a thin line is easy to point at.
     const reach = svg('path', { class: 'tkb-edge-reach', d: path })
     pointedAt(root, reach, edge, tips)
@@ -85,7 +93,7 @@ function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SV
   for (const frame of layout.frames) {
     const group = svg(
       'g',
-      { class: 'tkb-group' },
+      { class: 'tkb-group tkb-hued', style: `--tkb-hue: var(--tk-chart-${(frame.group % 8) + 1})` },
       svg('rect', { x: frame.x, y: frame.y, width: frame.width, height: frame.height }),
       svg('text', { x: frame.x + 8, y: frame.y + 13 }, clipText(frame.title, frame.width - 12)),
     )
@@ -95,7 +103,9 @@ function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SV
   // Labels go over every line, so none is struck through by a later one.
   for (const { from, to, text, label } of layout.edges) {
     if (!label) continue
-    root.append(svg('text', { class: 'tkb-edge-label', x: label.x, y: label.y, 'text-anchor': label.anchor, 'data-from': from, 'data-to': to }, text!))
+    // A long label is broken in two lines, each its own tspan from the same x.
+    const words = (label.lines ?? [text!]).map((line, i) => svg('tspan', i ? { x: label.x, dy: 12 } : {}, line))
+    root.append(svg('text', { class: hued(from, 'tkb-edge-label'), ...hueOf(from), x: label.x, y: label.y, 'text-anchor': label.anchor, 'data-from': from, 'data-to': to }, ...words))
   }
   for (const box of layout.boxes) {
     const { name, shape, x, y, lines, cut } = box
@@ -110,7 +120,7 @@ function draw(flow: Flow, layout: FlowLayout, tips?: HoverCard, drag?: (node: SV
     const longest = Math.max(...lines.map((line) => line.length)) * 6.8
     const node = svg(
       'g',
-      { class: `tkb-node tkb-${shape}`, tabindex: 0, 'data-node': name, 'data-tk-kind': shape, 'aria-label': described(flow, box) },
+      { class: hued(name, `tkb-node tkb-${shape}`), ...hueOf(name), tabindex: 0, 'data-node': name, 'data-tk-kind': shape, 'aria-label': described(flow, box) },
       outline(box, look.shape),
       words,
       ...(look.icon ? [cardIcon(look.icon, 13, middle - longest / 2 - 11, y)] : []),

@@ -28,6 +28,7 @@ import { viewSharing } from '../capture/sharing'
 import { changeCaptureWindow } from '../capture/views'
 import { BUILT_IN_BLOCKS } from '../chat/blocks/builtins'
 import { BUILT_IN_CHART_TYPES } from '../chat/blocks/chartBlock'
+import { BUILT_IN_LAYOUTS } from '../chat/layouts/builtins'
 import { isLive } from '../chat/tasks'
 import { isThemePlugin } from '../plugins/themePlugins'
 import { useBrowser } from '../stores/browser'
@@ -54,6 +55,7 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   components,
   builtIn('chat', 'Chat', (api) => {
     for (const block of BUILT_IN_BLOCKS) api.chat.registerBlock(block)
+    for (const layout of BUILT_IN_LAYOUTS) api.chat.registerLayout(layout)
     for (const type of BUILT_IN_CHART_TYPES) api.chat.registerChartType(type)
     api.panels.register({
       id: 'chat',

@@ -47,6 +47,12 @@ describe('chart lines', () => {
 })
 
 describe('scales', () => {
+  test('without zero the scale fits the data, so 99.1 to 99.99 is not flat', () => {
+    const fit = valueScale([99.1, 99.99])
+    expect(fit.low).toBeGreaterThan(98)
+    expect(fit.at(99.1)).toBeLessThan(fit.at(99.99)! - 0.3)
+    expect(valueScale([99.1, 99.99], { zero: true }).low).toBe(0)
+  })
   test('log marks the powers of ten, and cannot place zero', () => {
     const scale = valueScale([2, 900], { log: true })
     expect([scale.low, scale.high, scale.at(10), scale.at(0)]).toEqual([1, 1000, 1 / 3, null])

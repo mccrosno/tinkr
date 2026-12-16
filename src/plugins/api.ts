@@ -116,7 +116,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.chat.registerLayout` and `onReplyTree` need "3.3.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -587,6 +587,7 @@ export type PartName =
   | 'chat.block.group'
   | 'chat.gallery'
   | 'chat.aside-gallery'
+  | 'chat.layout'
   | 'hovercard'
   | 'chat.slashMenu'
   | 'chat.fileMenu'
@@ -633,6 +634,7 @@ export type PartName =
   | 'search.match'
   | 'editor'
   | 'editor.tabs'
+  | 'editor.status'
   | 'editor.preview'
   | 'editor.preview.button'
   // A plugin's view of a file, its button, and a plugin's mark in the margin (since 2.5.0).
@@ -2685,6 +2687,82 @@ export interface ReplyBlockDefinition {
   render(el: HTMLElement, block: ReplyBlockContext): void | (() => void)
 }
 
+/** A prop a layout takes: what the reply writes after the name, or `{key=value}`. Which kind it is is told by its key. Since 3.3.0. */
+export type LayoutPropSpec =
+  /** One of these words (`right` sets the first prop that lists it). */
+  | { enum: readonly string[]; default: string }
+  /** A number between the two; one outside is moved to the nearest. */
+  | { number: readonly [number, number]; default: number }
+  /** On when written by name (`:::row wrap`). */
+  | { flag: true; default?: boolean }
+  /** A short piece of text of at most this many characters. */
+  | { text: number; default?: string }
+
+/** One thing inside a layout container, as the layout sees it. Since 3.3.0. */
+export interface LayoutChild {
+  /** `text`: paragraphs, lists, headings and the like. `card`: a block (a chart, a picture row…). `layout`: another container. */
+  readonly kind: 'text' | 'card' | 'layout'
+  /** The card's or layout's name. */
+  readonly name?: string
+  /** The `---` section it is in, counting from 0 (always 0 unless the layout takes `slots`). */
+  readonly slot: number
+  /** Its place among the children, counting from 0. */
+  readonly index: number
+}
+
+/** What a layout is given to draw. Since 3.3.0. */
+export interface LayoutContext {
+  /** Every prop the layout declares, with what the reply wrote where it fits and the default otherwise. */
+  readonly props: Readonly<Record<string, string | number | boolean>>
+  /** What is inside, in order. Look at these to decide where things go; draw them with `mount`. */
+  readonly children: readonly LayoutChild[]
+  /** The reply is still being written: a container may be open and its text unfinished. */
+  readonly streaming: boolean
+  /**
+   * Draw the children `which` accepts (all of them by default) into `parent`, with Tinkr's
+   * usual rules (cards, pictures that wait for a press, nested layouts). Call it once for
+   * each place children go. The drawing follows the reply as it is written; `which` is
+   * asked again each time, so it must only look at `kind`, `name`, `slot` and `index`.
+   */
+  mount(parent: HTMLElement, which?: (child: LayoutChild) => boolean): void
+}
+
+/**
+ * A way to arrange part of a reply, written by the agent as `:::name props` … `:::` with
+ * Markdown inside (cards too). Since 3.3.0.
+ */
+export interface LayoutDefinition {
+  /** Lowercase letters, digits and "-". Registering a name Tinkr has ("beside") replaces it until the plugin is unloaded. */
+  name: string
+  /**
+   * One line telling the agent when to use the layout (at most 600 characters), added to
+   * its instructions with each message. Needs "agent:tools". Leave it out to restyle a
+   * built-in layout, or if the user tells the agent themselves.
+   */
+  claude?: string
+  /** Which chats the agent is told about it. Drawing isn't affected. Throwing counts as no. */
+  when?: (chat: ChatContext) => boolean
+  /** The props it takes (at most 12). Anything else the reply writes is dropped. */
+  props?: Record<string, LayoutPropSpec>
+  /** Whether a line of `---` between blocks splits the inside into sections (`child.slot`), as for columns. */
+  slots?: boolean
+  /**
+   * Arrange the children into `host`, which is empty: create the elements and `mount` the
+   * children into them. Runs again when the children change in kind, name or section,
+   * not for each new word. Throwing shows the content plainly. Return a function to tidy
+   * up. Use the tokens (`var(--tk-…)`) for colors. Style it with `api.styles.add`: the
+   * host is `[data-tk-part="chat.layout"][data-layout="name"]`.
+   */
+  render(host: HTMLElement, layout: LayoutContext): void | (() => void)
+}
+
+/** A part of a reply, for `onReplyTree`. Since 3.3.0. */
+export type ReplyNode =
+  /** Rendered text. It can be moved or dropped, never made up. */
+  | { readonly kind: 'html'; readonly html: string }
+  | { readonly kind: 'block'; readonly name: string; readonly title: string; readonly source: string; readonly closed: boolean }
+  | { readonly kind: 'layout'; readonly name: string; readonly props: string; readonly children: readonly ReplyNode[]; readonly closed: boolean }
+
 /** What a chart type is given to draw. Since 2.3.0. */
 export interface ChartInput {
   /** The `chart` block's text. It's Claude's writing: never put it in the page as HTML. */
@@ -2761,6 +2839,19 @@ export interface InlineDefinition {
 /** Needs the "ui" permission. Since 1.1.0. */
 export interface ChatApi {
   registerBlock(block: ReplyBlockDefinition): Disposable
+  /**
+   * Add a layout the agent can write as `:::name` … `:::` around text and cards, or replace
+   * a built-in one (`beside`, `columns`, `row`). Since 3.3.0.
+   */
+  registerLayout(layout: LayoutDefinition): Disposable
+  /**
+   * Reshape a reply after it is read and before it is drawn: wrap parts in a layout, move
+   * them, drop some. Return the new list. Text (`html` parts) can only be ones you were
+   * given: it can't be made up. Layouts and blocks you return must be registered; the
+   * result is limited in depth and size. A hook that throws or returns something else is
+   * skipped. It runs for every reply as it streams, so keep it quick. Since 3.3.0.
+   */
+  onReplyTree(hook: (tree: readonly ReplyNode[], chat: ChatContext | null) => readonly ReplyNode[] | void): Disposable
   /** Add a mark that a reply writes inside a sentence. Since 3.0.0. */
   registerInline(mark: InlineDefinition): Disposable
   /**

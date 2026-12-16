@@ -34,6 +34,18 @@
   --tk-syntax-type: #c79be3;
   --tk-syntax-property: #9fc6d6;
   --tk-syntax-heading: #f0c98a;
+  /* Added in 3.3.0. A theme or plugin that sets none of these still gets these, and can restyle any one. */
+  --tk-syntax-operator: #d99a82;
+  --tk-syntax-punctuation: #8d929c;
+  --tk-syntax-bracket: #a9aeb8;
+  /* Brackets by nesting depth: three colors in turn (Settings > Editor turns it off). */
+  --tk-syntax-bracket-1: #e0b45c;
+  --tk-syntax-bracket-2: #c79be3;
+  --tk-syntax-bracket-3: #79c7c5;
+  --tk-syntax-variable: var(--tk-text);
+  --tk-syntax-constant: #d8b26a;
+  --tk-syntax-escape: #e5c07b;
+  --tk-syntax-meta: #b79bd6;
   /* Diffs of Claude's edits: a line background, and a stronger one for the changed text. */
   --tk-diff-added-bg: #6cc1891c;
   --tk-diff-added-strong: #6cc18947;
@@ -125,15 +137,16 @@
      makes panels see-through over a background. */
   --tk-popup: #1c1d22;
   /* Charts in replies with more than one series (or a donut's slices), in this order. One
-     series takes the accent. Told apart by color-blind readers too, so change them together. */
-  --tk-chart-1: #338ced;
-  --tk-chart-2: #e76624;
-  --tk-chart-3: #00a888;
-  --tk-chart-4: #d28e05;
-  --tk-chart-5: #e24d8b;
-  --tk-chart-6: #0aac23;
-  --tk-chart-7: #9887ef;
-  --tk-chart-8: #eb6263;
+     series takes the accent. Muted so they sit with the warm surfaces, but still told apart by
+     color-blind readers (they differ in lightness as well as hue): change them together. */
+  --tk-chart-1: #4f8ee0;
+  --tk-chart-2: #e27a53;
+  --tk-chart-3: #2fae98;
+  --tk-chart-4: #e0b038;
+  --tk-chart-5: #d4689c;
+  --tk-chart-6: #6dbb4a;
+  --tk-chart-7: #8a79ec;
+  --tk-chart-8: #e46464;
 }
 
 /* The light set: when the OS is light and no theme fixes dark, or a theme fixes light. */
@@ -168,6 +181,15 @@
     --tk-syntax-type: #7b3fb0;
     --tk-syntax-property: #1d6f80;
     --tk-syntax-heading: #9a5a00;
+    --tk-syntax-operator: #a8603f;
+    --tk-syntax-punctuation: #6b6f78;
+    --tk-syntax-bracket: #5f636c;
+    --tk-syntax-bracket-1: #a67a00;
+    --tk-syntax-bracket-2: #7b3fb0;
+    --tk-syntax-bracket-3: #1d6f80;
+    --tk-syntax-constant: #9a6a00;
+    --tk-syntax-escape: #8a5a00;
+    --tk-syntax-meta: #6a3f9a;
     --tk-diff-added-bg: #2f8a4f17;
     --tk-diff-added-strong: #2f8a4f38;
     --tk-diff-removed-bg: #b3392c12;
@@ -191,14 +213,14 @@
     --tk-term-bright-cyan: #2a8597;
     --tk-term-bright-white: #3a3935;
     --tk-popup: #ffffff;
-    --tk-chart-1: #257de0;
-    --tk-chart-2: #f47230;
-    --tk-chart-3: #00b894;
-    --tk-chart-4: #f2a600;
-    --tk-chart-5: #ee7fac;
-    --tk-chart-6: #008a17;
-    --tk-chart-7: #6a4ce2;
-    --tk-chart-8: #ec4647;
+    --tk-chart-1: #2a64b8;
+    --tk-chart-2: #b04624;
+    --tk-chart-3: #1c7f6b;
+    --tk-chart-4: #9a6c00;
+    --tk-chart-5: #9a3a70;
+    --tk-chart-6: #467d1c;
+    --tk-chart-7: #5846c0;
+    --tk-chart-8: #ad3838;
   }
 }
 :root[data-tk-scheme='light'] {
@@ -231,6 +253,15 @@
   --tk-syntax-type: #7b3fb0;
   --tk-syntax-property: #1d6f80;
   --tk-syntax-heading: #9a5a00;
+  --tk-syntax-operator: #a8603f;
+  --tk-syntax-punctuation: #6b6f78;
+  --tk-syntax-bracket: #5f636c;
+  --tk-syntax-bracket-1: #a67a00;
+  --tk-syntax-bracket-2: #7b3fb0;
+  --tk-syntax-bracket-3: #1d6f80;
+  --tk-syntax-constant: #9a6a00;
+  --tk-syntax-escape: #8a5a00;
+  --tk-syntax-meta: #6a3f9a;
   --tk-diff-added-bg: #2f8a4f17;
   --tk-diff-added-strong: #2f8a4f38;
   --tk-diff-removed-bg: #b3392c12;
@@ -254,12 +285,12 @@
   --tk-term-bright-cyan: #2a8597;
   --tk-term-bright-white: #3a3935;
   --tk-popup: #ffffff;
-  --tk-chart-1: #257de0;
-  --tk-chart-2: #f47230;
-  --tk-chart-3: #00b894;
-  --tk-chart-4: #f2a600;
-  --tk-chart-5: #ee7fac;
-  --tk-chart-6: #008a17;
-  --tk-chart-7: #6a4ce2;
-  --tk-chart-8: #ec4647;
+  --tk-chart-1: #2a64b8;
+  --tk-chart-2: #b04624;
+  --tk-chart-3: #1c7f6b;
+  --tk-chart-4: #9a6c00;
+  --tk-chart-5: #9a3a70;
+  --tk-chart-6: #467d1c;
+  --tk-chart-7: #5846c0;
+  --tk-chart-8: #ad3838;
 }

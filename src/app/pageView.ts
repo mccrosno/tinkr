@@ -50,10 +50,12 @@ const tokenStyle = ({ tokens }: ScrollColors) => (tokens ? `<style>:root{${token
 // Height is told once, on load: a page sized by the window would otherwise grow without end.
 const MEASURE = `addEventListener('load',function(){var b=document.body,h=0;for(var e of b.children){var r=e.getBoundingClientRect();if(r.height)h=Math.max(h,r.bottom+scrollY)}h=h?h+parseFloat(getComputedStyle(b).marginBottom):b.scrollHeight;parent.postMessage({tkPage:'height',value:Math.ceil(h)},'*')})`
 
-const ZOOMING = `var z=1;function set(v,px,py){var n=Math.min(${ZOOM.max},Math.max(${ZOOM.min},v));if(px==null){px=innerWidth/2;py=innerHeight/2}var k=n/z;var sx=(scrollX+px)*k-px,sy=(scrollY+py)*k-py;z=n;document.documentElement.style.zoom=z;scrollTo(sx,sy);parent.postMessage({tkPage:'zoom',value:z},'*')}
+// Wrapped in a function of its own: top-level names here would be the page's globals, and a
+// page script that declares `let set` or `const z` would fail with "already declared".
+const ZOOMING = `(function(){var z=1;function set(v,px,py){var n=Math.min(${ZOOM.max},Math.max(${ZOOM.min},v));if(px==null){px=innerWidth/2;py=innerHeight/2}var k=n/z;var sx=(scrollX+px)*k-px,sy=(scrollY+py)*k-py;z=n;document.documentElement.style.zoom=z;scrollTo(sx,sy);parent.postMessage({tkPage:'zoom',value:z},'*')}
 addEventListener('message',function(e){var d=e.source===parent&&e.data;if(!d)return;if(d.tkPage==='setZoom')set(d.value,d.x,d.y);else if(d.tkPage==='scrollBy')scrollBy(d.dx,d.dy)})
 addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();set(e.deltaY<0?z*${ZOOM.step}:z/${ZOOM.step},e.clientX,e.clientY)},{passive:false})
-addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage({tkPage:'close'},'*')})`
+addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage({tkPage:'close'},'*')})})()`
 
 // Messages pass through the outer frame: the page's own to Tinkr, and Tinkr's to the page.
 const RELAY = `var f=document.querySelector('iframe')

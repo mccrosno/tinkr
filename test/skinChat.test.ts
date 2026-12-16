@@ -105,6 +105,8 @@ describe('view:composer: the builder', () => {
     const ready = composerVM(composerInput({ ...state, busy: true }), composerActs([]))
     expect(ready.queueAdd!.button.attrs).toMatchObject({ type: 'submit', 'aria-label': 'Queue message', 'data-testid': 'queue-add', title: "Add at Claude's next step (Ctrl+Enter)" })
     expect(queueHint(false, 'Enter')).toBe('Send after this reply (Enter)')
+    expect(queueHint(true, 'Enter')).toBe("Add at Claude's next step (Enter)")
+    expect(queueHint(true, 'Enter', 'codex')).toBe('Add to this turn, after the reply (Enter)')
   })
 
   test('the context meter is "full" from 80%', () => {

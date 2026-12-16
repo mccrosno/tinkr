@@ -69,7 +69,7 @@ describe("Tinkr's settings", () => {
   })
 
   test('approvals and permissions are not settings', async () => {
-    for (const key of ['plugins.approved', 'plugins.approved.notes', 'plugins.permissions', 'chat.modes']) {
+    for (const key of ['plugins.approved', 'plugins.approved.notes', 'plugins.permissions', 'chat.modes', 'chat.autoLoadPictures', 'chat.pictureSites']) {
       expect(await change(key, true)).toMatchObject({ isError: true, text: expect.stringContaining('no setting') })
     }
     expect(useSettings().data).toEqual({})

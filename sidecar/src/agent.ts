@@ -20,8 +20,9 @@ import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
 import { savedCost, TurnUsage } from './turnUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
-import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt } from './replyBlocks'
+import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt, replyStylePrompt } from './replyBlocks'
 import { dropRewoundCards } from './history'
+import { shownOutside } from './artifacts'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
 import { gatedFrom } from '../../shared/data/sources'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isCardFile, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
@@ -169,6 +170,8 @@ export interface TurnInput {
   autoCompactWindow?: number
   /** Reply blocks plugins added. */
   blocks?: BlockNote[]
+  /** How the user likes replies laid out. */
+  replyStyle?: unknown
   /** Which model sub-agents run on; omitted = Claude picks by what is at stake. */
   subagentModel?: SubagentModel
   /** The app's UUID for the message, stored with it in the transcript. */
@@ -259,7 +262,7 @@ export class Agent {
   }
 
   async send(turnId: string, resumeSessionId: string | null, text: string, input: TurnInput = {}) {
-    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks, subagentModel = 'auto' } = input
+    const { cwd, model, effort, attachments = [], pluginsDir, mode = 'default', autoPluginEdits = false, autoCompactWindow, messageId, resumeAt, blocks, subagentModel = 'auto', replyStyle } = input
     const shared = sharedAccess(input.shared)
     const chatProject = checkChatProject(input.chatProject)
     const projectIndex = checkProjectIndex(input.chatProjects)
@@ -343,7 +346,7 @@ export class Agent {
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject, projectIndex),
+        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject, projectIndex, replyStyle),
         includePartialMessages: true,
         // Claude Code keeps a copy of each file before its edit tools change it, so a rewind
         // can put the files back too (see checkpoints.ts).
@@ -538,6 +541,8 @@ ${ev.delta.text}` : ev.delta.text
           reportedTasks = end.background
           this.emit({ type: 'backgroundTasks', turnId, count: reportedTasks })
         }
+        // Claude answered and only background work keeps the turn open: that is "finished" for the user.
+        if (end.takeParked()) this.emit({ type: 'replyFinished', turnId })
         if (over) {
           const result = end.outcome
           if (!result || result.success) return finish('success', { costUsd: result?.costUsd })
@@ -764,6 +769,8 @@ ${ev.delta.text}` : ev.delta.text
     chatProject?: ChatProjectContext,
     /** Every chat project's name and chats, checked (`checkProjectIndex`): for chats_search. */
     projectIndex: ChatProjectEntry[] = [],
+    /** How the user likes replies laid out (`replyStylePrompt` checks it). */
+    replyStyle?: unknown,
   ): Options {
     const cwd = chatFolder(project)
     const config = configDir(pluginsDir)
@@ -787,6 +794,7 @@ ${ev.delta.text}` : ev.delta.text
             { take: (approval, tool) => this.takePage(turnId, approval, tool) },
             { take: (approval) => this.app.approvals.takeTask(turnId, approval) },
             { take: (approval) => this.app.approvals.takeQuery(turnId, approval) },
+            { take: (approval) => this.app.approvals.takeShow(turnId, approval) },
           )
         : []),
       ...(dataContext ? dataTools(dataContext, data!.shared) : []),
@@ -848,6 +856,7 @@ ${ev.delta.text}` : ev.delta.text
         session: sessionId,
         project,
         pluginsDir,
+        ...(chatProject?.home ? { chatFolder: chatProject.home } : {}),
         planning: planning() || ((toolName === CALL_PLUGIN_TOOL || toolName === QUERY_DATA_TOOL) && claudePlanning),
         bypass: bypassing(),
         auto: this.modes.get(turnId) === 'auto',
@@ -941,7 +950,7 @@ ${ev.delta.text}` : ev.delta.text
       if (toolName === QUESTION_TOOL) return askQuestions(input, signal)
       // Before anything that could allow it unchecked, bypass included.
       if (DATA_TOOLS.has(toolName)) return askTinkr(toolName, input, signal)
-      if (toolName === QUERY_DATA_TOOL) return askTinkr(toolName, input, signal)
+      if (toolName === QUERY_DATA_TOOL || toolName === SHOW_TOOL) return askTinkr(toolName, input, signal)
       const policy = decide(toolName, input, project, pluginsDir, planning())
       if (policy.kind === 'allow') return { behavior: 'allow', updatedInput: input }
       if (policy.kind === 'deny') return { behavior: 'deny', message: policy.message }
@@ -1118,7 +1127,10 @@ ${ev.delta.text}` : ev.delta.text
     const allowPluginTool: HookCallback = async (input) => {
       if (input.hook_event_name !== 'PreToolUse' || !PLUGIN_TOOLS.has(input.tool_name)) return {}
       const query = input.tool_name === QUERY_DATA_TOOL ? (input.tool_input as { query?: unknown } | null)?.query : undefined
-      const asked = typeof query === 'string' && gatedFrom(query) !== null
+      // `show` on a picture or sound outside the project's folders asks the user first.
+      const outsideFile =
+        input.tool_name === SHOW_TOOL && (await shownOutside((input.tool_input ?? {}) as Record<string, unknown>, { project, pluginsDir, ...(chatProject?.home ? { chatFolder: chatProject.home } : {}) }))
+      const asked = !!outsideFile || (typeof query === 'string' && gatedFrom(query) !== null)
       if (asked) claudePlanning = input.permission_mode === 'plan'
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: asked ? 'ask' : 'allow' } }
     }
@@ -1200,6 +1212,7 @@ ${ev.delta.text}` : ev.delta.text
           subagentPrompt(subagents.setting, subagents.chatModel),
           CLAUDE_BLOCKS_PROMPT,
           pluginBlocksPrompt(blocks),
+          replyStylePrompt(replyStyle),
           pluginsDir ? pluginPrompt(pluginsDir) : '',
           chatProjectPrompt(chatProject),
           data ? dataPrompt(data.shared, chatProject) : '',

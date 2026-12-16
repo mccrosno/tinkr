@@ -8,7 +8,18 @@ import { useSettings } from '../stores/settings'
 
 const KEY = 'chat.pictureSites'
 
+const AUTO_KEY = 'chat.autoLoadPictures'
+
 export const pictureSites = {
+  /**
+   * Load every web picture at once, from any site. Kept here with the sites, not as an ordinary
+   * setting, so Claude's change_setting tool and plugins can't turn it on: it would let a reply
+   * send its pictures' addresses anywhere without the user pressing anything.
+   */
+  autoLoad: {
+    get: (): boolean => useSettings().appValue<unknown>(AUTO_KEY, false) === true,
+    set: (on: boolean) => useSettings().setAppValue(AUTO_KEY, on ? true : undefined),
+  },
   get: (): string[] => cleanSites(useSettings().appValue<unknown>(KEY, [])),
   allow(host: string) {
     const next = cleanSites([...this.get(), siteKey(host)])

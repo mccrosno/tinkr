@@ -10,7 +10,9 @@ import { gateDataTool, visible, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,QUERY_DATA_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,QUERY_DATA_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { basename } from 'node:path'
+import { shownOutside } from './artifacts'
 import { chatsToStart } from '../../shared/startChat'
 import { gatedFrom, gatedSource } from '../../shared/data/sources'
 import { RISKY_PROJECT_OPS, type ProjectOp } from '../../shared/chatProject'
@@ -28,6 +30,7 @@ export class ToolApprovals {
   private asks = new Map<string, { turnId: string; ask: DataAsk }>()
   private tasks = new Map<string, { turnId: string; id: string }>()
   private queries = new Map<string, { turnId: string; query: string }>()
+  private shows = new Map<string, { turnId: string; path: string }>()
   /** Calls to plugin tools running now, to cancel when their turn is stopped. */
   private running = new Map<string, string>()
 
@@ -86,6 +89,20 @@ export class ToolApprovals {
     return held.query
   }
 
+  /** A picture or sound outside the project that `show` may show, as the user was told its real path. */
+  show(turnId: string, path: string) {
+    const approval = randomUUID()
+    this.shows.set(approval, { turnId, path })
+    return approval
+  }
+
+  takeShow(turnId: string, approval: string) {
+    const held = this.shows.get(approval)
+    if (!held || held.turnId !== turnId) return undefined
+    this.shows.delete(approval)
+    return held.path
+  }
+
   /** Use up the approval of a browser call, for the tool it was given for. */
   takePage(turnId: string, approval: string, tool: BrowserToolName) {
     const page = this.pages.get(approval)
@@ -110,6 +127,7 @@ export class ToolApprovals {
     for (const [approval, held] of this.asks) if (held.turnId === turnId) this.asks.delete(approval)
     for (const [approval, held] of this.tasks) if (held.turnId === turnId) this.tasks.delete(approval)
     for (const [approval, held] of this.queries) if (held.turnId === turnId) this.queries.delete(approval)
+    for (const [approval, held] of this.shows) if (held.turnId === turnId) this.shows.delete(approval)
     const running = [...this.running].filter(([, turn]) => turn === turnId).map(([callId]) => callId)
     for (const callId of running) this.running.delete(callId)
     return running
@@ -175,6 +193,8 @@ export interface ToolGate {
   session: () => string | null
   project?: string
   pluginsDir?: string
+  /** The chat project's own folder, which `show` reads from without asking. */
+  chatFolder?: string
   planning: boolean
   /** The chat is in "Bypass permissions": nothing is asked, except `keepsAsking`. */
   bypass?: boolean
@@ -361,6 +381,37 @@ async function gateQuery(input: Record<string, unknown>, gate: ToolGate): Promis
   return { input: { query, approval: gate.approvals.query(gate.turnId, query) } }
 }
 
+/**
+ * show. A picture or sound inside the project, the plugins folder or the chat project's
+ * folder is free, and so is a page. One anywhere else asks the user, who may allow it for
+ * the chat, which covers every folder. Only the file shown on the card can then be shown.
+ */
+async function gateShow(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const real = await shownOutside(input, { project: gate.project, pluginsDir: gate.pluginsDir, chatFolder: gate.chatFolder })
+  if (!real) return { input }
+  const key = 'app:showOutside'
+  const session = gate.session() ?? ''
+  if (!gate.grants.has(session, key)) {
+    const answer = await gate.askUser({
+      toolName: SHOW_TOOL,
+      summary: real,
+      detail: visible(real),
+      appChange: {
+        verb: `show ${visible(basename(real))} from outside the project`,
+        once: false,
+        askInAuto: true,
+        kept: true,
+        allowHint: 'Any picture or sound file, in any folder, shown in this chat. Nothing else is read.',
+        note: 'The file is shown to you in the chat and kept with it. Claude does not get its contents back.',
+      },
+    })
+    if (answer === 'cancelled') return { stopped: true }
+    if (answer !== 'allow' && answer !== 'allowForChat') return { refused: DECLINED }
+    if (answer === 'allowForChat') gate.grants.add(session, { kind: 'tinkr', key, label: 'Show pictures and sounds from any folder' })
+  }
+  return { input: { ...input, approval: gate.approvals.show(gate.turnId, real) } }
+}
+
 /** `toolName` is the full name, "mcp__tinkr__<tool>". */
 export async function gateTinkrTool(toolName: string, input: Record<string, unknown>, asked: ToolGate): Promise<Gated> {
   // Judged by their own table, which knows about bypass: some are asked about even then.
@@ -370,6 +421,7 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
   if (toolName === QUERY_DATA_TOOL) return gateQuery(input, asked)
   // "Allow once", so nothing is remembered from an answer the user didn't give.
   const gate: ToolGate = asked.bypass && !keepsAsking(toolName, input) ? { ...asked, askUser: async () => 'allow' } : asked
+  if (toolName === SHOW_TOOL) return gateShow(input, gate)
   const policy = decide(toolName, input, gate.project, gate.pluginsDir, gate.planning)
   if (policy.kind === 'allow') return { input }
   if (policy.kind === 'deny') return { refused: policy.message }

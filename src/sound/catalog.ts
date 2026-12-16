@@ -32,11 +32,12 @@ export interface BuiltInEvent {
 export const BUILT_IN_EVENTS: Record<SoundEventName, BuiltInEvent> = {
   done: {
     title: 'A reply finishes',
-    description: 'In any chat. Stopping a reply yourself makes no sound.',
+    description: 'In any chat, also when Claude has answered but a background task is still running. Stopping a reply yourself makes no sound.',
     sound: 'done',
     defaultOn: true,
     notice: 'Claude finished',
-    turns: (e) => (e.type === 'turnFinished' && e.outcome === 'success' ? [e.turnId] : []),
+    // "replyFinished": Claude answered while background tasks keep the turn open, so no "turnFinished" yet.
+    turns: (e) => ((e.type === 'turnFinished' && e.outcome === 'success') || e.type === 'replyFinished' ? [e.turnId] : []),
   },
   error: {
     title: 'A reply ends in an error',

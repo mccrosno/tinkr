@@ -8,7 +8,8 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, MARKDOWN_VIEWS, type MarkdownView, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { LANGUAGES, LANGUAGE_GROUPS, type LanguageEntry } from '../editor/languages'
 import { checkIfStale, newVersion, RELEASES_PAGE, upToDate } from '../app/updates'
 import { useTour } from '../stores/tour'
 import { RELEASES } from '../tour/releases'
@@ -143,9 +144,24 @@ const showWhatsNew = () => useTour().showOffer(RELEASES[0]!)
 /** The releases whose tour can be taken again, newest first. */
 
 /** A <select>'s choice, as the option's own value (the DOM only has text). */
+const REPLY_STYLE_NOTES = {
+  compact: 'Short, text-based replies. Cards and pictures only when they clearly help.',
+  balanced: 'Cards and charts where they show something better than prose.',
+  visual: 'Easy to scan: a one-line answer first, short parts, and cards, with a picture beside each item where one can be found.',
+} as const
+const replyStyleNote = computed(() => REPLY_STYLE_NOTES[prefs.replyStyle.get()])
+
 function pick<T>(pref: Preference<T>, options: Option<T>[], e: Event) {
   const chosen = options[select(e).selectedIndex]
   if (chosen) pref.set(chosen.value)
+}
+
+const languageGroups = LANGUAGE_GROUPS.map((name) => ({ name, languages: LANGUAGES.filter((l) => l.group === name) }))
+const languageOn = (id: string) => prefs.languages.get().includes(id)
+const languageFiles = (l: LanguageEntry) => [...l.extensions.map((e) => `.${e}`), ...(l.fileNames ?? []).filter((n) => !n.startsWith('.'))].join(' ')
+function setLanguage(id: string, on: boolean) {
+  const kept = prefs.languages.get().filter((x) => x !== id)
+  prefs.languages.set(on ? [...kept, id] : kept)
 }
 
 function setNumber(pref: NumberPreference, e: Event) {
@@ -410,6 +426,30 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
               <option v-for="o in SEND_KEYS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Reply style"
+            :description="replyStyleNote"
+            tip="Changes what every agent is told about laying out its replies. It takes effect with your next message. Compact is short text. Balanced uses a card only where it helps. Visual lays answers out with structure and a picture beside each item, where the agent can find one."
+            :changed="!prefs.replyStyle.isDefault()"
+            @reset="prefs.replyStyle.reset()"
+          >
+            <select v-bind="bind" data-testid="reply-style" :value="prefs.replyStyle.get()" @change="pick(prefs.replyStyle, REPLY_STYLE_OPTIONS, $event)">
+              <option v-for="o in REPLY_STYLE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Flow chart crossings"
+            description="Where one line crosses another."
+            tip="How a flow chart draws a line that crosses another. Break with ticks stops the crossed line at a flat tick each side. Round and square hops carry it over. Plain crossing just lets the two lines meet. It applies to flow charts drawn after you change it."
+            :changed="!prefs.flowCrossing.isDefault()"
+            @reset="prefs.flowCrossing.reset()"
+          >
+            <select v-bind="bind" data-testid="flow-crossing" :value="prefs.flowCrossing.get()" @change="pick(prefs.flowCrossing, FLOW_CROSSINGS, $event)">
+              <option v-for="o in FLOW_CROSSINGS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
           <SettingRow v-slot="{ bind }" label="Reply cursor" tip="The block at the end of a reply while it is being written." :changed="!prefs.replyCursor.isDefault()" @reset="prefs.replyCursor.reset()">
             <select v-bind="bind" data-testid="reply-cursor" :value="prefs.replyCursor.get()" @change="pick(prefs.replyCursor, CURSOR_STYLES, $event)">
               <option v-for="o in CURSOR_STYLES" :key="o.value" :value="o.value">{{ o.label }}</option>
@@ -492,13 +532,49 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
               <option v-for="o in INDENT_SIZES" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Show the minimap" description="A small overview of the whole file on the right edge." tip="Click it to jump there, or drag the lighter box. Changes Claude made and Find matches are marked beside it. It hides itself when the editor is narrower than about 500 pixels." :changed="!prefs.minimap.isDefault()" @reset="prefs.minimap.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="minimap" :checked="prefs.minimap.get()" @change="prefs.minimap.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Minimap shows" description="Colored code, or plain blocks (faster in very large files)." :changed="!prefs.minimapText.isDefault()" @reset="prefs.minimapText.reset()">
+            <select v-bind="bind" class="tk-input" data-testid="minimap-text" :disabled="!prefs.minimap.get()" :value="prefs.minimapText.get()" @change="prefs.minimapText.set(($event.target as HTMLSelectElement).value as MinimapText)">
+              <option v-for="o in MINIMAP_TEXTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Open files in a new side" description="Where a file you open goes when the editor is split." tip="Same side puts it in a tab of the side you are in. Beside puts it in the other side, or splits a new one if there is only one." :changed="!prefs.openIn.isDefault()" @reset="prefs.openIn.reset()">
+            <select v-bind="bind" class="tk-input" data-testid="open-in" :value="prefs.openIn.get()" @change="prefs.openIn.set(($event.target as HTMLSelectElement).value as OpenIn)">
+              <option v-for="o in OPEN_IN" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Dim the side you are not in" description="Makes it clear where typing goes." :changed="!prefs.dimSide.isDefault()" @reset="prefs.dimSide.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="dim-side" :checked="prefs.dimSide.get()" @change="prefs.dimSide.set(input($event).checked)" />
+          </SettingRow>
           <SettingRow v-slot="{ bind }" label="Wrap long lines" :changed="!prefs.wordWrap.isDefault()" @reset="prefs.wordWrap.reset()">
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="word-wrap" :checked="prefs.wordWrap.get()" @change="prefs.wordWrap.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Color brackets by depth" tip="Nested brackets take three colors in turn, so a long expression is easier to read. Brackets in strings and comments are left alone." :changed="!prefs.bracketColors.isDefault()" @reset="prefs.bracketColors.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="bracket-colors" :checked="prefs.bracketColors.get()" @change="prefs.bracketColors.set(input($event).checked)" />
           </SettingRow>
           <SettingRow v-slot="{ bind }" label="Open Markdown as" :changed="!prefs.markdownView.isDefault()" @reset="prefs.markdownView.reset()">
             <select v-bind="bind" class="tk-input" data-testid="markdown-view" :value="prefs.markdownView.get()" @change="prefs.markdownView.set(($event.target as HTMLSelectElement).value as MarkdownView)">
               <option v-for="o in MARKDOWN_VIEWS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Review Claude's changes" :changed="!prefs.reviewLayout.isDefault()" @reset="prefs.reviewLayout.reset()">
+            <select v-bind="bind" class="tk-input" data-testid="review-layout-setting" :value="prefs.reviewLayout.get()" @change="prefs.reviewLayout.set(($event.target as HTMLSelectElement).value as ReviewLayout)">
+              <option v-for="o in REVIEW_LAYOUTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Suggest words while typing" tip="Shows a list of words from the file, and the language's own words, as you type. Ctrl+Space opens it by hand; Enter or Tab takes the highlighted one." :changed="!prefs.autocomplete.isDefault()" @reset="prefs.autocomplete.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="autocomplete" :checked="prefs.autocomplete.get()" @change="prefs.autocomplete.set(input($event).checked)" />
+          </SettingRow>
+        </div>
+
+        <h3 class="sub">Languages</h3>
+        <p class="hint sub-note">A language that is off shows its files as plain text. Each one loads only when a file needs it.</p>
+        <div v-for="g in languageGroups" :key="g.name" class="group lang-group" :data-language-group="g.name">
+          <h4>{{ g.name }}</h4>
+          <SettingRow v-for="l in g.languages" :key="l.id" v-slot="{ bind }" :label="l.name" :description="languageFiles(l)" :changed="languageOn(l.id) !== l.defaultOn" @reset="setLanguage(l.id, l.defaultOn)">
+            <input v-bind="bind" type="checkbox" class="tk-switch" :data-testid="`language-${l.id}`" :checked="languageOn(l.id)" @change="setLanguage(l.id, input($event).checked)" />
           </SettingRow>
         </div>
 
@@ -664,6 +740,10 @@ nav .plugins { overflow: visible; }
 /* The search hides rows, which set their own `display`. */
 .tinkr :deep([hidden]) { display: none !important; }
 h2 { margin: 0; padding: 16px 2px 6px; font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
+h3.sub { margin: 0; padding: 16px 2px 2px; font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tk-text-muted); }
+.sub-note { margin: 0 2px 8px; }
+.lang-group { margin-bottom: 10px; }
+.lang-group h4 { margin: 0; padding: 8px 12px 4px; font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tk-text-muted); }
 .group { border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); overflow: hidden; overflow-wrap: anywhere; }
 .hint { color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .error { margin: 0; padding: 6px 12px; background: var(--tk-danger-bg); color: var(--tk-danger); }

@@ -44,6 +44,7 @@ The full list of what Tinkr does, grouped by area. [The README](../README.md) ha
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
+- Group panels so they move, size and hide as one, under a name: "Group with…" in a card's menu, or hold Alt while dropping a tab on a card's side. A group can be a frame with a name or, in Settings, Appearance, just a thin border.
 - Float a panel inside a chat (so it is there when you open that chat and nowhere else) or over every chat, and give a chat a layout of its own.
 - Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files. A folder, chat project or chat can have its own theme.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.

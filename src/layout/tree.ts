@@ -35,6 +35,12 @@ export interface Row extends Sized {
   id: string
   direction: Direction
   children: Node[]
+  /**
+   * A group: this row and everything in it move, size and hide as one thing, under a name.
+   * Groups don't nest (`normalize` drops the mark from one inside another) and a group
+   * that is left with one child stops being one.
+   */
+  group?: { name: string }
 }
 
 export type Node = Card | Row
@@ -46,13 +52,18 @@ export type Size = { px: number } | { share: number }
 export type DropTarget =
   /** Along an outer edge of the whole dock. */
   | { to: 'edge'; side: Side; size?: Size }
-  /** In a new place on one side of a card, taking half of it. */
+  /** In a new place on one side of a card, or of a group (`card` is then the group's id), taking half of it. */
   | { to: 'beside'; card: string; side: Side }
+  /**
+   * Like `beside`, but the two end up in a group called `name`: if the card is in one, that
+   * group takes the panel in; if not, a new group is made of the card and what's dropped.
+   */
+  | { to: 'group'; card: string; side: Side; name?: string }
   /** Onto a card as a tab, at `index` or at the end. */
   | { to: 'tab'; card: string; index?: number }
 
-/** One panel, or a whole card with all its tabs. */
-export type DragSource = { panel: PanelId } | { card: string }
+/** One panel, a whole card with all its tabs, or a whole group (`group` is its id). */
+export type DragSource = { panel: PanelId } | { card: string } | { group: string }
 
 export const isRow = (node: Node): node is Row => 'children' in node
 export const directionOf = (side: Side): Direction => (side === 'left' || side === 'right' ? 'row' : 'column')
@@ -81,6 +92,32 @@ export const panelsIn = (node: Node | null) => cards(node).flatMap((c) => c.tabs
 export const isVisible = (node: Node): boolean => (isRow(node) ? node.children.some(isVisible) : !node.hidden && !node.away)
 
 export const findCard = (root: Node | null, panel: PanelId) => cards(root).find((c) => c.tabs.includes(panel))
+
+/** The panel a drag is about: the one dragged, or the front tab of the card; none for a group. */
+export function draggedPanel(root: Node | null, source: DragSource): PanelId | undefined {
+  if ('panel' in source) return source.panel
+  if ('card' in source) return cards(root).find((c) => c.id === source.card)?.front
+  return undefined
+}
+
+/** Every group in the tree. */
+export function groups(node: Node | null): Row[] {
+  if (!node || !isRow(node)) return []
+  return [...(node.group ? [node] : []), ...node.children.flatMap(groups)]
+}
+
+/** The group a node is in (or is), if any. Groups don't nest, so there is at most one. */
+export function groupOf(root: Node | null, id: string): Row | undefined {
+  return groups(root).find((g) => g.id === id || !!findNode(g, id))
+}
+
+/** `node`, or the group it's in: where something goes that must stay out of the group. */
+export function outsideGroup(root: Node | null, node: Node): Node {
+  return groupOf(root, node.id) ?? node
+}
+
+/** Is the node with this id the node itself or somewhere inside it? */
+export const holds = (node: Node, id: string) => !!findNode(node, id)
 
 export function findNode(root: Node | null, id: string): Node | undefined {
   if (!root || root.id === id) return root ?? undefined
@@ -138,17 +175,19 @@ export function sizeAmong(siblings: Node[], size?: Size): Sized {
  * Tidy a tree after something was taken out or put in: empty rows go, a row with one child
  * is replaced by it, and a row directly inside a row running the same way is merged into it.
  */
-export function normalize(node: Node | null): Node | null {
+export function normalize(node: Node | null, insideGroup = false): Node | null {
   if (!node) return null
   if (!isRow(node)) {
     if (!node.tabs.length) return null
     if (!node.tabs.includes(node.front)) node.front = node.tabs[0]
     return node
   }
+  if (insideGroup) delete node.group // groups don't nest
   node.children = node.children.flatMap((child) => {
-    const tidy = normalize(child)
+    const tidy = normalize(child, insideGroup || !!node.group)
     if (!tidy) return []
-    return isRow(tidy) && tidy.direction === node.direction ? merged(tidy) : [tidy]
+    // A group keeps its own row; anything else running the same way joins its parent.
+    return isRow(tidy) && !tidy.group && tidy.direction === node.direction ? merged(tidy) : [tidy]
   })
   if (node.children.length > 1) return node
   const only = node.children[0]
@@ -209,8 +248,9 @@ export function insert(root: Node | null, added: Node, side: Side, target?: stri
     return added
   }
   const at = (target && findNode(root, target)) || root
-  // Along the edge of a row that already runs this way: one more child in it.
-  if (isRow(at) && at.direction === directionOf(side)) {
+  // Along the edge of a row that already runs this way: one more child in it. (Not a group:
+  // that is one thing, so what's added goes beside it.)
+  if (isRow(at) && !at.group && at.direction === directionOf(side)) {
     setSize(added, sizeAmong(at.children, size))
     if (comesFirst(side)) at.children.unshift(added)
     else at.children.push(added)
@@ -219,8 +259,8 @@ export function insert(root: Node | null, added: Node, side: Side, target?: stri
   return placeBeside(root, at, added, side, (siblings) => setSize(added, sizeAmong(siblings, size)), targetSize)
 }
 
-/** Put `added` on one side of a card, the two taking half of its room each. */
-function halve(root: Node, target: Card, added: Card, side: Side): Node {
+/** Put `added` on one side of a card or group, the two taking half of its room each. */
+function halve(root: Node, target: Node, added: Node, side: Side): Node {
   const parent = parentOf(root, target.id)
   if (parent?.direction !== directionOf(side)) return placeBeside(root, target, added, side, () => setSize(added, { weight: 1 }))
   const half: Sized = target.px !== undefined ? { px: target.px / 2 } : { weight: weightOf(target) / 2 }
@@ -229,12 +269,50 @@ function halve(root: Node, target: Card, added: Card, side: Side): Node {
 }
 
 /**
- * Move a panel or a card somewhere else. Returns the new tree (the one given isn't
+ * Put `added` on one side of `target`, in a group: the one `target` is in, which takes
+ * `added` in, or a new one called `name` that the two make together.
+ */
+function joinGroup(root: Node, target: Card, added: Node, side: Side, name: string): Node {
+  if (groupOf(root, target.id)) return halve(root, target, added, side)
+  const parent = parentOf(root, target.id)
+  const wrapper = row(directionOf(side), comesFirst(side) ? [added, target] : [target, added], parent ? sizeOf(target) : {})
+  wrapper.group = { name }
+  setSize(target, { weight: 1 })
+  setSize(added, { weight: 1 })
+  if (!parent) return wrapper
+  parent.children[parent.children.indexOf(target)] = wrapper
+  return root
+}
+
+/** Move a whole group somewhere else (`next` is a copy, changed here). */
+function moveGroup(next: Node, from: Node, target: DropTarget): Node | null {
+  if (!isRow(from) || !from.group || next === from) return null
+  // A group goes on a side of something, or along an edge; it isn't a tab, and it doesn't join a group.
+  if (target.to === 'tab' || target.to === 'group') return null
+  let to: Node | undefined
+  if (target.to === 'beside') {
+    const found = findNode(next, target.card)
+    // Next to a card in another group means next to that group, as groups don't nest.
+    to = found && outsideGroup(next, found)
+    if (!to || holds(from, to.id)) return null
+  }
+  const rest = without(next, from.id)
+  if (!rest) return null
+  if (target.to === 'beside') {
+    const at = findNode(rest, to!.id)
+    return at ? normalize(halve(rest, at, from, target.side)) : null
+  }
+  return normalize(insert(rest, from, target.side, undefined, target.size))
+}
+
+/**
+ * Move a panel, a card or a group somewhere else. Returns the new tree (the one given isn't
  * changed), or null if the move would change nothing.
  */
 export function move(root: Node | null, source: DragSource, target: DropTarget): Node | null {
   if (!root) return null
   let next: Node = structuredClone(root)
+  if ('group' in source) return moveGroup(next, findNode(next, source.group) as Node, target)
   const found = 'card' in source ? findNode(next, source.card) : findCard(next, source.panel)
   if (!found || isRow(found)) return null
   const from: Card = found
@@ -242,7 +320,10 @@ export function move(root: Node | null, source: DragSource, target: DropTarget):
   const whole = tabs.length === from.tabs.length
   const front = 'card' in source ? from.front : source.panel
   const to = target.to === 'edge' ? undefined : findNode(next, target.card)
-  if (target.to !== 'edge' && (!to || isRow(to))) return null
+  // A card can go beside a group as a whole; everything else needs a card to go on or by.
+  if (target.to !== 'edge' && (!to || (isRow(to) && !(target.to === 'beside' && to.group)))) return null
+  // Beside its own group, when taking it out would leave the group one card (and so no group).
+  if (to && isRow(to) && holds(to, from.id) && cards(to).length <= 2) return null
 
   const takeTabs = () => {
     from.tabs = from.tabs.filter((t) => !tabs.includes(t))
@@ -272,10 +353,19 @@ export function move(root: Node | null, source: DragSource, target: DropTarget):
   // A new place. A card moving whole is moved itself; some of its tabs get a new card.
   if (whole && (to === from || next === from)) return null
   const moving = whole ? from : card(tabs, { front })
+  // Moving within a group: if taking the card out leaves one card, the group dissolves, so
+  // remember it and make it again around the two once the card is put back.
+  const shared = to && !isRow(to) ? groupOf(next, from.id) : undefined
+  const sharedName = shared && holds(shared, to!.id) ? shared.group!.name : undefined
   if (whole) next = without(next, from.id)!
   else takeTabs()
   from.front = from.tabs.includes(from.front) ? from.front : from.tabs[0]
   delete moving.hidden
-  if (target.to === 'beside') return normalize(halve(next, to as Card, moving, target.side))
-  return normalize(insert(next, moving, target.side, undefined, target.size))
+  if (target.to === 'edge') return normalize(insert(next, moving, target.side, undefined, target.size))
+  // Taking the card out may have dissolved the group it was beside.
+  const at = findNode(next, to!.id)
+  if (!at) return null
+  if (target.to === 'group') return normalize(joinGroup(next, at as Card, moving, target.side, target.name ?? 'Group'))
+  if (sharedName !== undefined && !isRow(at) && !groupOf(next, at.id)) return normalize(joinGroup(next, at, moving, target.side, sharedName))
+  return normalize(halve(next, at, moving, target.side))
 }

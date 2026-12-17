@@ -13,6 +13,7 @@ import { pluginMenuItems } from '../plugins/menu'
 import { declaredSettings } from '../plugins/settingsSchema'
 import { openPluginFolder } from '../plugins/folder'
 import { isThemePlugin } from '../plugins/themePlugins'
+import type { GroupStyle } from '../layout/geometry'
 import { useAppearance, type ControlLabels } from '../stores/appearance'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
@@ -40,6 +41,10 @@ const CONTROL_CHOICES: { value: ControlLabels; label: string }[] = [
   { value: 'icons', label: 'Icons' },
   { value: 'both', label: 'Icons and names' },
   { value: 'text', label: 'Names' },
+]
+const GROUP_CHOICES: { value: GroupStyle; label: string }[] = [
+  { value: 'frame', label: 'Frame with a name' },
+  { value: 'compact', label: 'Compact border' },
 ]
 const settings = useSettings()
 const editor = useEditor()
@@ -326,6 +331,17 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
         @update:model-value="(v: string) => appearance.setControlLabels(v as ControlLabels)"
       />
       <p class="note">What tabs, toggles and card buttons that have an icon show.</p>
+
+      <h2>Groups</h2>
+      <Tk
+        name="segmented"
+        label="Groups of panels look like"
+        data-testid="group-style"
+        :options="GROUP_CHOICES"
+        :model-value="appearance.groupStyle"
+        @update:model-value="(v: string) => appearance.setGroupStyle(v as GroupStyle)"
+      />
+      <p class="note">A frame has a title strip with the group's name. Compact is only a thin border around the panels, which leaves them the most room; drag the border to move the group, and right-click it for its menu.</p>
 
       <h2>Skins</h2>
       <SkinsSection />

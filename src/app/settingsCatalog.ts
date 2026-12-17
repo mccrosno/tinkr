@@ -146,6 +146,15 @@ function fixedSettings(): CatalogSetting[] {
       reset: () => forget('appearance.controlLabels'),
     },
     {
+      key: 'appearance.groupStyle',
+      label: 'How a group of panels is drawn: frame (a title strip with its name) or compact (only a border, leaving the panels the most room)',
+      accepts: { kind: 'choice', options: ['frame', 'compact'] },
+      value: () => appearance.groupStyle,
+      changed: () => saved('appearance.groupStyle'),
+      set: (v) => appearance.setGroupStyle(v as never),
+      reset: () => forget('appearance.groupStyle'),
+    },
+    {
       key: 'appearance.backdrop',
       label: 'Show the desktop behind the window (null follows the theme)',
       accepts: { kind: 'choice', options: ['off', ...appearance.supported] },

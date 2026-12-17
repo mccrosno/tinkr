@@ -532,6 +532,10 @@ export type PartName =
   | 'dock'
   | 'card'
   | 'card.header'
+  | 'group'
+  | 'group.header'
+  | 'group.edge'
+  | 'group.name'
   | 'float'
   | 'float.header'
   | 'tab'
@@ -2547,12 +2551,25 @@ export interface LayoutApi {
   /** Is the panel floating (over the chat on screen, or the window)? Since 2.6.0. */
   isFloating(panelId: string): boolean
   /**
+   * Put the card `panelId` is on and the card `withPanelId` is on in a group: cards the user
+   * moves, sizes and hides as one, under a name. `side` is which side of `withPanelId`'s card
+   * the other goes on (default "right"). If that card is already in a group, the card joins it.
+   * False if nothing changed: a panel that isn't open or is floating, or two tabs of one card.
+   * Panels opened later never open inside a group. Since 3.4.0.
+   */
+  group(panelId: string, withPanelId: string, side?: 'left' | 'right' | 'top' | 'bottom'): boolean
+  /** Take apart the group a panel is in; its cards stay where they are. Does nothing if it isn't in one. Since 3.4.0. */
+  ungroup(panelId: string): void
+  /** The panels in the group `panelId` is in (front tabs and background tabs alike), or null if it isn't in one. Since 3.4.0. */
+  groupOf(panelId: string): string[] | null
+  /**
    * Add a layout preset to the Layout menu. `layout` is a Tinkr layout (JSON): write it
    * by hand, or arrange panels and run the "Layout: copy as JSON" command.
    * `{ tinkrLayout: 1, root }`, where `root` is a card, `{ tabs: [panelId, ...] }`, or a
    * row of them, `{ direction: "row" | "column", children: [...] }`. A card or row may
    * have `px` (a fixed length along its row) or `weight` (its part of the room left,
-   * default 1), and a card `front` (the tab showing) and `hidden`. Panels that aren't
+   * default 1), and a card `front` (the tab showing) and `hidden`. A row may also have
+   * `group: { name }`, which makes it a group (see `group`); groups don't nest. Panels that aren't
    * registered are left out. Layouts saved by Tinkr 0.4 and older still load.
    */
   registerPreset(preset: { id: string; name: string; layout: unknown }): Disposable

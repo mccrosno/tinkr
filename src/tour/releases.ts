@@ -16,6 +16,7 @@ import browserToastPicture from '../assets/whats-new/browser-toast.webp'
 import foldersPicture from '../assets/whats-new/project-folders.webp'
 import limitPicture from '../assets/whats-new/project-limit.webp'
 import limitSettingPicture from '../assets/whats-new/project-limit-setting.webp'
+import panelGroupPicture from '../assets/whats-new/panel-group.webp'
 
 export interface Release {
   version: string
@@ -289,6 +290,7 @@ function tour331(): RunningTour {
 }
 
 function tour340(): RunningTour {
+  const layout = useLayout()
   return {
     steps: [
       {
@@ -307,6 +309,28 @@ function tour340(): RunningTour {
         target: 'chat.composer',
         action: { label: 'Ask Claude what changed', run: () => useChat().insertDraft('What do language servers add to the Tinkr editor, and how do I turn them off?') },
       },
+      {
+        title: 'Panels can be grouped',
+        text: 'Cards in a group move, size and hide as one, under a name. Open a card\'s ··· menu and choose "Group with…" (or hold Alt while you drop a tab on the side of another card), and the two sit in one frame with a title strip.\n\nBefore, getting Chat and Editor to a new place meant dragging each one. Now you drag the strip, and both go.',
+        target: { part: 'panel', panel: 'chat' },
+        image: panelGroupPicture,
+        action: {
+          label: 'Group Chat and Editor',
+          run() {
+            if (layout.state('editor') !== 'open') layout.show('editor', { activate: false })
+            layout.groupWith('editor', 'chat')
+          },
+        },
+      },
+      {
+        title: 'Drag a group by its strip',
+        text: 'The strip along the top of a group is its handle: drag it to move the whole group, and double-click the name to rename it. Its ··· menu keeps the group\'s size, hides it, takes it apart ("Ungroup") or closes every panel in it.\n\nWant less padding? Settings > Appearance > Groups has "Compact border", which draws a group as only a thin border: drag the border to move the group, and right-click it for the same menu.\n\nA panel you open later never opens inside a group, so a new panel won\'t land between two you grouped.',
+        target: 'group',
+      },
+      {
+        title: 'For plugin authors, and for Claude',
+        text: 'api.layout.group(panelId, withPanelId), ungroup and groupOf let a plugin group panels, and a layout\'s JSON can name a group with `group: { name }` on a row. Claude can do the same with change_layout: "group" and "ungroup".',
+      },
     ],
   }
 }
@@ -314,7 +338,7 @@ function tour340(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '3.4.0',
-    headline: 'The editor understands your code: suggestions, errors and go to definition',
+    headline: 'The editor understands your code, panels can be grouped, and you can dictate',
     features: [
       'Language servers for JavaScript, TypeScript, HTML, CSS and JSON ship with Tinkr: suggestions that know the language, hover text, go to definition (F12 or Ctrl/Cmd and click), Format document, and error and warning underlines',
       'Semantic colors: names are colored by what they are, so browser and Node globals like document and console now stand out, as do classes and functions',
@@ -323,11 +347,16 @@ export const RELEASES: Release[] = [
       'The editor is open to plugins and themes: a plugin can draw on the text (rainbow indents, marks around letters, its own elements between characters), name folded blocks, replace text across lines or draw blocks between lines, add its own suggestions while typing (such as CSS class names inside class="..."), and add searches to the command palette (a decorator that is too slow is switched off instead of freezing the editor); a theme can set the editor font and ligatures, and Settings > Editor has Font and Ligatures too',
       'Plugins can add language servers for other languages (api.editor.registerLanguageServer), and programs that plugins start can now be written to while they run (api.programs.spawn with stdin and bytes)',
       'Dictation: press the microphone button in the message box (or Ctrl/Cmd+Shift+M) and speak. Words appear as you talk, faded until they settle; you can pause, select and delete earlier text, type, and keep talking, and nothing is sent until you press Enter. The speech model (about 130 MB) downloads once and runs on this computer, so your voice is never sent anywhere',
+      'Group panels: cards in a group move, size and hide as one under a name, with a title strip to drag. "Group with…" in a card\'s menu, or hold Alt while dropping a tab on the side of another card',
+      'Plugins can group panels (api.layout.group, ungroup and groupOf, and `group` in a layout\'s JSON), and Claude can with change_layout',
     ],
     enhancements: [
       'The status bar shows which server is working on the file, and whether it is starting, restarting or stopped; a server that keeps crashing is given up on after three tries in a minute, and its messages are in the Console panel',
       'document, window, console and other well-known globals are colored as constants in JavaScript and TypeScript even before a server has started, or in a file outside any project',
       'Settings > Chat has "Dictation model" (Moonshine base is more accurate, tiny is smaller and faster) and "Longest dictated phrase"',
+      'A panel you open later never opens inside a group, only beside it; one you closed from a group goes back into it',
+      'Settings, Appearance, Groups: a compact style that draws a group as just a thin border, so the panels inside keep the most room',
+      'Showing any panel of a hidden group brings the whole group back, and a group left with one card stops being a group',
     ],
     fixes: [],
     tour: tour340,

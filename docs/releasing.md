@@ -41,8 +41,7 @@ Release notes go in a Markdown file (it becomes the GitHub release's body; the e
 are a `## <version>` heading and one short paragraph per change, **Fix:** or **New:**).
 
 ```
-gh workflow run release.yml --ref main -F notes=@notes.md -f dry_run=true   # builds everything, publishes nothing
-gh workflow run release.yml --ref main -F notes=@notes.md                   # the real one
+gh workflow run release.yml --ref main -F notes=@notes.md
 gh run watch                                                                # about 8 minutes
 ```
 
@@ -71,15 +70,13 @@ Normally a fix gets the next patch number. If you decide to republish the same v
 Steps:
 
 1. Merge the fix to `main` first, with the version unchanged.
-2. Run the workflow with `-f dry_run=true` and wait for it to pass. A dry run skips the "tag
-   already exists" check, so it doesn't prove the real run will pass; it proves the builds do.
-3. Delete the old release and its tag:
+2. Delete the old release and its tag:
    ```
    gh release delete v3.1.1 --cleanup-tag --yes
    ```
-4. Run the workflow for real, with new notes. It tags `main`'s current commit.
+3. Run the workflow for real, with new notes. It tags `main`'s current commit.
 
-If the real run fails after step 3, there is no release for that version until a run
+If the run fails after step 2, there is no release for that version until a run
 succeeds. Fix the cause and run it again; don't leave it deleted.
 
 ## Things that have gone wrong

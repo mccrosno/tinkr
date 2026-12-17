@@ -3,8 +3,6 @@
 # the release notes in a file:
 #
 #   gh workflow run release.yml --ref main -F notes=@notes.md
-#
-# Add `-f dry_run=true` to do everything but publish.
 
 name: Release
 
@@ -15,11 +13,6 @@ on:
         description: Release notes (Markdown)
         required: true
         type: string
-      dry_run:
-        description: Build everything, but publish nothing
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: release
@@ -43,11 +36,9 @@ jobs:
           exit 1
       - uses: actions/checkout@v4
       - id: read
-        env:
-          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if [ "$DRY_RUN" != true ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
             echo "::error::v$version already exists. Raise the version first."
             exit 1
           fi
@@ -82,7 +73,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           # Through the environment, never pasted into the script.
           NOTES: ${{ inputs.notes }}
-          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           files=()
           for kind in exe AppImage dmg; do
@@ -95,8 +85,4 @@ jobs:
           done
           printf '%s\n' "$NOTES" > notes.md
           ls -l "${files[@]}"
-          if [ "$DRY_RUN" = true ]; then
-            echo "Dry run: v$VERSION was not published."
-            exit 0
-          fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Tinkr $VERSION" --notes-file notes.md --latest "${files[@]}"

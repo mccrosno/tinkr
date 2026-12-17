@@ -18,7 +18,7 @@ Tinkr runs on your own Claude Code installation and login, and on your own insta
 - **Review every change.** Claude's edits arrive as diffs you accept or reject chunk by chunk. Manual, Auto and Plan modes decide how much it asks first.
 - **A real workspace.** File tree, CodeMirror editor, terminal, project search, a Browser panel, and Git with pull request checks and branch review.
 - **Rich replies.** Charts, tables, dashboards, diagrams, maps and your own card templates, drawn in your theme, straight from your CSV, JSON or database.
-- **Yours to reshape.** Dock, float and save panel layouts, pick or write themes, and add plugins with hot reload and no build step. [Plugin guide](docs/plugins.md)
+- **Yours to reshape.** Dock, group, float and save panel layouts, pick or write themes, and add plugins with hot reload and no build step. [Plugin guide](docs/plugins.md)
 - **Local and in your control.** It uses your own logins, asks before anything risky, and never installs or updates itself.
 
 ![The Appearance panel's theme picker](docs/screenshots/themes.png)

@@ -771,6 +771,16 @@ export function createApi(
       },
       dock: (id) => useLayout().dock(id),
       isFloating: (id) => !!useLayout().floatOf(id),
+      group: (id, other, side) => useLayout().groupWith(id, other, side),
+      ungroup: (id) => {
+        const group = useLayout().groupOfPanel(id)
+        if (group) useLayout().ungroup(group)
+      },
+      groupOf: (id) => {
+        const layout = useLayout()
+        const group = layout.groupOfPanel(id)
+        return (group && layout.view()?.groups.find((g) => g.id === group)?.panels) || null
+      },
       registerPreset: (p) => register(() => registry.registerPreset(plugin.name, `plugin:${fullId(p.id)}`, p.name, p.layout)),
     },
 

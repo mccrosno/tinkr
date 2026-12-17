@@ -40,7 +40,8 @@ export interface Preset {
 }
 
 /** Where `move` puts a panel: next to another one (or tabbed with it), or along an edge of the window. */
-export type MoveTarget = { beside: PanelId; side: Side | 'tab' } | { edge: Side }
+/** Where `move` puts a panel. `group` makes the two a group (or adds it to the group the other is in). */
+export type MoveTarget = { beside: PanelId; side: Side | 'tab'; group?: boolean } | { edge: Side }
 
 /** A preset the user saved: `base` is the arrangement at the time, for "Reset layout". */
 interface CustomPreset {
@@ -595,6 +596,40 @@ export const useLayout = defineStore('layout', () => {
   function toggleKeepSize(id: PanelId) {
     host.value?.toggleKeepSize(id)
   }
+  // Groups: cards that are moved, sized and hidden as one. Floating panels can't be in one.
+  /** Group the card `id` is on with the card `other` is on (see `DockHost.groupWith`). */
+  function groupWith(id: PanelId, other: PanelId, side?: Side): boolean {
+    if (floatOf(id) || floatOf(other)) return false
+    const grouped = host.value?.groupWith(id, other, side) ?? false
+    refreshShown()
+    return grouped
+  }
+  /** Take the card `id` is on out of its group (see `DockHost.leaveGroup`). */
+  function leaveGroup(id: PanelId): boolean {
+    const left = host.value?.leaveGroup(id) ?? false
+    refreshShown()
+    return left
+  }
+  /** The group whose name is being typed (asked for from a menu; the group's header shows the box). */
+  const renamingGroup = ref<string | null>(null)
+  function ungroup(groupId: string) {
+    host.value?.ungroup(groupId)
+  }
+  function renameGroup(groupId: string, name: string) {
+    host.value?.renameGroup(groupId, name)
+  }
+  function hideGroup(groupId: string) {
+    host.value?.hideGroup(groupId)
+    refreshShown()
+  }
+  /** Close every panel in a group; each remembers where it was. */
+  function closeGroup(groupId: string) {
+    for (const id of host.value?.view().groups.find((g) => g.id === groupId)?.panels ?? []) close(id)
+  }
+  function toggleKeepGroup(groupId: string) {
+    host.value?.toggleKeepGroup(groupId)
+  }
+  const groupOfPanel = (id: PanelId) => host.value?.groupOfPanel(id) ?? null
   function toggleFullScreen(id: PanelId) {
     host.value?.toggleFullScreen(id)
     refreshShown()
@@ -620,7 +655,8 @@ export const useLayout = defineStore('layout', () => {
     else {
       const card = h.view().cards.find((c) => c.tabs.includes(target.beside))
       if (!card) return wasFloating
-      moved = h.drop({ panel: id }, target.side === 'tab' ? { to: 'tab', card: card.id } : { to: 'beside', card: card.id, side: target.side })
+      if (target.side === 'tab') moved = h.drop({ panel: id }, { to: 'tab', card: card.id })
+      else moved = h.drop({ panel: id }, { to: target.group ? 'group' : 'beside', card: card.id, side: target.side })
     }
     refreshShown()
     return moved || wasFloating
@@ -645,7 +681,7 @@ export const useLayout = defineStore('layout', () => {
 
   return {
     presets, active, activeId, shown, visible, empty,
-    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, toggleFullScreen, view, resize, move, current, state,
+    useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, groupWith, leaveGroup, renamingGroup, ungroup, renameGroup, hideGroup, closeGroup, toggleKeepGroup, groupOfPanel, toggleFullScreen, view, resize, move, current, state,
     chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
     hasOwnLayout, setOwnLayout, setChat, chatStarted, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,

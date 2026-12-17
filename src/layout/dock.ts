@@ -20,19 +20,23 @@
 
 import type { PanelLocation } from '../plugins/api'
 import { DEFAULT_GAP } from './gap'
-import { applyLengths, arrange, dragLengths, minLength, visibleChildren, type Box, type Sash } from './geometry'
+import { applyLengths, arrange, dragLengths, GROUP_INSETS, minLength, visibleChildren, type Box, type GroupInsets, type GroupStyle, type Sash } from './geometry'
 import { readLayout, writeLayout, type Place } from './saved'
 import {
   card,
   cards,
+  draggedPanel,
   findCard,
   findNode,
+  groupOf,
+  groups,
   insert,
   isRow,
   isVisible,
   move,
   nodeAround,
   normalize,
+  outsideGroup,
   panelsIn,
   parentOf,
   row,
@@ -98,6 +102,22 @@ export interface DockHost {
   toEdge(id: PanelId, edge: DockEdge): void
   /** Switch the card a panel is on between keeping its length and sharing the room. */
   toggleKeepSize(id: PanelId): void
+  /**
+   * Put the card `id` is on and the card `other` is on in a group, `id`'s on `side` of
+   * `other`'s. If `other` is already in a group, `id`'s card joins it. False if that changes nothing.
+   */
+  groupWith(id: PanelId, other: PanelId, side?: Side): boolean
+  /** Move the card `id` is on out of its group, to the right of it (or below it). False if it isn't in one. */
+  leaveGroup(id: PanelId): boolean
+  /** Take a group apart: its cards stay where they are, but are no longer one thing. */
+  ungroup(groupId: string): void
+  renameGroup(groupId: string, name: string): void
+  /** Hide every card in a group. Showing any panel of it brings the whole group back. */
+  hideGroup(groupId: string): void
+  /** Switch a group between keeping its length and sharing the room. */
+  toggleKeepGroup(groupId: string): void
+  /** The id of the group a panel is in, if it is in one. */
+  groupOfPanel(id: PanelId): string | null
   /** Make a panel's card fill the dock (with that panel in front), or put it back. */
   toggleFullScreen(id: PanelId): void
   /** Move a panel or card, as dragging does. False if that would change nothing. */
@@ -134,9 +154,23 @@ export interface DockHost {
   onChange(listener: () => void): () => void
 }
 
+/** A group as it's drawn: a frame and a title strip around its cards. */
+export interface GroupView {
+  id: string
+  name: string
+  /** The whole frame; the title strip is its top `GROUP_HEADER` px. */
+  box: Box
+  /** The panels in it, front tabs first, in the order they're laid out. */
+  panels: PanelId[]
+  /** Whether the group keeps its length along its row; null if it isn't in one. */
+  keep: { axis: 'width' | 'height'; on: boolean } | null
+}
+
 /** A card as it's drawn. */
 export interface CardView {
   id: string
+  /** The group it's in, if it is in one. */
+  group: string | null
   tabs: PanelId[]
   front: PanelId
   hidden: boolean
@@ -153,6 +187,7 @@ export type Axis = 'width' | 'height'
 
 export interface DockView {
   cards: CardView[]
+  groups: GroupView[]
   sashes: Sash[]
   /** Room made above the top-left card for the labelled side bar; absent when there is none. */
   head?: Box
@@ -205,7 +240,14 @@ export class Dock implements DockHost {
     private gap: () => number = () => DEFAULT_GAP,
     /** The height the labelled side bar wants above the Chats or Files card; 0 = none. */
     private headHeight: () => number = () => 0,
+    /** How groups are drawn, which decides the room their frames take. */
+    private groupStyle: () => GroupStyle = () => 'frame',
   ) {}
+
+  /** The room a group's frame takes, in the style chosen. */
+  insets(): GroupInsets {
+    return GROUP_INSETS[this.groupStyle()]
+  }
 
   setHomeRules(preset: BuiltInPresetId) {
     this.homeRules = preset
@@ -251,7 +293,7 @@ export class Dock implements DockHost {
   }
 
   private geometry(root = this.root) {
-    return arrange(root, this.area.width, this.area.height, this.gap())
+    return arrange(root, this.area.width, this.area.height, this.gap(), this.insets())
   }
 
   view(): DockView {
@@ -261,6 +303,7 @@ export class Dock implements DockHost {
       const parent = parentOf(this.root, c.id)
       return {
         id: c.id,
+        group: groupOf(this.root, c.id)?.id ?? null,
         ...this.tabsOf(c),
         hidden: !!c.hidden,
         fullScreen: c.id === this.full,
@@ -269,7 +312,19 @@ export class Dock implements DockHost {
         keep: parent ? { axis: parent.direction === 'row' ? 'width' : 'height', on: c.px !== undefined } : null,
       }
     })
-    return { cards: views, sashes: this.full ? [] : sashes, head: this.makeHead(views) }
+    // A group is drawn while any of its cards is; none under a full screen card.
+    const framed = this.full ? [] : groups(this.root).filter((g) => boxes.has(g.id))
+    const frames = framed.map((g): GroupView => {
+      const parent = parentOf(this.root, g.id)
+      return {
+        id: g.id,
+        name: g.group!.name,
+        box: boxes.get(g.id)!,
+        panels: cards(g).flatMap((c) => this.tabsOf(c).tabs),
+        keep: parent ? { axis: parent.direction === 'row' ? 'width' : 'height', on: g.px !== undefined } : null,
+      }
+    })
+    return { cards: views, groups: frames, sashes: this.full ? [] : sashes, head: this.makeHead(views) }
   }
 
   /**
@@ -339,7 +394,11 @@ export class Dock implements DockHost {
   private home(id: PanelId): Spot {
     const size = this.defaultSize(id)
     const edge = (side: Side): Spot => ({ side, size })
-    const beside = (panel: PanelId, side: Side): Spot => ({ side, target: this.card(panel), size })
+    // A panel that has never been placed goes beside a group, not into it (nobody asked for it there).
+    const beside = (panel: PanelId, side: Side): Spot => {
+      const found = this.card(panel)
+      return { side, target: found && outsideGroup(this.root, found), size }
+    }
     const tabOn = (panel: PanelId): Spot => ({ tab: this.card(panel)! })
     const has = (panel: PanelId) => !!this.card(panel)
     const editorPreset = this.homeRules === 'editor'
@@ -377,6 +436,9 @@ export class Dock implements DockHost {
       }
       this.places.delete(id)
     }
+    // Every card of its group is hidden (the group was): the whole group comes back, not one card.
+    const group = groupOf(this.root, on.id)
+    if (group && cards(group).every((c) => c.hidden)) for (const c of cards(group)) delete c.hidden
     delete on.hidden
     if (on.id !== this.full) this.full = null
     if (activate || !this.active) this.active = on.id
@@ -439,28 +501,40 @@ export class Dock implements DockHost {
 
   /** The move a drop would make, with the room an edge drop asks for filled in. */
   private moved(source: DragSource, target: DropTarget) {
-    const panel = 'panel' in source ? source.panel : cards(this.root).find((c) => c.id === source.card)?.front
+    const inGroup = 'group' in source ? panelsIn(findNode(this.root, source.group) ?? null) : []
+    const panel = draggedPanel(this.root, source) ?? inGroup[0]
     if (panel === undefined) return null
-    const to = target.to === 'edge' && !target.size ? { ...target, size: this.sizeAtEdge(panel, target.side) } : target
+    const sized = target.to === 'edge' && !target.size ? { ...target, size: this.sizeAtEdge(panel, target.side) } : target
+    const to = sized.to === 'group' && !sized.name ? { ...sized, name: this.nextGroupName() } : sized
     // A panel that isn't in the dock (dragged in from the rail) starts as a hidden card of
     // its own, which the move then puts in place.
     const from = 'panel' in source && !findCard(this.root, panel) ? normalize(insert(structuredClone(this.root), card([panel], { hidden: true }), 'right')) : this.root
     const root = move(from, source, to)
-    return root && { root, panel }
+    // Whatever was moved, and the panels whose last place no longer counts.
+    return root && { root, panel, moved: inGroup.length ? inGroup : [panel], node: 'group' in source ? source.group : findCard(root, panel)!.id }
+  }
+
+  /** "Group", or "Group 2", "Group 3"... the first not taken. */
+  private nextGroupName() {
+    const taken = new Set(groups(this.root).map((g) => g.group!.name))
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? 'Group' : `Group ${n}`
+      if (!taken.has(name)) return name
+    }
   }
 
   /** The box the dragged panel would end up in if dropped there; null if the drop would do nothing. */
   preview(source: DragSource, target: DropTarget): Box | null {
     const result = this.moved(source, target)
     if (!result) return null
-    return this.geometry(result.root).boxes.get(findCard(result.root, result.panel)!.id) ?? null
+    return this.geometry(result.root).boxes.get(result.node) ?? null
   }
 
   drop(source: DragSource, target: DropTarget) {
     const result = this.moved(source, target)
     if (!result) return false
     this.root = result.root
-    this.places.delete(result.panel)
+    for (const panel of result.moved) this.places.delete(panel)
     this.active = findCard(this.root, result.panel)!.id
     if (this.active !== this.full) this.full = null
     this.changed()
@@ -489,7 +563,7 @@ export class Dock implements DockHost {
     const children = visibleChildren(found)
     const { boxes } = this.geometry()
     const before = children.map((c) => boxes.get(c.id)![found.direction === 'row' ? 'width' : 'height'])
-    const mins = children.map((c) => minLength(c, found.direction, this.gap()))
+    const mins = children.map((c) => minLength(c, found.direction, this.gap(), this.insets()))
     const sizes = children.map(sizeOf)
     return (delta) => {
       // Always from the starting sizes, so a drag out and back changes nothing.
@@ -519,7 +593,7 @@ export class Dock implements DockHost {
     const nodeId = node.id
     const measure = () => this.geometry().boxes.get(nodeId)![side]
     // Below its minimum, the cards on its other side would start shrinking too.
-    const wanted = Math.max(Math.round(length), minLength(node, parent.direction, this.gap()))
+    const wanted = Math.max(Math.round(length), minLength(node, parent.direction, this.gap(), this.insets()))
     const children = visibleChildren(parent)
     const index = children.indexOf(node)
     // The sash after it first. The one before it if it's the last, or still short.
@@ -531,8 +605,17 @@ export class Dock implements DockHost {
 
   toggleKeepSize(id: PanelId) {
     const on = this.card(id)
-    const parent = on && parentOf(this.root, on.id)
-    if (!on || !parent || on.hidden) return
+    if (on && !on.hidden) this.toggleKeep(on)
+  }
+
+  toggleKeepGroup(groupId: string) {
+    const group = groups(this.root).find((g) => g.id === groupId)
+    if (group && isVisible(group)) this.toggleKeep(group)
+  }
+
+  private toggleKeep(on: Node) {
+    const parent = parentOf(this.root, on.id)
+    if (!parent) return
     const { boxes } = this.geometry()
     const length = (n: Node) => boxes.get(n.id)![parent.direction === 'row' ? 'width' : 'height']
     if (on.px === undefined) setSize(on, { px: length(on) })
@@ -543,6 +626,58 @@ export class Dock implements DockHost {
       const room = flexible.reduce((total, c) => total + length(c), 0)
       setSize(on, { weight: weight && room ? (weight * length(on)) / room : 1 })
     }
+    this.changed()
+  }
+
+  // --- Groups --------------------------------------------------------------------------
+
+  groupOfPanel(id: PanelId) {
+    const on = this.card(id)
+    return (on && groupOf(this.root, on.id)?.id) || null
+  }
+
+  groupWith(id: PanelId, other: PanelId, side: Side = 'right') {
+    const from = this.card(id)
+    const to = this.card(other)
+    if (!from || !to || from === to) return false
+    // Already together in a group.
+    const group = groupOf(this.root, from.id)
+    if (group && group === groupOf(this.root, to.id)) return false
+    return this.drop({ card: from.id }, { to: 'group', card: to.id, side })
+  }
+
+  leaveGroup(id: PanelId) {
+    const on = this.card(id)
+    const group = on && groupOf(this.root, on.id)
+    if (!on || !group) return false
+    // With two cards left, taking one out is taking the group apart.
+    if (cards(group).length <= 2) {
+      this.ungroup(group.id)
+      return true
+    }
+    return this.drop({ card: on.id }, { to: 'beside', card: group.id, side: group.direction === 'row' ? 'right' : 'bottom' })
+  }
+
+  ungroup(groupId: string) {
+    const group = groups(this.root).find((g) => g.id === groupId)
+    if (!group) return
+    delete group.group
+    this.root = normalize(this.root)
+    this.changed()
+  }
+
+  renameGroup(groupId: string, name: string) {
+    const group = groups(this.root).find((g) => g.id === groupId)
+    const tidy = name.trim().slice(0, 60)
+    if (!group || !tidy || tidy === group.group!.name) return
+    group.group!.name = tidy
+    this.changed()
+  }
+
+  hideGroup(groupId: string) {
+    const group = groups(this.root).find((g) => g.id === groupId)
+    if (!group) return
+    for (const c of cards(group)) c.hidden = true
     this.changed()
   }
 

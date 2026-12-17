@@ -71,10 +71,11 @@ import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
 import { currentCursor, currentSelection, onSelectionMaybeChanged } from '../editor/selectionBridge'
 import { usePaletteSources } from '../stores/paletteSources'
-import { useEditorExtras, type CompleterEntry, type DecoratorEntry, type FileViewerEntry, type FoldLabelEntry, type MarginEntry } from '../stores/editorExtras'
+import { useEditorExtras, type CompleterEntry, type DecoratorEntry, type FileViewerEntry, type FoldLabelEntry, type HoverEntry, type MarginEntry } from '../stores/editorExtras'
 import { useSettingOptions } from '../stores/settingOptions'
-import type { CompletionSourceDefinition, DecorationHandle, FoldLabelDefinition, EditorProblem, FileViewerDefinition, LanguageServerDefinition, LineDecoration, MarginDefinition, SelectionInfo, PaletteSourceDefinition, TextDecoratorDefinition, TextDecoratorHandle } from './api'
+import type { CompletionSourceDefinition, DebugApi, DecorationHandle, FoldLabelDefinition, HoverProviderDefinition, EditorProblem, FileViewerDefinition, LanguageServerDefinition, LineDecoration, MarginDefinition, SelectionInfo, PaletteSourceDefinition, TextDecoratorDefinition, TextDecoratorHandle } from './api'
 import { jobTransport } from '../editor/lsp/transport'
+import { createDebugApi } from './debugApi'
 import { lspManager } from '../editor/lsp/service'
 import { useLanguageServers, type RegisteredServer } from '../stores/languageServers'
 import { startupEnv, startupScript } from './terminalStartup'
@@ -530,6 +531,43 @@ export function createApi(
     }
   }
 
+  /** `api.debug`: the debugger's own functions (see debugApi.ts), behind the "debug" permission. The breakpoints are a part of their own, so each of theirs refuses too. */
+  function debugApi(): DebugApi {
+    const made = createDebugApi({
+      plugin: plugin.name,
+      projectPath,
+      register,
+      listen,
+      guard,
+      log: (level, ...parts) => log(level)(...parts),
+    })
+    return {
+      ...needs('debug', 'debug', made.main),
+      breakpoints: needs('debug', 'debug.breakpoints', made.breakpoints),
+    } as DebugApi
+  }
+
+  /** A plugin's tooltip for text, checked, with its code made safe to call. */
+  function hoverProvider(def: HoverProviderDefinition): Omit<HoverEntry, 'id'> {
+    const what = 'editor.registerHoverProvider'
+    if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error(`${what} needs an "id"`)
+    if (typeof def.hover !== 'function') throw new Error(`${what} needs a "hover" function`)
+    let complained = false
+    return {
+      plugin: plugin.name,
+      ...textScope(what, def),
+      async hover(context) {
+        try {
+          return (await def.hover(context)) ?? null
+        } catch (e) {
+          if (!complained) log('error')(`hover provider "${def.id}" failed (further failures are not logged until it is registered again):`, e)
+          complained = true
+          return null
+        }
+      },
+    }
+  }
+
   /** A plugin's language server, checked, with what it calls made safe: the editor never sees a throw from the plugin's code. */
   function languageServer(def: LanguageServerDefinition): RegisteredServer {
     const what = `editor.registerLanguageServer`
@@ -975,6 +1013,7 @@ export function createApi(
         },
         registerFoldLabel: (label: FoldLabelDefinition) => register(() => useEditorExtras().addFoldLabel(foldLabel(label))),
         registerCompletionSource: (source: CompletionSourceDefinition) => register(() => useEditorExtras().addCompleter(completionSource(source))),
+        registerHoverProvider: (provider: HoverProviderDefinition) => register(() => useEditorExtras().addHover(hoverProvider(provider))),
         registerLanguageServer: (server: LanguageServerDefinition) => register(() => useLanguageServers().add(languageServer(server))),
       }),
     },
@@ -1122,6 +1161,7 @@ export function createApi(
 
     notifications: notifications.api,
     alerts: alerts.api,
+    debug: debugApi(),
     palette: needs('ui', 'palette', {
       registerSource(def: PaletteSourceDefinition) {
         if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error('palette.registerSource needs an "id"')

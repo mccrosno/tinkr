@@ -335,7 +335,40 @@ function tour340(): RunningTour {
   }
 }
 
+function tour350(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'Run and debug the file you are editing',
+        text: 'Press Ctrl+F5 to run the open file, or F5 to debug it. Click beside a line number (or press F9) to set a breakpoint; when the program stops there, the line is tinted and you can step with F10, F11 and Shift+F11.\n\nPython, Node and C# are set up to be offered; other languages can come from plugins.',
+        target: 'editor.status',
+      },
+      {
+        title: 'The Run and Debug panel',
+        text: 'Ctrl+Shift+D opens the panel: variables, watch expressions, the call stack and your breakpoints. Hold the pointer over a name in the code to see its value. The Debug console below lets you type expressions while the program is stopped.',
+        target: 'chat.composer',
+        action: { label: 'Ask Claude how it works', run: () => useChat().insertDraft('How do I run and debug a file in Tinkr, and how can a plugin add a debugger?') },
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.0',
+    headline: 'Run and debug files in the editor',
+    features: [
+      'Run the open file (Ctrl+F5) or debug it (F5) with breakpoints, conditional breakpoints, stepping, variables, watch, call stack, and a Debug console',
+      'A Run and Debug panel (Ctrl+Shift+D) and a redesigned editor status strip with run and debug buttons',
+      'Hover over a name while stopped to see its value; the line where the program stopped, and any error, is tinted',
+      'Plugins can add debuggers and react to debugging (api.debug, permission "debug"), draw their own breakpoint markers, and add hover values',
+    ],
+    enhancements: [
+      'Fold arrows in the editor are drawn as centered chevrons, and the status strip switches line up with their labels',
+    ],
+    fixes: [],
+    tour: tour350,
+  },
   {
     version: '3.4.0',
     headline: 'The editor understands your code, panels can be grouped, and you can dictate',

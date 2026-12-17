@@ -19,6 +19,9 @@ export const PANEL_ICONS = {
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   // Three blocks and a turned one: pieces to build with.
   components: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13l3.5 3.5-3.5 3.5-3.5-3.5z',
+  // A beetle: the debugger.
+  debug: 'M9 7.5a3 3 0 0 1 6 0M8 9h8v6a4 4 0 0 1-8 0zM12 9v10M4 11l4 1.500M20 11l-4 1.500M4 18l4-2M20 18l-4-2M9 4l1.500 2M15 4l-1.500 2',
+  debugConsole: 'M4 5h16v14H4zM8 9.500l3 2.500-3 2.500M13 15h4',
 } as const
 
 export const UI_ICONS = {
@@ -87,4 +90,12 @@ export const UI_ICONS = {
   pull: 'M12 4v12M7 11l5 5 5-5M5 20h14',
   pop: 'M12 15V4M8 8l4-4 4 4M5 14v6h14v-6',
   skip: 'M6 6l9 6-9 6zM18 6v12',
+  // The debugger's controls. The dot is the line being stepped over, into or out of.
+  bug: 'M9 7.500a3 3 0 0 1 6 0M8 9h8v6a4 4 0 0 1-8 0zM12 9v10M4 11l4 1.500M20 11l-4 1.500M4 18l4-2M20 18l-4-2M9 4l1.500 2M15 4l-1.500 2',
+  // The same stop square, drawn as large as the other debugger controls.
+  stopSquare: 'M6.500 6.500h11v11h-11z',
+  stepOver:'M4 13a8 8 0 0 1 15-4M19 5v4h-4M12 17.500a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z',
+  stepInto: 'M12 3v11M8 10l4 4 4-4M12 17.500a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z',
+  stepOut: 'M12 14V3M8 7l4-4 4 4M12 17.500a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z',
+  breakpoint: 'M12 6.500a5.500 5.500 0 1 0 0 11a5.500 5.500 0 1 0 0-11z',
 } as const

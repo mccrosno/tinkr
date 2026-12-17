@@ -1,0 +1,9 @@
+{
+  "name": "debug-extras",
+  "displayName": "Debug extras",
+  "version": "1.0.0",
+  "description": "Shows what a plugin can add to running and debugging: a button above the editor, a debugger for another language, and a note in the status bar each time the program stops.",
+  "main": "index.js",
+  "minTinkr": "3.5.0",
+  "permissions": ["ui", "debug", "run:ruby", "run:rdbg"]
+}

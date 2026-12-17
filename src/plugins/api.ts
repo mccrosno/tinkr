@@ -40,6 +40,8 @@ export type Permission =
   | 'pty'
   /** Read everything that appears in Tinkr's terminals (`api.terminal.onDidOutput`). Since 2.5.0. */
   | 'pty:read'
+  /** Start, stop and step programs under the debugger, set breakpoints and read what a stopped program holds (`api.debug`). Since 3.5.0. */
+  | 'debug'
   /**
    * Run a script in every new terminal and set its environment variables
    * (`api.terminal.registerStartup`). Since 0.4.0.
@@ -397,8 +399,11 @@ export interface SlashCommandDefinition {
  * when the panel is narrow). "capture.toolbar" is an icon button in a Window view's header,
  * shown while it is watching; the command "capture.changeWindow" asks for another window in
  * the view last used. The git, browser, tasks, search and capture slots are new in 2.0.0.
+ * "editor.toolbar" is an icon button at the right of the editor's row of tabs, beside the preview and split buttons (Tinkr's own Run and
+ * Debug buttons are there); the button's `run` is told which file is in front through `api.editor.activePath()`, and `isVisible` can hide it
+ * for files it doesn't suit. New in 3.5.0.
  */
-export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar' | 'project.menu'
+export type ActionSlot = 'titlebar' | 'statusbar' | 'chat-toolbar' | 'selection' | 'git.commit' | 'git.branch' | 'browser.menu' | 'browser.toolbar' | 'tasks.menu' | 'search.toolbar' | 'capture.toolbar' | 'project.menu' | 'editor.toolbar'
   /**
    * Right-click menus, since 2.5.0: a file or folder in Files, a tab in the editor, a message
    * in the chat, a chat in the Chats list. The last two are told what the chat says (a
@@ -640,6 +645,21 @@ export type PartName =
   | 'editor'
   | 'editor.text'
   | 'editor.tabs'
+  | 'editor.toolbar'
+  // The Run and Debug panel and the Debug console (since 3.5.0).
+  | 'debug'
+  | 'debug.toolbar'
+  | 'debug.variables'
+  | 'debug.variable'
+  | 'debug.watch'
+  | 'debug.watch.input'
+  | 'debug.stack'
+  | 'debug.breakpoints'
+  | 'debug.exceptions'
+  | 'debug.exception'
+  | 'debug.console'
+  | 'debug.console.input'
+  | 'editor.debug'
   | 'editor.status'
   | 'editor.preview'
   | 'editor.preview.button'
@@ -1603,7 +1623,43 @@ export interface EditorApi {
    * Folding is still the editor's own (the caret in the margin, Ctrl+Shift+[); you only say what the folded block is called. Needs "ui". Since 3.4.0.
    */
   registerFoldLabel(label: FoldLabelDefinition): Disposable
+  /**
+   * Show a tooltip of your own when the pointer rests on text: the value of a variable while a program is stopped (Tinkr's debugger does this),
+   * what a word means in your domain, a color's name. It is shown beside what a language server says about the same spot. Needs "ui". Since 3.5.0.
+   */
+  registerHoverProvider(provider: HoverProviderDefinition): Disposable
 }
+
+/** What a plugin gives `api.editor.registerHoverProvider`. Since 3.5.0. */
+export interface HoverProviderDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** The editor language ids it applies to; leave out for every language. */
+  languages?: string[]
+  /** File endings it applies to; a file matches if it fits `languages` or `extensions`. */
+  extensions?: string[]
+  /**
+   * Called after the pointer has rested a moment on text. Return what to show, or null for nothing. Keep it quick (a second at most): a slow answer is dropped.
+   */
+  hover(context: HoverContext): HoverResult | null | Promise<HoverResult | null>
+}
+
+export interface HoverContext {
+  path: string
+  language: string
+  /** The pointer's line (1-based) and column (1-based). */
+  line: number
+  column: number
+  /** The name under the pointer ("items"), or null when it is not on one. */
+  word: string | null
+  /** That name with the names it is reached through ("self.items"), or null. What a debugger evaluates. */
+  expression: string | null
+  /** Text between two positions of the file. */
+  text(from: number, to: number): string
+}
+
+/** Plain text, or text with options. Shown in the editor's tooltip style. */
+export type HoverResult = string | { text: string; /** Shown in the editor's monospaced font. */ code?: boolean; /** A first line in bold. */ title?: string }
 
 /** What a plugin gives `api.editor.registerFoldLabel`. Since 3.4.0. */
 export interface FoldLabelDefinition {
@@ -1640,6 +1696,164 @@ export interface FoldLabelResult {
   title?: string
   /** Classes added to the label; style them with `api.styles`. */
   className?: string
+}
+
+// ---------------------------------------------------------------------------
+// Debugging (since 3.5.0)
+// ---------------------------------------------------------------------------
+
+/** `idle` is no debug run at all; `starting` is the adapter launching the program; `running` and `stopped` are the program itself (stopped at a breakpoint, a step or an error). */
+export type DebugState = 'idle' | 'starting' | 'running' | 'stopped'
+
+/** A breakpoint, as `api.debug.breakpoints` lists it. */
+export interface DebugBreakpoint {
+  /** Stays the same for as long as the breakpoint exists, however its line moves. */
+  id: string
+  path: string
+  /** 1-based; follows the text as it is edited. */
+  line: number
+  enabled: boolean
+  /** Stops only when this (an expression in the debugged language) is true. */
+  condition?: string
+  /** Stops only on the Nth time ("5", ">= 10", as the debugger understands it). */
+  hitCondition?: string
+  /** A log point: prints this ("x is {x}") instead of stopping. */
+  logMessage?: string
+  /** `true` once the debugger confirmed it can stop there; `false` while it is waiting or refused (see `message`); `null` when no program runs. */
+  verified: boolean | null
+  /** Why the debugger refused it, when it did. */
+  message?: string
+}
+
+export interface DebugStop {
+  /** What stopped it: `breakpoint`, `step`, `pause`, `exception`, `entry`... as the debugger says; `frame` / `thread` when the user picked another frame or thread. */
+  reason: string
+  /** "Paused on exception: ValueError", when the debugger says. */
+  description?: string
+  /** The frame on top: where to look. `path` is null for code that is not in a file (generated, built into the language). */
+  path: string | null
+  line: number | null
+  /** The name of the session (a program with child processes has several). */
+  session: string
+}
+
+export interface DebugFrame {
+  /** Pass to `selectFrame` and `evaluate`'s `frameId`. */
+  id: number
+  name: string
+  path: string | null
+  line: number
+  column: number
+}
+
+export interface DebugVariable {
+  name: string
+  /** As the debugger shows it (`'abc'`, `[1, 2, 3]`, `Object`). */
+  value: string
+  type?: string
+  /** Ask `variables(reference)` for what it holds; 0 means nothing more to show. */
+  reference: number
+}
+
+export interface DebugOutput {
+  /** `output` and `error` are the program's own; `info` the debugger's; `input` and `result` are the debug console's. */
+  kind: 'output' | 'error' | 'info' | 'input' | 'result'
+  text: string
+  session?: string
+}
+
+/** What a plugin gives `api.debug.registerAdapter`. */
+export interface DebugAdapterDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** Shown in the Debug panel and when it is asked about. */
+  name: string
+  /** The files it debugs, by ending ("py", "rb"), without the dot. The editor's margin takes breakpoint clicks in these files. */
+  extensions: string[]
+  /** `launch` (the default) starts the program; `attach` connects to one that is running. */
+  request?: 'launch' | 'attach'
+  /**
+   * Is everything this adapter needs on this computer? Resolve with a sentence if not ("Install debugpy: pip install debugpy"), which is shown where the
+   * user pressed Debug; resolve with null when all is well. Called before every start.
+   */
+  problem?(): string | null | Promise<string | null>
+  /**
+   * Start the adapter and return its program (as `api.programs.spawn` gives it, with `{ stdin: 'open', bytes: true, keepOutput: false }`): Tinkr speaks the
+   * Debug Adapter Protocol with it over its input and output. Needs "run:<program>" like any spawn. Called once for each run.
+   *
+   * An adapter that serves several sessions on connections of its own (js-debug opens one per Node process) returns `{ connect, stop }` instead:
+   * `connect()` returns a fresh program (such as a small bridge to the adapter's socket) each time it is called, and `stop()` ends the adapter.
+   */
+  start(context: { root: string | null }): ProgramJob | DebugAdapterConnector | Promise<ProgramJob | DebugAdapterConnector>
+  /**
+   * The body of the protocol's `launch` (or `attach`) request for debugging this file, or null when this adapter can't debug it. `program`, `cwd`, `args`, `env`,
+   * `console` ("integratedTerminal" gives the program a terminal of its own, which it needs to read what the user types) and so on are the adapter's own.
+   */
+  launch(file: { path: string; root: string | null }): Record<string, unknown> | null | Promise<Record<string, unknown> | null>
+}
+
+/** What `DebugAdapterDefinition.start` returns for an adapter that takes more than one connection. */
+export interface DebugAdapterConnector {
+  connect(): ProgramJob | Promise<ProgramJob>
+  stop(): void | Promise<void>
+}
+
+/** Breakpoints: the same list the editor's margin and the Debug panel work on. Since 3.5.0. */
+export interface DebugBreakpointsApi {
+  list(): DebugBreakpoint[]
+  /** Adds one (or returns the one already on that line). The file must be inside the open folder or already be open. */
+  add(path: string, line: number, options?: { condition?: string; hitCondition?: string; logMessage?: string }): DebugBreakpoint
+  /** Takes the breakpoint on a line away, or puts one there; returns it, or null when it was taken away. */
+  toggle(path: string, line: number): DebugBreakpoint | null
+  update(id: string, change: { enabled?: boolean; condition?: string; hitCondition?: string; logMessage?: string }): void
+  remove(id: string): void
+  /** All of them, or those of one file. */
+  clear(path?: string): void
+  /** A breakpoint was added, removed, changed or moved by an edit, or the debugger confirmed or refused one. */
+  onDidChange(listener: () => void): Disposable
+}
+
+/**
+ * Run and debug programs. The built-in Run and Debug buttons, the Debug panel and the Debug console use this same API; adapters for more languages are plugins.
+ * Needs the "debug" permission (starting a program under a debugger is running it, and reading its variables is reading what it holds). Since 3.5.0.
+ */
+export interface DebugApi {
+  /** Teach the debugger a language: files with the endings you name get a Debug button, and breakpoints can be set in them. */
+  registerAdapter(adapter: DebugAdapterDefinition): Disposable
+  /** Debug a file (default: the one in front) with the adapter for it, or the one named by `adapter` ("plugin:id"). Resolves once the program is running. Rejects with a sentence for the user. */
+  start(options?: { path?: string; adapter?: string; configuration?: Record<string, unknown> }): Promise<void>
+  /** Ends the run: the program Tinkr started is stopped too; one it attached to is left running. */
+  stop(): Promise<void>
+  /** Stops the run and starts it again. */
+  restart(): Promise<void>
+  /** Run on from a stop, until the next breakpoint. */
+  continue(): Promise<void>
+  stepOver(): Promise<void>
+  stepIn(): Promise<void>
+  stepOut(): Promise<void>
+  /** Stops a running program where it is. */
+  pause(): Promise<void>
+  state(): DebugState
+  /** Where the program is stopped (its top frame), or null. */
+  stopped(): DebugStop | null
+  /** The call stack of the stopped thread, innermost first; empty when nothing is stopped. */
+  stack(): DebugFrame[]
+  /** Look at another frame of the stack: `scopes`, `evaluate` and the editor follow. */
+  selectFrame(id: number): Promise<void>
+  /** The scopes of the selected frame ("Locals", "Globals"): pass `reference` to `variables`. */
+  scopes(): { name: string; reference: number }[]
+  variables(reference: number): Promise<DebugVariable[]>
+  /** Evaluates an expression in the selected frame; the debugger's own answer. Rejects when nothing is being debugged or the expression fails. */
+  evaluate(expression: string, options?: { context?: 'repl' | 'watch' | 'hover' }): Promise<{ result: string; type?: string; reference: number }>
+  breakpoints: DebugBreakpointsApi
+  /** The state changed: a run started, stopped at a breakpoint, was resumed or ended. */
+  onDidChangeState(listener: (state: DebugState) => void): Disposable
+  /** The program stopped, or another frame was picked. */
+  onDidStop(listener: (stop: DebugStop) => void): Disposable
+  /** A run ended (the program finished, was stopped, or failed to start: `error` says why). */
+  onDidEnd(listener: (end: { exitCode: number | null; error?: string }) => void): Disposable
+  /** A line for the Debug console: the program's output and what the debugger says. */
+  onDidOutput(listener: (line: DebugOutput) => void): Disposable
 }
 
 /** Searching from the command palette (Ctrl+Shift+P). Since 3.4.0. */
@@ -3695,6 +3909,8 @@ export interface TinkrApi {
   alerts: AlertsApi
   /** Add searches to the command palette. Throws unless plugin.json lists "ui" in `permissions`. Since 3.4.0. */
   palette: PaletteApi
+  /** Throws unless plugin.json lists "debug" in `permissions`. Since 3.5.0. */
+  debug: DebugApi
   /** Since 0.10.0. */
   sounds: SoundsApi
   log: LogApi

@@ -91,6 +91,7 @@ function powers(plugin: string): string[] {
     [programs.length > 0, `run these programs: ${programs.join(', ')}`],
     [permissions.includes('pty') || permissions.includes('pty:startup'), 'run commands in your terminal'],
     [permissions.includes('pty:read'), 'read what appears in your terminals'],
+    [permissions.includes('debug'), 'run programs under the debugger and read the values they hold'],
     [permissions.includes('fs'), 'read and write files in the open folder'],
     [permissions.includes('agent'), 'send messages to Claude and read the conversation'],
     [permissions.includes('pointer'), 'move your mouse pointer'],

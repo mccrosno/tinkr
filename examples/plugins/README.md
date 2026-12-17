@@ -56,3 +56,4 @@ Adds a data source a card can read (`from: sample:releases`, run when you press 
 |---|---|
 | [word-count](word-count) | A panel, a command, an action on selected code, settings, and asking Claude from a plugin |
 | [chimes](chimes) | Sounds of its own for a finished reply, an error, and Claude needing an answer |
+| [debug-extras](debug-extras) | A button above the editor, a debugger for another language (`api.debug.registerAdapter`) and a note each time the program stops |

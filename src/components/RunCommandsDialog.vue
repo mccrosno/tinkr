@@ -2,7 +2,11 @@
 // "Edit commands…": the open project's run commands, saved only on Save.
 import { nextTick, onMounted, ref } from 'vue'
 import { projectCommands, saveProjectCommands } from '../app/runCommands'
+import { defaultFileCommands, saveFileCommands, userFileCommands } from '../app/runFile'
 import { UI_ICONS } from '../builtins/icons'
+import { parseOverride } from '../debug/launchConfig'
+import { launchOverrides, saveLaunchOverrides } from '../stores/debug'
+import { useDebugAdapters } from '../stores/debugAdapters'
 import { baseName } from '../workspace/fs'
 import AppIcon from './AppIcon.vue'
 
@@ -53,8 +57,36 @@ function dragOver(i: number) {
   dragged.value = i
 }
 
+// How each kind of file is run by the editor's Run button: Tinkr's table with the user's changes on top. An empty command hides the button.
+let nextEnding = 0
+const endings = ref(
+  Object.entries({ ...defaultFileCommands(), ...userFileCommands() })
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ending, command]) => ({ id: nextEnding++, ending, command })),
+)
+const addEnding = () => endings.value.push({ id: nextEnding++, ending: '', command: '' })
+
+// What each language's debugger is started with, on top of Tinkr's own choice: arguments, environment variables, another working folder.
+const adapters = useDebugAdapters()
+const savedLaunch = launchOverrides()
+const launch = ref(adapters.adapters.map((a) => ({ id: a.id, name: a.name, text: savedLaunch[a.id] ? JSON.stringify(savedLaunch[a.id], null, 2) : '' })))
+const launchError = ref('')
+
 function save() {
+  // An adapter that isn't loaded right now (its plugin is off) keeps what was saved for it.
+  const overrides = { ...savedLaunch }
+  for (const entry of launch.value) {
+    const parsed = parseOverride(entry.text)
+    if (parsed instanceof Error) {
+      launchError.value = `${entry.name}: ${parsed.message}`
+      return
+    }
+    if (Object.keys(parsed).length) overrides[entry.id] = parsed
+    else delete overrides[entry.id]
+  }
+  saveLaunchOverrides(overrides)
   saveProjectCommands(props.folder, { setup: setup.value, commands: rows.value.map(({ name, command }) => ({ name, command })) })
+  saveFileCommands(Object.fromEntries(endings.value.map((e) => [e.ending, e.command])))
   emit('close')
 }
 
@@ -96,6 +128,29 @@ onMounted(() => box.value?.querySelector('input')?.focus())
           <span class="label" title="For a fresh copy of the project, such as a new git worktree.">Setup</span>
           <input v-model="setup" class="tk-input field command" placeholder="e.g. bun install" spellcheck="false" autocapitalize="off" />
         </label>
+        <details class="files" data-testid="run-file-commands">
+          <summary title="What the Run button in the editor runs, by the file's ending">Running a file</summary>
+          <p class="note">{file} is the file, {dir} its folder and {name} its name without the ending; Tinkr quotes them for your shell. A file with an empty command has no Run button.</p>
+          <div class="list tk-thin-scrollbar ends">
+            <div v-for="(e, i) in endings" :key="e.id" class="end">
+              <input v-model="e.ending" class="tk-input field ending" placeholder="py" aria-label="File ending" spellcheck="false" autocapitalize="off" />
+              <input v-model="e.command" class="tk-input field command" placeholder="python {file}" aria-label="Command" spellcheck="false" autocapitalize="off" />
+              <button type="button" class="tk-icon-button" title="Remove" aria-label="Remove" @click="endings.splice(i, 1)">
+                <AppIcon :icon="{ path: UI_ICONS.close }" :size="16" />
+              </button>
+            </div>
+          </div>
+          <button type="button" class="add" @click="addEnding"><AppIcon :icon="{ path: UI_ICONS.plus }" :size="14" />Add a file ending</button>
+        </details>
+        <details v-if="launch.length" class="files" data-testid="debug-launch-settings">
+          <summary title="Added to what Tinkr starts each debugger with">Debugging a file</summary>
+          <p class="note">Fields added to the launch request of each language, as a JSON object: <code>{ "args": ["--verbose"], "env": { "DEBUG": "1" }, "cwd": "src" }</code>. An <code>env</code> joins the debugger's own; <code>null</code> takes one of its fields away. They are kept here, not in the project.</p>
+          <label v-for="entry in launch" :key="entry.id" class="launch">
+            <span class="label">{{ entry.name }}</span>
+            <textarea v-model="entry.text" class="tk-input field command" rows="2" placeholder="{ }" spellcheck="false" autocapitalize="off" @input="launchError = ''" />
+          </label>
+          <p v-if="launchError" class="problem" role="alert">{{ launchError }}</p>
+        </details>
         <div class="foot">
           <button type="button" class="tk-button" @click="emit('close')">Cancel</button>
           <button type="submit" class="tk-button primary" data-testid="run-commands-save">Save</button>
@@ -125,6 +180,14 @@ textarea.field { field-sizing: content; height: auto; max-height: 130px; padding
 hr { width: calc(100% + 24px); margin: 4px -12px 8px; border: 0; border-top: 1px solid var(--tk-border); }
 .setup { align-items: center; }
 .label { padding-left: 11px; color: var(--tk-text-muted); }
+.files { margin-top: 8px; }
+.files summary { cursor: pointer; color: var(--tk-text-muted); padding: 2px 0; }
+.note { margin: 6px 0; color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); line-height: 1.4; }
+.ends { max-height: 180px; }
+.launch { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.launch .label { padding-left: 0; }
+.problem { margin: 4px 0 0; color: var(--tk-danger); }
+.end { display: grid; grid-template-columns: 70px minmax(0, 1fr) 28px; column-gap: 8px; align-items: center; }
 .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .foot .tk-button { min-height: 0; height: 28px; min-width: 72px; }
 </style>

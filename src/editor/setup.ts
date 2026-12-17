@@ -45,7 +45,15 @@ export const tinkrSetup: Extension = [
   highlightActiveLineGutter(),
   highlightSpecialChars(),
   history(),
-  foldGutter(),
+  // The arrow is a drawn chevron, centred in the line: the default is a text character, which sits low in most fonts.
+  foldGutter({
+    markerDOM(open) {
+      const el = document.createElement('span')
+      el.className = open ? 'tk-fold' : 'tk-fold tk-fold-closed'
+      el.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+      return el
+    },
+  }),
   codeFolding({ preparePlaceholder: prepareFold, placeholderDOM: foldMarker }),
   drawSelection(),
   dropCursor(),

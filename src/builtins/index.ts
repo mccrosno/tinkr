@@ -39,8 +39,10 @@ import { useSchedules } from '../stores/schedules'
 import { useSettingsView } from '../stores/settingsView'
 import { components } from './components'
 import { core } from './core'
+import { debugAdapters } from './debugAdapters'
 import { languageServers } from './languageServers'
 import { recommendedServers } from './recommendedServers'
+import { runDebug } from './runDebug'
 import { PANEL_ICONS as icon } from './icons'
 import { themes } from './themes'
 import { vueMount } from './vueMount'
@@ -54,6 +56,8 @@ export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,
   languageServers,
   recommendedServers,
+  debugAdapters,
+  runDebug,
   themes,
   // Before the plugins that draw with its components.
   components,

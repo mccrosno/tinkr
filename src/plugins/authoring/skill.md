@@ -419,6 +419,16 @@ gives `onOutput` a `bytes` Uint8Array. `api.editor.registerLanguageServer({ id, 
 adds a Language Server Protocol server to the editor; `start` returns the spawned job (with `stdin: 'open', bytes: true, keepOutput: false`). Optional: `alsoOpenIn`, `forwardTsserverTo`, async `initializationOptions`. `api.editor.setDiagnostics(path, [{ line, column?, message, severity? }])` shows a plugin's own problems.
 Read "Talking to a program, and language servers" in `CLAUDE.md`.
 
+## Running and debugging
+
+`api.debug` (needs "debug", `"minTinkr": "3.5.0"`): `registerAdapter({ id, name, extensions, problem?, start, launch })` teaches the debugger a language over the Debug Adapter
+Protocol (`start` returns the spawned adapter, with `stdin: 'open', bytes: true, keepOutput: false`, or `{ connect, stop }` for one that takes several connections;
+`launch` returns the launch request's body). Drive a run with `start / stop / restart / continue / stepOver / stepIn / stepOut / pause`; read it with `state()`,
+`stopped()`, `stack()`, `scopes()`, `variables(ref)`, `evaluate(expr)`; listen with `onDidChangeState / onDidStop / onDidEnd / onDidOutput`; `api.debug.breakpoints`
+has `list / add / toggle / update / remove / clear / onDidChange`. `api.actions.register({ slot: 'editor.toolbar' })` adds a button above the editor;
+`api.editor.registerHoverProvider({ id, languages?, extensions?, hover({ path, line, column, word, expression }) })` shows text under the pointer. Parts `debug`,
+`debug.variables`, `debug.stack`, `debug.breakpoints`, `debug.console` and others; tokens `--tk-breakpoint`, `--tk-debug-line`. Read "Running and debugging" in `CLAUDE.md`.
+
 ## Using the app
 
 ```js

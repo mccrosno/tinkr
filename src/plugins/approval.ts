@@ -25,6 +25,7 @@ const MEANS: Record<string, string> = {
   'agent:tools': "offer tools to Claude. Claude reads their descriptions and results, and you're asked before one runs",
   browser: "open web pages in the Browser panel, with any address, and see which page it's on",
   capture: "show another window live, one you pick in your system's picker, and read what it shows",
+  debug: 'run programs of the open folder under the debugger, set breakpoints, step through them and read the values they hold',
   fs: 'read and write files in the open folder',
   pty: "run commands in Tinkr's terminal",
   'pty:read': 'read everything that appears in your terminals: what programs print, and the commands and anything else shown as you type',

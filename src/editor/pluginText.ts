@@ -7,11 +7,12 @@
 
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
 import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import type { CompletionOption, DecorateContext, TextMark } from '../plugins/api'
-import type { CompleterEntry, DecoratorEntry, FoldLabelEntry } from '../stores/editorExtras'
+import { Decoration, EditorView, hoverTooltip, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import type { CompletionOption, DecorateContext, HoverContext, TextMark } from '../plugins/api'
+import type { CompleterEntry, DecoratorEntry, FoldLabelEntry, HoverEntry } from '../stores/editorExtras'
 import { BUDGET, timed } from './budget'
 import { cleanLabel, foldLabeler, type FoldLabeler } from './foldLabels'
+import { hoveredName } from './hoverExpression'
 
 /** The most marks drawn from one decorator call, and from all together. */
 export const MAX_MARKS = 20_000
@@ -23,6 +24,19 @@ export interface TextSource {
   decorators(path: string, language: string): readonly DecoratorEntry[]
   completers(path: string, language: string): readonly CompleterEntry[]
   foldLabels(path: string, language: string): readonly FoldLabelEntry[]
+  /** Plugins' tooltips; a source without any (older callers, tests) can leave it out. */
+  hovers?(path: string, language: string): readonly HoverEntry[]
+}
+
+/** How long a plugin has to answer a hover before the tooltip is given up on. */
+export const HOVER_WAIT_MS = 1000
+
+/** The text a hover answer shows, or null when it is empty or not an answer at all. */
+export function hoverContent(result: unknown): { text: string; code: boolean; title: string | null } | null {
+  const r = typeof result === 'string' ? { text: result } : result && typeof result === 'object' ? (result as { text?: unknown; code?: unknown; title?: unknown }) : null
+  if (!r || typeof r.text !== 'string' || !r.text.trim()) return null
+  const rest = r as { code?: unknown; title?: unknown }
+  return { text: r.text.slice(0, 4000), code: rest.code === true, title: typeof rest.title === 'string' && rest.title.trim() ? rest.title.slice(0, 200) : null }
 }
 
 /** Ask the decorators again (a plugin said its marks changed). */
@@ -249,5 +263,55 @@ export function pluginText(at: { path: string }, source: TextSource, languageOf:
     return null
   }
 
-  return [marks, documentMarks, suggestions, foldLabeler.of(labeler)]
+  // Tooltips: each provider is asked once the pointer has rested, and a slow one is not waited for.
+  const tooltips = hoverTooltip(
+    async (view, pos) => {
+      const entries = source.hovers?.(at.path, language()) ?? []
+      if (!entries.length) return null
+      const doc = view.state.doc
+      const line = doc.lineAt(pos)
+      const column = pos - line.from
+      const name = hoveredName(line.text, column)
+      const context: HoverContext = {
+        path: at.path,
+        language: language(),
+        line: line.number,
+        column: column + 1,
+        word: name?.word ?? null,
+        expression: name?.expression ?? null,
+        text: (from, to) => doc.sliceString(Math.max(0, from), Math.min(doc.length, Math.max(from, to))),
+      }
+      const answers = await Promise.all(
+        entries.map((entry) => Promise.race([entry.hover(context), new Promise<null>((resolve) => setTimeout(() => resolve(null), HOVER_WAIT_MS))]).catch(() => null)),
+      )
+      const shown = answers.map(hoverContent).filter((a): a is NonNullable<typeof a> => a !== null)
+      if (!shown.length) return null
+      return {
+        pos: name ? line.from + name.wordFrom : pos,
+        end: name ? line.from + name.wordTo : pos,
+        above: true,
+        create: () => {
+          const box = document.createElement('div')
+          box.className = 'tk-lsp-hover tk-plugin-hover'
+          box.dataset.tkPart = 'editor.hover'
+          for (const item of shown) {
+            const part = document.createElement('div')
+            if (item.title) {
+              const title = document.createElement('strong')
+              title.textContent = item.title
+              part.append(title)
+            }
+            const body = document.createElement(item.code ? 'pre' : 'p')
+            body.textContent = item.text
+            part.append(body)
+            box.append(part)
+          }
+          return { dom: box }
+        },
+      }
+    },
+    { hideOnChange: true },
+  )
+
+  return [marks, documentMarks, suggestions, foldLabeler.of(labeler), tooltips]
 }

@@ -5,7 +5,7 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import type { MarginClaim } from '../editor/decorations'
 import { reset, type Timed } from '../editor/budget'
-import type { CompletionRequest, CompletionResponse, DecorateContext, Disposable, FoldContext, FoldLabelResult, LineDecoration, TextMark } from '../plugins/api'
+import type { CompletionRequest, CompletionResponse, DecorateContext, Disposable, FoldContext, FoldLabelResult, HoverContext, HoverResult, LineDecoration, TextMark } from '../plugins/api'
 import { baseName, samePath } from '../workspace/fs'
 
 export interface FileViewerEntry {
@@ -57,6 +57,11 @@ export interface FoldLabelEntry extends TextScope, Timed {
 /** A plugin's suggestions (`api.editor.registerCompletionSource`), made safe to call. */
 export interface CompleterEntry extends TextScope {
   complete(request: CompletionRequest): Promise<CompletionResponse | null>
+}
+
+/** A plugin's tooltip for text (`api.editor.registerHoverProvider`), made safe to call. */
+export interface HoverEntry extends TextScope {
+  hover(context: HoverContext): Promise<HoverResult | null>
 }
 
 /** Does a file fit what a decorator or source asked for? With both lists given, either is enough. */
@@ -179,5 +184,13 @@ export const useEditorExtras = defineStore('editorExtras', () => {
   }
   const completersFor = (path: string, language: string) => completers.value.filter((c) => inScope(c, path, language))
 
-  return { viewers, decorations, margins, decorators, completers, foldLabels, textRevision, addFoldLabel, foldLabelsFor, addDecorator, decoratorsFor, addCompleter, completersFor, addViewer, viewerFor, addDecorations, moveDecorations, decorationsFor, addMargin, marginsFor }
+  const hovers = shallowRef<HoverEntry[]>([])
+  function addHover(entry: Omit<HoverEntry, 'id'>): Disposable {
+    const made = { ...entry, id: nextId++ }
+    hovers.value = [...hovers.value, made]
+    return { dispose: () => void (hovers.value = hovers.value.filter((h) => h !== made)) }
+  }
+  const hoversFor = (path: string, language: string) => hovers.value.filter((h) => inScope(h, path, language))
+
+  return { viewers, decorations, margins, decorators, completers, foldLabels, hovers, addHover, hoversFor, textRevision, addFoldLabel, foldLabelsFor, addDecorator, decoratorsFor, addCompleter, completersFor, addViewer, viewerFor, addDecorations, moveDecorations, decorationsFor, addMargin, marginsFor }
 })

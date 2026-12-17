@@ -1705,6 +1705,51 @@ Optional fields: `alsoOpenIn` (ids of other servers that should also see the sam
 The plugin needs `"run:solargraph"` for the program. Tinkr starts it for the first file of that language, restarts it after a crash (giving up after three in a minute),
 and stops it after five minutes with no file open. Its stderr goes to the Console.
 
+## Running and debugging
+
+Tinkr's own Run and Debug buttons, the Run and Debug panel and the Debug console are written against the same API a plugin gets, so
+anything they do you can do, and anything they lack you can add (`"minTinkr": "3.5.0"`).
+
+**`api.debug`** (needs the `"debug"` permission, because starting a program under a debugger runs it and reading its variables reads what
+it holds). It speaks the Debug Adapter Protocol, so a language is taught to it by an adapter:
+
+```js
+api.debug.registerAdapter({
+  id: 'ruby',
+  name: 'Ruby',
+  extensions: ['rb'], // the editor's margin takes breakpoint clicks in these files, and they get a Debug button
+  problem: async () => ((await haveRdbg()) ? null : 'Install it first: gem install debug'), // a sentence shown to the user, or null
+  start: ({ root }) => api.programs.spawn('rdbg', ['--open=dap'], { stdin: 'open', bytes: true, keepOutput: false, cwd: root ?? undefined }),
+  launch: ({ path, root }) => ({ type: 'rdbg', request: 'launch', script: path, cwd: root ?? undefined }),
+})
+```
+
+`start` returns the adapter's program (needs `"run:rdbg"`). An adapter that opens a new connection for each process (js-debug) returns
+`{ connect, stop }` instead. `launch` returns the body of the protocol's launch request, or null when it can't debug that file;
+`console: 'integratedTerminal'` in it gives the program a terminal of its own, which it needs to read what the user types.
+
+To drive a run: `api.debug.start({ path?, adapter?, configuration? })`, `stop`, `restart`, `continue`, `stepOver`, `stepIn`, `stepOut`,
+`pause`, then `state()` (`idle`, `starting`, `running`, `stopped`), `stopped()` (where it is), `stack()`, `selectFrame(id)`, `scopes()`,
+`variables(reference)` and `evaluate(expression, { context })`. Listen with `onDidChangeState`, `onDidStop`, `onDidEnd` and `onDidOutput`.
+`api.debug.breakpoints` is the list the editor's margin and the panel use (`list`, `add`, `toggle`, `update`, `remove`, `clear`,
+`onDidChange`); each has `verified` (`null` while nothing runs, `false` if the debugger refused it, with a `message`).
+
+Other places a plugin can join in:
+
+- **Buttons above the editor:** `api.actions.register({ slot: 'editor.toolbar', ... })` puts an icon button at the right of the tabs, next to
+  Run and Debug ("run with coverage", "profile this file"). `isVisible` can look at the file in front (`api.editor.activePath()`).
+- **Values under the pointer:** `api.editor.registerHoverProvider({ id, languages?, extensions?, hover({ path, line, column, word, expression, text }) })`
+  returns `string | { text, title?, code? } | null`. Tinkr's debugger uses it to show a variable's value while stopped, and `expression` is the
+  name with the names it is reached through (`self.items`), which is what a debugger evaluates.
+- **Margin marks and lines:** `api.editor.decorate` and `registerMargin` work for any marks; the breakpoint ones use the classes `tk-bp`,
+  `tk-bp-off`, `tk-bp-pending`, `tk-bp-refused`, `tk-bp-condition`, `tk-bp-log`, `tk-debug-here` and the line classes `tk-debug-line` and
+  `tk-debug-error`.
+- **Looks:** the parts `debug`, `debug.toolbar`, `debug.variables`, `debug.variable`, `debug.watch`, `debug.watch.input`, `debug.stack`,
+  `debug.breakpoints`, `debug.exceptions`, `debug.exception`, `debug.console` and `debug.console.input`; the status line's `editor.debug`
+  item; theme tokens `--tk-breakpoint`, `--tk-debug-line` and `--tk-debug-error-line`.
+- **Running without a debugger:** the commands `run.file` and `debug.start` (and `debug.stop`, `debug.restart`, `debug.continue`,
+  `debug.stepOver`, `debug.stepIn`, `debug.stepOut`, `debug.toggleBreakpoint`) can be run with `api.commands.execute` or given other keys.
+
 ## Other plugins
 
 `api.plugins.list()` names the installed plugins and their state, and

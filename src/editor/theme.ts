@@ -73,7 +73,8 @@ const chrome = EditorView.theme({
   '.tk-bracket-bad': { color: 'var(--tk-danger)', '--tk-bracket-now': 'var(--tk-danger)' },
 
   // Folding: the arrows in the gutter, and the marker where a block is folded.
-  '.cm-foldGutter span': { padding: '0 3px', color: 'var(--tk-gutter-text)', cursor: 'pointer' },
+  '.cm-foldGutter span': { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '0 3px', color: 'var(--tk-gutter-text)', cursor: 'pointer' },
+  '.cm-foldGutter .tk-fold-closed svg': { rotate: '-90deg' },
   '.cm-foldGutter span:hover': { color: 'var(--tk-text)' },
   '.cm-foldPlaceholder': { backgroundColor: 'var(--tk-surface-2)', border: 'none', color: 'var(--tk-text-muted)', padding: '0 6px', margin: '0 4px', borderRadius: '4px', fontFamily: 'var(--tk-font)', fontSize: 'calc(11.5px * var(--tk-text-scale))', cursor: 'pointer' },
   '.cm-foldPlaceholder:hover': { color: 'var(--tk-text)', backgroundColor: 'var(--tk-border)' },
@@ -96,6 +97,22 @@ const chrome = EditorView.theme({
   '.tk-lsp-references button': { marginLeft: 'auto', border: '0', background: 'none', color: 'var(--tk-text-muted)', cursor: 'pointer' },
   '.tk-lsp-signature strong': { color: 'var(--tk-accent)' },
   '.tk-lsp-hover': { maxWidth: '560px', maxHeight: '320px', overflow: 'auto', padding: '6px 10px', borderRadius: 'var(--tk-radius)', boxShadow: 'var(--tk-shadow)' },
+  '.tk-plugin-hover p, .tk-plugin-hover pre': { margin: '2px 0', whiteSpace: 'pre-wrap', color: 'var(--tk-text)', fontSize: 'calc(12.5px * var(--tk-text-scale))' },
+  '.tk-plugin-hover pre': { fontFamily: 'var(--tk-mono, monospace)' },
+  '.tk-plugin-hover strong': { color: 'var(--tk-accent)', fontSize: 'calc(12px * var(--tk-text-scale))' },
+
+  // The debugger (builtins/runDebug.ts): a dot in the margin for a breakpoint (hollow while the debugger hasn't confirmed it, struck through when off),
+  // an arrow where the program is stopped, and the line itself tinted. Colors are the theme's `--tk-breakpoint` and `--tk-debug-line`.
+  '.tk-bp': { color: 'var(--tk-breakpoint)', cursor: 'pointer', fontSize: '15px', lineHeight: '1', textAlign: 'center' },
+  '.tk-bp-pending': { opacity: '0.55' },
+  '.tk-bp-refused': { color: 'var(--tk-text-muted)' },
+  '.tk-bp-off': { color: 'var(--tk-text-muted)', opacity: '0.7' },
+  '.tk-bp-condition': { color: 'var(--tk-warn)' },
+  '.tk-bp-log': { color: 'var(--tk-accent)' },
+  '.tk-debug-here': { color: 'var(--tk-warn)', fontSize: '12px', textAlign: 'center' },
+  '.tk-debug-here-bp': { color: 'var(--tk-breakpoint)' },
+  '.tk-debug-line': { backgroundColor: 'var(--tk-debug-line)' },
+  '.tk-debug-line.tk-debug-error': { backgroundColor: 'var(--tk-debug-error-line)' },
   '.tk-lsp-doc p': { margin: '4px 0', color: 'var(--tk-text)', fontSize: 'calc(12.5px * var(--tk-text-scale))', lineHeight: '1.45' },
   '.tk-lsp-doc code': { fontFamily: 'var(--tk-mono, monospace)', color: 'var(--tk-accent)' },
   '.tk-lsp-code': { margin: '2px 0', whiteSpace: 'pre-wrap', fontFamily: 'var(--tk-mono, monospace)', fontSize: 'calc(12.5px * var(--tk-text-scale))', color: 'var(--tk-text)' },

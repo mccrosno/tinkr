@@ -38,6 +38,8 @@ import { textPart, tinkrTheme } from '../editor/theme'
 import { pluginText, refreshText } from '../editor/pluginText'
 import type { RefPurpose } from '../chat/refs'
 import { useChat } from '../stores/chat'
+import { useDebug } from '../stores/debug'
+import { useLayout } from '../stores/layout'
 import { useEditor, type Tab } from '../stores/editor'
 import { useKeybindings } from '../stores/keybindings'
 import { useAppearance } from '../stores/appearance'
@@ -264,7 +266,7 @@ function extensionsFor(at: { path: string }): Extension[] {
     conflictChoices({ sides: () => git.sides, ask: () => git.askClaude(relativeTo(ws.root, at.path)) }),
     tinkrTheme,
     textPart,
-    pluginText({ path: at.path }, { decorators: extras.decoratorsFor, completers: extras.completersFor, foldLabels: extras.foldLabelsFor }, (p) => languageOf(baseName(p))),
+    pluginText({ path: at.path }, { decorators: extras.decoratorsFor, completers: extras.completersFor, foldLabels: extras.foldLabelsFor, hovers: extras.hoversFor }, (p) => languageOf(baseName(p))),
     changeTicks,
     askClaude({
       ask,
@@ -328,6 +330,19 @@ const serverChip = computed(() => {
   const tone: 'ok' | 'warn' | 'danger' = session.status === 'ready' ? 'ok' : session.status === 'failed' ? 'danger' : 'warn'
   const note = session.status === 'ready' ? session.name : `${session.name}: ${session.status}`
   return { label: note, tone, title: session.problem ?? `${session.name} is ${session.status}` }
+})
+
+/** What the debugger is doing, for the status line: shown while a program is being debugged. */
+const layout = useLayout()
+const debug = useDebug()
+const debugNote = computed(() => {
+  const state = debug.state
+  if (state === 'idle') return null
+  if (state === 'stopped') {
+    const at = debug.stoppedAt
+    return { label: at ? `Paused at line ${at.line}` : 'Paused', tone: 'warn' as const, title: 'The program is paused: click to open Run and Debug' }
+  }
+  return { label: state === 'starting' ? 'Debugger starting…' : 'Debugging', tone: 'ok' as const, title: 'A program is being debugged: click to open Run and Debug' }
 })
 
 /** The language the file is colored as now: its switch in Settings may be off. */
@@ -721,17 +736,20 @@ function closeMenu() {
     <div v-show="current && !current.unsupported && !sideBySide" ref="host" class="cm-host" :class="{ 'menu-open': menu }" data-testid="editor" />
     <footer v-if="current && !current.unsupported" class="status" data-testid="editor-status" data-tk-part="editor.status">
       <span class="position">Ln {{ position.line }}, Col {{ position.col }}<template v-if="selectionNote"> · <span data-testid="editor-selection">{{ selectionNote }}</span></template></span>
-      <span v-if="minimapFits" class="ending" data-testid="editor-minimap">
-        <Tk name="chip" :label="prefs.minimap.get() ? 'Minimap' : 'Minimap off'" clickable :title="prefs.minimap.get() ? 'Minimap: click to hide it' : 'Minimap: click to show it'" @click="prefs.minimap.set(!prefs.minimap.get())" />
+      <span v-if="debugNote" class="ending" data-testid="editor-debug" data-tk-part="editor.debug">
+        <button type="button" class="item" :class="`tone-${debugNote.tone}`" :title="debugNote.title" @click="layout.show('debug')"><span class="light" aria-hidden="true" />{{ debugNote.label }}</button>
       </span>
       <span v-if="serverChip" class="ending" data-testid="editor-server" data-tk-part="editor.server">
-        <Tk name="chip" :label="serverChip.label" :tone="serverChip.tone" :title="serverChip.title" />
+        <span class="item" :class="`tone-${serverChip.tone}`" :title="serverChip.title"><span class="light" aria-hidden="true" />{{ serverChip.label }}</span>
       </span>
       <span ref="languageChip" class="ending" data-testid="editor-language">
-        <Tk name="chip" :label="languageName(shownLanguage)" clickable title="Language: click to change how this file is colored" @click="openLanguageMenu" />
+        <button type="button" class="item" title="Language: click to change how this file is colored" @click="openLanguageMenu">{{ languageName(shownLanguage) }}</button>
       </span>
       <span ref="endingChip" class="ending" data-testid="editor-eol">
-        <Tk name="chip" :label="endingLabel" :tone="current.mixed ? 'warn' : 'neutral'" clickable title="Line endings: click to change" @click="openEndingMenu" />
+        <button type="button" class="item" :class="{ 'tone-warn': current.mixed }" title="Line endings: click to change" @click="openEndingMenu">{{ endingLabel }}</button>
+      </span>
+      <span v-if="minimapFits" class="ending" data-testid="editor-minimap">
+        <button type="button" class="item toggle" :class="{ off: !prefs.minimap.get() }" role="switch" :aria-checked="prefs.minimap.get()" :title="prefs.minimap.get() ? 'Minimap: click to hide it' : 'Minimap: click to show it'" @click="prefs.minimap.set(!prefs.minimap.get())"><span class="switch" aria-hidden="true" />Minimap</button>
       </span>
     </footer>
     <ContextMenu v-if="endingMenu" :x="endingMenu.x" :y="endingMenu.y" :items="endingItems" :anchor="endingChip" above @close="endingMenu = null" />
@@ -753,7 +771,25 @@ function closeMenu() {
 .tk-actions { margin-left: auto; }
 .nav { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .count { margin-right: 4px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); white-space: nowrap; }
-.status { display: flex; flex: none; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px 0 12px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.status { display: flex; flex: none; align-items: center; gap: 2px; min-height: 26px; padding: 0 6px 0 12px; border-top: 1px solid var(--tk-border); color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.ending { display: flex; flex: none; }
+/* Items are plain text that lights up under the pointer; a dot carries a state's color, a small switch the minimap's. */
+.item { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 0; border-radius: var(--tk-radius-sm); background: none; color: inherit; font: inherit; white-space: nowrap; }
+button.item { cursor: pointer; }
+button.item:hover { background: var(--tk-surface-2); color: var(--tk-text); }
+.item.tone-warn { color: var(--tk-warn); }
+.item.tone-danger { color: var(--tk-danger); }
+.light { width: 6px; height: 6px; border-radius: 50%; background: var(--tk-text-muted); }
+.tone-ok .light { background: var(--tk-ok); }
+.tone-warn .light { background: var(--tk-warn); }
+.tone-danger .light { background: var(--tk-danger); }
+.tone-accent .light { background: var(--tk-accent); }
+.switch { flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; width: 18px; height: 10px; padding: 0 2px; border-radius: 999px; background: var(--tk-accent); transition: background-color calc(0.12s * var(--tk-motion)); }
+.switch::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-window); }
+.toggle.off .switch { justify-content: flex-start; background: var(--tk-border); }
+.toggle.off .switch::after { background: var(--tk-text-muted); }
+.status { container-type: inline-size; }
+@container (max-width: 380px) { .item { padding-inline: 5px; } }
 .position { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quiet { padding: 0 6px; border: 0; background: none; color: var(--tk-text-muted); white-space: nowrap; }
 .quiet:hover { color: var(--tk-text); }

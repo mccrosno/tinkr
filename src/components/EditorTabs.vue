@@ -12,6 +12,7 @@ import { useKeybindings } from '../stores/keybindings'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { iconOf } from '../workspace/fileIcons'
+import ActionSlot from './ActionSlot.vue'
 import AppIcon from './AppIcon.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import FileIconView from './FileIconView.vue'
@@ -109,6 +110,10 @@ function openMenu(e: MouseEvent, id: string, t: Tab) {
       <AppIcon :icon="{ path: UI_ICONS.plus }" />
     </button>
     <span class="fill" />
+    <!-- The buttons stay in view however many tabs there are. -->
+    <span class="right">
+    <!-- Run and Debug, and what plugins add beside them. -->
+    <span class="toolbar" data-tk-part="editor.toolbar"><ActionSlot slot-name="editor.toolbar" /></span>
     <button
       v-if="markdownPreview().available"
       class="tk-icon-button preview"
@@ -141,6 +146,7 @@ function openMenu(e: MouseEvent, id: string, t: Tab) {
     <button v-if="showHide" class="tk-icon-button hide" :title="keys.hint('Hide the editor', 'editor.toggle')" aria-label="Hide the editor" @click="$emit('hide')">
       <AppIcon :icon="{ path: UI_ICONS.chevronRight }" />
     </button>
+    </span>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
   </div>
 </template>
@@ -165,10 +171,8 @@ function openMenu(e: MouseEvent, id: string, t: Tab) {
 .close:hover { background: var(--tk-border); color: var(--tk-text); }
 .fill { flex: 1; }
 .new, .hide, .preview, .split { align-self: center; margin: 0 2px; }
-.split { position: sticky; right: 0; background: var(--tk-bg); }
-.has-hide .split { right: 32px; }
-.preview { position: sticky; right: 32px; background: var(--tk-bg); }
+.right { flex: none; position: sticky; right: 0; display: flex; align-items: center; background: var(--tk-bg); }
+.toolbar { display: flex; align-items: center; }
+.toolbar :deep(.action) { margin: 0 2px; }
 .preview[aria-pressed='true'] { background: var(--tk-surface-2); }
-.has-hide .preview { right: 64px; }
-.hide { position: sticky; right: 0; background: var(--tk-bg); }
 </style>

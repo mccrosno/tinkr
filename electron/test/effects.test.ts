@@ -29,6 +29,20 @@ test('only the app page gets the few permissions it uses', () => {
   expect(permits('notifications', 'tinkr-plugin://localhost')).toBe(false)
 })
 
+test('the microphone is for the app page only, and only as audio', () => {
+  const app = 'tinkr-app://localhost'
+  expect(permits('media', app, null, { mediaTypes: ['audio'] })).toBe(true)
+  expect(permits('media', `${app}/`, null, { mediaType: 'audio' })).toBe(true) // a check names one kind
+  expect(permits('media', 'http://localhost:1420', 'http://localhost:1420', { mediaTypes: ['audio'] })).toBe(true)
+  expect(permits('media', app, null, { mediaTypes: ['audio', 'video'] })).toBe(false) // a camera too
+  expect(permits('media', app, null, { mediaTypes: ['video'] })).toBe(false)
+  expect(permits('media', app, null, { mediaType: 'unknown' })).toBe(false)
+  expect(permits('media', app, null, { mediaTypes: [] })).toBe(false)
+  expect(permits('media', app)).toBe(false) // no details: nothing says what is wanted
+  expect(permits('media', 'https://example.com', null, { mediaTypes: ['audio'] })).toBe(false)
+  expect(permits('media', 'tinkr-plugin://localhost', null, { mediaTypes: ['audio'] })).toBe(false)
+})
+
 test('icons are checked and swapped to BGRA', () => {
   expect(iconSide(new Array(16 * 16 * 4).fill(0))).toBe(16)
   expect(() => iconSide(new Array(7))).toThrow()

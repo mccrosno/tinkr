@@ -1575,6 +1575,136 @@ for (const info of api.programs.list()) {
   mode, when the window reloads and when Tinkr closes. The program sees a
   `TINKR_PROGRAM_JOB` variable, which is how Tinkr finds what it started.
 
+## Changing what the editor looks like and offers (3.4.0)
+
+Everything here needs `"ui"` in `permissions` (a theme with only tokens needs nothing) and `"minTinkr": "3.4.0"`. The
+examples in the kit (`examples/plugins`) are complete: `rainbow-indent`, `vowel-circles`, `css-classes`, `editor-fonts` and `named-folds`.
+
+**The editor's font and ligatures: tokens.** A theme (or `api.tokens`) can set `--tk-editor-font`, `--tk-editor-line-height`,
+`--tk-editor-letter-spacing`, `--tk-editor-ligatures` (`normal` or `none`, a `font-variant-ligatures` value) and `--tk-editor-features`
+(a `font-feature-settings` value such as `'ss01' 1, 'zero' 1`). In a theme's `tokens` the `--tk-` prefix is optional:
+`{ "editor-font": "'Fira Code', monospace", "editor-ligatures": "normal" }`. The user's Settings > Editor "Font" and "Ligatures"
+win over a theme's. The font has to be installed, or loaded by your own `@font-face` in `api.styles`.
+
+**Restyling the text area.** The part `editor.text` is the editor's text area (one per side of a split). Beyond that, style
+CodeMirror's own classes (`.cm-line`, `.cm-gutters`, `.cm-activeLine`) from `api.styles`; they are stable.
+
+**Drawing on the text: `api.editor.registerDecorator`.** For rainbow indents, a circle around every vowel, a swatch beside
+`#ff8800`, a dimmed comment. Your `decorate(context)` is called for the lines on screen after every edit and scroll (and when you call
+`handle.refresh()`), and returns marks:
+
+```js
+const handle = api.editor.registerDecorator({
+  id: 'vowels',
+  languages: ['javascript'],          // or extensions: ['cshtml']; leave both out for every file
+  decorate({ ranges, text, lineAt, path, language }) {
+    const marks = []
+    for (const { from, to } of ranges) {
+      for (const m of text(from, to).matchAll(/[aeiou]/gi)) {
+        marks.push({ from: from + m.index, to: from + m.index + 1, className: 'my-vowel', style: 'border-bottom: 1px dotted' })
+      }
+    }
+    return marks
+  },
+})
+```
+
+A mark is `{ from, to?, className?, style?, title?, attributes?, widget? }`. Positions are characters from the start of the file. With
+`widget: { create(): HTMLElement, key?, side?, replace? }` your own element is drawn at `from` (an SVG ring, a color swatch); with
+`replace: true` it takes the place of `from`..`to` (the text stays in the file; across a line break only with `scope: "document"`, below). Give a widget a `key` so it
+is not rebuilt on every call. Marks outside `ranges` are dropped, at most 20000 are drawn per call, and `decorate` runs on the main
+thread, so keep it quick (work from `text(from, to)`, not the whole file). A throw draws nothing and is logged once to your Console.
+
+**Time budget.** A `decorate` call that takes more than 40 ms three times in a row (150 ms for `scope: "document"`), or more than ten times
+that once, turns that decorator off and writes why in your Console, so one slow plugin can't make typing stutter. `refresh()` on the handle
+turns it on again, and so does reloading the plugin. The same goes for fold labels (20 ms).
+
+**Changing the lines: `scope: "document"`.** The default decorator is asked about the lines on screen and can't change how many lines there
+are. With `scope: "document"` it is asked about the whole file after each edit (not on scroll) and its marks may also *replace text across line
+breaks* (`widget: { replace: true }` over `from`..`to`, such as a five-line import list drawn as one chip) and draw *block widgets* between
+lines (`widget: { block: true, side: -1 }` at `from`: before that line; otherwise after it; with `replace`, in place of whole lines). It runs on
+every edit, so scan with one regular expression, not line by line, and keep the number of marks small. The replaced text stays in the file; the
+cursor skips over the widget as one unit.
+
+**Naming a folded block: `api.editor.registerFoldLabel`.** Folding is still the editor's (the caret in the margin, Ctrl+Shift+[); you choose
+the words on the grey chip, once, when the user folds:
+
+```js
+api.editor.registerFoldLabel({
+  id: 'names',
+  languages: ['javascript'],
+  label({ from, to, lines, text }) {
+    // `from` is just after the `{`, so the block's name is on the line before it.
+    const head = text(Math.max(0, from - 200), from).split('\n').pop().trim()
+    const fn = /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(head)
+    return fn ? { text: `${fn[1]}  ·  ${lines} lines`, className: 'my-chip' } : null   // null: the editor's own "⋯ N lines"
+  },
+})
+```
+
+It returns text or `{ text, title?, className? }` (one line, up to 80 characters), or null to leave it to the next plugin or the editor.
+
+**Suggestions while typing: `api.editor.registerCompletionSource`.** No language server is needed:
+
+```js
+api.editor.registerCompletionSource({
+  id: 'classes',
+  languages: ['html', 'razor'],
+  extensions: ['cshtml'],
+  complete({ pos, textBefore, explicit }) {
+    const m = /class\s*=\s*"([^"]*)$/.exec(textBefore)
+    if (!m) return null
+    const word = /[\w-]*$/.exec(m[1])[0]
+    return { from: pos - word.length, options: myClasses.map((label) => ({ label, type: 'class', detail: 'app.css' })) }
+  },
+})
+```
+
+`from` is where the text being replaced starts. An option is `{ label, detail?, info?, type?, apply?, boost? }`. `validFor` (a regular
+expression source) says while the list is still right as the user keeps typing. Both are filtered by the editor's "Suggest words while
+typing" setting.
+
+**Searching from the command palette: `api.palette.registerSource`.** `{ id, title, prefix?, search(query), run(item) }`. `search`
+returns `[{ id, title, detail? }]` (at most 20, within 1.5 seconds) under your `title`; `run` is called when one is chosen. A source
+with a `prefix` (such as `"."`) is asked only when the typed text starts with it and gets the rest; without one it is asked about every
+search, so keep it selective.
+
+**Anything else on top of the text** can use `api.ui` overlays, which can follow words in the editor like any other text in the window.
+
+## Talking to a program, and language servers
+
+A job can be written to while it runs (`"minTinkr": "3.4.0"`). Start it with `stdin: 'open'` (its input stays open instead of
+closing at once), and with `bytes: true` if its output isn't text you can split by lines or a protocol that counts bytes:
+
+```js
+const job = api.programs.spawn('node', ['server.js'], { stdin: 'open', bytes: true, keepOutput: false })
+job.onOutput(({ bytes }) => handle(bytes)) // a Uint8Array, exactly as the program wrote it
+await job.write('ping') // text or a Uint8Array; resolves once the program has taken it
+await job.closeStdin() // end its input
+```
+
+A job with open input is stopped on a page reload (`surviveReload` can't be combined with it), has no time limit, and a single `write`
+over 8 MB is refused (`write` splits it for you). `program: 'node'` also works without a Node install when the plugin sets
+`bundledNode: true`: Tinkr's own copy runs it.
+
+`api.editor.registerLanguageServer` (needs `"ui"`; `"minTinkr": "3.4.0"`) turns a program that speaks the Language Server Protocol over
+stdio into suggestions, hover text, go to definition, formatting, errors and semantic colors for the languages you name:
+
+```js
+api.editor.registerLanguageServer({
+  id: 'my-plugin.ruby',
+  name: 'Ruby',
+  languages: ['ruby'],
+  rootMarkers: ['Gemfile'],
+  start: ({ root }) => api.programs.spawn('solargraph', ['stdio'], { stdin: 'open', bytes: true, keepOutput: false, cwd: root ?? undefined }),
+})
+```
+
+Optional fields: `alsoOpenIn` (ids of other servers that should also see the same files, such as a TypeScript server beside a Vue one), `forwardTsserverTo` (the id of the TypeScript server that answers a Vue-style server's `tsserver/request` messages), and `initializationOptions`, which may be an async function. `api.editor.setDiagnostics(path, problems)` (`"ui"`, 3.4.0) shows your own errors and warnings in a file next to the servers' (`problems` is a list of `{ line, column?, endLine?, endColumn?, message, severity? }`, lines and columns from 1, an empty list clears yours).
+
+The plugin needs `"run:solargraph"` for the program. Tinkr starts it for the first file of that language, restarts it after a crash (giving up after three in a minute),
+and stops it after five minutes with no file open. Its stderr goes to the Console.
+
 ## Other plugins
 
 `api.plugins.list()` names the installed plugins and their state, and

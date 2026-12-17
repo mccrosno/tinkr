@@ -101,6 +101,14 @@
 
   --tk-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --tk-font-mono: ui-monospace, 'Cascadia Code', Consolas, 'DejaVu Sans Mono', monospace;
+  /* The editor's text. A theme or plugin can change these; Settings > Editor (font, ligatures) wins over them. */
+  --tk-editor-font: var(--tk-font-mono);
+  --tk-editor-line-height: 1.55;
+  --tk-editor-letter-spacing: normal;
+  /* font-variant-ligatures: normal, none, or a list such as 'common-ligatures contextual'. */
+  --tk-editor-ligatures: normal;
+  /* font-feature-settings, such as 'calt' 1, 'ss01' 1 for a font's stylistic sets. */
+  --tk-editor-features: normal;
   --tk-radius: 10px;
   --tk-radius-sm: 7px;
   /* The gap between panel cards and around them, in px (0 to 24). */

@@ -142,6 +142,14 @@ export const INDENT_SIZES: Option<number>[] = [
   { value: 8, label: '8 spaces' },
 ]
 
+/** Ligatures (`=>` drawn as one arrow) in the editor: what the font and theme say, or always, or never. */
+export type Ligatures = 'theme' | 'on' | 'off'
+export const LIGATURES: Option<Ligatures>[] = [
+  { value: 'theme', label: 'As the theme says' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+]
+
 export type MinimapText = 'colored' | 'plain'
 export const MINIMAP_TEXTS: Option<MinimapText>[] = [
   { value: 'colored', label: 'Colored code' },
@@ -322,6 +330,9 @@ export const prefs = {
   /** Keep Claude's file changes without the "Accept all" step. The files are already written; this only skips the review list. */
   acceptChanges: oneOf<AcceptChanges>('review.acceptChanges', ACCEPT_CHANGES, 'auto'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
+  /** A font family for the editor, such as `Fira Code, monospace`; empty leaves it to the theme (`--tk-editor-font`). */
+  editorFont: text('editor.fontFamily', '', (v) => /^[^{};<>\\]*$/.test(v)),
+  ligatures: oneOf<Ligatures>('editor.ligatures', LIGATURES, 'theme'),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),
   /** Color brackets by how deeply they are nested. */
@@ -334,6 +345,13 @@ export const prefs = {
   minimapText: oneOf<MinimapText>('editor.minimapText', MINIMAP_TEXTS, 'colored'),
   /** Suggest words from the file (and the language's own words) while typing. */
   autocomplete: flag('editor.autocomplete', true),
+  /** Code intelligence from language servers: suggestions, hover text, errors and go to definition. Servers are programs that read the project's files. */
+  languageServers: flag('editor.languageServers', true),
+  /** Underline the errors and warnings language servers report. */
+  diagnostics: flag('editor.diagnostics', true),
+  semanticHighlighting: flag('editor.semanticHighlighting', true),
+  offerServers: flag('editor.offerServers', true),
+  dismissedServerOffers: preference<string[]>('editor.dismissedServerOffers', [], (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined)),
   /** Where files open when the editor is split. */
   openIn: oneOf<OpenIn>('editor.openIn', OPEN_IN, 'same'),
   /** Dim the side of a split editor that you are not typing in. */

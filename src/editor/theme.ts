@@ -1,14 +1,21 @@
 // CodeMirror look, built only from Tinkr's CSS variables (src/styles/tokens.css), so
 // themes restyle the editor with no code changes.
 
-import { EditorView } from '@codemirror/view'
+import { EditorView, ViewPlugin } from '@codemirror/view'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
+import { builtinGlobals } from './builtinGlobals'
 
 const chrome = EditorView.theme({
   // The font size is a preference (editor/settings.ts).
   '&': { height: '100%', color: 'var(--tk-text)', backgroundColor: 'var(--tk-bg)' },
-  '.cm-scroller': { fontFamily: 'var(--tk-font-mono)', lineHeight: '1.55' },
+  '.cm-scroller': {
+    fontFamily: 'var(--tk-editor-font)',
+    lineHeight: 'var(--tk-editor-line-height)',
+    letterSpacing: 'var(--tk-editor-letter-spacing)',
+    fontVariantLigatures: 'var(--tk-editor-ligatures)',
+    fontFeatureSettings: 'var(--tk-editor-features)',
+  },
   '.cm-content': { caretColor: 'var(--tk-accent)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--tk-accent)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection': {
@@ -18,6 +25,8 @@ const chrome = EditorView.theme({
   '.cm-activeLine': { backgroundColor: 'var(--tk-active-line)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--tk-active-line)', color: 'var(--tk-text-muted)' },
   '.cm-matchingBracket': { outline: '1px solid var(--tk-border)', backgroundColor: 'transparent' },
+  // `document`, `window`... (builtinGlobals.ts). The span rule also wins over the highlight style's own span when it sits inside the mark.
+  '.cm-builtin-global, .cm-builtin-global span': { color: 'var(--tk-syntax-constant)' },
   // Every match is quiet; the one the selection is on is strong.
   '.cm-searchMatch': { backgroundColor: 'var(--tk-selection)', outline: '1px solid var(--tk-border)' },
   '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--tk-focus)', outline: '1px solid var(--tk-accent)' },
@@ -69,6 +78,27 @@ const chrome = EditorView.theme({
   '.cm-foldPlaceholder': { backgroundColor: 'var(--tk-surface-2)', border: 'none', color: 'var(--tk-text-muted)', padding: '0 6px', margin: '0 4px', borderRadius: '4px', fontFamily: 'var(--tk-font)', fontSize: 'calc(11.5px * var(--tk-text-scale))', cursor: 'pointer' },
   '.cm-foldPlaceholder:hover': { color: 'var(--tk-text)', backgroundColor: 'var(--tk-border)' },
   '.cm-tooltip': { backgroundColor: 'var(--tk-popup)', border: '1px solid var(--tk-border)' },
+
+  // What a language server says on hover or beside a suggestion (lsp/bridge.ts): signature in code type, then the notes.
+  // Colors from a language server's semantic tokens, using the same theme variables as the grammar.
+  '.cm-sem-function': { color: 'var(--tk-syntax-function)' },
+  '.cm-sem-type': { color: 'var(--tk-syntax-type)' },
+  '.cm-sem-property': { color: 'var(--tk-syntax-property)' },
+  '.cm-sem-constant, .cm-sem-constant span': { color: 'var(--tk-syntax-constant)' },
+  // The rename box and the list of references, in a panel above or below the text.
+  '.tk-lsp-panel': { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 10px', backgroundColor: 'var(--tk-popup)', color: 'var(--tk-text)', fontSize: 'calc(12.5px * var(--tk-text-scale))' },
+  '.tk-lsp-panel input': { flex: '1', minWidth: '0', padding: '2px 6px', border: '1px solid var(--tk-border)', borderRadius: 'var(--tk-radius-sm)', backgroundColor: 'var(--tk-surface-2)', color: 'var(--tk-text)', fontFamily: 'var(--tk-mono, monospace)' },
+  '.tk-lsp-hint': { color: 'var(--tk-text-muted)' },
+  '.tk-lsp-references': { flexDirection: 'column', alignItems: 'stretch', maxHeight: '180px', overflow: 'auto' },
+  '.tk-lsp-references ul': { margin: '0', padding: '0', listStyle: 'none' },
+  '.tk-lsp-references li': { padding: '2px 4px', cursor: 'pointer', borderRadius: 'var(--tk-radius-sm)', fontFamily: 'var(--tk-mono, monospace)' },
+  '.tk-lsp-references li:hover, .tk-lsp-references li:focus': { backgroundColor: 'var(--tk-surface-2)' },
+  '.tk-lsp-references button': { marginLeft: 'auto', border: '0', background: 'none', color: 'var(--tk-text-muted)', cursor: 'pointer' },
+  '.tk-lsp-signature strong': { color: 'var(--tk-accent)' },
+  '.tk-lsp-hover': { maxWidth: '560px', maxHeight: '320px', overflow: 'auto', padding: '6px 10px', borderRadius: 'var(--tk-radius)', boxShadow: 'var(--tk-shadow)' },
+  '.tk-lsp-doc p': { margin: '4px 0', color: 'var(--tk-text)', fontSize: 'calc(12.5px * var(--tk-text-scale))', lineHeight: '1.45' },
+  '.tk-lsp-doc code': { fontFamily: 'var(--tk-mono, monospace)', color: 'var(--tk-accent)' },
+  '.tk-lsp-code': { margin: '2px 0', whiteSpace: 'pre-wrap', fontFamily: 'var(--tk-mono, monospace)', fontSize: 'calc(12.5px * var(--tk-text-scale))', color: 'var(--tk-text)' },
 
   // The suggestion list (completion.ts): 26px rows, a small icon for the kind, and a note
   // on the right saying where the word came from.
@@ -192,4 +222,10 @@ export const highlight = HighlightStyle.define([
   { tag: t.invalid, color: 'var(--tk-danger)' },
 ])
 
-export const tinkrTheme = [chrome, syntaxHighlighting(highlight)]
+export const tinkrTheme = [chrome, syntaxHighlighting(highlight), builtinGlobals]
+
+/** Names the editor's text area as a part (`editor.text`), so plugins and themes can restyle it. */
+export const textPart = ViewPlugin.define((view) => {
+  view.dom.dataset.tkPart = 'editor.text'
+  return {}
+})

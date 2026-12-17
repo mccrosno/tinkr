@@ -108,6 +108,10 @@ export interface ProgramResult {
 /** A program started in the background. `timeoutMs` null = no limit (capped at 24 hours). */
 export interface SpawnRequest extends Omit<ProgramRequest, 'timeoutMs'> {
   timeoutMs: number | null
+  /** Keep the program's input open so `program.write` can send to it (since 3.4.0). Without it the input is closed (or is `input`). */
+  stdin?: 'open'
+  /** Run `node` with the Node that ships inside Tinkr (Electron's) instead of one on the PATH. `program` must be "node" (since 3.4.0). */
+  bundledNode?: boolean
 }
 
 /** How a spawned program ended. */
@@ -224,6 +228,8 @@ export interface HostCommands {
   'project.close': { args: void; result: void }
   /** `~/.config/tinkr/plugins`. */
   'app.pluginsDir': { args: void; result: string }
+  /** The folder holding the language servers that ship with Tinkr (typescript-language-server, typescript, vscode-langservers-extracted), or null if this copy has none. Since 3.4.0. */
+  'app.lspDir': { args: void; result: string | null }
 
   // Reaching outside the folders the page has opened, one checked way at a time.
   /** The page may use this one file until Tinkr closes (a file the user picked or dropped). */
@@ -261,6 +267,10 @@ export interface HostCommands {
   'program.spawn': { args: SpawnRequest & { stream: StreamId }; result: Spawned }
   /** Stops it and everything it started; resolves once they have ended. */
   'program.cancel': { args: { id: number }; result: void }
+  /** Sends bytes (or UTF-8 text) to the input of a program started with `stdin: 'open'`. Resolves once they are written; rejects if the program stopped reading. */
+  'program.write': { args: { id: number; data: Uint8Array | string }; result: void }
+  /** Ends the input of a program started with `stdin: 'open'`. */
+  'program.closeStdin': { args: { id: number }; result: void }
 
   // Terminals (electron/src/pty.cjs). Messages are the `pty` stream.
   'pty.spawn': {
@@ -375,10 +385,10 @@ export type HostHandlers = {
 /** Every command's name, at run time (a type can't be listed by a test or looped over by the bridge). */
 export const HOST_COMMAND_NAMES = [
   'sidecar.send', 'sidecar.pid', 'sidecar.restart',
-  'config.get', 'project.open', 'project.close', 'app.pluginsDir',
+  'config.get', 'project.open', 'project.close', 'app.pluginsDir', 'app.lspDir',
   'fs.allowFile', 'fs.allowFolder', 'fs.pathInfo', 'fs.folderExists', 'document.open', 'data.readFile', 'export.newZip',
   'fs.exists', 'fs.readDir', 'fs.readFile', 'fs.readText', 'fs.stat', 'fs.mkdir', 'fs.remove', 'fs.rename', 'fs.writeFile', 'fs.watch', 'fs.unwatch',
-  'program.run', 'program.spawn', 'program.cancel',
+  'program.run', 'program.spawn', 'program.cancel', 'program.write', 'program.closeStdin',
   'pty.spawn', 'pty.write', 'pty.resize', 'pty.kill',
   'browser.supported', 'browser.open', 'browser.close', 'browser.navigate', 'browser.action', 'browser.keys',
   'browser.consoleCapture', 'browser.text', 'browser.snapshot', 'browser.devtools',

@@ -190,3 +190,72 @@ test.skipIf(!linux)('cancel kills what ignores SIGTERM after the grace period', 
   expect(running(pid, since)).toBe(false)
   expect(Date.now() - t).toBeGreaterThanOrEqual(GRACE_MS - 100)
 })
+
+// --- open input and the bundled Node (since 3.4.0): what a language server needs ---
+// In these tests Tinkr's "own Node" is whatever runs the tests: it also runs a script given as its argument.
+const echoScript = (() => {
+  const file = `${tmp}/tinkr-echo-${process.pid}.cjs`
+  fs.writeFileSync(file, `process.stdin.on('data', (d) => process.stdout.write(Buffer.from(d.toString('latin1').toUpperCase(), 'latin1'))); process.stdin.on('end', () => { process.stderr.write('input closed'); process.exit(0) })`)
+  return file
+})()
+
+function startEcho(extra: Record<string, unknown> = {}) {
+  const messages: any[] = []
+  const jobs = createProgramJobs({ send: (_c: number, _i: number, m: any) => messages.push(m) })
+  const started = jobs.spawn({ program: 'node', args: [echoScript], cwd: tmp, bundledNode: true, stdin: 'open', channel: 1, ...extra })
+  return { jobs, messages, started }
+}
+
+test('bytes written to an open input come back, and closing the input ends the program', async () => {
+  const { jobs, messages, started } = startEcho()
+  const { id } = await started
+  await jobs.write(id, 'hello ')
+  await jobs.write(id, new Uint8Array([0x77, 0x6f, 0x72, 0x6c, 0x64])) // "world", as bytes
+  await until(() => text(messages, STDOUT).length >= 11)
+  expect(text(messages, STDOUT)).toBe('HELLO WORLD')
+  jobs.closeStdin(id)
+  const exit = await exitOf(messages)
+  expect(exit.code).toBe(0)
+  expect(text(messages, STDERR)).toBe('input closed')
+})
+
+test('a write waits until the bytes are handed over, so a big message is not lost', async () => {
+  const { jobs, messages, started } = startEcho()
+  const { id } = await started
+  const big = Buffer.alloc(3 * 1024 * 1024, 0x61) // far more than a pipe holds
+  await jobs.write(id, big)
+  await until(() => text(messages, STDOUT).length >= big.length, 30000)
+  expect(text(messages, STDOUT).length).toBe(big.length)
+  jobs.closeStdin(id)
+  await exitOf(messages)
+})
+
+test('writing to a program without open input, or too much at once, is refused', async () => {
+  const jobs = createProgramJobs({ send: () => {} })
+  await expect(jobs.write(999, 'x')).rejects.toContain('no open input')
+  const { jobs: j2, messages, started } = startEcho()
+  const { id } = await started
+  await expect(j2.write(id, Buffer.alloc(8 * 1024 * 1024 + 1))).rejects.toContain('smaller pieces')
+  await expect(j2.write(id, 42 as any)).rejects.toContain('bytes or text')
+  j2.closeStdin(id)
+  await exitOf(messages)
+  await expect(j2.write(id, 'late')).rejects.toContain('no open input')
+})
+
+test('open input and input cannot both be given, and bundledNode only runs node', async () => {
+  const jobs = createProgramJobs({ send: () => {} })
+  await expect(jobs.spawn({ program: 'node', args: [], stdin: 'open', input: 'x', channel: 1 })).rejects.toContain("can't both be given")
+  await expect(jobs.spawn({ program: 'sh', args: [], bundledNode: true, channel: 1 })).rejects.toContain('only runs "node"')
+  await expect(jobs.spawn({ program: 'node', args: [], stdin: 'shut', channel: 1 })).rejects.toContain('stdin must be "open"')
+})
+
+test('the bundled Node does not inherit Electron or Node options from Tinkr', async () => {
+  const messages: any[] = []
+  const base = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, ELECTRON_FOO: 'x', NODE_OPTIONS: '--max-old-space-size=1', PATH: process.env.PATH }
+  const jobs = createProgramJobs({ send: (_c: number, _i: number, m: any) => messages.push(m), base: base as any })
+  const probe = `${tmp}/tinkr-env-${process.pid}.cjs`
+  fs.writeFileSync(probe, `console.log(JSON.stringify([process.env.ELECTRON_FOO ?? null, process.env.NODE_OPTIONS ?? null, process.env.ELECTRON_RUN_AS_NODE ?? null]))`)
+  await jobs.spawn({ program: 'node', args: [probe], cwd: tmp, bundledNode: true, channel: 1 })
+  await exitOf(messages)
+  expect(JSON.parse(text(messages, STDOUT))).toEqual([null, null, '1'])
+})

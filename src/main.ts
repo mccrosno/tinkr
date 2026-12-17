@@ -27,6 +27,7 @@ import { startEventSounds } from './sound/events'
 import { recordFor } from './app/worktreeRecords'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
+import { lspManager, startLanguageServices } from './editor/lsp/service'
 import { useEditor } from './stores/editor'
 import { useLayout } from './stores/layout'
 import { useNotifications } from './stores/notifications'
@@ -95,6 +96,9 @@ void host.window.setCloseGuard({ enabled: true }).catch((e: unknown) => console.
 function onDiskChange(paths: string[]) {
   editor.onDiskChange(paths)
   review.onDiskChange(paths)
+  // Servers hear of files that changed behind the open tabs' backs (a build, git, Claude). The watcher doesn't say whether a file
+  // was made or removed, so all are "changed": servers look at the disk themselves.
+  lspManager()?.filesChanged(paths.map((path) => ({ path, type: 2 as const })))
 }
 ws.onFilesChanged(onDiskChange)
 // Claude's edits: the review store keeps baselines; changed files open in the editor so
@@ -165,6 +169,8 @@ void settingsReady().then(() => {
     },
   })
 })
+// Language servers (suggestions, errors, definitions): once the built-in plugins have registered them.
+void pluginsReady().then(() => startLanguageServices())
 // After an update, offer a tour of what's new: once the panels it points at are there.
 void pluginsReady().then(() => useTour().offerAfterUpdate(RELEASES, hasRunBefore()))
 // Scheduled chats: once settings.json is read (they live there) and the config folder is known.

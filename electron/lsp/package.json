@@ -1,0 +1,15 @@
+{
+  "name": "tinkr-language-servers",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The language servers that ship inside Tinkr (the editor's code intelligence). Installed into electron/lsp/node_modules and copied next to the app as extraResources (electron-builder.yml). Versions are pinned: update them on purpose.",
+  "dependencies": {
+    "@vue/language-server": "3.4.3",
+    "typescript": "6.0.3",
+    "typescript-language-server": "6.1.0",
+    "vscode-langservers-extracted": "4.10.0"
+  },
+  "overrides": {
+    "typescript": "6.0.3"
+  }
+}

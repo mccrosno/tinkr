@@ -70,9 +70,13 @@ import { createSpawnApi } from './programJobs'
 import { checkOptions, declaredSettings, settingValue } from './settingsSchema'
 import { checkDecorations } from '../editor/decorations'
 import { currentCursor, currentSelection, onSelectionMaybeChanged } from '../editor/selectionBridge'
-import { useEditorExtras, type FileViewerEntry, type MarginEntry } from '../stores/editorExtras'
+import { usePaletteSources } from '../stores/paletteSources'
+import { useEditorExtras, type CompleterEntry, type DecoratorEntry, type FileViewerEntry, type FoldLabelEntry, type MarginEntry } from '../stores/editorExtras'
 import { useSettingOptions } from '../stores/settingOptions'
-import type { DecorationHandle, FileViewerDefinition, LineDecoration, MarginDefinition, SelectionInfo } from './api'
+import type { CompletionSourceDefinition, DecorationHandle, FoldLabelDefinition, EditorProblem, FileViewerDefinition, LanguageServerDefinition, LineDecoration, MarginDefinition, SelectionInfo, PaletteSourceDefinition, TextDecoratorDefinition, TextDecoratorHandle } from './api'
+import { jobTransport } from '../editor/lsp/transport'
+import { lspManager } from '../editor/lsp/service'
+import { useLanguageServers, type RegisteredServer } from '../stores/languageServers'
 import { startupEnv, startupScript } from './terminalStartup'
 
 /** What `createApi` needs to know about the plugin. */
@@ -438,6 +442,123 @@ export function createApi(
       }
     }
     return { extensions, hint: Array.from(def.hint ?? '').slice(0, 2).join(''), onClick: guard('an editor margin click', def.onClick) }
+  }
+
+  /** Which files a decorator or completion source applies to, checked. */
+  function textScope(what: string, def: { languages?: string[]; extensions?: string[] }): { languages: string[] | null; extensions: string[] | null } {
+    const list = (value: unknown, name: string, clean: (s: string) => string) => {
+      if (value === undefined) return null
+      if (!Array.isArray(value) || !value.length || value.some((x) => typeof x !== 'string' || !clean(x) || /[\\/]/.test(x))) throw new Error(`${what}: "${name}" is a list of text like ["html"], or left out`)
+      return (value as string[]).map(clean)
+    }
+    return { languages: list(def.languages, 'languages', (s) => s.trim()), extensions: list(def.extensions, 'extensions', (s) => s.replace(/^\./, '').toLowerCase()) }
+  }
+
+  /** A plugin's drawing on the text, checked, with its code made safe to call. */
+  function textDecorator(def: TextDecoratorDefinition): Omit<DecoratorEntry, 'id'> {
+    const what = 'editor.registerDecorator'
+    if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error(`${what} needs an "id"`)
+    if (typeof def.decorate !== 'function') throw new Error(`${what} needs a "decorate" function that returns the marks`)
+    if (def.scope !== undefined && def.scope !== 'viewport' && def.scope !== 'document') throw new Error(`${what}: "scope" is "viewport" or "document"`)
+    let complained = false
+    return {
+      plugin: plugin.name,
+      ...textScope(what, def),
+      scope: def.scope ?? 'viewport',
+      strikes: 0,
+      off: false,
+      what: `decorator "${def.id}"`,
+      report: (message: string) => log('warn')(message),
+      decorate(context) {
+        try {
+          const marks = def.decorate(context)
+          if (!Array.isArray(marks)) throw new Error('decorate() must return a list of marks')
+          return marks
+        } catch (e) {
+          // Once: this runs on every scroll and edit, and one mistake would fill the Console.
+          if (!complained) log('error')(`decorator "${def.id}" failed (further failures are not logged until it is registered again):`, e)
+          complained = true
+          return []
+        }
+      },
+    }
+  }
+
+  /** A plugin's name for folded blocks, checked, with its code made safe to call. */
+  function foldLabel(def: FoldLabelDefinition): Omit<FoldLabelEntry, 'id'> {
+    const what = 'editor.registerFoldLabel'
+    if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error(`${what} needs an "id"`)
+    if (typeof def.label !== 'function') throw new Error(`${what} needs a "label" function`)
+    let complained = false
+    return {
+      plugin: plugin.name,
+      ...textScope(what, def),
+      strikes: 0,
+      off: false,
+      what: `fold label "${def.id}"`,
+      report: (message: string) => log('warn')(message),
+      label(fold) {
+        try {
+          return def.label(fold) ?? null
+        } catch (e) {
+          if (!complained) log('error')(`fold label "${def.id}" failed (further failures are not logged until it is registered again):`, e)
+          complained = true
+          return null
+        }
+      },
+    }
+  }
+
+  /** A plugin's suggestions, checked, with its code made safe to call. */
+  function completionSource(def: CompletionSourceDefinition): Omit<CompleterEntry, 'id'> {
+    const what = 'editor.registerCompletionSource'
+    if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error(`${what} needs an "id"`)
+    if (typeof def.complete !== 'function') throw new Error(`${what} needs a "complete" function`)
+    let complained = false
+    return {
+      plugin: plugin.name,
+      ...textScope(what, def),
+      async complete(request) {
+        try {
+          return (await def.complete(request)) ?? null
+        } catch (e) {
+          if (!complained) log('error')(`completion source "${def.id}" failed (further failures are not logged until it is registered again):`, e)
+          complained = true
+          return null
+        }
+      },
+    }
+  }
+
+  /** A plugin's language server, checked, with what it calls made safe: the editor never sees a throw from the plugin's code. */
+  function languageServer(def: LanguageServerDefinition): RegisteredServer {
+    const what = `editor.registerLanguageServer`
+    if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error(`${what} needs an "id"`)
+    if (typeof def.name !== 'string' || !def.name.trim()) throw new Error(`the language server "${def.id}" needs a "name"`)
+    if (!Array.isArray(def.languages) || !def.languages.length || def.languages.some((l) => typeof l !== 'string' || !l)) throw new Error(`the language server "${def.id}" needs "languages", like ["ruby"]`)
+    if (typeof def.start !== 'function') throw new Error(`the language server "${def.id}" needs a "start" function that returns its program`)
+    if (def.rootMarkers !== undefined && (!Array.isArray(def.rootMarkers) || def.rootMarkers.some((m) => typeof m !== 'string' || !m || /[\/]/.test(m)))) throw new Error(`${what}: "rootMarkers" is a list of file names like ["Gemfile"]`)
+    const id = `${plugin.name}:${def.id}`
+    /** Another server's full id: a bare one is this plugin's own. */
+    const sibling = (other: string) => (other.includes(':') ? other : `${plugin.name}:${other}`)
+    return {
+      plugin: plugin.name,
+      id,
+      name: def.name,
+      languages: [...def.languages],
+      rootMarkers: def.rootMarkers ? [...def.rootMarkers] : [],
+      accepts: def.accepts ? (path) => { try { return def.accepts!(path) !== false } catch (e) { log('error')(`language server "${def.id}" accepts():`, e); return false } } : undefined,
+      languageId: def.languageId ? (path, language) => { try { return def.languageId!(path, language) || language } catch { return language } } : undefined,
+      initializationOptions: def.initializationOptions ? async (context) => { try { return await def.initializationOptions!(context) } catch (e) { log('error')(`language server "${def.id}" initializationOptions():`, e); return undefined } } : undefined,
+      alsoOpenIn: def.alsoOpenIn?.map(sibling),
+      forwardTsserverTo: def.forwardTsserverTo ? sibling(def.forwardTsserverTo) : undefined,
+      async start(context) {
+        // A throw (a missing permission, a program that is not installed) is the plugin's: shown in its Console, and the editor goes on without the server.
+        const job = await def.start(context)
+        if (!job || typeof job.write !== 'function' || typeof job.onOutput !== 'function') throw new Error(`the language server "${def.id}": start() must return the program from api.programs.spawn`)
+        return jobTransport(job)
+      },
+    }
   }
 
   /** A plugin's file viewer, made safe to call: what it throws is shown and logged. */
@@ -818,6 +939,33 @@ export function createApi(
         },
         registerMargin: (def: MarginDefinition) => register(() => useEditorExtras().addMargin(margin(def))),
         registerViewer: (viewer: FileViewerDefinition) => register(() => useEditorExtras().addViewer(fileViewer(viewer))),
+        setDiagnostics(path: string, problems: EditorProblem[]) {
+          if (!Array.isArray(problems)) throw new Error('editor.setDiagnostics needs a list of problems')
+          const file = projectPath(path)
+          const manager = lspManager()
+          if (!manager) return
+          const levels = { error: 1, warning: 2, info: 3, hint: 4 } as const
+          const list = problems.slice(0, 500).map((p) => ({
+            range: { start: { line: Math.max(0, (p.line | 0) - 1), character: Math.max(0, (p.column ?? 1) - 1) }, end: { line: Math.max(0, ((p.endLine ?? p.line) | 0) - 1), character: p.endColumn !== undefined ? Math.max(0, p.endColumn - 1) : Math.max(0, (p.column ?? 1) - 1) } },
+            message: String(p.message ?? ''),
+            severity: levels[p.severity ?? 'error'] ?? 1,
+            source: p.source ?? plugin.name,
+          }))
+          manager.setExternalDiagnostics(plugin.name, file, list)
+          // Gone when the plugin unloads.
+          if (list.length) register(() => ({ dispose: () => lspManager()?.setExternalDiagnostics(plugin.name, file, []) }))
+        },
+        registerDecorator(decorator: TextDecoratorDefinition): TextDecoratorHandle {
+          let handle: { refresh(): void; dispose(): void } | null = null
+          register(() => {
+            handle = useEditorExtras().addDecorator(textDecorator(decorator))
+            return { dispose: () => handle?.dispose() }
+          })
+          return { refresh: () => handle?.refresh(), dispose: () => handle?.dispose() }
+        },
+        registerFoldLabel: (label: FoldLabelDefinition) => register(() => useEditorExtras().addFoldLabel(foldLabel(label))),
+        registerCompletionSource: (source: CompletionSourceDefinition) => register(() => useEditorExtras().addCompleter(completionSource(source))),
+        registerLanguageServer: (server: LanguageServerDefinition) => register(() => useLanguageServers().add(languageServer(server))),
       }),
     },
 
@@ -964,6 +1112,36 @@ export function createApi(
 
     notifications: notifications.api,
     alerts: alerts.api,
+    palette: needs('ui', 'palette', {
+      registerSource(def: PaletteSourceDefinition) {
+        if (!def || typeof def.id !== 'string' || !def.id.trim()) throw new Error('palette.registerSource needs an "id"')
+        if (typeof def.title !== 'string' || !def.title.trim()) throw new Error(`the palette source "${def.id}" needs a "title"`)
+        if (typeof def.search !== 'function' || typeof def.run !== 'function') throw new Error(`the palette source "${def.id}" needs "search" and "run" functions`)
+        if (def.prefix !== undefined && typeof def.prefix !== 'string') throw new Error(`the palette source "${def.id}": "prefix" is text`)
+        return register(() =>
+          usePaletteSources().add({
+            plugin: plugin.name,
+            title: def.title,
+            prefix: def.prefix ?? '',
+            async search(query) {
+              try {
+                return await def.search(query)
+              } catch (e) {
+                log('error')(`palette source "${def.id}" search failed:`, e)
+                return []
+              }
+            },
+            run: async (item) => {
+              try {
+                await def.run(item)
+              } catch (e) {
+                log('error')(`palette source "${def.id}" run failed:`, e)
+              }
+            },
+          }),
+        )
+      },
+    }),
     sounds: {
       play(source, options) {
         if (!disposed) return sounds.api.play(source, options)

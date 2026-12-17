@@ -15,6 +15,9 @@ import { askClaude, selectionRef } from '../editor/askClaude'
 import { conflictChoices } from '../editor/conflicts'
 import { findPanel, findReplaceKey } from '../editor/findPanel'
 import { gotoLine } from '../editor/gotoLine'
+import { diagnosticsTransaction, languageServerExtension } from '../editor/lsp/bridge'
+import { lspManager } from '../editor/lsp/service'
+import { diagnosticsOf, onDiagnostics, serverStates } from '../editor/lsp/service'
 import { reviewGutter } from '../editor/reviewGutter'
 import { useBranchReview } from '../stores/branchReview'
 import CommentBox from './git/CommentBox.vue'
@@ -25,13 +28,14 @@ import { changeLabel, currentChunk } from '../editor/reviewNav'
 import { lineAfterEdit, lineAfterReload, pluginMarks } from '../editor/decorations'
 import { provideCursor, provideSelection, selectionMaybeChanged } from '../editor/selectionBridge'
 import { useEditorExtras, type DecorationSetEntry, type MarginEntry } from '../stores/editorExtras'
-import { LANGUAGES, languageName, loadLanguage, loadLanguageById } from '../editor/languages'
+import { LANGUAGES, languageName, languageOf, loadLanguage, loadLanguageById } from '../editor/languages'
 import { useSettingsView } from '../stores/settingsView'
 import { describeMixed, EOL_LABEL, normalizeEol, type Eol } from '../editor/lineEndings'
 import { editorPreferences, editorShortcuts } from '../editor/settings'
 import { selectionText } from '../editor/selectionInfo'
 import { tinkrSetup } from '../editor/setup'
-import { tinkrTheme } from '../editor/theme'
+import { textPart, tinkrTheme } from '../editor/theme'
+import { pluginText, refreshText } from '../editor/pluginText'
 import type { RefPurpose } from '../chat/refs'
 import { useChat } from '../stores/chat'
 import { useEditor, type Tab } from '../stores/editor'
@@ -40,7 +44,7 @@ import { useAppearance } from '../stores/appearance'
 import { usePlugins } from '../stores/plugins'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
-import { isInside, relativeTo, samePath } from '../workspace/fs'
+import { baseName, isInside, relativeTo, samePath } from '../workspace/fs'
 import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { SHOW_IN_FILE_MANAGER, showInFileManager } from '../app/fileManager'
 import AppIcon from './AppIcon.vue'
@@ -77,6 +81,8 @@ const language = new Compartment()
 const minimapFits = ref(true)
 /** Holds what follows Settings: font size, indentation, line wrapping. */
 const preferences = new Compartment()
+/** Holds what the language server adds: suggestions, hover, definitions. */
+const servers = new Compartment()
 /** Holds the diff view for a file under review (empty otherwise). */
 const reviewDiff = new Compartment()
 /** The baseline each document's diff currently compares against (absent = no diff). */
@@ -250,12 +256,15 @@ function extensionsFor(at: { path: string }): Extension[] {
     keymap.of([indentWithTab]),
     preferences.of(editorPreferences(minimapFits.value)),
     language.of([]),
+    servers.of(languageServerExtension(at)),
     reviewDiff.of(diffFor(underReview ? underReview.baseline : undefined)),
     gitDiff.of(comparison(at.path)),
     commentGutter.of(commentsFor(at.path)),
     marks.of(marksFor(at.path)),
     conflictChoices({ sides: () => git.sides, ask: () => git.askClaude(relativeTo(ws.root, at.path)) }),
     tinkrTheme,
+    textPart,
+    pluginText({ path: at.path }, { decorators: extras.decoratorsFor, completers: extras.completersFor, foldLabels: extras.foldLabelsFor }, (p) => languageOf(baseName(p))),
     changeTicks,
     askClaude({
       ask,
@@ -290,7 +299,9 @@ function extensionsFor(at: { path: string }): Extension[] {
 
 function createState(tab: Tab) {
   const at = { path: tab.path }
-  const state = EditorState.create({ doc: tab.text, extensions: extensionsFor(at) })
+  let state = EditorState.create({ doc: tab.text, extensions: extensionsFor(at) })
+  const known = prefs.diagnostics.get() ? diagnosticsOf(tab.path) : null
+  if (known) state = state.update(diagnosticsTransaction(state, known.diagnostics)).state
   states.set(tab.path, { state, revision: tab.revision, at })
   highlight(at, tab)
   return state
@@ -306,6 +317,18 @@ function highlight(at: { path: string }, tab: Tab | undefined) {
     if (tab.language === wanted) reconfigure(at.path, language.reconfigure(lang ?? []))
   })
 }
+
+/** The language server working on the file in front, for the status line: its name and how it is doing. */
+const lspSessionOf = (path: string) => lspManager()?.sessionOf(path) ?? null
+const serverChip = computed(() => {
+  const tab = current.value
+  if (!tab) return null
+  const session = serverStates.value.find((_, i) => i >= 0 && lspSessionOf(tab.path)?.key === serverStates.value[i].key)
+  if (!session) return null
+  const tone: 'ok' | 'warn' | 'danger' = session.status === 'ready' ? 'ok' : session.status === 'failed' ? 'danger' : 'warn'
+  const note = session.status === 'ready' ? session.name : `${session.name}: ${session.status}`
+  return { label: note, tone, title: session.problem ?? `${session.name} is ${session.status}` }
+})
 
 /** The language the file is colored as now: its switch in Settings may be off. */
 const shownLanguage = computed(() => {
@@ -327,6 +350,27 @@ const stopRenaming = editor.onRenamed((from, to) => {
   queueMicrotask(() => highlight(entry.at, editor.tabs.find((t) => t.path === to)))
 })
 onBeforeUnmount(stopRenaming)
+
+/** Errors from a language server: put on the file's document, on screen or stored away. Ones made for older text are not shown. */
+function showDiagnostics(path: string, list: Parameters<typeof diagnosticsTransaction>[1], stale: boolean) {
+  if (stale) return
+  const entry = states.get(path)
+  if (!entry) return
+  const on = shownPath === path && view
+  const state = on ? view!.state : entry.state
+  const spec = diagnosticsTransaction(state, prefs.diagnostics.get() ? list : [])
+  if (on) view!.dispatch(spec)
+  else entry.state = state.update(spec).state
+}
+const stopDiagnostics = onDiagnostics((e) => showDiagnostics(e.path, e.diagnostics, e.stale))
+onBeforeUnmount(stopDiagnostics)
+// Switching errors off in Settings clears them; switching them on shows what the servers last said.
+watch(
+  () => prefs.diagnostics.get(),
+  () => {
+    for (const path of states.keys()) showDiagnostics(path, diagnosticsOf(path)?.diagnostics ?? [], false)
+  },
+)
 
 /** Apply an effect to a document, whether it's on screen or stored away. */
 function reconfigure(path: string, effect: StateEffect<unknown>) {
@@ -442,6 +486,14 @@ watch(
   },
 )
 
+// A plugin added, removed or refreshed what it draws on the text.
+watch(
+  () => extras.textRevision,
+  () => {
+    if (view) view.dispatch({ effects: refreshText.of(null) })
+  },
+)
+
 const differs = <T,>(now: T[], before: T[] = []) => now.length !== before.length || now.some((x, i) => x !== before[i])
 watch(
   () => [extras.decorations, extras.margins],
@@ -485,7 +537,7 @@ watch(
 
 // A change in Settings applies to every open document.
 watch(
-  () => [prefs.editorFontSize.get(), prefs.indentSize.get(), prefs.wordWrap.get(), prefs.bracketColors.get(), prefs.autocomplete.get(), prefs.minimap.get(), prefs.minimapText.get(), minimapFits.value, useAppearance().revision].join(),
+  () => [prefs.editorFontSize.get(), prefs.editorFont.get(), prefs.ligatures.get(), prefs.indentSize.get(), prefs.wordWrap.get(), prefs.bracketColors.get(), prefs.autocomplete.get(), prefs.minimap.get(), prefs.minimapText.get(), minimapFits.value, useAppearance().revision].join(),
   () => {
     const effect = preferences.reconfigure(editorPreferences(minimapFits.value))
     for (const path of states.keys()) reconfigure(path, effect)
@@ -671,6 +723,9 @@ function closeMenu() {
       <span class="position">Ln {{ position.line }}, Col {{ position.col }}<template v-if="selectionNote"> · <span data-testid="editor-selection">{{ selectionNote }}</span></template></span>
       <span v-if="minimapFits" class="ending" data-testid="editor-minimap">
         <Tk name="chip" :label="prefs.minimap.get() ? 'Minimap' : 'Minimap off'" clickable :title="prefs.minimap.get() ? 'Minimap: click to hide it' : 'Minimap: click to show it'" @click="prefs.minimap.set(!prefs.minimap.get())" />
+      </span>
+      <span v-if="serverChip" class="ending" data-testid="editor-server" data-tk-part="editor.server">
+        <Tk name="chip" :label="serverChip.label" :tone="serverChip.tone" :title="serverChip.title" />
       </span>
       <span ref="languageChip" class="ending" data-testid="editor-language">
         <Tk name="chip" :label="languageName(shownLanguage)" clickable title="Language: click to change how this file is colored" @click="openLanguageMenu" />

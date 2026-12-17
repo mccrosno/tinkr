@@ -1,0 +1,12 @@
+{
+  "name": "css-classes",
+  "displayName": "CSS classes",
+  "version": "1.0.0",
+  "description": "Suggests your project's CSS class names inside class=\"...\" in HTML, Razor (.cshtml) and Vue files, and finds them from the command palette (type a dot).",
+  "main": "index.js",
+  "minTinkr": "3.4.0",
+  "permissions": ["ui", "fs"],
+  "contributes": {
+    "commands": ["CSS classes: rescan the project"]
+  }
+}

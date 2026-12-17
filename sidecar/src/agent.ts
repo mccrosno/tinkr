@@ -24,6 +24,7 @@ import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt, replyStylePrompt } from './re
 import { dropRewoundCards } from './history'
 import { shownOutside } from './artifacts'
 import { CALL_PLUGIN_TOOL, CHANGE_TOOLS, PLUGIN_TOOLS, QUERY_DATA_TOOL, READ_TASK_TOOL, RECORD_TOOL,SCREENSHOT_TOOL, SHOW_TOOL, pluginPrompt, pluginTools, type PluginReport } from './pluginTools'
+import { deferTools } from './toolLoading'
 import { gatedFrom } from '../../shared/data/sources'
 import { EDIT_TOOLS, PLAN_TOOL, QUESTION_TOOL, decide, describeChange, describeTool, editTarget, forThisChat, isCardFile, isInside, isOrdinaryPluginFile, isSensitivePath, outsideEdit, coveredAnywhere, permissionDetail, readBaseline, toQuestions } from './tools'
 import { BROWSER_SCREENSHOT_TOOL, BROWSER_TOOLS, type BrowserToolName } from './browserTools'
@@ -785,7 +786,7 @@ ${ev.delta.text}` : ev.delta.text
       show: (artifact) => this.showArtifact(turnId, sessionId(), artifact),
       approvals: { take: (approval, tool) => this.app.approvals.takeData(turnId, approval, tool) },
     }
-    const ownTools = [
+    const ownTools = deferTools([
       ...(pluginsDir
         ? pluginTools(
             (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
@@ -798,7 +799,7 @@ ${ev.delta.text}` : ev.delta.text
           )
         : []),
       ...(dataContext ? dataTools(dataContext, data!.shared) : []),
-    ]
+    ])
     this.modes.set(turnId, mode)
     const planning = () => this.modes.get(turnId) === 'plan'
     /** What the hook before the last plugin call was told. */

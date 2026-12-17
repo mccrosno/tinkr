@@ -25,6 +25,8 @@ const FLUSH_EVERY_MS = 50
 const FLUSH_SIZE = 64 * 1024
 const MIN_GAP_MS = 20
 const MAX_BATCH = 256 * 1024
+/** The most one `write` takes; a caller sends a bigger message in pieces (each waits for the one before). */
+const MAX_WRITE = 8 * 1024 * 1024
 const STDOUT = 1
 const STDERR = 2
 const JOB_VAR = 'TINKR_PROGRAM_JOB'
@@ -198,23 +200,35 @@ function createProgramJobs({ send, group = null, base = process.env }) {
    * Starts the program and resolves with { id, pid } once it is running; rejects with a message if it could not start.
    * @param {Partial<import('../../shared/host').SpawnRequest> & { program: string, channel: number }} request
    */
-  async function spawnJob({ program, args = [], cwd, input = null, timeoutMs = null, env = {}, channel }) {
+  async function spawnJob({ program, args = [], cwd, input = null, stdin = null, bundledNode = false, timeoutMs = null, env = {}, channel }) {
     if (!isProgramName(program)) throw `"${program}" isn't a program name (use a bare name such as "gh", not a path)`
+    if (bundledNode && program !== 'node') throw 'bundledNode only runs "node"'
+    if (stdin !== null && stdin !== 'open') throw `stdin must be "open", not ${JSON.stringify(stdin)}`
+    if (stdin === 'open' && input != null) throw 'stdin "open" and input can\'t both be given'
     const dir = cwd || os.homedir()
     if (!(fs.existsSync(dir) && fs.statSync(dir).isDirectory())) throw `${dir} isn't a folder`
     const id = nextId++
     // Unique to this job, even across restarts that reuse Tinkr's pid.
     const mark = `${process.pid}.${process.hrtime.bigint()}.${id}`
     const unix = process.platform !== 'win32'
-    const child = spawn(program, args, { cwd: dir, env: childEnv({ ...env, [JOB_VAR]: mark }, base), stdio: [input != null ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: unix, windowsHide: true })
+    // The Node inside Tinkr is Electron itself run as Node; what Electron and Node would read from Tinkr's own environment stays out of it.
+    const env0 = childEnv({ ...env, [JOB_VAR]: mark }, base)
+    if (bundledNode) {
+      for (const name of Object.keys(env0)) if (name.startsWith('ELECTRON_') || name === 'NODE_OPTIONS') delete env0[name]
+      env0.ELECTRON_RUN_AS_NODE = '1'
+    }
+    const child = spawn(bundledNode ? process.execPath : program, args, { cwd: dir, env: env0, stdio: [input != null || stdin === 'open' ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: unix, windowsHide: true })
     await new Promise((resolve, reject) => {
       child.once('spawn', resolve)
       child.once('error', (e) => reject(e.code === 'ENOENT' ? `couldn't find "${program}" (is it installed and on your PATH?)` : `couldn't start ${program}: ${e.message}`))
     })
     child.on('error', () => {})
-    if (input != null) { child.stdin.on('error', () => {}); child.stdin.end(input) } // a write error just means the program stopped reading
+    if (input != null || stdin === 'open') child.stdin.on('error', () => {}) // a write error just means the program stopped reading
+    if (input != null) child.stdin.end(input)
     const job = {
       id, pid: child.pid, mark, cancelled: false, timedOut: false, reaped: false, known: new Map(), group: null, index: 0, done: false,
+      // Kept only while the page can still write to it (`write`, `closeStdin`).
+      stdin: stdin === 'open' ? child.stdin : null,
       send(message) { if (!this.done) send(channel, this.index++, message) },
     }
     // Seen now, before anything can collect it, so its pid is certainly still its own.
@@ -256,6 +270,7 @@ function createProgramJobs({ send, group = null, base = process.env }) {
     const deadline = timeoutMs == null ? null : setTimeout(() => { job.timedOut = true; void cancel(job, GRACE_MS) }, Math.min(timeoutMs, MAX_SPAWN_TIMEOUT_MS))
     child.on('exit', async (code, signal) => {
       job.reaped = true
+      job.stdin = null
       clearInterval(tracking); clearTimeout(deadline)
       // The rest of the output arrives when the pipes close. A process it left running may hold them open: wait a second at most.
       await Promise.race([forwarded, sleep(1000)])
@@ -276,6 +291,21 @@ function createProgramJobs({ send, group = null, base = process.env }) {
     spawn: spawnJob,
     /** Stops a job and everything it started; resolves once they have ended. An id that has ended is fine. */
     async cancel(id) { const job = jobs.get(id); if (job) await cancel(job, GRACE_MS) },
+    /**
+     * Sends bytes (or UTF-8 text) to the input of a job started with `stdin: 'open'`. Resolves once they are handed to the system, so a
+     * caller that waits for each write never gets ahead of a program that is slow to read; rejects once the program stopped reading.
+     */
+    write(id, data) {
+      const job = jobs.get(id)
+      if (!job?.stdin) return Promise.reject('that program has no open input (it ended, or wasn\'t started with stdin "open")')
+      const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data
+      if (!(bytes instanceof Uint8Array)) return Promise.reject('write needs bytes or text')
+      if (bytes.length > MAX_WRITE) return Promise.reject(`write is over ${MAX_WRITE} bytes; send it in smaller pieces`)
+      const stdin = job.stdin
+      return new Promise((resolve, reject) => stdin.write(bytes, (e) => (e ? reject(`the program stopped reading its input (${e.code ?? e.message})`) : resolve())))
+    },
+    /** Ends a job's input. Nothing happens if it has none, or it has ended. */
+    closeStdin(id) { const job = jobs.get(id); if (job?.stdin) { const s = job.stdin; job.stdin = null; s.end() } },
     /** Stops every job (Tinkr closing, the window reloading). */
     async stopAll(grace = GRACE_MS) { await Promise.all([...jobs.values()].map((j) => cancel(j, grace))) },
     count: () => jobs.size,

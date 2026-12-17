@@ -9,6 +9,7 @@ files: [main.cjs, preload.cjs, "src/**", package.json]
 extraResources:
   - { from: ../dist, to: ui }
   - { from: stage, to: ., filter: ["tinkr-sidecar*"] }
+  - { from: lsp/node_modules, to: lsp } # the language servers (electron/lsp/package.json), run with Electron's own Node
 asar: true
 asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
 electronLanguages: [en-US]

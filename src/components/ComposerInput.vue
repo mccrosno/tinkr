@@ -7,6 +7,7 @@ import { drawSelection, EditorView, keymap, placeholder as placeholderExt } from
 import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { composerMarkdown } from '../chat/composerEditor'
+import { forgetRange, rangeOf, replaceRange, type RangeStyle } from '../chat/styledRanges'
 import { prefs } from '../app/preferences'
 import { composerHub } from '../ui/composerState'
 
@@ -111,6 +112,21 @@ defineExpose({
   selection: () => ({ from: view?.state.selection.main.from ?? 0, to: view?.state.selection.main.to ?? 0 }),
   setSelection(at: number) {
     view?.dispatch({ selection: { anchor: Math.min(at, view.state.doc.length) }, scrollIntoView: true })
+  },
+  /**
+   * Put `text` in the styled range `id` (made at the caret if it isn't there yet), outside Undo.
+   * The range follows the person's edits and is dropped if they type inside it.
+   */
+  setStyled(id: string, text: string, style: RangeStyle) {
+    if (!view) return
+    view.dispatch(replaceRange(view.state, id, text, style, view.state.selection.main.head))
+  },
+  /** Stop styling the range `id`; its text stays as ordinary text. Returns where it was. */
+  clearStyled(id: string) {
+    if (!view) return null
+    const was = rangeOf(view.state, id)
+    view.dispatch(forgetRange(id))
+    return was ? { from: was.from, to: was.to } : null
   },
   /** Replace the text as one edit (so Undo takes it back) and put the caret at `caret`. */
   replace(text: string, caret: number) {

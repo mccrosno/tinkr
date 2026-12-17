@@ -5,6 +5,7 @@
 import { RangeSetBuilder, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { markdownSpans, type Span } from './composerMarkdown'
+import { styledRanges } from './styledRanges'
 
 const hidden = Decoration.replace({})
 const dim = Decoration.mark({ class: 'cm-md-mark' })
@@ -98,6 +99,7 @@ const markdownPlugin = ViewPlugin.fromClass(
  */
 export const composerMarkdown: Extension = [
   markdownPlugin,
+  styledRanges,
   EditorView.theme({
     '&': { backgroundColor: 'transparent', color: 'inherit', fontSize: 'inherit', maxHeight: '40vh' },
     '&.cm-focused': { outline: 'none' },
@@ -109,6 +111,8 @@ export const composerMarkdown: Extension = [
     '.cm-content:has(.cm-placeholder)': { caretColor: 'transparent' },
     '.cm-cursor': { borderLeftColor: 'var(--tk-text)' },
     '.cm-md-mark': { color: 'var(--tk-text-muted)' },
+    // Styled ranges (chat/styledRanges.ts): text that may still change, such as dictation's newest words.
+    '.cm-range-interim': { color: 'var(--tk-text-muted)', opacity: '0.75' },
     '.cm-md-bold': { fontWeight: '700' },
     '.cm-md-italic': { fontStyle: 'italic' },
     '.cm-md-strike': { textDecoration: 'line-through' },

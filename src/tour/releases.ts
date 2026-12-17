@@ -299,6 +299,11 @@ function tour340(): RunningTour {
         target: 'editor.status',
       },
       {
+        title: 'Talk instead of typing',
+        text: 'The microphone button next to Send starts dictation. Words show up in the message box as you speak, faded until they settle. Pause, select and delete, type, then keep talking: new words go in at the cursor. Nothing is sent until you press Enter.',
+        target: 'chat.voice',
+      },
+      {
         title: 'Switch it off, or change it, in Settings',
         text: 'Settings > Editor has "Code intelligence (language servers)", "Show errors and warnings" and "Smarter colors". With code intelligence off the editor works as it did before.',
         target: 'chat.composer',
@@ -333,7 +338,7 @@ function tour340(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '3.4.0',
-    headline: 'The editor understands your code, and panels can be grouped',
+    headline: 'The editor understands your code, panels can be grouped, and you can dictate',
     features: [
       'Language servers for JavaScript, TypeScript, HTML, CSS and JSON ship with Tinkr: suggestions that know the language, hover text, go to definition (F12 or Ctrl/Cmd and click), Format document, and error and warning underlines',
       'Semantic colors: names are colored by what they are, so browser and Node globals like document and console now stand out, as do classes and functions',
@@ -341,12 +346,14 @@ export const RELEASES: Release[] = [
       'Settings > Editor lists the running language servers with a Restart button; "Use the project\'s own TypeScript" in the Command palette is opt-in because it runs the project\'s code',
       'The editor is open to plugins and themes: a plugin can draw on the text (rainbow indents, marks around letters, its own elements between characters), name folded blocks, replace text across lines or draw blocks between lines, add its own suggestions while typing (such as CSS class names inside class="..."), and add searches to the command palette (a decorator that is too slow is switched off instead of freezing the editor); a theme can set the editor font and ligatures, and Settings > Editor has Font and Ligatures too',
       'Plugins can add language servers for other languages (api.editor.registerLanguageServer), and programs that plugins start can now be written to while they run (api.programs.spawn with stdin and bytes)',
+      'Dictation: press the microphone button in the message box (or Ctrl/Cmd+Shift+M) and speak. Words appear as you talk, faded until they settle; you can pause, select and delete earlier text, type, and keep talking, and nothing is sent until you press Enter. The speech model (about 130 MB) downloads once and runs on this computer, so your voice is never sent anywhere',
       'Group panels: cards in a group move, size and hide as one under a name, with a title strip to drag. "Group with…" in a card\'s menu, or hold Alt while dropping a tab on the side of another card',
       'Plugins can group panels (api.layout.group, ungroup and groupOf, and `group` in a layout\'s JSON), and Claude can with change_layout',
     ],
     enhancements: [
       'The status bar shows which server is working on the file, and whether it is starting, restarting or stopped; a server that keeps crashing is given up on after three tries in a minute, and its messages are in the Console panel',
       'document, window, console and other well-known globals are colored as constants in JavaScript and TypeScript even before a server has started, or in a file outside any project',
+      'Settings > Chat has "Dictation model" (Moonshine base is more accurate, tiny is smaller and faster) and "Longest dictated phrase"',
       'A panel you open later never opens inside a group, only beside it; one you closed from a group goes back into it',
       'Settings, Appearance, Groups: a compact style that draws a group as just a thin border, so the panels inside keep the most room',
       'Showing any panel of a hidden group brings the whole group back, and a group left with one card stops being a group',

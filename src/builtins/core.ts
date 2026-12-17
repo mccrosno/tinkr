@@ -18,6 +18,7 @@ import type { BuiltInPlugin } from '../plugins/loader'
 import { registerSlashCommands } from './slash'
 import { refreshClaudeCommands } from '../app/composer'
 import { useChat } from '../stores/chat'
+import { useVoice } from '../stores/voice'
 import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
@@ -135,6 +136,15 @@ function activate(api: TinkrApi) {
     run: () => {
       layout.show('chat')
       chat.focusRequests++
+    },
+  })
+  command({
+    id: 'voice.toggle',
+    title: 'Dictate (start or stop the microphone)',
+    keybinding: 'Ctrl+Shift+M',
+    run: () => {
+      layout.show('chat')
+      return useVoice().toggle()
     },
   })
   command({

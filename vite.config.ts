@@ -14,6 +14,8 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     host: false,
+    // Cross-origin isolation, as the built app's page has (electron/src/isolation.cjs): WebAssembly may use several threads.
+    headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' },
     watch: { ignored: ['**/electron/**', '**/sidecar/**'] },
   },
 })

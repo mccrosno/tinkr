@@ -24,6 +24,7 @@ import { composerVM, type ComposerActions, type ComposerVM } from '../kit/skin/t
 import { stopVM } from '../kit/skin/targets/stop'
 import { composerInput, queueHint } from '../views/composer/input'
 import { useWorktrees } from '../stores/worktrees'
+import { useVoice } from '../stores/voice'
 
 const props = defineProps<{ canSubmit: boolean; sendKey: string; newLineKey: string }>()
 const emit = defineEmits<{ attach: [] }>()
@@ -31,6 +32,14 @@ const chat = useChat()
 const plugins = usePlugins()
 const worktrees = useWorktrees()
 const appearance = useAppearance()
+
+const voice = useVoice()
+const voiceLabel = computed(() => (voice.active ? 'Stop dictation' : 'Dictate'))
+const voiceTitle = computed(() => {
+  if (voice.status === 'loading') return voice.progress > 0 && voice.progress < 100 ? `Getting the speech model (${voice.progress}%), once` : 'Starting dictation…'
+  if (voice.status === 'listening') return 'Listening. Click to stop.'
+  return 'Dictate: speak and the words appear in the message box'
+})
 
 const stopSkinned = useSkinned('tk-stop')
 // Drawn by a skin only once one is chosen for view:composer; the same state as the markup below.
@@ -105,6 +114,7 @@ const prefixed = (prefix: string, options: PickerOption[]): PickerOption[] =>
 const actions = computed(() => plugins.actionsIn('chat-toolbar').filter((a) => checkAction(a, 'isVisible', true)))
 const moreOptions = computed<PickerOption[]>(() => {
   const out: PickerOption[] = [{ value: 'attach', label: 'Attach files', action: true, disabled: !!chat.blocker }]
+  if (voice.available) out.push({ value: 'voice', label: voice.active ? 'Stop dictation' : 'Dictate', action: true, disabled: !!chat.blocker || voice.status === 'stopping' })
   const group = (value: string, label: string, children: PickerOption[]) => out.push({ value, label, children, checked: false })
   if (chat.canChangeAgent)
     group('agents', `Agent: ${chat.agentLabel}`, prefixed('agent:', agentOptions.value).map((o) => ({ ...o, checked: o.value === `agent:${chat.agentId}` })))
@@ -136,6 +146,7 @@ const moreOptions = computed<PickerOption[]>(() => {
 function pickMore(value: string) {
   const rest = value.slice(value.indexOf(':') + 1)
   if (value === 'attach') emit('attach')
+  else if (value === 'voice') void voice.toggle()
   else if (value === 'worktree') worktrees.choose(!worktrees.wanted)
   else if (value === 'grants-all') void chat.revokeGrant()
   else if (value.startsWith('agent:')) pickAgent(rest)
@@ -242,6 +253,21 @@ const composerVm = computed<ComposerVM | null>(() => {
     <div ref="slotEl" class="slot">
       <div ref="controls" class="controls" :class="{ collapsed }">
         <IconButton :icon="{ path: UI_ICONS.attach }" label="Attach files" title="Attach any file" data-testid="attach" data-tk-part="chat.attach" :disabled="!!chat.blocker" @click="emit('attach')" />
+        <IconButton
+          v-if="voice.available"
+          :icon="{ path: UI_ICONS.mic }"
+          :label="voiceLabel"
+          :title="voiceTitle"
+          command="voice.toggle"
+          class="voice"
+          :class="{ listening: voice.status === 'listening', loading: voice.status === 'loading' }"
+          data-testid="voice"
+          data-tk-part="chat.voice"
+          :data-tk-state="voice.status"
+          :aria-pressed="voice.active"
+          :disabled="!!chat.blocker || voice.status === 'stopping'"
+          @click="voice.toggle()"
+        />
         <PickerMenu
           v-if="chat.canChangeAgent"
           label="Agent"
@@ -313,6 +339,9 @@ const composerVm = computed<ComposerVM | null>(() => {
 </template>
 
 <style scoped>
+/* The microphone: the accent while listening, a slow fade while the speech model starts. */
+.voice.listening { color: var(--tk-accent); animation: tk-pulse calc(1.2s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
+.voice.loading { opacity: 0.6; animation: tk-pulse calc(1.2s * var(--tk-motion-loop)) ease-in-out infinite alternate; }
 /* In the narrowest cards the right side moves to a line of its own: nothing overlaps. */
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .slot { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 28px; min-height: var(--tk-control-height); overflow: hidden; }

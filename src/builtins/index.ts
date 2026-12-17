@@ -39,6 +39,8 @@ import { useSchedules } from '../stores/schedules'
 import { useSettingsView } from '../stores/settingsView'
 import { components } from './components'
 import { core } from './core'
+import { languageServers } from './languageServers'
+import { recommendedServers } from './recommendedServers'
 import { PANEL_ICONS as icon } from './icons'
 import { themes } from './themes'
 import { vueMount } from './vueMount'
@@ -50,6 +52,8 @@ const builtIn = (name: string, displayName: string, activate: (api: TinkrApi) =>
 
 export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,
+  languageServers,
+  recommendedServers,
   themes,
   // Before the plugins that draw with its components.
   components,

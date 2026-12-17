@@ -739,7 +739,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor', 'chat.maxDepth']
+export const GUARDED_SETTINGS: readonly string[] = ['editor.languageServers', 'editor.offerServers', 'plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor', 'chat.maxDepth']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const

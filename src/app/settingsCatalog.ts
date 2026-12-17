@@ -21,7 +21,7 @@ import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { PANEL_ROWS } from './panelSettings'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { ACCEPT_CHANGES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
@@ -267,6 +267,8 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
     choice(prefs.acceptChanges, "Keep Claude's file changes without the Accept all step (they are already on disk; this only skips the review list)", ACCEPT_CHANGES),
     number(prefs.editorFontSize, 'Editor font size'),
+    preference(prefs.editorFont, 'Editor font family, such as Fira Code, monospace (empty leaves it to the theme)', { kind: 'text' }),
+    choice(prefs.ligatures, 'Editor ligatures (=> drawn as one arrow): as the theme says, on, or off', LIGATURES),
     choice(prefs.indentSize, 'Editor indent', INDENT_SIZES),
     flag(prefs.wordWrap, 'Wrap long lines in the editor'),
     flag(prefs.bracketColors, 'Color brackets by how deeply they are nested'),
@@ -274,6 +276,11 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.minimap, 'Show a minimap: a small overview of the whole file on the right edge of the editor'),
     choice(prefs.minimapText, 'How the minimap draws text: colored code or plain blocks (faster in very large files)', MINIMAP_TEXTS),
     flag(prefs.autocomplete, 'Suggest words from the file, and the language\'s own words, while typing'),
+    flag(prefs.languageServers, 'Run language servers (programs that read the project) for suggestions, hover text, errors and go to definition in the editor'),
+    flag(prefs.diagnostics, 'Underline the errors and warnings that language servers report in the editor'),
+    flag(prefs.offerServers, 'Offer to install a language server (C#, Python, Rust, Go) when you open a file of a language that has none'),
+    preference(prefs.dismissedServerOffers, 'Languages whose language server offer was dismissed with the "Don not ask" button', { kind: 'list', options: ['csharp', 'python', 'rust', 'go'] }),
+    flag(prefs.semanticHighlighting, "Color names by what a language server knows they are (standard-library globals, classes, functions) on top of the grammar's colors"),
     choice(prefs.openIn, 'Where a file opens in a split editor: in the side you are in, or in a new side beside it', OPEN_IN),
     flag(prefs.dimSide, 'Dim the side of a split editor that you are not in'),
     choice(prefs.markdownView, 'How Markdown files open in the editor: as text or as a preview', MARKDOWN_VIEWS),

@@ -223,7 +223,7 @@ export async function runBrowser(ask: BrowserAsk, askApp: Gate['askApp'], show: 
 
 /** The tools. They're approved by the permission check (tinkrGate.ts), which the one-time `approval` proves. */
 export function browserTools(ask: (ask: PluginAsk, timeoutMs?: number) => Promise<PluginReport>, show: (artifact: Artifact) => void, approvals: PageApprovals) {
-  const listed = { alwaysLoad: true }
+  const listed = {}
   const run = async (name: BrowserToolName, approval: string | undefined) => {
     const approved = approval === undefined ? undefined : approvals.take(approval, name)
     return approved ? runBrowser(approved, ask, show) : failed("Not run: Tinkr didn't approve this call.")

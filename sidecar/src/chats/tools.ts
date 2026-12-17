@@ -53,7 +53,7 @@ export function chatTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
       return failed(e instanceof Error ? e.message : String(e))
     }
   }
-  const options = { alwaysLoad: true, annotations: { readOnlyHint: true } }
+  const options = { annotations: { readOnlyHint: true } }
 
   return [
     tool(

@@ -288,7 +288,43 @@ function tour331(): RunningTour {
   }
 }
 
+function tour340(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'The editor now understands your code',
+        text: 'For JavaScript, TypeScript, HTML, CSS and JSON, Tinkr starts a language server (the same kind of program VS Code uses) when you open a file. Type `document.` and it suggests what a page has; hold the pointer over a name to see its type; press F12 on one to jump to where it is defined, even in another file.\n\nRed and yellow underlines mark errors and warnings, and the language chip in the status bar beside the position shows which server is working.',
+        target: 'editor.status',
+      },
+      {
+        title: 'Switch it off, or change it, in Settings',
+        text: 'Settings > Editor has "Code intelligence (language servers)", "Show errors and warnings" and "Smarter colors". With code intelligence off the editor works as it did before.',
+        target: 'chat.composer',
+        action: { label: 'Ask Claude what changed', run: () => useChat().insertDraft('What do language servers add to the Tinkr editor, and how do I turn them off?') },
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
+  {
+    version: '3.4.0',
+    headline: 'The editor understands your code: suggestions, errors and go to definition',
+    features: [
+      'Language servers for JavaScript, TypeScript, HTML, CSS and JSON ship with Tinkr: suggestions that know the language, hover text, go to definition (F12 or Ctrl/Cmd and click), Format document, and error and warning underlines',
+      'Semantic colors: names are colored by what they are, so browser and Node globals like document and console now stand out, as do classes and functions',
+      'Vue files are understood too (script and template), Rename (F2), Find references (Shift+F12) and parameter hints work across files, and opening a C#, Python, Rust or Go file offers to install that language\'s server (only when you press Install)',
+      'Settings > Editor lists the running language servers with a Restart button; "Use the project\'s own TypeScript" in the Command palette is opt-in because it runs the project\'s code',
+      'The editor is open to plugins and themes: a plugin can draw on the text (rainbow indents, marks around letters, its own elements between characters), name folded blocks, replace text across lines or draw blocks between lines, add its own suggestions while typing (such as CSS class names inside class="..."), and add searches to the command palette (a decorator that is too slow is switched off instead of freezing the editor); a theme can set the editor font and ligatures, and Settings > Editor has Font and Ligatures too',
+      'Plugins can add language servers for other languages (api.editor.registerLanguageServer), and programs that plugins start can now be written to while they run (api.programs.spawn with stdin and bytes)',
+    ],
+    enhancements: [
+      'The status bar shows which server is working on the file, and whether it is starting, restarting or stopped; a server that keeps crashing is given up on after three tries in a minute, and its messages are in the Console panel',
+      'document, window, console and other well-known globals are colored as constants in JavaScript and TypeScript even before a server has started, or in a file outside any project',
+    ],
+    fixes: [],
+    tour: tour340,
+  },
   {
     version: '3.3.1',
     headline: 'The Browser panel stays visible under notifications, and Claude can picture any panel',

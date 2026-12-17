@@ -333,8 +333,8 @@ export function pluginTools(
       return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
     }
   }
-  // Always listed, rather than found through tool search: they're part of Tinkr.
-  const listed = { alwaysLoad: true }
+  // Found through tool search, except the few in ALWAYS_LOADED_TOOLS (toolLoading.ts, applied where the tools are offered).
+  const listed = {}
   return [
     tool(
       'tinkr_help',

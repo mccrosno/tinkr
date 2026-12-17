@@ -1,0 +1,12 @@
+{
+  "name": "vowel-circles",
+  "displayName": "Vowel circles",
+  "version": "1.0.0",
+  "description": "Draws a circle around every vowel in the editor. Silly, and a test of how much a plugin can draw on the text.",
+  "main": "index.js",
+  "minTinkr": "3.4.0",
+  "permissions": ["ui"],
+  "contributes": {
+    "commands": ["Vowel circles: toggle"]
+  }
+}

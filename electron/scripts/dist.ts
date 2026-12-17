@@ -1,5 +1,5 @@
 // Installers: builds the page and the sidecar, puts the sidecar where the package takes it from, and runs
-// electron-builder. Needs `npm ci --prefix electron` first.
+// electron-builder. Needs `npm ci --prefix electron` and `npm ci --prefix electron/lsp --ignore-scripts` (the language servers) first.
 //   bun run release [--dir]      (--dir: an unpacked app only, for a quick look)
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'

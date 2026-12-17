@@ -29,6 +29,8 @@ const installed = !process.defaultApp
 const REPO = path.resolve(__dirname, '..')
 const CFG = process.env.TINKR_CONFIG_DIR || path.join(os.homedir(), '.config', 'tinkr')
 const UI = process.env.TINKR_UI || (installed ? path.join(process.resourcesPath, 'ui') : path.join(REPO, 'dist'))
+// The language servers inside Tinkr (electron/lsp): a checkout has them in its node_modules, the installer puts them in resources/lsp.
+const LSP = process.env.TINKR_LSP || (installed ? path.join(process.resourcesPath, 'lsp') : path.join(__dirname, 'lsp', 'node_modules'))
 const APP_CFG = path.join(CFG, '.app') // where config.json and the window state live
 for (const d of [path.join(CFG, 'plugins'), path.join(CFG, 'themes'), APP_CFG]) fs.mkdirSync(d, { recursive: true })
 // An installed copy runs the compiled sidecar that the installer puts beside the app; a checkout runs its source with `bun`.
@@ -64,7 +66,7 @@ const pointer = createPointer({
   hwndOf: () => { const b = win().getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)) },
 })
 
-const handlers = createHandlers({ configDir: CFG, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform })
+const handlers = createHandlers({ configDir: CFG, lspDir: LSP, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform })
 
 /** The text the page shows for a failure: a thrown string as it is, else the error's message. */
 const reason = (e) => (typeof e === 'string' ? e : e && e.message ? e.message : String(e))

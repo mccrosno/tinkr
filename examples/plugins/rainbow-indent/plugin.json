@@ -1,0 +1,21 @@
+{
+  "name": "rainbow-indent",
+  "displayName": "Rainbow indent",
+  "version": "1.0.0",
+  "description": "Colors each level of indentation in the editor, so nesting is easy to follow.",
+  "main": "index.js",
+  "minTinkr": "3.4.0",
+  "permissions": ["ui"],
+  "settings": [
+    {
+      "key": "strength",
+      "label": "Color strength",
+      "description": "How strong the colors are, in percent.",
+      "type": "number",
+      "default": 14,
+      "min": 2,
+      "max": 60,
+      "step": 2
+    }
+  ]
+}

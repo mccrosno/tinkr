@@ -633,10 +633,13 @@ export type PartName =
   | 'search.file'
   | 'search.match'
   | 'editor'
+  | 'editor.text'
   | 'editor.tabs'
   | 'editor.status'
   | 'editor.preview'
   | 'editor.preview.button'
+  // The language server's chip in the status line and its hover box (since 3.4.0).
+  | 'editor.server' | 'editor.hover' | 'settings.servers' | 'editor.rename' | 'editor.references' | 'editor.signature'
   // A plugin's view of a file, its button, and a plugin's mark in the margin (since 2.5.0).
   | 'editor.view'
   | 'editor.view.button'
@@ -1567,6 +1570,278 @@ export interface EditorApi {
    * the text instead (as Markdown's preview has). Needs "ui". Since 2.5.0.
    */
   registerViewer(viewer: FileViewerDefinition): Disposable
+  /**
+   * Add a language server: the editor then offers its suggestions, hover text, errors and go to definition for the files it serves.
+   * You say how to start the program; Tinkr speaks the Language Server Protocol to it. Starting needs the plugin's own
+   * "run:<program>" permission, as `api.programs.spawn` does. Needs "ui". Since 3.4.0.
+   */
+  registerLanguageServer(server: LanguageServerDefinition): Disposable
+  /**
+   * Underline problems in a file, like the ones language servers find (a linter's, a build's). They are shown with any the servers found, and replaced
+   * each time you call this for the same file; an empty list takes yours away. They go when the plugin unloads. Needs "ui". Since 3.4.0.
+   */
+  setDiagnostics(path: string, problems: EditorProblem[]): void
+  /**
+   * Draw on the text itself: color, underline, box or rewrite the look of any stretch of it, or put your own element
+   * (an SVG, a badge) between or over characters. This is how rainbow indents, a circle around every vowel or a color
+   * swatch next to `#ff8800` are made. Your `decorate` is asked for the lines on screen after each edit or scroll
+   * and answers with the marks to draw; style classes with `api.styles`. Needs "ui". Since 3.4.0.
+   */
+  registerDecorator(decorator: TextDecoratorDefinition): TextDecoratorHandle
+  /**
+   * Add suggestions to the editor's list while typing, for the languages or file endings you name (class names in a
+   * `class="..."`, your own keywords, snippets). No language server is needed. Needs "ui". Since 3.4.0.
+   */
+  registerCompletionSource(source: CompletionSourceDefinition): Disposable
+  /**
+   * Change the label drawn where the user has folded a block (the grey "⋯ 4 lines"): "3 imports", "<svg> 12 lines", the first line of a comment.
+   * Folding is still the editor's own (the caret in the margin, Ctrl+Shift+[); you only say what the folded block is called. Needs "ui". Since 3.4.0.
+   */
+  registerFoldLabel(label: FoldLabelDefinition): Disposable
+}
+
+/** What a plugin gives `api.editor.registerFoldLabel`. Since 3.4.0. */
+export interface FoldLabelDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** The editor language ids it applies to; leave out for every language. */
+  languages?: string[]
+  /** File endings it applies to; a file matches if it fits `languages` or `extensions`. */
+  extensions?: string[]
+  /**
+   * Called when a block is folded, with the hidden text. Return the label (text, or `{ text, title?, className? }`), or null to leave it to the next
+   * plugin or the editor's own "⋯ N lines". Keep it quick: it runs when the user folds, on the main thread.
+   */
+  label(fold: FoldContext): string | FoldLabelResult | null
+}
+
+/** What `label` is told about the block being folded. Since 3.4.0. */
+export interface FoldContext {
+  path: string
+  language: string
+  /** The hidden stretch, in characters from the start of the file. */
+  from: number
+  to: number
+  /** How many lines are hidden (the first line stays visible). */
+  lines: number
+  /** Text between two positions. */
+  text(from: number, to: number): string
+}
+
+/** A fold label with more than its text. Since 3.4.0. */
+export interface FoldLabelResult {
+  text: string
+  /** Hover text; default "Unfold". */
+  title?: string
+  /** Classes added to the label; style them with `api.styles`. */
+  className?: string
+}
+
+/** Searching from the command palette (Ctrl+Shift+P). Since 3.4.0. */
+export interface PaletteApi {
+  /**
+   * Add a search to the palette: as the user types, your `search` lists matches under your heading, and Enter on one calls `run`.
+   * A source without a `prefix` is asked about everything typed, so keep its results few and relevant; one with a `prefix` (".", "css:") only when
+   * the text starts with it. Needs "ui". Since 3.4.0.
+   */
+  registerSource(source: PaletteSourceDefinition): Disposable
+}
+
+/** What a plugin gives `api.palette.registerSource`. Since 3.4.0. */
+export interface PaletteSourceDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** The heading over its results ("CSS classes"). */
+  title: string
+  /** Only used when the typed text starts with this (case sensitive); `search` gets what follows it. */
+  prefix?: string
+  /** The matches for what was typed (at most 20 are shown). May be async; give up after 1.5 seconds. Throwing shows none and is logged to your Console. */
+  search(query: string): PaletteItem[] | Promise<PaletteItem[]>
+  /** The user chose one of your results. The palette has closed. */
+  run(item: PaletteItem): void | Promise<void>
+}
+
+/** One result in the palette. Since 3.4.0. */
+export interface PaletteItem {
+  /** Whatever lets `run` find it again (a file path, a class name). */
+  id: string
+  title: string
+  /** Grey text after the title (where it was found). */
+  detail?: string
+}
+
+/** What a plugin gives `api.editor.registerDecorator`. Since 3.4.0. */
+export interface TextDecoratorDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** The editor language ids it applies to ("html", "razor", "css"...); leave out for every language. */
+  languages?: string[]
+  /** File endings it applies to (["cshtml"]); leave out for any. A file matches if it fits `languages` or `extensions`, when both are given. */
+  extensions?: string[]
+  /**
+   * What `decorate` is asked about. "viewport" (the default): the lines on screen, after each edit, scroll and `refresh()`; cheap, and marks
+   * may style text, put widgets between characters and replace text within a line. "document": the whole file, after each edit and `refresh()`
+   * (not on scroll); marks may also replace text across line breaks (`widget.replace`, e.g. five import lines shown as one chip) and draw
+   * block widgets between lines (`widget.block`). It runs on every edit, so work incrementally or cheaply on big files.
+   */
+  scope?: 'viewport' | 'document'
+  /**
+   * The marks to draw. Runs on the page's main thread, so keep it quick: a call that takes more than 40 ms (150 ms for "document") three times in a row,
+   * or one that takes ten times that, turns this decorator off and says so in your Console; `refresh()` on its handle turns it on again. Throwing draws
+   * nothing and is logged to your Console. At most 20000 marks are drawn per call.
+   */
+  decorate(context: DecorateContext): TextMark[]
+}
+
+/** What `decorate` is told. Positions are characters from the start of the file (a line break is one). Since 3.4.0. */
+export interface DecorateContext {
+  path: string
+  /** The editor's language id for the file ("javascript", "razor"...). */
+  language: string
+  /** The stretches on screen, made whole lines, in order. Marks outside them are dropped. */
+  ranges: { from: number; to: number }[]
+  /** Text between two positions. */
+  text(from: number, to: number): string
+  /** The line holding a position. */
+  lineAt(pos: number): { number: number; from: number; to: number; text: string }
+  /** Characters in the file. */
+  length: number
+}
+
+/** One mark: a styled stretch (`from` to `to`), or a widget at `from`. Since 3.4.0. */
+export interface TextMark {
+  from: number
+  /** Where it ends; leave out (or equal to `from`) for a widget at one point. */
+  to?: number
+  /** Classes added to the text; style them with `api.styles`. */
+  className?: string
+  /** Inline CSS for the stretch, such as `background: #f003; border-radius: 50%`. */
+  style?: string
+  /** Hover text. */
+  title?: string
+  /** Extra attributes; only `data-*`, `aria-*`, `role` and `lang` are used. */
+  attributes?: Record<string, string>
+  /**
+   * An element drawn at `from`, between the characters. With `replace: true` and a `to` after `from` it takes the place of the text
+   * in between (which stays in the file). `key` says when two widgets are the same, so they are not rebuilt on every call.
+   * In a decorator with `scope: "document"`: `replace` may span line breaks, and `block: true` draws the element as its own block between lines
+   * (at `from`, before that line with `side: -1`, after it otherwise) or, with `replace`, in place of whole lines.
+   */
+  widget?: { create(): HTMLElement; key?: string; side?: -1 | 1; replace?: boolean; block?: boolean }
+}
+
+/** What `registerDecorator` returns. */
+export interface TextDecoratorHandle extends Disposable {
+  /** Ask for the marks again, after something your `decorate` reads has changed (a setting, a stylesheet you scanned). */
+  refresh(): void
+}
+
+/** What a plugin gives `api.editor.registerCompletionSource`. Since 3.4.0. */
+export interface CompletionSourceDefinition {
+  /** Unique within the plugin. */
+  id: string
+  /** Editor language ids it applies to; leave out for every language. */
+  languages?: string[]
+  /** File endings it applies to; a file matches if it fits `languages` or `extensions`. */
+  extensions?: string[]
+  /**
+   * Called as the user types (and for Ctrl+Space, with `explicit`). Return where the word being completed starts and the options, or null for
+   * none. May be async. Throwing returns none and is logged to your Console.
+   */
+  complete(request: CompletionRequest): CompletionResponse | null | Promise<CompletionResponse | null>
+}
+
+/** What `complete` is told. Since 3.4.0. */
+export interface CompletionRequest {
+  path: string
+  language: string
+  /** The cursor, in characters from the start of the file. */
+  pos: number
+  /** The user asked for suggestions (Ctrl+Space) rather than typing. */
+  explicit: boolean
+  /** The line of the cursor. */
+  line: { number: number; from: number; to: number; text: string }
+  /** The line's text up to the cursor (`<div class="bt`). */
+  textBefore: string
+  /** Text between two positions. */
+  text(from: number, to: number): string
+}
+
+/** What `complete` answers. Since 3.4.0. */
+export interface CompletionResponse {
+  /** Where the part being replaced starts (at or before `pos`). */
+  from: number
+  /** Where it ends; default: the cursor. */
+  to?: number
+  options: CompletionOption[]
+  /**
+   * A regular expression (its source, matched against what was typed from `from`) saying while the list is still right as the user keeps typing,
+   * so your code isn't called for every key. Default: letters, digits, `_` and `-`.
+   */
+  validFor?: string
+}
+
+/** One suggestion. Since 3.4.0. */
+export interface CompletionOption {
+  label: string
+  /** Grey text after the label (where it came from, such as `app.css`). */
+  detail?: string
+  /** A longer note shown beside the list for the highlighted one. */
+  info?: string
+  /** An icon kind: "class", "function", "variable", "keyword", "property", "constant", "type", "text"... */
+  type?: string
+  /** The text to insert, when it is not the label. */
+  apply?: string
+  /** Higher shows earlier. */
+  boost?: number
+}
+
+/** A problem a plugin reports for a file (`api.editor.setDiagnostics`). Lines and columns count from 1. Since 3.4.0. */
+export interface EditorProblem {
+  line: number
+  column?: number
+  /** Where it ends; default: the end of the word it starts in. */
+  endLine?: number
+  endColumn?: number
+  message: string
+  /** Default "error". */
+  severity?: 'error' | 'warning' | 'info' | 'hint'
+  /** Shown beside the message, such as the tool's name. */
+  source?: string
+}
+
+/** A language server a plugin adds (`api.editor.registerLanguageServer`). Since 3.4.0. */
+export interface LanguageServerDefinition {
+  /** Unique among servers, e.g. "my-plugin.ruby". */
+  id: string
+  /** Shown in the status bar and in Settings. */
+  name: string
+  /** The editor language ids it serves, as Settings > Editor > Languages names them ("javascript", "html", "python"...). */
+  languages: string[]
+  /** File names that say a folder is a project (`tsconfig.json`, `Gemfile`): the nearest folder above a file that has one is the root the server gets. Default: the open folder. */
+  rootMarkers?: string[]
+  /** Skip some files of those languages (the server for HTML leaves `.vue` files alone). Default: every file. */
+  accepts?(path: string): boolean
+  /** The language id the server wants for a file, when it isn't the editor's own (`javascriptreact` for `.jsx`). */
+  languageId?(path: string, editorLanguage: string): string
+  /**
+   * Start the server and return its program (or a promise of it). Spawn it with `{ stdin: 'open', bytes: true, keepOutput: false }` (and `cwd: context.root` when
+   * there is one), using its stdio mode (`--stdio`). `root` is the project folder, or null for a file that belongs to no project.
+   * Called again after a crash; a server that keeps crashing is given up on.
+   */
+  start(context: { root: string | null }): ProgramJob | Promise<ProgramJob>
+  /** The `initializationOptions` the server wants (it may be a promise, to look at the project first). */
+  initializationOptions?(context: { root: string | null }): unknown | Promise<unknown>
+  /**
+   * Ids of other servers (this plugin's own, or `plugin:id`) that are also told about every file this one serves, without ever answering for it.
+   * The TypeScript server has to know the `.vue` files that the Vue server handles. Since 3.4.0.
+   */
+  alsoOpenIn?: string[]
+  /**
+   * Id of a TypeScript server that this one's `tsserver/request` messages are passed to, with the answers sent back as `tsserver/response`
+   * (how the Vue server asks about the script code in a component). Since 3.4.0.
+   */
+  forwardTsserverTo?: string
 }
 
 /** Since 2.5.0. */
@@ -2105,8 +2380,10 @@ export interface ProgramResult {
 /** A piece of what a spawned program printed (`api.programs.spawn`). Since 3.0.0. */
 export interface ProgramOutput {
   stream: 'stdout' | 'stderr'
-  /** UTF-8 text; a character is never split between two pieces. */
+  /** UTF-8 text; a character is never split between two pieces. Empty for a program started with `bytes: true`. */
   text: string
+  /** Only for a program started with `bytes: true`: what it printed, exactly as it came, with no decoding. Since 3.4.0. */
+  bytes?: Uint8Array
 }
 
 /** How a spawned program ended. Since 3.0.0. */
@@ -2150,6 +2427,21 @@ export interface SpawnOptions {
   surviveReload?: boolean
   /** Keep what it prints for `done` (the last 10 MB of each output). Default true; turn it off for a long, chatty program whose output you only stream. */
   keepOutput?: boolean
+  /**
+   * Keep the program's input open so you can `write` to it, for a program you talk to (a language server). Without it, the input is
+   * closed at once (or is `input`). Can't be combined with `input` or `surviveReload`. Since 3.4.0.
+   */
+  stdin?: 'open'
+  /**
+   * Get what it prints as raw `bytes` in `onOutput` (and `text` empty) instead of decoded text, for formats that count bytes. Nothing is
+   * kept for `recent()` or `done`. Since 3.4.0.
+   */
+  bytes?: boolean
+  /**
+   * Run `node` with the Node that ships inside Tinkr instead of one found on the PATH, so a script runs on a computer with no Node
+   * installed. `program` must be "node" (and the plugin needs "run:node"). Since 3.4.0.
+   */
+  bundledNode?: boolean
 }
 
 /** A program started with `api.programs.spawn`, or found again with `attach`. Since 3.0.0. */
@@ -2168,6 +2460,14 @@ export interface ProgramJob {
   onExit(listener: (exit: ProgramExit) => void): Disposable
   /** The last 256 KB or so of output, oldest first: what a plugin that attached after a reload missed. */
   recent(): ProgramOutput[]
+  /**
+   * Send text or bytes to its input (it must have been started with `stdin: 'open'`). Resolves once they are written, so awaiting each
+   * call keeps you from getting ahead of a program that reads slowly; calls are carried out in order. Rejects if it has ended or stopped
+   * reading. Since 3.4.0.
+   */
+  write(data: string | Uint8Array): Promise<void>
+  /** End its input (it has to be open). Since 3.4.0. */
+  closeStdin(): Promise<void>
   /**
    * Stop it and every program it started, even ones that left its process group or
    * whose parent has ended. Linux and macOS: SIGTERM, then SIGKILL after 2 seconds;
@@ -3375,6 +3675,8 @@ export interface TinkrApi {
   notifications: NotificationsApi
   /** Since 0.11.0. */
   alerts: AlertsApi
+  /** Add searches to the command palette. Throws unless plugin.json lists "ui" in `permissions`. Since 3.4.0. */
+  palette: PaletteApi
   /** Since 0.10.0. */
   sounds: SoundsApi
   log: LogApi

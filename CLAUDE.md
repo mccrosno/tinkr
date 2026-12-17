@@ -54,6 +54,25 @@ Webview (Vue core + plugins) <-- typed host: `shared/host.ts` over `window.tinkr
 - Theming is CSS variables as tokens; no hard-coded colors in components.
 - **New interface is open to plugins and themes in the same change:** named parts (`src/ui/parts.ts`) for what can be styled, and a `TinkrApi` member where a plugin could reasonably add to it or change it. If something is left closed, say so and why. Adding it later is how API gaps form.
 
+## Adding a feature: checklist
+
+Every new feature walks through these. Each line says where the rule is written in full.
+
+- **Interface:** open to plugins and themes in the same change (named part, `TinkrApi` member; see Architecture rules). Update the `tinkr_help` article (`src/app/help.ts`) and, for plugin API changes, `plugins/authoring` (guide and skill).
+- **Settings:** each one gets a row in `src/app/preferences.ts` and `src/app/settingsCatalog.ts`; never `localStorage`.
+- **Host commands:** `shared/host.ts` (`HostCommands`, `HOST_COMMAND_NAMES`) plus a handler in `electron/src/handlers.cjs`.
+- **Release:** its entry and tour in `src/tour/releases.ts`; the number is set once per release (see Versions and releases).
+- **Tests and checks:** a unit test beside the existing ones, run only the relevant ones while working, and say in the pull request what was tried in the running app.
+- **Token cost (below):** what Tinkr injects into every chat is paid for in every turn, so a new tool, prompt line or note has to earn its place.
+
+### Token cost of what Tinkr injects
+
+Everything an agent is given up front (tool definitions, system-prompt text, the memory list) is sent in every turn of every chat, in every folder. Measured roughly, the tool definitions are the largest part.
+
+- **A new agent tool is deferred by default.** Tools are found through tool search and loaded when needed. Add a tool's name to `ALWAYS_LOADED_TOOLS` in `sidecar/src/toolLoading.ts` only if a system-prompt line tells agents to call it by name, and keep that list tiny. Never set `alwaysLoad` on a tool definition itself: `deferTools` (applied in `agent.ts`) decides, and `sidecar/test/toolLoading.test.ts` fails if the always-loaded set changes by accident.
+- **A new system-prompt line is the exception.** Put detail in a `tinkr_help` or `card_help` article the agent reads on demand, and leave only a one-line pointer in the prompt. Offer a line only when the setting it concerns is on (as `dataTools.ts` does for memory and chat search).
+- **Shared memory holds lasting facts, not state.** The memory instruction (`SAVE_ON_OWN` in `sidecar/src/dataTools.ts`) says what to save: preferences, decisions the repository doesn't record, and hard-won gotchas. Progress, branch or release status and handoffs are not saved; what earlier chats did is found with `chats_search`. Keep new text there in line with that, and put a repository's facts in project scope, not global.
+
 ## Conventions
 
 - TypeScript strict mode. Vue SFCs with `<script setup lang="ts">`.
@@ -98,6 +117,7 @@ Run from the repo root:
 | `bun sidecar/scripts/rewind-smoke.ts` | Live check without the app: putting files back on a rewind; a cent or two |
 | `bun sidecar/scripts/background-smoke.ts` | Live check without the app: a plugin's background run reads, is held to its folder and can be stopped; under a cent |
 | `bun sidecar/scripts/tools-smoke.ts` | Live check without the app: calls to plugins' tools in each mode, a very long result and a long call; a few cents to $0.30, over a minute |
+| `bun sidecar/scripts/toolsearch-smoke.ts` | Live check without the app: a deferred Tinkr tool is found through ToolSearch and called (Sonnet; Haiku has no tool search); about 20 cents |
 | `bun sidecar/scripts/plugin-smoke.ts` | Live check without the app: Claude writes a plugin in temp folders; plugin edits are asked about even with allow rules; a few cents |
 | `bun sidecar/scripts/smoke.ts [exe]` | Live stdio test of the sidecar (source, or a compiled exe) |
 | `bun run build:sidecar` | Compile the sidecar to `sidecar/dist/` |
@@ -133,6 +153,7 @@ Run from the repo root:
 - Claude's edits and permissions: `sidecar/src/tools.ts` = Tinkr's rules (`decide`) and tool helpers; `sidecar/src/agent.ts` = turn options, permission mode, `canUseTool` (including the plan and question cards; picking answers is `src/chat/questions.ts` and `components/QuestionCard.vue`), the `PreToolUse` hook (refusals and baselines). Anything Tinkr must refuse goes in `decide`, so the hook enforces it in every mode. Modes in the UI: `CHAT_MODES` in `src/stores/chat.ts`; `src/stores/review.ts` = baselines and accept/reject; `EditorPane.vue` shows the diff (`@codemirror/merge`). `src/chat/refs.ts` = code references and the `<selection>` prompt format; `src/editor/askClaude.ts` = selection popup, Ctrl+L, right-click hook.
 - Claude changing settings and plugins: `src/app/settingsCatalog.ts` (every setting Claude can reach, with what it accepts; a new setting goes here too), `src/app/manage.ts` (the tools' answers). Which changes are always asked about: `GUARDED_SETTINGS` in `shared/protocol.ts` and `describeChange` in `sidecar/src/tools.ts`. Tests: `test/manage.test.ts`, `sidecar/test/settings.test.ts`.
 - Accounts: `sidecar/src/account.ts` (runs `claude auth ...`; Tinkr never touches credentials and builds no OAuth flow), `src/stores/account.ts`, `components/settings/AccountSettings.vue`. Tests: `sidecar/test/account.test.ts`, `test/account.test.ts`.
+- Which tools Claude gets in full: `sidecar/src/toolLoading.ts` (`ALWAYS_LOADED_TOOLS`, `deferTools`; everything else is found through tool search). Test: `sidecar/test/toolLoading.test.ts`. Applies to the Claude SDK path only; other agents (`sidecar/src/acp/`) are offered every tool.
 - Help for the agent: `src/app/help.ts` (the `tinkr_help` tool's articles). **When the interface changes, update the article about it in the same PR.** Tests: `test/help.test.ts`.
 - Claude arranging panels: `src/app/panels.ts` (the tools' answers, and what it may not do to the chat), `Dock.resizePanel` in `layout/dock.ts`. Tests: `test/panels.test.ts`.
 - Steering: `sidecar/src/steering.ts` (messages pushed into a running turn; it relies on parts of the SDK that aren't in its public types), `handOver` / `steered` in `stores/chat.ts`. Edits outside the project: `outsideEdit` and `isSensitivePath` in `sidecar/src/tools.ts`, `askOutside` in `agent.ts`.

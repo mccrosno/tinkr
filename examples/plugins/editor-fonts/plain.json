@@ -1,0 +1,10 @@
+{
+  "id": "plain",
+  "name": "Consolas (no ligatures)",
+  "kind": "system",
+  "tokens": {
+    "editor-font": "Consolas, 'DejaVu Sans Mono', monospace",
+    "editor-ligatures": "none",
+    "editor-letter-spacing": "0.2px"
+  }
+}

@@ -15,6 +15,8 @@ export const RECENT_OUTPUT = 256 * 1024
 export const KEEP_ENDED_MS = 10 * 60_000
 /** At most this many ended jobs are kept per plugin; the oldest go first. */
 export const MAX_ENDED = 20
+/** The most `write` hands over at once; a bigger message goes in pieces, one after the other (the main process takes 8 MiB per write). */
+export const WRITE_PIECE = 4 * 1024 * 1024
 /** The longest `timeoutMs`: 24 hours (Rust has the same limit). */
 export const MAX_SPAWN_TIMEOUT_MS = 24 * 60 * 60_000
 
@@ -86,6 +88,12 @@ export class Job {
   /** The runner's id, once it has started. */
   private runnerId: number | null = null
   private cancelWanted = false
+  /** Settles when the runner has started the program (rejects if it couldn't). */
+  private readonly ready: Promise<void>
+  private readyNow!: () => void
+  private readyFailed!: (e: Error) => void
+  /** Writes and `closeStdin` go one after the other, in the order they were called. */
+  private input: Promise<unknown> = Promise.resolve()
   private readonly latest = new Tail(RECENT_OUTPUT)
   /** For `done`; let go of once it has ended, since `done` then holds the text. */
   private kept: Record<'stdout' | 'stderr', Tail> | null
@@ -120,6 +128,11 @@ export class Job {
     })
     // A plugin that only uses onExit shouldn't also get an "unhandled rejection".
     this.done.catch(() => {})
+    this.ready = new Promise((resolve, reject) => {
+      this.readyNow = resolve
+      this.readyFailed = reject
+    })
+    this.ready.catch(() => {})
   }
 
   start(request: SpawnRequest) {
@@ -128,11 +141,13 @@ export class Job {
       ({ id, pid }) => {
         this.runnerId = id
         this.pid = pid
+        this.readyNow()
         // `cancel()` was called while it was starting.
         if (this.cancelWanted && !this.exit) this.stop().catch((e) => this.warn(`couldn't stop ${this.program}: ${String(e)}`))
       },
       (e: unknown) => {
         const error = e instanceof Error ? e : new Error(String(e))
+        this.readyFailed(error)
         this.warn(`api.programs.spawn('${this.program}'): ${error.message}`)
         this.end({ code: null, cancelled: this.cancelWanted, timedOut: false, error: error.message }, error)
       },
@@ -142,10 +157,13 @@ export class Job {
   private receive(event: SpawnEvent) {
     if (this.exit) return // nothing counts after the end
     if (event.type === 'output') {
-      if (!event.text) return
-      const chunk: ProgramOutput = Object.freeze({ stream: event.stream, text: event.text })
-      this.latest.push(chunk)
-      this.kept?.[event.stream].push(chunk)
+      if (!event.text && !event.bytes?.length) return
+      // Bytes mode is for a conversation (a language server), not for reading back: nothing is kept.
+      const chunk: ProgramOutput = Object.freeze(event.bytes ? { stream: event.stream, text: '', bytes: event.bytes } : { stream: event.stream, text: event.text })
+      if (!event.bytes) {
+        this.latest.push(chunk)
+        this.kept?.[event.stream].push(chunk)
+      }
       for (const listener of [...this.outputListeners]) call(listener, chunk)
       return
     }
@@ -203,6 +221,39 @@ export class Job {
 
   recent() {
     return this.latest.list()
+  }
+
+  /** Sends to the program's open input, in pieces of at most `WRITE_PIECE`; resolves once all are written. Calls are carried out in order. */
+  write(data: Uint8Array | string): Promise<void> {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    return this.queueInput(async () => {
+      if (!this.runner.write) throw new Error("programs can't take input here")
+      for (let at = 0; at < bytes.length || at === 0; at += WRITE_PIECE) {
+        await this.started()
+        await this.runner.write(this.runnerId!, bytes.subarray(at, at + WRITE_PIECE))
+        if (bytes.length === 0) break
+      }
+    })
+  }
+
+  closeStdin(): Promise<void> {
+    return this.queueInput(async () => {
+      if (!this.runner.closeStdin) throw new Error("programs can't take input here")
+      await this.started()
+      await this.runner.closeStdin(this.runnerId!)
+    })
+  }
+
+  private queueInput(step: () => Promise<void>): Promise<void> {
+    const run = this.input.then(step, step)
+    this.input = run.catch(() => {})
+    return run
+  }
+
+  /** Resolves once the program is running; rejects if it never did or has ended. */
+  private async started() {
+    await this.ready
+    if (this.exit) throw new Error(`${this.program} has ended`)
   }
 
   async cancel() {
@@ -373,6 +424,8 @@ export function createSpawnApi(host: SpawnHost, jobs: ProgramJobs = programJobs)
       onOutput: (listener: Listener<ProgramOutput>) => listen(job, (fn) => job.onOutput(fn), 'an onOutput listener', listener),
       onExit: (listener: Listener<ProgramExit>) => listen(job, (fn) => job.onExit(fn), 'an onExit listener', listener),
       recent: () => job.recent(),
+      write: (data: Uint8Array | string) => job.write(data),
+      closeStdin: () => job.closeStdin(),
       cancel: () => job.cancel(),
       done: job.done,
     })
@@ -384,15 +437,23 @@ export function createSpawnApi(host: SpawnHost, jobs: ProgramJobs = programJobs)
       host.checkProgram('spawn', program)
       if (!Array.isArray(args) || args.some((a) => typeof a !== 'string')) throw new TypeError('api.programs.spawn: args must be a list of strings')
       if (!host.runner.spawn) throw new Error("api.programs.spawn: programs can't be spawned here")
+      if (options.stdin !== undefined && options.stdin !== 'open') throw new TypeError("api.programs.spawn: stdin can only be 'open'")
+      if (options.stdin === 'open' && options.input !== undefined) throw new TypeError("api.programs.spawn: stdin 'open' and input can't both be given")
+      // The input is held by this load of the plugin's code, so a program waiting on it can't outlive a reload.
+      if (options.stdin === 'open' && options.surviveReload) throw new TypeError("api.programs.spawn: a program with an open stdin can't surviveReload")
+      if (options.bundledNode && program !== 'node') throw new TypeError("api.programs.spawn: bundledNode only runs 'node'")
       const request: SpawnRequest = {
         program,
         args: [...args],
         cwd: options.cwd === undefined ? null : host.folder(options.cwd),
         input: options.input ?? null,
         timeoutMs: spawnTimeout(options.timeoutMs),
+        ...(options.stdin === 'open' ? { stdin: 'open' as const } : {}),
+        ...(options.bundledNode ? { bundledNode: true } : {}),
+        ...(options.bytes ? { bytes: true } : {}),
       }
       hold()
-      const job = jobs.start(host.plugin, request, { surviveReload: options.surviveReload === true, keepOutput: options.keepOutput !== false }, host.runner, host.warn)
+      const job = jobs.start(host.plugin, request, { surviveReload: options.surviveReload === true, keepOutput: options.keepOutput !== false && !options.bytes }, host.runner, host.warn)
       if (!job.surviveReload) {
         ending.add(job)
         job.whenEnded(() => ending.delete(job))

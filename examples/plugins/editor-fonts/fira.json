@@ -1,0 +1,11 @@
+{
+  "id": "fira",
+  "name": "Fira Code (ligatures)",
+  "kind": "system",
+  "tokens": {
+    "editor-font": "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
+    "editor-ligatures": "normal",
+    "editor-features": "'calt' 1, 'ss01' 1, 'zero' 1",
+    "editor-line-height": "1.6"
+  }
+}

@@ -29,12 +29,14 @@ function describeLayout(): string {
   // The cards reach the dock's edges, so the farthest ones give its size.
   const width = Math.max(0, ...open.map((c) => c.box.x + c.box.width))
   const height = Math.max(0, ...open.map((c) => c.box.y + c.box.height))
+  const groups = layout.view()?.groups ?? []
   const lines = cards.map((c) => {
     const tabs = c.tabs.map((id) => (c.tabs.length > 1 && id === c.front ? `${name(id)} [in front]` : name(id))).join(', ')
     if (c.hidden) return `- hidden: ${tabs}`
     if (c.covered) return `- covered by the full screen card: ${tabs}`
     if (c.fullScreen) return `- full screen: ${tabs}: ${c.box.width} x ${c.box.height}`
-    return `- ${tabs}: ${c.box.width} x ${c.box.height} at (${c.box.x}, ${c.box.y})`
+    const inGroup = groups.find((g) => g.id === c.group)
+    return `- ${tabs}: ${c.box.width} x ${c.box.height} at (${c.box.x}, ${c.box.y})${inGroup ? ` [in the group "${inGroup.name}"]` : ''}`
   })
   const floating = layout.floats.map((f) => {
     const where = f.scope === 'window' ? 'over every chat' : 'in the chat on screen'
@@ -44,7 +46,7 @@ function describeLayout(): string {
   const placed = new Set([...cards.flatMap((c) => c.tabs), ...layout.floats.map((f) => f.panel)])
   const closed = [...panels.keys()].filter((id) => !placed.has(id)).map(name)
   return [
-    `The dock is ${width} x ${height} pixels. Each line is a card; panels on one line are its tabs.`,
+    `The dock is ${width} x ${height} pixels. Each line is a card; panels on one line are its tabs. Cards in a group are moved, sized and hidden as one.`,
     ...(lines.length ? lines : ['(nothing)']),
     ...floating,
     ...(layout.hasOwnLayout ? ['The chat on screen keeps its own layout.'] : []),
@@ -133,6 +135,27 @@ function move(panel: string, { to, side }: LayoutChange): Report {
   return changed(`Moved "${panel}".${covering(panel)}`)
 }
 
+function group(panel: string, { to, side }: LayoutChange): Report {
+  const layout = useLayout()
+  if (!to) return failure('group needs `to`: a panel on the card to group it with.')
+  if (to === panel) return failure('`to` must be a different panel.')
+  if (side === 'tab') return failure('group needs a side (left, right, top or bottom), not "tab".')
+  if (layout.state(to) !== 'open') return failure(`"${to}" isn't open, so nothing can be grouped with it. Show it first.`)
+  if (layout.floatOf(panel) || layout.floatOf(to)) return failure('A floating panel can\'t be in a group. Dock it first.')
+  if (cardWith(panel)?.id === cardWith(to)?.id) return failure(`"${panel}" and "${to}" are tabs on one card, so there's nothing to group: a group is made of separate cards.`)
+  if (layout.state(panel) !== 'open') layout.show(panel, { activate: false })
+  if (!layout.groupWith(panel, to, side)) return changed(`"${panel}" is already grouped with "${to}", so nothing changed.`)
+  return changed(`Grouped "${panel}" with "${to}".`)
+}
+
+function ungroup(panel: string): Report {
+  const layout = useLayout()
+  const id = layout.groupOfPanel(panel)
+  if (!id) return changed(`"${panel}" isn't in a group.`)
+  layout.ungroup(id)
+  return changed('Took the group apart. Its cards stay where they were.')
+}
+
 export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
   const layout = useLayout()
   if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
@@ -170,5 +193,9 @@ export function changeLayout(change: LayoutChange, asking: ChatRef | null = null
       return resize(panel, change)
     case 'move':
       return move(panel, change)
+    case 'group':
+      return group(panel, change)
+    case 'ungroup':
+      return ungroup(panel)
   }
 }

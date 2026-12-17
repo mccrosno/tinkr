@@ -104,6 +104,30 @@ describe('change_layout', () => {
     refused({ op: 'move', panel: 'files' })
   })
 
+  test('groups two cards, says so in the layout, and takes the group apart', () => {
+    const text = ok({ op: 'group', panel: 'files', to: 'terminal', side: 'top' })
+    expect(text).toContain('Grouped "files" with "terminal".')
+    expect(text).toContain('[in the group "Group"]')
+    expect(useLayout().view()!.groups).toHaveLength(1)
+    // Doing it again changes nothing.
+    expect(ok({ op: 'group', panel: 'files', to: 'terminal', side: 'top' })).toContain('nothing changed')
+  })
+
+  test('refuses groups that make no sense', () => {
+    refused({ op: 'group', panel: 'files' })
+    refused({ op: 'group', panel: 'files', to: 'files' })
+    refused({ op: 'group', panel: 'files', to: 'chats' }) // tabs of one card
+    refused({ op: 'group', panel: 'files', to: 'terminal', side: 'tab' })
+    refused({ op: 'group', panel: 'files', to: 'console' }) // not open
+  })
+
+  test('ungroup takes the group apart, and is harmless on a panel that is not in one', () => {
+    ok({ op: 'group', panel: 'files', to: 'terminal', side: 'top' })
+    expect(ok({ op: 'ungroup', panel: 'terminal' })).toContain('Took the group apart')
+    expect(useLayout().view()!.groups).toHaveLength(0)
+    expect(ok({ op: 'ungroup', panel: 'terminal' })).toContain("isn't in a group")
+  })
+
   test('switches layouts by id or name', () => {
     ok({ op: 'use_layout', layout: 'editor' })
     expect(useLayout().activeId).toBe('editor')

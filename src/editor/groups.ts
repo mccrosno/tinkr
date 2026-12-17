@@ -11,7 +11,7 @@
 // Everything in this file works on plain trees and never touches the page.
 
 import { applyLengths, arrange, dragLengths, minLength, visibleChildren, type Box } from '../layout/geometry'
-import { cards, findCard, findNode, isRow, move, normalize, setSize, sizeOf, card as makeCard, type Card, type DragSource, type DropTarget, type Node, type Side } from '../layout/tree'
+import { cards, draggedPanel, findCard, findNode, isRow, move, normalize, setSize, sizeOf, card as makeCard, type Card, type DragSource, type DropTarget, type Node, type Side } from '../layout/tree'
 
 const COPY = '\u0001'
 /** The room between two sides, in px: a hairline with a wider grip (styles/dock.css). */
@@ -159,7 +159,7 @@ export function moveTab(root: Node | null, source: DragSource, target: DropTarge
 export function previewDrop(root: Node | null, source: DragSource, target: DropTarget, width: number, height: number): Box | null {
   const moved = move(root, source, target)
   if (!moved) return null
-  const id = 'panel' in source ? source.panel : cards(root).find((c) => c.id === source.card)?.front
+  const id = draggedPanel(root, source)
   const landed = id === undefined ? undefined : findCard(moved, id)
   return (landed && arrange(moved, width, height, GROUP_GAP).boxes.get(landed.id)) || null
 }

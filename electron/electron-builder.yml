@@ -9,12 +9,13 @@ files: [main.cjs, preload.cjs, "src/**", package.json]
 extraResources:
   - { from: ../dist, to: ui }
   - { from: stage, to: ., filter: ["tinkr-sidecar*"] }
+  - { from: lsp/node_modules, to: lsp } # the language servers (electron/lsp/package.json), run with Electron's own Node
 asar: true
 asarUnpack: ["**/*.node", "**/spawn-helper", "**/node-pty*/**"]
 electronLanguages: [en-US]
 win: { target: [nsis] }
 nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, include: installer.nsh }
-mac: { target: [dmg], category: public.app-category.developer-tools, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
+mac: { target: [dmg], category: public.app-category.developer-tools, extendInfo: { NSMicrophoneUsageDescription: "Tinkr listens only while you dictate a message, and turns the words into text on this computer." }, files: [main.cjs, preload.cjs, "src/**", package.json, "!**/node_modules/koffi/**", "!**/node_modules/@koromix/**"] }
 linux:
   target: [AppImage]
   category: Development

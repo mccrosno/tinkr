@@ -10,6 +10,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { serve } = require('./src/pluginScheme.cjs')
+const { isolated } = require('./src/isolation.cjs')
 const { createScope } = require('./src/scope.cjs')
 const { createFsHost } = require('./src/fsHost.cjs')
 const { createTerminals } = require('./src/pty.cjs')
@@ -29,6 +30,8 @@ const installed = !process.defaultApp
 const REPO = path.resolve(__dirname, '..')
 const CFG = process.env.TINKR_CONFIG_DIR || path.join(os.homedir(), '.config', 'tinkr')
 const UI = process.env.TINKR_UI || (installed ? path.join(process.resourcesPath, 'ui') : path.join(REPO, 'dist'))
+// The language servers inside Tinkr (electron/lsp): a checkout has them in its node_modules, the installer puts them in resources/lsp.
+const LSP = process.env.TINKR_LSP || (installed ? path.join(process.resourcesPath, 'lsp') : path.join(__dirname, 'lsp', 'node_modules'))
 const APP_CFG = path.join(CFG, '.app') // where config.json and the window state live
 for (const d of [path.join(CFG, 'plugins'), path.join(CFG, 'themes'), APP_CFG]) fs.mkdirSync(d, { recursive: true })
 // An installed copy runs the compiled sidecar that the installer puts beside the app; a checkout runs its source with `bun`.
@@ -64,7 +67,7 @@ const pointer = createPointer({
   hwndOf: () => { const b = win().getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)) },
 })
 
-const handlers = createHandlers({ configDir: CFG, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform })
+const handlers = createHandlers({ configDir: CFG, lspDir: LSP, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform })
 
 /** The text the page shows for a failure: a thrown string as it is, else the error's message. */
 const reason = (e) => (typeof e === 'string' ? e : e && e.message ? e.message : String(e))
@@ -79,9 +82,9 @@ app.whenReady().then(() => {
     // Some requests (the clipboard's) carry no `requestingUrl`: the page that asked is the one the request came from.
     const origin = originOf(details?.requestingUrl || wc.getURL())
     if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `request ${permission} ${origin} (${details?.requestingUrl})\n`)
-    cb(permits(permission, origin, DEV_ORIGIN))
+    cb(permits(permission, origin, DEV_ORIGIN, details))
   })
-  ses.setPermissionCheckHandler((_wc, permission, origin) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN) })
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN, details) })
   // `getDisplayMedia` (recording a window or screen): one source is taken as is (the system portal on Wayland has already asked), several are offered in a menu.
   ses.setDisplayMediaRequestHandler(async (_req, cb) => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] }).catch(() => [])
@@ -95,7 +98,7 @@ app.whenReady().then(() => {
     if (p === '/' || !path.extname(p)) p = '/index.html'
     const file = path.join(UI, p)
     if (!scope.inside(UI, file)) return new Response('bad path', { status: 400 })
-    return net.fetch(pathToFileURL(file).toString())
+    return net.fetch(pathToFileURL(file).toString()).then(isolated)
   })
   protocol.handle('tinkr-plugin', (req) => serve(path.join(CFG, 'plugins'), path.join(CFG, 'themes'), req.url))
   // The answer travels in an envelope, `{ v }` or `{ e }`: a rejected `invoke` would be logged by Electron as an error each time, and

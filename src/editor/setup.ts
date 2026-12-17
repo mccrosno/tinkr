@@ -11,6 +11,7 @@ import { bracketMatching, codeFolding, defaultHighlightStyle, foldGutter, foldKe
 import { lintKeymap } from '@codemirror/lint'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
+import { prepareFold, type FoldInfo } from './foldLabels'
 import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 
 /** How the mouse adds cursors and column selections: VS Code's keys. Pure, so it can be tested. */
@@ -24,12 +25,16 @@ export const MOUSE = {
 /** The lines a folded block hides, for its marker. */
 export const hiddenLines = (state: EditorState, range: { from: number; to: number }) => state.doc.lineAt(range.to).number - state.doc.lineAt(range.from).number
 
-/** "⋯ 4 lines": the marker in the text where a block is folded; clicking it unfolds. */
-export function foldMarker(_view: EditorView, onclick: (event: Event) => void, lines: number): HTMLElement {
+/**
+ * "⋯ 4 lines": the marker in the text where a block is folded; clicking it unfolds. A plugin can name the block instead
+ * (`api.editor.registerFoldLabel`).
+ */
+export function foldMarker(_view: EditorView, onclick: (event: Event) => void, info: FoldInfo | number): HTMLElement {
+  const { lines, label } = typeof info === 'number' ? { lines: info, label: null } : info
   const el = document.createElement('span')
-  el.className = 'cm-foldPlaceholder'
-  el.textContent = `⋯ ${lines} ${lines === 1 ? 'line' : 'lines'}`
-  el.title = 'Unfold'
+  el.className = label?.className ? `cm-foldPlaceholder ${label.className}` : 'cm-foldPlaceholder'
+  el.textContent = label ? label.text : `⋯ ${lines} ${lines === 1 ? 'line' : 'lines'}`
+  el.title = label?.title ?? 'Unfold'
   el.setAttribute('aria-label', 'Unfold')
   el.addEventListener('click', onclick)
   return el
@@ -41,7 +46,7 @@ export const tinkrSetup: Extension = [
   highlightSpecialChars(),
   history(),
   foldGutter(),
-  codeFolding({ preparePlaceholder: hiddenLines, placeholderDOM: foldMarker }),
+  codeFolding({ preparePlaceholder: prepareFold, placeholderDOM: foldMarker }),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),

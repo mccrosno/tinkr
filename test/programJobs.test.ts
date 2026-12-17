@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import type { PluginManifest, ProgramExit, ProgramOutput } from '../src/plugins/api'
 import { createApi } from '../src/plugins/host'
-import { createSpawnApi, KEEP_ENDED_MS, KEEP_OUTPUT, MAX_ENDED, MAX_SPAWN_TIMEOUT_MS, ProgramJobs, programJobs, RECENT_OUTPUT, type SpawnHost } from '../src/plugins/programJobs'
+import { createSpawnApi, KEEP_ENDED_MS, KEEP_OUTPUT, MAX_ENDED, MAX_SPAWN_TIMEOUT_MS, ProgramJobs, programJobs, RECENT_OUTPUT, WRITE_PIECE, type SpawnHost } from '../src/plugins/programJobs'
 import { readRuns, spawnDecoder, type ProgramRunner, type SpawnEvent, type SpawnExit, type SpawnRequest } from '../src/plugins/programs'
 import { usePlugins } from '../src/stores/plugins'
 import { useWorkspace } from '../src/stores/workspace'
@@ -15,6 +15,11 @@ import { FakeFs } from './fakeFs'
 class FakeRunner {
   started: { id: number; request: SpawnRequest; emit: (event: SpawnEvent) => void }[] = []
   cancelled: number[] = []
+  /** What was written to each program's input, in order, and which inputs were closed. */
+  written: { id: number; data: Uint8Array | string }[] = []
+  closed: number[] = []
+  /** When set, `write` fails with this. */
+  writeFails: string | null = null
   /** When set, `spawn` waits for `release()` before saying it has started. */
   holdStart = false
   /** When set, `spawn` fails with this. */
@@ -29,6 +34,14 @@ class FakeRunner {
       this.started.push({ id, request, emit })
       if (this.holdStart) await new Promise<void>((resolve) => this.waiting.push(resolve))
       return { id, pid: id + 1000 }
+    },
+    write: async (id: number, data: Uint8Array | string) => {
+      if (this.writeFails) throw new Error(this.writeFails)
+      await new Promise((resolve) => setTimeout(resolve, 1)) // a write takes a moment; the next one must still come after it
+      this.written.push({ id, data })
+    },
+    closeStdin: async (id: number) => {
+      this.closed.push(id)
     },
     cancel: async (id: number) => {
       this.cancelled.push(id)
@@ -328,5 +341,94 @@ describe('reading what Rust sends', () => {
       { type: 'output', stream: 'stdout', text: '�' },
       { type: 'exit', ...exit },
     ])
+  })
+})
+
+describe('open input and bytes (since 3.4.0)', () => {
+  const open = () => apiFor(sim, ['run:node']).api.programs
+
+  test('what is written reaches the program in order, even before it has started and with several calls at once', async () => {
+    fake.holdStart = true
+    const job = open().spawn('node', ['server.js'], { stdin: 'open' })
+    const first = job.write('one')
+    const second = job.write(new Uint8Array([2, 2]))
+    const third = job.write('three')
+    await tick()
+    expect(fake.written).toHaveLength(0) // not started: nothing is sent yet
+    fake.release()
+    await Promise.all([first, second, third])
+    expect(fake.written.map((w) => (typeof w.data === 'string' ? w.data : Array.from(w.data)))).toEqual([Array.from(new TextEncoder().encode('one')), [2, 2], Array.from(new TextEncoder().encode('three'))])
+    expect(fake.written.every((w) => w.id === fake.last.id)).toBe(true)
+    expect(fake.last.request).toMatchObject({ stdin: 'open' })
+  })
+
+  test('a message bigger than one piece goes in pieces, one after the other', async () => {
+    const job = open().spawn('node', [], { stdin: 'open' })
+    const big = new Uint8Array(WRITE_PIECE * 2 + 10).fill(7)
+    await job.write(big)
+    expect(fake.written.map((w) => (w.data as Uint8Array).length)).toEqual([WRITE_PIECE, WRITE_PIECE, 10])
+  })
+
+  test('closeStdin comes after the writes before it, and writing to an ended program fails', async () => {
+    const job = open().spawn('node', [], { stdin: 'open' })
+    const w = job.write('last')
+    const c = job.closeStdin()
+    await Promise.all([w, c])
+    expect(fake.written).toHaveLength(1)
+    expect(fake.closed).toEqual([fake.last.id])
+    fake.last.emit(exitWith(0))
+    await expect(job.write('late')).rejects.toThrow(/has ended/)
+  })
+
+  test('a write rejects when the program could not start, or stopped reading', async () => {
+    fake.failWith = 'no such program'
+    const failed = open().spawn('node', [], { stdin: 'open' })
+    await expect(failed.write('x')).rejects.toThrow(/no such program/)
+    fake.failWith = null
+    fake.writeFails = 'the program stopped reading its input'
+    const job = open().spawn('node', [], { stdin: 'open' })
+    await expect(job.write('x')).rejects.toThrow(/stopped reading/)
+    fake.writeFails = null
+    await job.write('works again') // one failed write doesn't block the ones after it
+  })
+
+  test('bytes mode hands output over untouched and keeps nothing', async () => {
+    const job = open().spawn('node', [], { bytes: true })
+    const seen: ProgramOutput[] = []
+    job.onOutput((c) => seen.push(c))
+    await tick()
+    fake.last.emit({ type: 'output', stream: 'stdout', text: '', bytes: new Uint8Array([0xe2, 0x82]) }) // half of a euro sign: not decoded here
+    fake.last.emit({ type: 'output', stream: 'stderr', text: '', bytes: new Uint8Array([0x41]) })
+    fake.last.emit(exitWith(0))
+    expect(seen.map((c) => [c.stream, c.text, Array.from(c.bytes!)])).toEqual([['stdout', '', [0xe2, 0x82]], ['stderr', '', [0x41]]])
+    expect(job.recent()).toEqual([])
+    expect(await job.done).toMatchObject({ stdout: '', stderr: '' })
+  })
+
+  test('the decoder gives the bytes as they came in bytes mode, and decoded text otherwise', () => {
+    // One stdout run (stream 1, length 2) holding the first half of a euro sign.
+    const batch = () => new Uint8Array([1, 2, 0, 0, 0, 0xe2, 0x82]).buffer
+    const asBytes: SpawnEvent[] = []
+    spawnDecoder((e) => asBytes.push(e), { bytes: true })(batch())
+    expect(asBytes).toEqual([{ type: 'output', stream: 'stdout', text: '', bytes: new Uint8Array([0xe2, 0x82]) }])
+    const asText: SpawnEvent[] = []
+    spawnDecoder((e) => asText.push(e))(batch())
+    expect(asText).toEqual([]) // the half character is held back until its other half comes
+  })
+
+  test('the options are checked', () => {
+    const programs = open()
+    expect(() => programs.spawn('node', [], { stdin: 'open', input: 'x' })).toThrow(/can't both be given/)
+    expect(() => programs.spawn('node', [], { stdin: 'open', surviveReload: true })).toThrow(/can't surviveReload/)
+    expect(() => programs.spawn('node', [], { stdin: 'shut' as 'open' })).toThrow(/stdin can only be 'open'/)
+    expect(() => programs.spawn('node', [], { bundledNode: true })).not.toThrow()
+    const { api } = apiFor(sim, ['run:godot'])
+    expect(() => api.programs.spawn('godot', [], { bundledNode: true })).toThrow(/bundledNode only runs 'node'/)
+  })
+
+  test('the bundled-Node and bytes choices reach the runner as asked', async () => {
+    open().spawn('node', ['lsp.js'], { stdin: 'open', bundledNode: true, bytes: true })
+    await tick()
+    expect(fake.last.request).toMatchObject({ program: 'node', stdin: 'open', bundledNode: true, bytes: true })
   })
 })

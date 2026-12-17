@@ -35,6 +35,7 @@ The full list of what Tinkr does, grouped by area. [The README](../README.md) ha
 - Select code and press Ctrl+L to ask about it or request a change.
 - A Browser panel for previewing your app or looking something up. Agents can open pages in it, read them and their console errors, take pictures and, on Windows, click and type with a cursor you can watch, or run JavaScript, asking you first. You can also turn the page into a picture and mark it up. Windows and Linux (macOS untested).
 - A Window view panel that shows another window live, such as a 3D app or a running game. You pick it in your system's picker; it's view only, and you can zoom in or mark up a snapshot.
+- Language servers in the editor: bundled JavaScript, TypeScript, HTML, CSS, JSON and Vue servers give suggestions, hover text, go to definition, rename, find references, parameter hints, formatting, error underlines and semantic colors; plugins can add servers for other languages.
 - A file tree with file and folder icons (which icon-theme plugins can replace), a CodeMirror editor, project-wide search and replace, and a built-in terminal.
 - Git: switch, create, merge and rebase branches from the title bar, and stage, commit, push, stash and reset in the Changes panel. Diffs and merge conflicts open in the editor, and Claude can help resolve a conflict.
 - See the branch's pull request, checks and comments in the Changes panel (needs `gh`), and review the whole branch against main with line comments you hand to the agent.
@@ -43,6 +44,7 @@ The full list of what Tinkr does, grouped by area. [The README](../README.md) ha
 
 **Make it yours**
 - Dock, split, stack and resize panels, and save layouts to switch between.
+- Group panels so they move, size and hide as one, under a name: "Group with…" in a card's menu, or hold Alt while dropping a tab on a card's side. A group can be a frame with a name or, in Settings, Appearance, just a thin border.
 - Float a panel inside a chat (so it is there when you open that chat and nowhere else) or over every chat, and give a chat a layout of its own.
 - Built-in themes, each with its own settings, see-through windows, animated backgrounds, and your own themes as JSON files. A folder, chat project or chat can have its own theme.
 - Plugins with hot reload and no build step. Install them from a Git repository, or ask Claude to write one.

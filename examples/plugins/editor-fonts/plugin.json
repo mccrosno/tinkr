@@ -1,0 +1,8 @@
+{
+  "name": "editor-fonts",
+  "displayName": "Editor fonts",
+  "version": "1.0.0",
+  "description": "Themes that change only the editor's font, with ligatures on or off. A theme-only plugin: JSON, no code.",
+  "minTinkr": "3.4.0",
+  "themes": ["fira.json", "plain.json"]
+}

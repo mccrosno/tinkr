@@ -9,6 +9,7 @@ import { useChat } from '../stores/chat'
 import { useEditor } from '../stores/editor'
 import { useKeybindings } from '../stores/keybindings'
 import { useLayout } from '../stores/layout'
+import { askSources, usePaletteSources, type PaletteSourceEntry } from '../stores/paletteSources'
 import { usePlugins } from '../stores/plugins'
 import { useWorkspace } from '../stores/workspace'
 import { baseName } from '../workspace/fs'
@@ -27,11 +28,30 @@ const files = shallowRef<string[]>([])
 let opening = 0
 
 interface Item {
-  group: 'Commands' | 'Files' | 'Chats'
+  group: string
+  /** Set for a plugin's result: which source to run it with. */
+  source?: PaletteSourceEntry
   id: string
   title: string
   detail?: string
 }
+
+const paletteSources = usePaletteSources()
+/** What plugins' searches found for the text typed so far. */
+const fromPlugins = shallowRef<Awaited<ReturnType<typeof askSources>>>([])
+let asking = 0
+watch([query, () => ui.paletteOpen, () => paletteSources.sources], async () => {
+  const mine = ++asking
+  if (!ui.paletteOpen || !paletteSources.sources.length) {
+    fromPlugins.value = []
+    return
+  }
+  // A short wait, so a fast typist doesn't start a search for every key.
+  await new Promise((r) => setTimeout(r, 90))
+  if (mine !== asking) return
+  const found = await askSources(paletteSources.sources, query.value)
+  if (mine === asking) fromPlugins.value = found
+})
 
 const matches = computed<Item[]>(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
@@ -45,7 +65,8 @@ const matches = computed<Item[]>(() => {
     .filter((c) => matchesQuery(c.title, query.value))
     .slice(0, RESULT_LIMIT)
     .map((c) => ({ group: 'Chats', id: c.sessionId, title: c.title, detail: c.folder ? baseName(c.folder) : 'No folder' }))
-  return [...commands, ...found, ...chats]
+  const plugged: Item[] = fromPlugins.value.flatMap(({ source, items }) => items.map((i) => ({ group: source.title, source, id: i.id, title: i.title, detail: i.detail })))
+  return [...commands, ...found, ...chats, ...plugged]
 })
 
 watch(
@@ -77,6 +98,10 @@ async function runAt(i: number) {
   const item = matches.value[i]
   if (!item) return
   close()
+  if (item.source) {
+    void item.source.run({ id: item.id, title: item.title, ...(item.detail ? { detail: item.detail } : {}) })
+    return
+  }
   if (item.group === 'Files') {
     if (await editor.open(item.id)) layout.show('editor')
     return

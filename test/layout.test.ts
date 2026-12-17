@@ -52,6 +52,29 @@ class FakeDock implements DockHost {
   toggleFullScreen(id: PanelId) {
     this.moves.push(`${id} full screen`)
   }
+  groupWith(id: PanelId, other: PanelId) {
+    this.moves.push(`${id} grouped with ${other}`)
+    return true
+  }
+  leaveGroup(id: PanelId) {
+    this.moves.push(`${id} leaves its group`)
+    return true
+  }
+  ungroup(groupId: string) {
+    this.moves.push(`ungroup ${groupId}`)
+  }
+  renameGroup(groupId: string, name: string) {
+    this.moves.push(`${groupId} named ${name}`)
+  }
+  hideGroup(groupId: string) {
+    this.moves.push(`hide group ${groupId}`)
+  }
+  toggleKeepGroup(groupId: string) {
+    this.moves.push(`group ${groupId} keeps its size`)
+  }
+  groupOfPanel() {
+    return null
+  }
   drop() {
     return false
   }
@@ -59,7 +82,7 @@ class FakeDock implements DockHost {
     return null
   }
   view() {
-    return { cards: [], sashes: [] }
+    return { cards: [], groups: [], sashes: [] }
   }
   isShown(id: PanelId) {
     return this.isVisible(id) && (this.front === id || id === 'chat')

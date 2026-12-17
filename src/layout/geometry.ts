@@ -8,6 +8,29 @@ import { isRow, isVisible, weightOf, type Direction, type DropTarget, type Node,
 export const MIN_CARD = 100
 /** This close to the dock's edge, a drop goes along the whole edge. */
 export const EDGE_STRIP = 12
+/**
+ * How much room a group's frame takes inside its box, in px: `top` (the title strip, in the
+ * labelled style), `side` and `bottom`; and `edge`, how close to the outer edge a drop must be
+ * to go beside the whole group rather than into it. The labelled style has a title strip with
+ * the name; the compact one is only a border, to leave the cards the most room.
+ */
+export interface GroupInsets {
+  top: number
+  side: number
+  bottom: number
+  edge: number
+}
+export const GROUP_INSETS = {
+  frame: { top: 26, side: 4, bottom: 4, edge: 10 },
+  compact: { top: 4, side: 4, bottom: 4, edge: 6 },
+} as const satisfies Record<string, GroupInsets>
+export type GroupStyle = keyof typeof GROUP_INSETS
+export const GROUP_STYLES = Object.keys(GROUP_INSETS) as GroupStyle[]
+export const isGroupStyle = (value: unknown): value is GroupStyle => typeof value === 'string' && value in GROUP_INSETS
+// The labelled style's numbers, which most callers and tests mean.
+export const GROUP_HEADER = GROUP_INSETS.frame.top
+export const GROUP_PAD = GROUP_INSETS.frame.side
+export const GROUP_EDGE = GROUP_INSETS.frame.edge
 /** Within this part of a card from one of its sides, a drop splits it; further in, it's a tab. */
 const SPLIT_ZONE = 0.25
 
@@ -37,12 +60,21 @@ const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0)
 export const visibleChildren = (node: Node) => (isRow(node) ? node.children.filter(isVisible) : [])
 
 /** The least room a node needs along a row running `direction`. */
-export function minLength(node: Node, direction: Direction, gap: number): number {
+export function minLength(node: Node, direction: Direction, gap: number, insets: GroupInsets = GROUP_INSETS.frame): number {
   if (!isRow(node)) return MIN_CARD
-  const lengths = visibleChildren(node).map((c) => minLength(c, direction, gap))
-  if (node.direction !== direction) return Math.max(0, ...lengths)
-  return sum(lengths) + gap * Math.max(0, lengths.length - 1)
+  const lengths = visibleChildren(node).map((c) => minLength(c, direction, gap, insets))
+  const inner = node.direction !== direction ? Math.max(0, ...lengths) : sum(lengths) + gap * Math.max(0, lengths.length - 1)
+  // A group's frame takes room along both ways: the sides, or the title strip and the bottom.
+  return node.group ? inner + (direction === 'row' ? 2 * insets.side : insets.top + insets.bottom) : inner
 }
+
+/** The room inside a group's frame. */
+export const insideGroup = (box: Box, insets: GroupInsets = GROUP_INSETS.frame): Box => ({
+  x: box.x + insets.side,
+  y: box.y + insets.top,
+  width: Math.max(0, box.width - 2 * insets.side),
+  height: Math.max(0, box.height - insets.top - insets.bottom),
+})
 
 /** Share `space` out by weight, giving nobody less than their minimum (while it fits). */
 function distribute(space: number, items: { weight: number; min: number }[]): number[] {
@@ -87,15 +119,17 @@ export function rowLengths(children: Sized[], mins: number[], space: number): nu
   return lengths
 }
 
-export function arrange(root: Node | null, width: number, height: number, gap: number): Geometry {
+export function arrange(root: Node | null, width: number, height: number, gap: number, insets: GroupInsets = GROUP_INSETS.frame): Geometry {
   const geometry: Geometry = { boxes: new Map(), sashes: [] }
-  const place = (node: Node, box: Box) => {
-    geometry.boxes.set(node.id, box)
+  const place = (node: Node, outer: Box) => {
+    geometry.boxes.set(node.id, outer)
     if (!isRow(node)) return
+    // A group's frame and title strip are drawn in its box; its children share what's inside.
+    const box = node.group ? insideGroup(outer, insets) : outer
     const across = node.direction === 'row'
     const children = visibleChildren(node)
     const space = Math.max(0, (across ? box.width : box.height) - gap * Math.max(0, children.length - 1))
-    const mins = children.map((c) => minLength(c, node.direction, gap))
+    const mins = children.map((c) => minLength(c, node.direction, gap, insets))
     let start = across ? box.x : box.y
     rowLengths(children, mins, space).forEach((length, index) => {
       // Rounding both ends (not the length) keeps the pixels adding up.
@@ -183,12 +217,29 @@ export function applyLengths(children: Sized[], before: number[], after: number[
 }
 
 /** Where a drop at `x`, `y` (relative to the dock) would go, or null. `cards` are the visible ones. */
-export function dropAt(x: number, y: number, width: number, height: number, cards: { id: string; box: Box }[]): DropTarget | null {
+export function dropAt(x: number, y: number, width: number, height: number, cards: { id: string; box: Box }[], frames: { id: string; box: Box }[] = [], insets: GroupInsets = GROUP_INSETS.frame): DropTarget | null {
   if (x < 0 || y < 0 || x > width || y > height) return null
   if (x < EDGE_STRIP) return { to: 'edge', side: 'left' }
   if (x > width - EDGE_STRIP) return { to: 'edge', side: 'right' }
   if (y < EDGE_STRIP) return { to: 'edge', side: 'top' }
   if (y > height - EDGE_STRIP) return { to: 'edge', side: 'bottom' }
+  // On a group's frame (its title strip, or just inside its outer edge): beside the whole group.
+  const frame = frames.find(({ box: b }) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)
+  if (frame) {
+    const b = frame.box
+    const near = Math.min(x - b.x, b.x + b.width - x, b.y + b.height - y)
+    if (y - b.y < insets.top || near < insets.edge) {
+      const [side] = (
+        [
+          ['left', x - b.x],
+          ['right', b.x + b.width - x],
+          ['top', y - b.y],
+          ['bottom', b.y + b.height - y],
+        ] as const
+      ).reduce((nearest, next) => (next[1] < nearest[1] ? next : nearest))
+      return { to: 'beside', card: frame.id, side }
+    }
+  }
   const over = cards.find(({ box: b }) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)
   if (!over) return null
   const across = (x - over.box.x) / over.box.width

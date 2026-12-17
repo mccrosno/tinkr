@@ -30,6 +30,16 @@ export function editorShortcuts(actions: Record<EditorShortcutId, () => void>): 
 }
 
 /** The extensions for the current preferences. Reconfigure a compartment with this when they change. */
+/** The font and ligature choices made in Settings; nothing for what was left to the theme. */
+function fontRule(): Record<string, string> {
+  const rule: Record<string, string> = {}
+  const font = prefs.editorFont.get().trim()
+  if (font) rule.fontFamily = font
+  const ligatures = prefs.ligatures.get()
+  if (ligatures !== 'theme') rule.fontVariantLigatures = ligatures === 'on' ? 'normal' : 'none'
+  return rule
+}
+
 export function editorPreferences(fits = true): Extension {
   return [
     minimap({ on: prefs.minimap.get(), fits, text: prefs.minimapText.get() }),
@@ -37,6 +47,10 @@ export function editorPreferences(fits = true): Extension {
     prefs.wordWrap.get() ? EditorView.lineWrapping : [],
     prefs.bracketColors.get() ? bracketColors : [],
     completion(prefs.autocomplete.get()),
-    EditorView.theme({ '&': { fontSize: `${prefs.editorFontSize.get()}px` } }),
+    EditorView.theme({
+      '&': { fontSize: `${prefs.editorFontSize.get()}px` },
+      // Two classes beat the theme's rule, so a font you chose in Settings wins over the theme's.
+      '&.cm-editor .cm-scroller': { ...fontRule() },
+    }),
   ]
 }

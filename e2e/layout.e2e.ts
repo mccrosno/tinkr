@@ -10,8 +10,10 @@
 // terminal's screen; hiding and showing a panel keeps its size; a panel sharing a card
 // is closed instead of hidden and comes back to it; a card's menu splits and closes
 // panels; the rail, "All panels" and collapsing; the empty dock; saving a preset,
-// restoring it after a reload, resetting and deleting it. The user's own layouts and
-// rail settings are saved first and put back.
+// restoring it after a reload, resetting and deleting it; groups (3.4.0): making one from a
+// card's menu, renaming it, dragging its strip with the real mouse, hiding and showing it,
+// taking it apart, and Alt-drop. The user's own layouts and rail settings are saved first
+// and put back (set TINKR_CONFIG_DIR when the app was started with one).
 
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,6 +21,8 @@ import { join } from 'node:path'
 import { connect, sleep } from './cdp'
 
 const cdp = await connect(Number(process.argv[2] ?? 9222))
+// The window may be behind another one; the shortcuts below need the page to think it has focus.
+await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
 const js = <T = unknown>(expr: string) => cdp.evaluate<T>(expr)
 const store = (name: string) => `window.__tinkr.pinia._s.get('${name}')`
 const layout = store('layout')
@@ -296,6 +300,103 @@ try {
   await js(`document.querySelector('.layout-popup .delete[aria-label="Delete layout E2E focus"]').click()`)
   await until('deleted', `${layout}.activeId === 'agent' && ${layout}.presets.length === 2`, 3000)
   pass('"Save layout as…" adds a preset (Ctrl+Alt+3) that survives a reload; reset and delete work')
+
+  // --- Groups (3.4.0): cards that move, size and hide as one -------------------------------
+  await js(`${layout}.switchTo('agent'); ${layout}.show('editor'); ${layout}.show('terminal')`)
+  await until('editor and terminal in the layout', `${inLayout('editor')} && ${inLayout('terminal')}`, 3000)
+  const frames = () => js<number>(`document.querySelectorAll('.tk-group').length`)
+  const groupBox = () => js<{ x: number; y: number; width: number; height: number; panels: string[] } | null>(`(() => { const g = ${dock}.view().groups[0]; return g ? { ...g.box, panels: g.panels } : null })()`)
+  /** A real drag with the mouse events a person makes, from one point to another (window coordinates). */
+  async function mouseDrag(from: [number, number], to: [number, number], modifiers = 0) {
+    const send = (type: string, [x, y]: [number, number], extra: object = {}) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, modifiers, ...extra })
+    await send('mousePressed', from)
+    for (let i = 1; i <= 8; i++) await send('mouseMoved', [from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8])
+    await send('mouseReleased', to)
+    await sleep(200)
+  }
+  if ((await frames()) !== 0) throw new Error('a group is already there before any was made')
+
+  // Made from a card's menu: "Group with Chat" on the Editor.
+  await panelMenu('editor', 'Group with Chat')
+  await until('a group frame is drawn', `document.querySelectorAll('.tk-group').length === 1`, 3000)
+  let group = await groupBox()
+  if (!group || group.panels.slice().sort().join() !== 'chat,editor') throw new Error(`wrong group: ${JSON.stringify(group)}`)
+  const stripText = await js<string>(`document.querySelector('.tk-group-name').textContent.trim()`)
+  if (stripText !== 'Group') throw new Error(`the strip says "${stripText}"`)
+  // Both cards sit inside the frame, under its strip.
+  for (const panel of ['chat', 'editor']) {
+    const b = await js<{ x: number; y: number; width: number; height: number }>(`${cardOf(panel)}.box`)
+    if (b.y < group.y + 20 || b.x < group.x || b.x + b.width > group.x + group.width + 1) throw new Error(`${panel} is not inside the frame`)
+  }
+  pass('"Group with Chat" in the Editor card\'s menu makes one group, drawn as a frame with a title strip, the cards inside')
+
+  // Rename by double-click on the name.
+  await js(`document.querySelector('.tk-group-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
+  await until('rename box', `!!document.querySelector('.tk-group-rename')`, 2000)
+  await js(`(() => { const i = document.querySelector('.tk-group-rename'); i.value = 'Work'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await key('Enter', 'Enter', 13)
+  await until('renamed', `${dock}.view().groups[0].name === 'Work'`, 2000)
+  pass('double-clicking the name renames the group')
+
+  // A panel opened later goes beside the group, not between its cards.
+  await js(`${layout}.show('plugins')`)
+  if (await js<boolean>(`!!${cardOf('plugins')}`)) {
+    if ((await js<string | null>(`${cardOf('plugins')}.group`)) !== null) throw new Error('a new panel opened inside the group')
+    if ((await groupBox())!.panels.length !== 2) throw new Error('the group took in the new panel')
+    await js(`${layout}.close('plugins')`)
+  }
+  pass('a panel opened later opens beside the group, not inside it')
+
+  // Drag the strip to the dock's left edge with the real mouse: both cards go together.
+  const strip = await js<number[]>(`(() => { const b = document.querySelector('.tk-group-header').getBoundingClientRect(); return [b.x + 60, b.y + b.height / 2] })()`)
+  const dockBox = await js<number[]>(`(() => { const b = document.querySelector('.tk-dock').getBoundingClientRect(); return [b.x, b.y, b.width, b.height] })()`)
+  const dragStart = (await groupBox())!
+  await mouseDrag([strip[0], strip[1]], [dockBox[0] + 4, dockBox[1] + dockBox[3] / 2])
+  group = (await groupBox())!
+  if (group.x >= dragStart.x - 5 || group.x > 4) throw new Error(`the group did not reach the left edge: ${dragStart.x} -> ${group.x}`)
+  if (group.panels.slice().sort().join() !== 'chat,editor') throw new Error('the group lost a card in the move')
+  pass('dragging the title strip to the left edge moves the whole group')
+
+  // Hide and bring back: showing one panel restores both.
+  await js(`${layout}.hideGroup(${dock}.view().groups[0].id)`)
+  await until('group hidden', `${dock}.view().groups.length === 0 && !${dock}.isVisible('chat')`, 2000)
+  await js(`${layout}.show('editor')`)
+  await until('group back', `${dock}.view().groups.length === 1 && ${dock}.isVisible('chat') && ${dock}.isVisible('editor')`, 2000)
+  pass('hiding a group hides every card; showing one of its panels brings them all back')
+
+  // Taken apart from the group's own menu.
+  await click('[data-testid=group-menu]')
+  const ungroup = `[...document.querySelectorAll('.context-menu [role=menuitem]')].find(b => b.textContent.trim() === 'Ungroup')`
+  await until('Ungroup item', `!!${ungroup}`, 2000)
+  await js(`${ungroup}.click()`)
+  await until('ungrouped', `${dock}.view().groups.length === 0 && document.querySelectorAll('.tk-group').length === 0`, 2000)
+  if (!(await box('chat')) || !(await box('editor'))) throw new Error('ungrouping took a panel off the screen')
+  pass('"Ungroup" in the group\'s menu leaves the cards where they were')
+
+  // The compact style (Settings, Appearance, Groups): only a border, the cards keep the room.
+  const appearance = store('appearance')
+  await js(`${dock}.groupWith('editor', 'chat')`)
+  const framedHeight = await js<number>(`${cardOf('chat')}.box.height`)
+  await js(`${appearance}.setGroupStyle('compact')`)
+  await until('compact edges drawn', `document.querySelectorAll('.tk-group-edge').length === 4 && !document.querySelector('.tk-group-header')`, 3000)
+  const compactHeight = await js<number>(`${cardOf('chat')}.box.height`)
+  if (compactHeight <= framedHeight) throw new Error(`compact gave the card no more room: ${framedHeight} -> ${compactHeight}`)
+  const edge = await js<number[]>(`(() => { const b = document.querySelector('.tk-group-edge.top').getBoundingClientRect(); return [b.x + 120, b.y + b.height / 2] })()`)
+  const edgeFrom = (await groupBox())!
+  const area = await js<number[]>(`(() => { const b = document.querySelector('.tk-dock').getBoundingClientRect(); return [b.x, b.y, b.width, b.height] })()`)
+  await mouseDrag([edge[0], edge[1]], [area[0] + area[2] - 4, area[1] + area[3] / 2])
+  const edgeTo = (await groupBox())!
+  if (edgeTo.x <= edgeFrom.x + 5 || edgeTo.panels.length !== 2) throw new Error(`dragging the border did not move the group: ${edgeFrom.x} -> ${edgeTo.x}`)
+  await js(`${appearance}.setGroupStyle('frame'); ${layout}.ungroup(${dock}.view().groups[0].id)`)
+  pass('the compact style draws only a border (the cards get more room), and dragging the border moves the whole group')
+
+  // Alt-drop: a tab dropped on the side of another card, with Alt held, groups the two.
+  const editorTab = await js<number[]>(`(() => { const b = document.querySelector('.tk-tab[data-tk-panel=editor]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
+  const chatCard = await js<number[]>(`(() => { const b = document.querySelector('.tk-card[data-tk-panel=chat]').getBoundingClientRect(); return [b.x + 12, b.y + b.height / 2] })()`)
+  await mouseDrag([editorTab[0], editorTab[1]], [chatCard[0], chatCard[1]], ALT)
+  await until('Alt-drop grouped', `${dock}.view().groups.length === 1`, 2000)
+  await js(`${layout}.ungroup(${dock}.view().groups[0].id)`)
+  pass('holding Alt while dropping a tab on a card\'s side groups the two')
 
   console.log(`\n${results.length} checks passed.`)
 } finally {

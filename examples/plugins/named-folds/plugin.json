@@ -1,0 +1,9 @@
+{
+  "name": "named-folds",
+  "displayName": "Named folds",
+  "version": "1.0.0",
+  "description": "Says what a folded block is: the names in a folded import list, a function's name and size, instead of a bare \"4 lines\".",
+  "main": "index.js",
+  "minTinkr": "3.4.0",
+  "permissions": ["ui"]
+}

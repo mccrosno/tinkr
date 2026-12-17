@@ -14,6 +14,7 @@ import type { SearchEngine } from '../browser/address'
 import type { Crossing } from '../chat/blocks/flowLayout'
 import { DEFAULT_LANGUAGES, LANGUAGES } from '../editor/languages'
 import { useSettings } from '../stores/settings'
+import { VOICE_MODELS, VOICE_MODEL_INFO, type VoiceModel } from '../voice/models'
 import { relativeTo } from '../workspace/fs'
 import { IGNORED } from '../workspace/tree'
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABELS, parseTime, type ScheduleMode } from './schedule'
@@ -141,6 +142,14 @@ export const INDENT_SIZES: Option<number>[] = [
   { value: 8, label: '8 spaces' },
 ]
 
+/** Ligatures (`=>` drawn as one arrow) in the editor: what the font and theme say, or always, or never. */
+export type Ligatures = 'theme' | 'on' | 'off'
+export const LIGATURES: Option<Ligatures>[] = [
+  { value: 'theme', label: 'As the theme says' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+]
+
 export type MinimapText = 'colored' | 'plain'
 export const MINIMAP_TEXTS: Option<MinimapText>[] = [
   { value: 'colored', label: 'Colored code' },
@@ -170,6 +179,9 @@ export const SUBAGENT_MODEL_OPTIONS: Option<SubagentModel>[] = [
   { value: 'sonnet', label: 'Sonnet' },
   { value: 'opus', label: 'Opus' },
 ]
+
+/** The speech models dictation can use, as the setting offers them. */
+export const VOICE_MODEL_OPTIONS: Option<VoiceModel>[] = VOICE_MODELS.map((value) => ({ value, label: `${VOICE_MODEL_INFO[value].label}: ${VOICE_MODEL_INFO[value].note}` }))
 
 /** How a cursor behaves: the block at the end of a reply, or the message box's line. */
 export type CursorStyle = 'blink' | 'pulse' | 'smooth' | 'steady' | 'off'
@@ -291,6 +303,9 @@ export const prefs = {
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
   composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
+  /** The speech model dictation uses (voice/models.ts). Changing it takes effect the next time dictation starts. */
+  voiceModel: oneOf<VoiceModel>('chat.voiceModel', VOICE_MODEL_OPTIONS, 'moonshine-base'),
+  voiceLongestPhrase: numberBetween('chat.voiceLongestPhrase', 12, 5, 60),
   showCost: flag('chat.showCost', true),
   /** How many levels of chats may be nested under a chat. */
   chatDepth: numberBetween('chat.maxDepth', 2, 1, 5),
@@ -315,6 +330,9 @@ export const prefs = {
   /** Keep Claude's file changes without the "Accept all" step. The files are already written; this only skips the review list. */
   acceptChanges: oneOf<AcceptChanges>('review.acceptChanges', ACCEPT_CHANGES, 'auto'),
   editorFontSize: numberBetween('editor.fontSize', 13.5, 8, 32, 0.5),
+  /** A font family for the editor, such as `Fira Code, monospace`; empty leaves it to the theme (`--tk-editor-font`). */
+  editorFont: text('editor.fontFamily', '', (v) => /^[^{};<>\\]*$/.test(v)),
+  ligatures: oneOf<Ligatures>('editor.ligatures', LIGATURES, 'theme'),
   indentSize: oneOf<number>('editor.indentSize', INDENT_SIZES, 2),
   wordWrap: flag('editor.wordWrap', false),
   /** Color brackets by how deeply they are nested. */
@@ -327,6 +345,13 @@ export const prefs = {
   minimapText: oneOf<MinimapText>('editor.minimapText', MINIMAP_TEXTS, 'colored'),
   /** Suggest words from the file (and the language's own words) while typing. */
   autocomplete: flag('editor.autocomplete', true),
+  /** Code intelligence from language servers: suggestions, hover text, errors and go to definition. Servers are programs that read the project's files. */
+  languageServers: flag('editor.languageServers', true),
+  /** Underline the errors and warnings language servers report. */
+  diagnostics: flag('editor.diagnostics', true),
+  semanticHighlighting: flag('editor.semanticHighlighting', true),
+  offerServers: flag('editor.offerServers', true),
+  dismissedServerOffers: preference<string[]>('editor.dismissedServerOffers', [], (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined)),
   /** Where files open when the editor is split. */
   openIn: oneOf<OpenIn>('editor.openIn', OPEN_IN, 'same'),
   /** Dim the side of a split editor that you are not typing in. */

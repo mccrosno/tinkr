@@ -2,9 +2,10 @@
 // views of some file types (`api.editor.registerViewer`).
 
 import { defineStore } from 'pinia'
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import type { MarginClaim } from '../editor/decorations'
-import type { Disposable, LineDecoration } from '../plugins/api'
+import { reset, type Timed } from '../editor/budget'
+import type { CompletionRequest, CompletionResponse, DecorateContext, Disposable, FoldContext, FoldLabelResult, LineDecoration, TextMark } from '../plugins/api'
 import { baseName, samePath } from '../workspace/fs'
 
 export interface FileViewerEntry {
@@ -34,12 +35,48 @@ export interface MarginEntry extends MarginClaim {
   extensions: string[] | null
 }
 
+/** Where a plugin's decorator or completion source applies. */
+export interface TextScope {
+  id: number
+  plugin: string
+  /** Editor language ids; null for every language. */
+  languages: string[] | null
+  /** Lower case, without the dot; null for any. */
+  extensions: string[] | null
+}
+/** A plugin's drawing on the text (`api.editor.registerDecorator`), made safe to call. */
+export interface DecoratorEntry extends TextScope, Timed {
+  /** The lines on screen, or the whole file (and block widgets, multi-line replaces). */
+  scope: 'viewport' | 'document'
+  decorate(context: DecorateContext): TextMark[]
+}
+/** A plugin's name for folded blocks (`api.editor.registerFoldLabel`), made safe to call. */
+export interface FoldLabelEntry extends TextScope, Timed {
+  label(fold: FoldContext): string | FoldLabelResult | null
+}
+/** A plugin's suggestions (`api.editor.registerCompletionSource`), made safe to call. */
+export interface CompleterEntry extends TextScope {
+  complete(request: CompletionRequest): Promise<CompletionResponse | null>
+}
+
+/** Does a file fit what a decorator or source asked for? With both lists given, either is enough. */
+export function inScope(scope: Pick<TextScope, 'languages' | 'extensions'>, path: string, language: string): boolean {
+  if (!scope.languages && !scope.extensions) return true
+  const name = baseName(path).toLowerCase()
+  return !!scope.languages?.includes(language) || !!scope.extensions?.some((x) => name.endsWith(`.${x}`))
+}
+
 let nextId = 1
 
 export const useEditorExtras = defineStore('editorExtras', () => {
   const viewers = shallowRef<FileViewerEntry[]>([])
   const decorations = shallowRef<DecorationSetEntry[]>([])
   const margins = shallowRef<MarginEntry[]>([])
+  const decorators = shallowRef<DecoratorEntry[]>([])
+  const completers = shallowRef<CompleterEntry[]>([])
+  const foldLabels = shallowRef<FoldLabelEntry[]>([])
+  /** Goes up when the editor should ask the decorators again. */
+  const textRevision = ref(0)
 
   function addViewer(viewer: Omit<FileViewerEntry, 'id'>): Disposable {
     const entry = { ...viewer, id: nextId++ }
@@ -110,5 +147,37 @@ export const useEditorExtras = defineStore('editorExtras', () => {
     return margins.value.filter((m) => !m.extensions || m.extensions.some((x) => name.endsWith(`.${x}`)))
   }
 
-  return { viewers, decorations, margins, addViewer, viewerFor, addDecorations, moveDecorations, decorationsFor, addMargin, marginsFor }
+  function addDecorator(entry: Omit<DecoratorEntry, 'id'>) {
+    const made = { ...entry, id: nextId++ }
+    decorators.value = [...decorators.value, made]
+    textRevision.value++
+    return {
+      refresh() {
+        // Asking again also gives a decorator that was turned off for being slow another chance.
+        reset(made)
+        textRevision.value++
+      },
+      dispose(): void {
+        decorators.value = decorators.value.filter((d) => d !== made)
+        textRevision.value++
+      },
+    }
+  }
+  const decoratorsFor = (path: string, language: string) => decorators.value.filter((d) => !d.off && inScope(d, path, language))
+
+  function addFoldLabel(entry: Omit<FoldLabelEntry, 'id'>): Disposable {
+    const made = { ...entry, id: nextId++ }
+    foldLabels.value = [...foldLabels.value, made]
+    return { dispose: () => void (foldLabels.value = foldLabels.value.filter((f) => f !== made)) }
+  }
+  const foldLabelsFor = (path: string, language: string) => foldLabels.value.filter((f) => !f.off && inScope(f, path, language))
+
+  function addCompleter(entry: Omit<CompleterEntry, 'id'>): Disposable {
+    const made = { ...entry, id: nextId++ }
+    completers.value = [...completers.value, made]
+    return { dispose: () => void (completers.value = completers.value.filter((c) => c !== made)) }
+  }
+  const completersFor = (path: string, language: string) => completers.value.filter((c) => inScope(c, path, language))
+
+  return { viewers, decorations, margins, decorators, completers, foldLabels, textRevision, addFoldLabel, foldLabelsFor, addDecorator, decoratorsFor, addCompleter, completersFor, addViewer, viewerFor, addDecorations, moveDecorations, decorationsFor, addMargin, marginsFor }
 })

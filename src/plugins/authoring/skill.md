@@ -357,8 +357,10 @@ api.layout.registerPreset({
 ```
 
 `px` is a fixed length along the row and `weight` a part of the room left (default 1).
-A card may also have `front` (the tab showing) and `hidden: true`. Use full panel ids
-(`my-plugin.panel`); ones that aren't registered are left out.
+A card may also have `front` (the tab showing) and `hidden: true`. A row may have
+`group: { name: 'Work' }`, which makes it a group: its cards move, size and hide as one, in a
+frame with a title strip (since 3.4.0; groups don't nest, and a group of one card is no group).
+Use full panel ids (`my-plugin.panel`); ones that aren't registered are left out.
 
 ## Settings
 
@@ -399,6 +401,23 @@ job.onOutput(({ stream, text }) => show(text))
 job.onExit(({ code, cancelled }) => done(code, cancelled))
 // later: await job.cancel()
 ```
+
+## Changing the editor (3.4.0)
+
+Theme tokens `editor-font`, `editor-line-height`, `editor-letter-spacing`, `editor-ligatures` and `editor-features` set the editor's font and ligatures
+(the user's Settings win). With "ui": `api.editor.registerDecorator({ id, languages?, extensions?, decorate({ ranges, text, lineAt, path, language }) })`
+returns marks `{ from, to?, className?, style?, title?, attributes?, widget?: { create, key?, side?, replace? } }` for the lines on screen (rainbow indents,
+circles around letters, swatches); `.refresh()` on the handle redraws (and re-enables a decorator turned off for taking over 40 ms three times; 150 ms for `scope: "document"`, which asks about the whole file on each edit and allows `widget.replace` across line breaks and `widget.block` between lines). `api.editor.registerFoldLabel({ id, languages?, extensions?, label({ from, to, lines, text }) })` returns `string | { text, title?, className? } | null` for the chip on a folded block. `api.editor.registerCompletionSource({ id, languages?, extensions?, complete({ pos,
+textBefore, line, explicit, text }) })` returns `{ from, options: [{ label, detail?, info?, type?, apply?, boost? }] }`. `api.palette.registerSource({ id,
+title, prefix?, search(query), run(item) })` adds searchable items to the command palette. Part: `editor.text`. Examples: rainbow-indent, vowel-circles,
+css-classes, editor-fonts, named-folds. Read "Changing what the editor looks like and offers" in `CLAUDE.md`.
+
+## Programs you talk to, and language servers
+
+`api.programs.spawn(..., { stdin: 'open', bytes: true })` keeps the program's input open (`await job.write(textOrBytes)`, `job.closeStdin()`) and
+gives `onOutput` a `bytes` Uint8Array. `api.editor.registerLanguageServer({ id, name, languages, rootMarkers?, start })` (needs "ui", `"minTinkr": "3.4.0"`)
+adds a Language Server Protocol server to the editor; `start` returns the spawned job (with `stdin: 'open', bytes: true, keepOutput: false`). Optional: `alsoOpenIn`, `forwardTsserverTo`, async `initializationOptions`. `api.editor.setDiagnostics(path, [{ line, column?, message, severity? }])` shows a plugin's own problems.
+Read "Talking to a program, and language servers" in `CLAUDE.md`.
 
 ## Using the app
 

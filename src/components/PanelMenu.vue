@@ -37,6 +37,41 @@ function settingsOf(id: string): (() => void) | undefined {
   if (record?.dir && Object.keys(record.manifest?.settings ?? {}).length) return () => run('view.pluginSettings', owner)
 }
 
+/** The most "Group with…" choices listed: more than this and the menu is a wall of panels. */
+const MOST_GROUPS = 8
+
+/** Leave the group the card is in, or join one (or make one with another card). */
+function groupItems(id: string): MenuItem[] {
+  const view = layout.view()
+  if (!view) return []
+  const title = (panel: string) => plugins.panels.get(panel)?.title ?? panel
+  const items: MenuItem[] = []
+  if (props.card.group) {
+    const group = props.card.group
+    items.push({ label: 'Remove from group', action: 'group-leave', separator: true, run: () => layout.leaveGroup(id) })
+    items.push({ label: 'Rename group…', action: 'group-rename', run: () => (layout.renamingGroup = group) })
+    items.push({ label: 'Hide group', run: () => layout.hideGroup(group) })
+    items.push({ label: 'Ungroup', action: 'group-ungroup', run: () => layout.ungroup(group) })
+  }
+  // One choice per card that isn't ours, and one per group (any card in it joins that group).
+  const seen = new Set<string>(props.card.group ? [props.card.group] : [])
+  const joins: MenuItem[] = []
+  for (const other of view.cards) {
+    if (other.id === props.card.id || other.hidden || other.covered) continue
+    if (other.group) {
+      if (seen.has(other.group)) continue
+      seen.add(other.group)
+      const name = view.groups.find((g) => g.id === other.group)?.name ?? 'group'
+      joins.push({ label: `Add to the group "${name}"`, action: 'group-join', run: () => layout.groupWith(id, other.front) })
+    } else {
+      joins.push({ label: `Group with ${title(other.front)}`, action: 'group-with', run: () => layout.groupWith(id, other.front) })
+    }
+  }
+  // Panels the plugins have floated aren't cards, so they never show up here.
+  joins.slice(0, MOST_GROUPS).forEach((item, i) => items.push({ ...item, separator: i === 0 && !props.card.group }))
+  return items
+}
+
 /** Open the menu for one of the card's panels, with its top left corner at (x, y). */
 function open(id: string, x: number, y: number) {
   const full = props.card.fullScreen
@@ -59,6 +94,7 @@ function open(id: string, x: number, y: number) {
     }
     moves[0].separator = true
     items.push(...moves)
+    items.push(...groupItems(id))
     const { keep } = props.card
     if (keep) {
       // A card that keeps its size stays put as the window and the other cards change.

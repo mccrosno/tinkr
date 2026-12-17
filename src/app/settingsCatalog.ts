@@ -21,7 +21,7 @@ import { DEFAULT_SOUND, useSounds } from '../stores/sounds'
 import { MAX_TRANSLUCENCY } from '../theme/transparency'
 import { PANEL_ROWS } from './panelSettings'
 import { bindingProblem, formatKeybinding, normalizeKeybinding } from './keys'
-import { ACCEPT_CHANGES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
+import { ACCEPT_CHANGES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, INDENT_SIZES, LINK_TARGETS, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, VOICE_MODEL_OPTIONS, START_CARD_LAYOUTS, SUBAGENT_MODEL_OPTIONS, notifyEventPref, prefs, type NumberPreference, type Preference } from './preferences'
 import { BUILT_IN_EVENTS } from '../sound/catalog'
 
 export type Accepts =
@@ -146,6 +146,15 @@ function fixedSettings(): CatalogSetting[] {
       reset: () => forget('appearance.controlLabels'),
     },
     {
+      key: 'appearance.groupStyle',
+      label: 'How a group of panels is drawn: frame (a title strip with its name) or compact (only a border, leaving the panels the most room)',
+      accepts: { kind: 'choice', options: ['frame', 'compact'] },
+      value: () => appearance.groupStyle,
+      changed: () => saved('appearance.groupStyle'),
+      set: (v) => appearance.setGroupStyle(v as never),
+      reset: () => forget('appearance.groupStyle'),
+    },
+    {
       key: 'appearance.backdrop',
       label: 'Show the desktop behind the window (null follows the theme)',
       accepts: { kind: 'choice', options: ['off', ...appearance.supported] },
@@ -249,6 +258,8 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.openLinks, 'Where web links in the chat and terminal open', LINK_TARGETS),
     choice(prefs.browserSearch, "The Browser panel's search engine", SEARCH_ENGINES),
     choice(prefs.sendKey, 'Key that sends a message', SEND_KEYS),
+    number(prefs.voiceLongestPhrase, 'Longest stretch of speech, in seconds, that dictation reads as one phrase before settling it and starting the next'),
+    choice(prefs.voiceModel, 'The speech model dictation uses (a download of the model the first time it is used)', VOICE_MODEL_OPTIONS),
     choice(prefs.replyStyle, 'How agents lay out replies: compact (short text), balanced (cards where they help) or visual (structure, and a picture beside each item)', REPLY_STYLE_OPTIONS),
     choice(prefs.flowCrossing, 'How a flow chart draws one line crossing another: break with ticks, round hop, square hop or plain crossing', FLOW_CROSSINGS),
     choice(prefs.replyCursor, 'The block cursor at the end of a reply being written', CURSOR_STYLES),
@@ -267,6 +278,8 @@ function fixedSettings(): CatalogSetting[] {
     choice(prefs.openOnChange, 'Open the editor when Claude changes a file', OPEN_ON_CHANGE),
     choice(prefs.acceptChanges, "Keep Claude's file changes without the Accept all step (they are already on disk; this only skips the review list)", ACCEPT_CHANGES),
     number(prefs.editorFontSize, 'Editor font size'),
+    preference(prefs.editorFont, 'Editor font family, such as Fira Code, monospace (empty leaves it to the theme)', { kind: 'text' }),
+    choice(prefs.ligatures, 'Editor ligatures (=> drawn as one arrow): as the theme says, on, or off', LIGATURES),
     choice(prefs.indentSize, 'Editor indent', INDENT_SIZES),
     flag(prefs.wordWrap, 'Wrap long lines in the editor'),
     flag(prefs.bracketColors, 'Color brackets by how deeply they are nested'),
@@ -274,6 +287,11 @@ function fixedSettings(): CatalogSetting[] {
     flag(prefs.minimap, 'Show a minimap: a small overview of the whole file on the right edge of the editor'),
     choice(prefs.minimapText, 'How the minimap draws text: colored code or plain blocks (faster in very large files)', MINIMAP_TEXTS),
     flag(prefs.autocomplete, 'Suggest words from the file, and the language\'s own words, while typing'),
+    flag(prefs.languageServers, 'Run language servers (programs that read the project) for suggestions, hover text, errors and go to definition in the editor'),
+    flag(prefs.diagnostics, 'Underline the errors and warnings that language servers report in the editor'),
+    flag(prefs.offerServers, 'Offer to install a language server (C#, Python, Rust, Go) when you open a file of a language that has none'),
+    preference(prefs.dismissedServerOffers, 'Languages whose language server offer was dismissed with the "Don not ask" button', { kind: 'list', options: ['csharp', 'python', 'rust', 'go'] }),
+    flag(prefs.semanticHighlighting, "Color names by what a language server knows they are (standard-library globals, classes, functions) on top of the grammar's colors"),
     choice(prefs.openIn, 'Where a file opens in a split editor: in the side you are in, or in a new side beside it', OPEN_IN),
     flag(prefs.dimSide, 'Dim the side of a split editor that you are not in'),
     choice(prefs.markdownView, 'How Markdown files open in the editor: as text or as a preview', MARKDOWN_VIEWS),

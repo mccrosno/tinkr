@@ -58,7 +58,10 @@ function readNode(json: unknown, known: KnownPanel, used: Set<PanelId>, depth = 
   const direction = json.direction
   if ((direction !== 'row' && direction !== 'column') || !Array.isArray(json.children)) throw new Error('not a layout')
   const children = json.children.map((c) => readNode(c, known, used, depth + 1)).filter((c) => c !== null)
-  return row(direction, children, readSize(json))
+  const made = row(direction, children, readSize(json))
+  // A group keeps its name; one that isn't an object with a name is a plain row.
+  if (isObject(json.group)) made.group = { name: typeof json.group.name === 'string' && json.group.name.trim() ? json.group.name.slice(0, 60) : 'Group' }
+  return made
 }
 
 function readPlace(json: unknown): Place | null {

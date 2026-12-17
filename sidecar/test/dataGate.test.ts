@@ -237,6 +237,17 @@ describe('the permission table, for Claude', () => {
     expect(sharedAccess({ memory: true }).autoSave).toBe(false)
   })
 
+  test('memory is for lasting facts; what earlier chats did is found in past chats, when searching them is on', () => {
+    const on = dataPrompt(BOTH)
+    expect(on).not.toContain('where things stand')
+    expect(on).toContain('lasting facts, not state')
+    expect(on).toContain('saving nothing is the normal outcome')
+    expect(on).toContain('"project" scope')
+    expect(on).toContain('look it up with chats_search')
+    // Without the chat search switch there are no past chats to point at.
+    expect(dataPrompt({ ...BOTH, chatSearch: false })).not.toContain('look it up with chats_search')
+  })
+
   test('the card shows everything that will be written, what it replaces, and why', async () => {
     const old = await oldMemory()
     const t = claude({ outside: true })

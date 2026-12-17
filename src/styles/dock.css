@@ -14,6 +14,26 @@
 .tk-card { position: absolute !important; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--tk-card-border); border-radius: var(--tk-radius-card); background: var(--tk-bg); }
 .tk-card-body { position: relative; flex: 1; min-height: 0; }
 
+/* A group: a frame behind its cards, with a title strip along the top. The cards are drawn
+   over it, inside the room the dock left (layout/geometry.ts: GROUP_HEADER, GROUP_PAD), so only
+   the strip takes the pointer. Same reason as .tk-card for the !important. */
+.tk-group { position: absolute !important; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--tk-accent) 45%, var(--tk-card-border)); border-radius: var(--tk-radius-card); background: color-mix(in srgb, var(--tk-accent) 7%, var(--tk-surface)); pointer-events: none; }
+.tk-group-header { display: flex; align-items: center; gap: 4px; padding: 0 2px 0 10px; font-size: calc(11.5px * var(--tk-text-scale)); user-select: none; pointer-events: auto; cursor: grab; }
+.tk-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--tk-text-muted); }
+.tk-group-rename { flex: 1; min-width: 0; height: 20px; padding: 0 6px; font: inherit; font-weight: 600; color: var(--tk-text); background: var(--tk-bg); border: 1px solid var(--tk-accent); border-radius: var(--tk-radius-sm); outline: none; }
+.tk-group-header .tk-icon-button { flex: none; width: 22px; height: 22px; }
+
+/* Compact: only a border, drawn in the 4px the dock leaves round the cards. Its edges are the handle:
+   each is as thick as that room, so they never cover a card. */
+.tk-group[data-style='compact'] { border-width: 2px; border-color: color-mix(in srgb, var(--tk-accent) 70%, var(--tk-card-border)); background: transparent; }
+.tk-group-edge { position: absolute; pointer-events: auto; cursor: grab; }
+.tk-group-edge.top, .tk-group-edge.bottom { left: 0; right: 0; height: 4px; }
+.tk-group-edge.left, .tk-group-edge.right { top: 0; bottom: 0; width: 4px; }
+.tk-group-edge.top { top: -2px; } .tk-group-edge.bottom { bottom: -2px; }
+.tk-group-edge.left { left: -2px; } .tk-group-edge.right { right: -2px; }
+.tk-group[data-style='compact']:has(.tk-group-edge:hover) { border-color: var(--tk-accent); }
+.tk-group-rename.floating { position: absolute; top: 6px; left: 12px; z-index: 3; width: 160px; pointer-events: auto; }
+
 /* See-through (a picture or the desktop behind): each card is tinted once, so what fills
    it may not tint it again. */
 .tk-see-through .tk-card :is(.cm-editor, .terminal-view, .xterm-viewport) { background-color: transparent !important; }

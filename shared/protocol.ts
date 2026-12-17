@@ -713,13 +713,15 @@ export type PluginAsk =
  * its card, keeping its place. "close": take the panel out of the layout. "resize": set
  * `width` and/or `height` in pixels. "move": put it on a `side` of the panel `to` ("tab"
  * = on the same card), or without `to` along that edge of the window. "use_layout":
- * switch to the layout preset `layout`. "float": float `panel` over the asking chat or
+ * switch to the layout preset `layout`. "group": put the card `panel` is on and the card `to`
+ * is on in a group (`side` says which side of `to`'s card, "right" by default); "ungroup":
+ * take apart the group `panel` is in. "float": float `panel` over the asking chat or
  * the window (`scope`), `width` by `height` if given; "dock": put it back. "chat_layout":
  * whether the asking chat keeps a layout of its own (`on`). Each needs only the fields it
  * names.
  */
 export interface LayoutChange {
-  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'use_layout' | 'float' | 'dock' | 'chat_layout'
+  op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'group' | 'ungroup' | 'use_layout' | 'float' | 'dock' | 'chat_layout'
   /** float: over the asking chat (the default) or over every chat. */
   scope?: 'chat' | 'window'
   /** chat_layout: give the asking chat its own layout, or (false) the shared one again. */
@@ -739,7 +741,7 @@ export type SettingValue = string | number | boolean | string[] | null
  * Tinkr settings that widen what Claude or plugins may do. The user is asked before
  * Claude changes one, in every mode.
  */
-export const GUARDED_SETTINGS: readonly string[] = ['plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor', 'chat.maxDepth']
+export const GUARDED_SETTINGS: readonly string[] = ['editor.languageServers', 'editor.offerServers', 'plugins.safeMode', 'chat.autoPluginEdits', 'chat.defaultMode', 'chat.defaultAgent', 'memory.offFor', 'memory.autoSave', 'chatSearch.offFor', 'chat.maxDepth']
 
 /** What `record` can make (also the file ending it's saved with), and each one's media type. */
 export const RECORD_FORMATS = { webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' } as const

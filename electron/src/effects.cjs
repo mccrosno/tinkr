@@ -26,10 +26,22 @@ function originOf(url) {
 
 /** The permissions the app's own page may be granted. Everything else, and every other page, is refused. */
 const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']
-/** `devOrigin` is the dev server's, when the app is run from one. */
-function permits(permission, origin, devOrigin = null) {
+/**
+ * Is this a microphone and nothing else? Chromium asks for "media" with the kinds wanted (`mediaTypes` when asking, `mediaType` when
+ * only checking). A request that also wants the camera, or doesn't say, is refused: dictation needs audio and nothing more.
+ */
+function audioOnly(details) {
+  const kinds = Array.isArray(details?.mediaTypes) ? details.mediaTypes : details?.mediaType ? [details.mediaType] : []
+  return kinds.length > 0 && kinds.every((k) => k === 'audio')
+}
+
+/** `devOrigin` is the dev server's, when the app is run from one. `details` is Electron's, for the permissions that have kinds (the microphone). */
+function permits(permission, origin, devOrigin = null, details = null) {
   origin = String(origin ?? '').replace(/\/$/, '') // Electron gives "tinkr-app://localhost/"
-  return APP_PERMISSIONS.includes(permission) && (origin === 'tinkr-app://localhost' || (!!devOrigin && origin === devOrigin))
+  const app = origin === 'tinkr-app://localhost' || (!!devOrigin && origin === devOrigin)
+  if (!app) return false
+  if (permission === 'media') return audioOnly(details)
+  return APP_PERMISSIONS.includes(permission)
 }
 
 /** Is the window solid rather than see-through? See-through (the compositor or the system blurs behind it) unless TINKR_OPAQUE=1. */

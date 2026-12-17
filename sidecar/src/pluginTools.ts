@@ -263,7 +263,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel`, or bring it to the front), " +
     'hide (hide the card `panel` is on, keeping its place), close (take `panel` out of the layout), resize (set ' +
     '`width` and/or `height` of the card `panel` is on, in pixels), move (put `panel` on a `side` of the panel `to`, ' +
-    'with side "tab" for the same card, or without `to` along that edge of the window), use_layout (switch to the ' +
+    'with side "tab" for the same card, or without `to` along that edge of the window), group (make the card `panel` ' +
+    'is on and the card `to` is on a group, which the user moves, sizes and hides as one; `side` is which side of `to` ' +
+    'the card goes on, "right" by default), ungroup (take apart the group `panel` is in), use_layout (switch to the ' +
     'preset `layout`), float (a small window for `panel` over the dock: `scope` "chat", the default, puts it inside ' +
     'this chat, seen only with this chat; "window" keeps it over every chat), dock (put a floating `panel` back) or ' +
     "chat_layout (`on`: this chat keeps its own arrangement of panels). The chat can't be hidden, closed or floated. " +
@@ -333,8 +335,8 @@ export function pluginTools(
       return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
     }
   }
-  // Always listed, rather than found through tool search: they're part of Tinkr.
-  const listed = { alwaysLoad: true }
+  // Found through tool search, except the few in ALWAYS_LOADED_TOOLS (toolLoading.ts, applied where the tools are offered).
+  const listed = {}
   return [
     tool(
       'tinkr_help',
@@ -593,14 +595,14 @@ export function pluginTools(
       'change_layout',
       DESCRIPTIONS.change_layout,
       {
-        op: z.enum(['show', 'hide', 'close', 'resize', 'move', 'use_layout', 'float', 'dock', 'chat_layout']).describe('What to do'),
+        op: z.enum(['show', 'hide', 'close', 'resize', 'move', 'group', 'ungroup', 'use_layout', 'float', 'dock', 'chat_layout']).describe('What to do'),
         panel: z.string().optional().describe('A panel id from list_panels (every op but use_layout and chat_layout)'),
         width: z.number().int().positive().optional().describe('resize, float: the width in pixels'),
         height: z.number().int().positive().optional().describe('resize, float: the height in pixels'),
         scope: z.enum(['chat', 'window']).optional().describe('float: over this chat only (the default) or over every chat'),
         on: z.boolean().optional().describe('chat_layout: true gives this chat its own layout, false goes back to the shared one'),
-        to: z.string().optional().describe('move: the panel to put it next to; leave out for an edge of the window'),
-        side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`'),
+        to: z.string().optional().describe('move, group: the panel to put it next to; leave out (move only) for an edge of the window'),
+        side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`; group: which side of `to` (not "tab")'),
         layout: z.string().optional().describe('use_layout: a layout preset id or name from list_panels'),
       },
       (change) => answer({ action: 'changeLayout', ...change }),

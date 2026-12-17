@@ -20,6 +20,7 @@ const { materialOf, themeSource } = require('./effects.cjs')
 /**
  * @typedef {object} HandlerDeps
  * @property {string} configDir  `~/.config/tinkr` (or TINKR_CONFIG_DIR)
+ * @property {string} [lspDir]  where the bundled language servers are (`electron/lsp/node_modules` in a checkout, `resources/lsp` installed)
  * @property {ReturnType<typeof import('./scope.cjs').createScope>} scope
  * @property {ReturnType<typeof import('./fsHost.cjs').createFsHost>} fsHost
  * @property {ReturnType<typeof import('./pty.cjs').createTerminals>} terminals
@@ -70,6 +71,7 @@ function createHandlers(d) {
     },
     'project.close': () => config.forget(),
     'app.pluginsDir': () => path.join(d.configDir, 'plugins'),
+    'app.lspDir': () => (d.lspDir && fs.existsSync(path.join(d.lspDir, 'typescript-language-server')) ? d.lspDir : null),
 
     'fs.allowFile': ({ path: p }) => scope.allowFile(p),
     'fs.allowFolder': ({ path: p, create }) => {
@@ -112,6 +114,8 @@ function createHandlers(d) {
       return { id: job.id, pid: job.pid ?? null }
     },
     'program.cancel': ({ id }) => programJobs.cancel(id),
+    'program.write': ({ id, data }) => programJobs.write(id, data),
+    'program.closeStdin': ({ id }) => programJobs.closeStdin(id),
 
     // Terminals
     'pty.spawn': async (a) => {

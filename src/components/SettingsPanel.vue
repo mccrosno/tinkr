@@ -8,7 +8,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, VOICE_MODEL_OPTIONS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { LANGUAGES, LANGUAGE_GROUPS, type LanguageEntry } from '../editor/languages'
 import { checkIfStale, newVersion, RELEASES_PAGE, upToDate } from '../app/updates'
 import { useTour } from '../stores/tour'
@@ -31,6 +31,7 @@ import AppIcon from './AppIcon.vue'
 import AgentAccounts from './settings/AgentAccounts.vue'
 import AccountSettings from './settings/AccountSettings.vue'
 import AgentSettings from './settings/AgentSettings.vue'
+import LanguageServerList from './settings/LanguageServerList.vue'
 import MemorySettings from './settings/MemorySettings.vue'
 import CardSettings from './settings/CardSettings.vue'
 import DataSettings from './settings/DataSettings.vue'
@@ -428,6 +429,27 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
+            label="Dictation model"
+            description="Used by the microphone button. The model is downloaded once, the first time you dictate, and works on this computer: your voice is never sent anywhere."
+            :changed="!prefs.voiceModel.isDefault()"
+            @reset="prefs.voiceModel.reset()"
+          >
+            <select v-bind="bind" data-testid="voice-model" :value="prefs.voiceModel.get()" @change="pick(prefs.voiceModel, VOICE_MODEL_OPTIONS, $event)">
+              <option v-for="o in VOICE_MODEL_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Longest dictated phrase"
+            description="In seconds."
+            tip="Dictation settles what you said whenever you pause. If you talk this long without a pause, it settles the words so far and carries on, which keeps the faded preview from lagging. Raise it if you speak in long unbroken stretches. Applies the next time you start dictating."
+            :changed="!prefs.voiceLongestPhrase.isDefault()"
+            @reset="prefs.voiceLongestPhrase.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="voice-longest-phrase" :min="prefs.voiceLongestPhrase.min" :max="prefs.voiceLongestPhrase.max" :step="prefs.voiceLongestPhrase.step" :value="prefs.voiceLongestPhrase.get()" @change="setNumber(prefs.voiceLongestPhrase, $event)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
             label="Reply style"
             :description="replyStyleNote"
             tip="Changes what every agent is told about laying out its replies. It takes effect with your next message. Compact is short text. Balanced uses a card only where it helps. Visual lays answers out with structure and a picture beside each item, where the agent can find one."
@@ -527,6 +549,14 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           <SettingRow v-slot="{ bind }" label="Font size" description="In pixels." :changed="!prefs.editorFontSize.isDefault()" @reset="prefs.editorFontSize.reset()">
             <input v-bind="bind" type="number" data-testid="editor-font-size" :min="prefs.editorFontSize.min" :max="prefs.editorFontSize.max" :step="prefs.editorFontSize.step" :value="prefs.editorFontSize.get()" @change="setNumber(prefs.editorFontSize, $event)" />
           </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Font" description="A font family for the code, such as Fira Code, monospace. Empty uses the theme's." tip="The font has to be installed. A theme can set --tk-editor-font instead." :changed="!prefs.editorFont.isDefault()" @reset="prefs.editorFont.reset()">
+            <input v-bind="bind" type="text" class="tk-input" data-testid="editor-font" placeholder="Theme's font" :value="prefs.editorFont.get()" @change="prefs.editorFont.set(input($event).value)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Ligatures" description="Draw => and != as one symbol, in fonts that have them." :changed="!prefs.ligatures.isDefault()" @reset="prefs.ligatures.reset()">
+            <select v-bind="bind" class="tk-input" data-testid="editor-ligatures" :value="prefs.ligatures.get()" @change="pick(prefs.ligatures, LIGATURES, $event)">
+              <option v-for="o in LIGATURES" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
           <SettingRow v-slot="{ bind }" label="Indent with" tip="What Tab and automatic indentation insert." :changed="!prefs.indentSize.isDefault()" @reset="prefs.indentSize.reset()">
             <select v-bind="bind" :value="prefs.indentSize.get()" @change="pick(prefs.indentSize, INDENT_SIZES, $event)">
               <option v-for="o in INDENT_SIZES" :key="o.value" :value="o.value">{{ o.label }}</option>
@@ -567,6 +597,19 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           <SettingRow v-slot="{ bind }" label="Suggest words while typing" tip="Shows a list of words from the file, and the language's own words, as you type. Ctrl+Space opens it by hand; Enter or Tab takes the highlighted one." :changed="!prefs.autocomplete.isDefault()" @reset="prefs.autocomplete.reset()">
             <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="autocomplete" :checked="prefs.autocomplete.get()" @change="prefs.autocomplete.set(input($event).checked)" />
           </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Code intelligence (language servers)" tip="Starts a language server for the files you open: suggestions that know the language, hover text, go to definition (F12) and errors. A server is a program that reads the project's files, like the one VS Code runs. Tinkr ships servers for JavaScript, TypeScript, HTML, CSS and JSON; plugins can add more." :changed="!prefs.languageServers.isDefault()" @reset="prefs.languageServers.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="language-servers" :checked="prefs.languageServers.get()" @change="prefs.languageServers.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Show errors and warnings" tip="Underlines problems that language servers find, and lists them on hover. Needs code intelligence." :changed="!prefs.diagnostics.isDefault()" @reset="prefs.diagnostics.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="diagnostics" :checked="prefs.diagnostics.get()" :disabled="!prefs.languageServers.get()" @change="prefs.diagnostics.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Offer more language servers" tip="When you open a C#, Python, Rust or Go file and no server is installed, a notice offers to install one with the language's own tool (dotnet, pip, rustup, go). Nothing is installed until you press Install." :changed="!prefs.offerServers.isDefault()" @reset="prefs.offerServers.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="offer-servers" :checked="prefs.offerServers.get()" :disabled="!prefs.languageServers.get()" @change="prefs.offerServers.set(input($event).checked)" />
+          </SettingRow>
+          <SettingRow v-slot="{ bind }" label="Smarter colors" tip="Lets the language server color names by what they are (a browser global like document, a class, a function), on top of the grammar's colors. Needs code intelligence." :changed="!prefs.semanticHighlighting.isDefault()" @reset="prefs.semanticHighlighting.reset()">
+            <input v-bind="bind" type="checkbox" class="tk-switch" data-testid="semantic-highlighting" :checked="prefs.semanticHighlighting.get()" :disabled="!prefs.languageServers.get()" @change="prefs.semanticHighlighting.set(input($event).checked)" />
+          </SettingRow>
+          <LanguageServerList />
         </div>
 
         <h3 class="sub">Languages</h3>

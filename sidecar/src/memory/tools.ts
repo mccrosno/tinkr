@@ -43,7 +43,7 @@ export function memoryTools(ctx: DataContext): SdkMcpToolDefinition<any>[] {
   const scopes = inProject
     ? ` Scopes: "project" is the open folder; "chat-project" is the chat project "${ctx.chatProject!.name}" this chat is in (a group of chats the user made, shared by its chats in any folder); "global" applies everywhere.`
     : ''
-  const listed = { alwaysLoad: true }
+  const listed = {}
   const reading = { ...listed, annotations: { readOnlyHint: true } }
   const approval = z.string().optional().describe(APPROVAL_ARG)
   const show = (action: 'saved' | 'updated' | 'deleted', m: ScopedMemory) =>

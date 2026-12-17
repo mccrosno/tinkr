@@ -8,6 +8,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { scopedThemes } from '../app/scopedThemes'
 import { DEFAULT_GAP } from '../layout/gap'
+import { isGroupStyle, type GroupStyle } from '../layout/geometry'
 import type { NavStyle } from '../layout/nav'
 import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, forScheme, type ResolvedTheme } from '../theme/apply'
@@ -35,6 +36,7 @@ const KEY_PANELS = 'appearance.translucency'
 const KEY_FRAME = 'appearance.frameTranslucency'
 const KEY_PANEL = 'appearance.panelTranslucency'
 const KEY_CONTROLS = 'appearance.controlLabels'
+const KEY_GROUP_STYLE = 'appearance.groupStyle'
 /** The user's skin for each target they picked one for: target → skin id, or "default" for Tinkr's look. */
 const KEY_SKINS = 'appearance.skins'
 
@@ -70,6 +72,14 @@ export const useAppearance = defineStore('appearance', () => {
   })
   function setControlLabels(v: ControlLabels) {
     settings.setAppValue(KEY_CONTROLS, v)
+  }
+  /** How a group of cards is drawn: "frame" (a title strip with its name) or "compact" (only a border, for the most room). */
+  const groupStyle = computed<GroupStyle>(() => {
+    const v = settings.appValue<unknown>(KEY_GROUP_STYLE, 'frame')
+    return isGroupStyle(v) ? v : 'frame'
+  })
+  function setGroupStyle(v: GroupStyle) {
+    settings.setAppValue(KEY_GROUP_STYLE, v)
   }
   /** The user's skin choices (settings.json is written by hand: only text values count). */
   const skinChoices = computed<Record<string, string>>(() => {
@@ -290,7 +300,7 @@ export const useAppearance = defineStore('appearance', () => {
   }
 
   return {
-    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, controlLabels, setControlLabels, skinChoices, setSkin, useTinkrLook, followThemeSkins, start, probeIfNeeded,
+    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, controlLabels, setControlLabels, groupStyle, setGroupStyle, skinChoices, setSkin, useTinkrLook, followThemeSkins, start, probeIfNeeded,
     supported, choices, transparency, panelColors, gap, nav, icon, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

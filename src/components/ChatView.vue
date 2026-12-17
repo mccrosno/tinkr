@@ -14,6 +14,7 @@ import { groupRuns, summarizeTools } from '../chat/progress'
 import { applySlash, commandsFor, matchCommands, slashAt, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
 import { useChat, type ChatMessage } from '../stores/chat'
+import { useVoice, type VoiceTarget } from '../stores/voice'
 import { usePlugins } from '../stores/plugins'
 import { useKeybindings } from '../stores/keybindings'
 import { useSlash } from '../stores/slash'
@@ -153,7 +154,32 @@ const canSubmit = computed(() => !chat.blocker && !chat.openingChat && hasConten
 
 async function submit() {
   if (worktrees.creating) return // the message is on its way to a new worktree
-  if (await submitComposer()) chat.draft = ''
+  if (await submitComposer()) {
+    // The box is emptied next: words still being read must not land in the next message.
+    if (voice.active) void voice.stop(false)
+    chat.draft = ''
+  }
+}
+
+// Dictation (stores/voice.ts) types into this box. Dictated words that may still change are a styled
+// range of real text (chat/styledRanges.ts), so they can be edited, selected and sent like any other.
+const voice = useVoice()
+const VOICE = 'voice'
+const voiceTarget: VoiceTarget = {
+  interim: (text) => input.value?.setStyled(VOICE, text, 'interim'),
+  // Final words: put them in place of the guess, then let go of the styling so they are ordinary text.
+  commit: (text) => {
+    input.value?.setStyled(VOICE, text, 'interim')
+    input.value?.clearStyled(VOICE)
+  },
+  focus: () => input.value?.focus(),
+}
+voice.setTarget(voiceTarget)
+onBeforeUnmount(() => voice.clearTarget(voiceTarget))
+/** With several message boxes open, dictation goes to the one you last clicked into. */
+function onComposerFocus() {
+  focused.value = true
+  voice.setTarget(voiceTarget)
 }
 
 const caret = ref(0)
@@ -737,6 +763,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <AttachmentChip v-for="a in chat.draftAttachments" :key="a.id" :file="a" removable @remove="chat.removeAttachment(a.id)" />
         </div>
         <p v-if="chat.attachError" class="attach-error" role="alert">{{ chat.attachError }}</p>
+        <p v-if="voice.error" class="attach-error" role="alert" data-testid="voice-error">{{ voice.error }}</p>
         <ComposerInput
           ref="input"
           v-model="chat.draft"
@@ -744,7 +771,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           :disabled="!!chat.blocker"
           @keydown="onKeydown"
           @caret="caret = $event"
-          @focus="focused = true"
+          @focus="onComposerFocus"
           @blur="focused = false"
           @paste="onPaste"
         />

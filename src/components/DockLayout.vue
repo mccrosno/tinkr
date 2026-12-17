@@ -11,7 +11,7 @@ import { overPinTarget, pinBefore, pinDropBefore, startPanelDrag } from '../layo
 import { floatBox, movedBox, resizedBox, type Edges } from '../layout/floats'
 import { navBox, navHeight } from '../layout/nav'
 import { fluidResize } from '../layout/fluid'
-import { dropAt, junctions, nearestJunction, type Box, type Junction, type Sash } from '../layout/geometry'
+import { dropAt, GROUP_INSETS, junctions, nearestJunction, type Box, type Junction, type Sash } from '../layout/geometry'
 import { paintPanels } from '../layout/panelColors'
 import type { DragSource, DropTarget } from '../layout/tree'
 import { askAboutNewPlugins, pluginsReady } from '../plugins/boot'
@@ -22,6 +22,7 @@ import { useRail } from '../stores/rail'
 import AppIcon from './AppIcon.vue'
 import EmptyDock from './EmptyDock.vue'
 import FloatingPanel from './FloatingPanel.vue'
+import GroupHeader from './GroupHeader.vue'
 import PanelHost from './PanelHost.vue'
 import PanelMenu from './PanelMenu.vue'
 import PanelTab from './PanelTab.vue'
@@ -32,7 +33,7 @@ const appearance = useAppearance()
 const rail = useRail()
 
 const root = ref<HTMLElement>()
-const view = shallowRef<DockView>({ cards: [], sashes: [] })
+const view = shallowRef<DockView>({ cards: [], groups: [], sashes: [] })
 
 const dock = new Dock(
   (id) => {
@@ -41,13 +42,14 @@ const dock = new Dock(
   },
   () => appearance.gap,
   () => (appearance.nav === 'stacked' && !rail.collapsed ? navHeight.value : 0),
+  () => appearance.groupStyle,
 )
 function draw() {
   view.value = dock.view()
   navBox.value = view.value.head ?? null
 }
 dock.onChange(draw)
-watch([() => appearance.gap, () => appearance.nav, () => rail.collapsed, navHeight], draw)
+watch([() => appearance.gap, () => appearance.nav, () => rail.collapsed, navHeight, () => appearance.groupStyle], draw)
 
 // Cards are drawn in the order they were made, however they're arranged: moving an
 // element in the page would reset the scrolling inside it.
@@ -285,7 +287,9 @@ function targetAt(e: PointerEvent, source: DragSource, options: { fromRail?: boo
     }
   }
   const onScreen = view.value.cards.filter((c) => !c.hidden && !c.covered)
-  const target = dropAt(x, y, bounds.width, bounds.height, onScreen)
+  const found = dropAt(x, y, bounds.width, bounds.height, onScreen, view.value.groups, GROUP_INSETS[appearance.groupStyle])
+  // Alt turns putting something beside a card into grouping it with that card (a group isn't grouped).
+  const target = found?.to === 'beside' && e.altKey && !('group' in source) && onScreen.some((c) => c.id === found.card) ? ({ ...found, to: 'group' } as DropTarget) : found
   return target && { target, line: null }
 }
 
@@ -347,6 +351,13 @@ function pressTab(e: PointerEvent, panel: string) {
   hold(e)
   layout.show(panel)
   startDrag(e, { panel }, titleOf(panel))
+}
+
+/** A group's title strip drags the whole group. */
+function pressGroup(e: PointerEvent, group: { id: string; name: string }) {
+  if (e.button !== 0) return
+  hold(e)
+  startDrag(e, { group: group.id }, group.name)
 }
 
 /** The header's empty room drags the whole card. */
@@ -451,6 +462,10 @@ function keySash(e: KeyboardEvent, sash: Sash) {
 
 <template>
   <div ref="root" class="tk-dock" data-tk-part="dock">
+    <!-- Behind the cards, which are drawn inside them. -->
+    <section v-for="g in view.groups" :key="g.id" class="tk-group" data-tk-part="group" :data-group="g.id" :data-style="appearance.groupStyle" :style="place(g.box)">
+      <GroupHeader :group="g" :compact="appearance.groupStyle === 'compact'" @press="pressGroup($event, g)" />
+    </section>
     <section
       v-for="c in cards"
       v-show="!c.hidden && !c.covered"
@@ -459,6 +474,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
       :data-card="c.id"
       data-tk-part="card"
       :data-tk-panel="c.front"
+      :data-tk-group="c.group ?? undefined"
       :style="place(c.box)"
       @pointerdown.capture="dock.focus(c.id)"
       @focusin="dock.focus(c.id)"

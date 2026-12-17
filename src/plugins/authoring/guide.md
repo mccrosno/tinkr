@@ -143,6 +143,10 @@ api.agent.registerTool({
 Don't float a panel the user didn't ask for more than once: if they dock or close it, leave
 it that way.
 
+Cards can be grouped, so the user moves, sizes and hides them as one: `api.layout.group(panelId, withPanelId, side?)` puts the card each is on in a group (the second panel's card
+joins its group if it is in one), `api.layout.ungroup(panelId)` takes it apart and `api.layout.groupOf(panelId)` lists the panels in it, or null. They are since 3.4.0
+(`"minTinkr": "3.4.0"`). Panels that open later never open inside a group, and a floating panel can't be in one.
+
 ## Panels at any size
 
 You don't know what shape a panel will be. `location` only says where it first appears: the

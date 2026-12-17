@@ -357,8 +357,10 @@ api.layout.registerPreset({
 ```
 
 `px` is a fixed length along the row and `weight` a part of the room left (default 1).
-A card may also have `front` (the tab showing) and `hidden: true`. Use full panel ids
-(`my-plugin.panel`); ones that aren't registered are left out.
+A card may also have `front` (the tab showing) and `hidden: true`. A row may have
+`group: { name: 'Work' }`, which makes it a group: its cards move, size and hide as one, in a
+frame with a title strip (since 3.4.0; groups don't nest, and a group of one card is no group).
+Use full panel ids (`my-plugin.panel`); ones that aren't registered are left out.
 
 ## Settings
 

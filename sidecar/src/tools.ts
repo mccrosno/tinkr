@@ -488,6 +488,7 @@ function layoutLine(i: Record<string, unknown>) {
   if (op === 'chat_layout') return i.on === false ? 'use the shared layout for this chat again' : 'give this chat its own layout'
   if (op === 'float') return `float ${text(i.panel)} ${i.scope === 'window' ? 'over every chat' : 'in this chat'}`
   if (op === 'dock') return `dock ${text(i.panel)}`
+  if (op === 'group') return `group ${text(i.panel)} with ${text(i.to)}`
   const line = `${op} ${text(i.panel)}`
   if (op === 'resize') {
     const sizes = (['width', 'height'] as const).flatMap((k) => (typeof i[k] === 'number' ? [`${k} ${i[k]}`] : []))

@@ -8,7 +8,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, VOICE_MODEL_OPTIONS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { LANGUAGES, LANGUAGE_GROUPS, type LanguageEntry } from '../editor/languages'
 import { checkIfStale, newVersion, RELEASES_PAGE, upToDate } from '../app/updates'
 import { useTour } from '../stores/tour'
@@ -426,6 +426,27 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
             <select v-bind="bind" data-testid="send-key" :value="prefs.sendKey.get()" @change="pick(prefs.sendKey, SEND_KEYS, $event)">
               <option v-for="o in SEND_KEYS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Dictation model"
+            description="Used by the microphone button. The model is downloaded once, the first time you dictate, and works on this computer: your voice is never sent anywhere."
+            :changed="!prefs.voiceModel.isDefault()"
+            @reset="prefs.voiceModel.reset()"
+          >
+            <select v-bind="bind" data-testid="voice-model" :value="prefs.voiceModel.get()" @change="pick(prefs.voiceModel, VOICE_MODEL_OPTIONS, $event)">
+              <option v-for="o in VOICE_MODEL_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Longest dictated phrase"
+            description="In seconds."
+            tip="Dictation settles what you said whenever you pause. If you talk this long without a pause, it settles the words so far and carries on, which keeps the faded preview from lagging. Raise it if you speak in long unbroken stretches. Applies the next time you start dictating."
+            :changed="!prefs.voiceLongestPhrase.isDefault()"
+            @reset="prefs.voiceLongestPhrase.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="voice-longest-phrase" :min="prefs.voiceLongestPhrase.min" :max="prefs.voiceLongestPhrase.max" :step="prefs.voiceLongestPhrase.step" :value="prefs.voiceLongestPhrase.get()" @change="setNumber(prefs.voiceLongestPhrase, $event)" />
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"

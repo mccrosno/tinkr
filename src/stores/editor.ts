@@ -148,7 +148,7 @@ export const useEditor = defineStore('editor', () => {
   function dropTab(source: DragSource, target: DropTarget) {
     const moved = moveGroupTab(groups.value, source, target)
     if (!moved) return false
-    const id = 'panel' in source ? source.panel : sides.value.find((c) => c.id === source.card)?.front
+    const id = 'panel' in source ? source.panel : 'card' in source ? sides.value.find((c) => c.id === source.card)?.front : undefined
     const landed = id ? groupOfTab(moved, id) : undefined
     // Set before the tree is stored, so what draws it sees the change.
     if (landed && id) landed.front = id

@@ -10,6 +10,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { serve } = require('./src/pluginScheme.cjs')
+const { isolated } = require('./src/isolation.cjs')
 const { createScope } = require('./src/scope.cjs')
 const { createFsHost } = require('./src/fsHost.cjs')
 const { createTerminals } = require('./src/pty.cjs')
@@ -81,9 +82,9 @@ app.whenReady().then(() => {
     // Some requests (the clipboard's) carry no `requestingUrl`: the page that asked is the one the request came from.
     const origin = originOf(details?.requestingUrl || wc.getURL())
     if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `request ${permission} ${origin} (${details?.requestingUrl})\n`)
-    cb(permits(permission, origin, DEV_ORIGIN))
+    cb(permits(permission, origin, DEV_ORIGIN, details))
   })
-  ses.setPermissionCheckHandler((_wc, permission, origin) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN) })
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => { if (process.env.TINKR_PERM_LOG) fs.appendFileSync(process.env.TINKR_PERM_LOG, `${permission} ${origin}\n`); return permits(permission, origin, DEV_ORIGIN, details) })
   // `getDisplayMedia` (recording a window or screen): one source is taken as is (the system portal on Wayland has already asked), several are offered in a menu.
   ses.setDisplayMediaRequestHandler(async (_req, cb) => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] }).catch(() => [])
@@ -97,7 +98,7 @@ app.whenReady().then(() => {
     if (p === '/' || !path.extname(p)) p = '/index.html'
     const file = path.join(UI, p)
     if (!scope.inside(UI, file)) return new Response('bad path', { status: 400 })
-    return net.fetch(pathToFileURL(file).toString())
+    return net.fetch(pathToFileURL(file).toString()).then(isolated)
   })
   protocol.handle('tinkr-plugin', (req) => serve(path.join(CFG, 'plugins'), path.join(CFG, 'themes'), req.url))
   // The answer travels in an envelope, `{ v }` or `{ e }`: a rejected `invoke` would be logged by Electron as an error each time, and

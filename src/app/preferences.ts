@@ -14,6 +14,7 @@ import type { SearchEngine } from '../browser/address'
 import type { Crossing } from '../chat/blocks/flowLayout'
 import { DEFAULT_LANGUAGES, LANGUAGES } from '../editor/languages'
 import { useSettings } from '../stores/settings'
+import { VOICE_MODELS, VOICE_MODEL_INFO, type VoiceModel } from '../voice/models'
 import { relativeTo } from '../workspace/fs'
 import { IGNORED } from '../workspace/tree'
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABELS, parseTime, type ScheduleMode } from './schedule'
@@ -171,6 +172,9 @@ export const SUBAGENT_MODEL_OPTIONS: Option<SubagentModel>[] = [
   { value: 'opus', label: 'Opus' },
 ]
 
+/** The speech models dictation can use, as the setting offers them. */
+export const VOICE_MODEL_OPTIONS: Option<VoiceModel>[] = VOICE_MODELS.map((value) => ({ value, label: `${VOICE_MODEL_INFO[value].label}: ${VOICE_MODEL_INFO[value].note}` }))
+
 /** How a cursor behaves: the block at the end of a reply, or the message box's line. */
 export type CursorStyle = 'blink' | 'pulse' | 'smooth' | 'steady' | 'off'
 export const CURSOR_STYLES: Option<CursorStyle>[] = [
@@ -291,6 +295,9 @@ export const prefs = {
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),
   composerCursor: oneOf<CursorStyle>('chat.composerCursor', CURSOR_STYLES, 'blink'),
   sendKey: oneOf<SendKey>('chat.sendKey', SEND_KEYS, 'enter'),
+  /** The speech model dictation uses (voice/models.ts). Changing it takes effect the next time dictation starts. */
+  voiceModel: oneOf<VoiceModel>('chat.voiceModel', VOICE_MODEL_OPTIONS, 'moonshine-base'),
+  voiceLongestPhrase: numberBetween('chat.voiceLongestPhrase', 12, 5, 60),
   showCost: flag('chat.showCost', true),
   /** How many levels of chats may be nested under a chat. */
   chatDepth: numberBetween('chat.maxDepth', 2, 1, 5),

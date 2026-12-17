@@ -546,6 +546,7 @@ export type PartName =
   | 'chat.toolbar'
   | 'chat.worktree'
   | 'chat.attach'
+  | 'chat.voice'
   | 'chat.picker'
   | 'chat.send'
   | 'chat.stop'

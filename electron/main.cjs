@@ -23,7 +23,7 @@ const { createBrowser } = require('./src/browser.cjs')
 const { createMapTiles } = require('./src/mapTiles.cjs')
 const { createPointer } = require('./src/pointer.cjs')
 const { createHandlers } = require('./src/handlers.cjs')
-const { permits, originOf, windowIsOpaque } = require('./src/effects.cjs')
+const { permits, originOf, windowSurface } = require('./src/effects.cjs')
 
 // `electron .` from a checkout sets `defaultApp`; an installed build does not. (`app.isPackaged` is not used: it was true for a checkout here.)
 const installed = !process.defaultApp
@@ -67,7 +67,8 @@ const pointer = createPointer({
   hwndOf: () => { const b = win().getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)) },
 })
 
-const handlers = createHandlers({ configDir: CFG, lspDir: LSP, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform })
+const surface = windowSurface(process.platform, process.env, os.release())
+const handlers = createHandlers({ configDir: CFG, lspDir: LSP, scope, fsHost, terminals, sidecar, config, programJobs, browser, mapTile, pointer, stream, win, windowState, electron, platform: process.platform, surfaceColor: surface.backgroundColor })
 
 /** The text the page shows for a failure: a thrown string as it is, else the error's message. */
 const reason = (e) => (typeof e === 'string' ? e : e && e.message ? e.message : String(e))
@@ -112,7 +113,7 @@ app.whenReady().then(() => {
   main = createWindow({
     state: windowState, emit,
     preload: path.join(__dirname, 'preload.cjs'), stateFile: path.join(APP_CFG, 'window-state.json'),
-    url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS, opaque: windowIsOpaque(process.platform, process.env),
+    url: process.env.TINKR_DEV_URL || 'tinkr-app://localhost/index.html', noFocus: !!process.env.TINKR_NO_FOCUS, devtools: !!process.env.TINKR_DEVTOOLS, surface,
   })
   // The Browser panel's page is a <webview> the page draws; this adopts it and locks it down (src/browser.cjs).
   browser.watch(main.win.webContents)

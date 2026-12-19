@@ -87,11 +87,13 @@ test('the sidecar is the compiled exe when given, else the source run with bun',
   expect(sidecarCommand('/repo', {})).toEqual({ cmd: 'bun', args: [join('/repo', 'sidecar', 'src', 'main.ts')] })
 })
 
-test('the window is see-through unless TINKR_OPAQUE=1', async () => {
+test('the window is see-through except on Windows, where it has to snap to screen edges', async () => {
   // @ts-ignore plain CommonJS
-  const { windowIsOpaque } = await import('../src/effects.cjs')
-  expect(windowIsOpaque('linux', {})).toBe(false)
-  expect(windowIsOpaque('linux', { TINKR_OPAQUE: '1' })).toBe(true)
-  expect(windowIsOpaque('win32', {})).toBe(false)
-  expect(windowIsOpaque('win32', { TINKR_OPAQUE: '1' })).toBe(true)
+  const { windowSurface } = await import('../src/effects.cjs')
+  expect(windowSurface('linux', {}, '7.1.2')).toEqual({ transparent: true, backgroundColor: '#00000000' })
+  expect(windowSurface('linux', { TINKR_OPAQUE: '1' }, '7.1.2')).toEqual({ transparent: false, backgroundColor: '#000000' })
+  // Windows 11 22H2 and later shows its materials through a clear background.
+  expect(windowSurface('win32', {}, '10.0.22631')).toEqual({ transparent: false, backgroundColor: '#00000000' })
+  expect(windowSurface('win32', {}, '10.0.19045')).toEqual({ transparent: false, backgroundColor: '#000000' })
+  expect(windowSurface('win32', { TINKR_OPAQUE: '1' }, '10.0.22631')).toEqual({ transparent: false, backgroundColor: '#000000' })
 })

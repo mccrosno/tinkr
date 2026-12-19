@@ -35,6 +35,7 @@ const { materialOf, themeSource } = require('./effects.cjs')
  * @property {{ closeHandler: boolean, destroying: boolean }} windowState
  * @property {Pick<typeof import('electron'), 'app' | 'dialog' | 'shell' | 'nativeTheme' | 'nativeImage'>} electron
  * @property {string} platform
+ * @property {string} surfaceColor  the main window's own background color (`windowSurface`, effects.cjs)
  */
 
 /**
@@ -174,7 +175,11 @@ function createHandlers(d) {
     'window.isMaximized': () => d.win().isMaximized(),
     // Windows 11 materials. Elsewhere the compositor blurs behind a transparent window by itself.
     'window.setBackdrop': ({ backdrop }) => {
-      if (d.platform === 'win32') d.win().setBackgroundMaterial(materialOf({ effects: [backdrop] }))
+      if (d.platform !== 'win32') return
+      const material = materialOf({ effects: [backdrop] })
+      d.win().setBackgroundMaterial(material)
+      // Taking the material off leaves the window's own color white.
+      if (material === 'none') d.win().setBackgroundColor(d.surfaceColor)
     },
     'window.setTheme': ({ theme }) => {
       nativeTheme.themeSource = themeSource(theme)

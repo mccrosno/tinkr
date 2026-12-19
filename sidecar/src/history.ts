@@ -10,6 +10,7 @@ import { copyArtifacts, defaultArtifactsDir, dropArtifacts, leaveForLater, readA
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
+import { titleFromPrompt } from '../../shared/chatTitle'
 import { FILE_TYPE, savedFileOf } from './attachments'
 import { describeTool } from './tools'
 
@@ -17,14 +18,12 @@ import { describeTool } from './tools'
 const MAX_TITLE = 80
 
 /**
- * A chat's title: the name the user gave it, else its first prompt. (The SDK's
+ * A chat's title: the name the user gave it or Claude Code wrote for it, else its first prompt. (The SDK's
  * `summary` falls back to the *latest* prompt, which makes a poor title.)
  */
 export function chatTitle(info: Pick<SDKSessionInfo, 'customTitle' | 'firstPrompt' | 'summary'>): string {
   if (info.customTitle?.trim()) return info.customTitle.trim()
-  const prompt = stripSelections(info.firstPrompt ?? info.summary ?? '').replace(/\s+/g, ' ').trim()
-  if (!prompt) return 'Untitled chat'
-  return prompt.length > MAX_TITLE ? prompt.slice(0, MAX_TITLE - 1) + '…' : prompt
+  return titleFromPrompt(stripSelections(info.firstPrompt ?? info.summary ?? ''), MAX_TITLE) || 'Untitled chat'
 }
 
 /** Drop Tinkr's <selection>, <page-element> and <card> blocks from a prompt, leaving what the user typed. */

@@ -24,12 +24,14 @@ function setup(dir: string, platform = 'linux') {
   const win = {
     close: () => log.push('close'),
     setBackgroundMaterial: (m: string) => log.push(`material ${m}`),
+    setBackgroundColor: (c: string) => log.push(`color ${c}`),
     isMaximized: () => false,
   }
   const config = { remembered: [] as string[], remember(p: string) { this.remembered.push(p) }, get: () => ({ lastProject: null, recentProjects: [] }), forget() {} }
   const spawned: unknown[] = []
   const held: unknown[] = []
   const deps = {
+    surfaceColor: '#00000000',
     configDir: dir,
     scope,
     fsHost,
@@ -143,7 +145,7 @@ describe('the window and the system', () => {
     const dir = tmp()
     const win = setup(dir, 'win32')
     for (const backdrop of ['clear', 'blur', 'acrylic', 'mica'] as const) await win.h['window.setBackdrop']({ backdrop })
-    expect(win.log).toEqual(['material none', 'material acrylic', 'material acrylic', 'material mica'])
+    expect(win.log).toEqual(['material none', 'color #00000000', 'material acrylic', 'material acrylic', 'material mica'])
     const linux = setup(dir, 'linux')
     await linux.h['window.setBackdrop']({ backdrop: 'mica' })
     expect(linux.log).toEqual([])

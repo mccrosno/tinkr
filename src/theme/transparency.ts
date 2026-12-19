@@ -71,7 +71,8 @@ export function pictureOpacity(theme: { background: { opacity: number }; backdro
 export function resolveTransparency(theme: ThemeTransparency, choices: TransparencyChoices, supported: Backdrop[]): Transparency {
   let backdrop = choices.backdrop === 'off' ? null : (choices.backdrop ?? theme.backdrop ?? null)
   // A theme made on Windows still shows the desktop where there's no blur.
-  if (backdrop && !supported.includes(backdrop)) backdrop = supported.includes('clear') ? 'clear' : null
+  // Windows has no clear see-through (window.cjs), so a theme or choice asking for it gets blur.
+  if (backdrop && !supported.includes(backdrop)) backdrop = (['clear', 'blur'] as const).find((b) => supported.includes(b)) ?? null
   if (!backdrop && !theme.background) return NOTHING
 
   // A theme with its own backdrop meant its amount, even 0. One without, which the

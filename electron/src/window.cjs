@@ -1,5 +1,5 @@
-// The main window: frameless and transparent (the compositor or OS blurs behind it), where it was last, and
-// a close that waits for the page when the page asked to confirm it (`onCloseRequested`).
+// The main window: frameless, with the desktop behind it where the system allows (`windowSurface`, effects.cjs), where it was
+// last, and a close that waits for the page when the page asked to confirm it (`onCloseRequested`).
 const { BrowserWindow, screen } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -13,14 +13,14 @@ const DRAG_CSS = `${DRAGGABLE}{-webkit-app-region:drag}:is(${DRAGGABLE}) :is(but
  * `state` is shared with the window commands (handlers.cjs): `closeHandler` makes a close ask the page first, `destroying` lets it through.
  * `emit(name, payload)` sends the page a named event (`window.closeRequested`, `window.resized`).
  */
-function createWindow({ preload, stateFile, url, noFocus, devtools, opaque, state, emit }) {
+function createWindow({ preload, stateFile, url, noFocus, devtools, surface, state, emit }) {
   let saved = {}
   try { saved = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { /* first run */ }
   // A remembered position on a monitor that is gone would put the window off screen: keep it only if it still touches a display.
   const visible = saved.x !== undefined && screen.getAllDisplays().some((d) => saved.x < d.bounds.x + d.bounds.width && saved.x + saved.width > d.bounds.x && saved.y < d.bounds.y + d.bounds.height && saved.y + saved.height > d.bounds.y)
   const win = new BrowserWindow({
     width: saved.width ?? 1100, height: saved.height ?? 760, ...(visible ? { x: saved.x, y: saved.y } : {}), minWidth: 480, minHeight: 360,
-    frame: false, transparent: !opaque, backgroundColor: opaque ? '#000000' : '#00000000', show: false,
+    frame: false, ...surface, show: false,
     // `nodeIntegrationInSubFrames` only makes the preload run in frames too, where it does nothing but the sandbox rule (preload.cjs)
     webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: true,
       // The Browser panel's page (browser.cjs `watch` decides what a <webview> may be).

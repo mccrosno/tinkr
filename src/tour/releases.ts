@@ -355,6 +355,16 @@ function tour350(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.1',
+    headline: 'Windows snaps to screen edges again',
+    features: [],
+    enhancements: [
+      'A new chat gets its short name during the first reply, not only after it; a name made from your first message skips openers like "Okay so" and ends on a whole word',
+      'On Windows, seeing the desktop through Tinkr is now always blurred (Windows 11 22H2 or later). Clear see-through is gone there, and themes that asked for it get blur',
+    ],
+    fixes: ['On Windows, dragging the window to a screen edge or corner now snaps it, like other windows'],
+  },
+  {
     version: '3.5.0',
     headline: 'Run and debug files in the editor',
     features: [

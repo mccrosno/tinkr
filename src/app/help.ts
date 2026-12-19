@@ -60,6 +60,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Chats: new, past, folders, modes, models, attachments',
     body: (key) => [
       `- New chat: ${key('chat.new')}. Past chats are in the Chats panel, where they can be reopened; the ··· button on a chat (or a right click) pins, renames or deletes it (a chat that is still working is stopped first), and the magnifier above searches (with more than a few chats). They are shared with the Claude Code CLI.`,
+      '- Names: a Claude chat gets the short title Claude Code writes for it, soon after it starts. Until then, and for other agents, it goes by the start of the first message. Rename with the ··· button or /rename.',
       `- A chat can have a project folder or none. Open a folder: ${key('workspace.openFolder')}, or the project menu in the title bar.`,
       '- Under the message box: attach files, pick the mode, and pick the model and effort (one button) for this chat. The ring shows how full the context is, against the Autocompact size if you set one. In a narrow panel these are all behind one "…" button. Defaults for new chats are in Settings, Chat.',
       '- Settings, Chat has two cursor styles: Reply cursor (the block at the end of a reply being written) and Message box cursor. Each can Blink (the default), Pulse, fade Smooth, stay Steady or be Off.',

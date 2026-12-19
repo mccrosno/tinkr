@@ -5,6 +5,7 @@
 // card, and so on, in the order they happened. File-change events are passed on to
 // listeners (the review store) instead of being shown.
 
+import { titleFromPrompt } from '../../shared/chatTitle'
 import { host as tinkrHost } from '../host'
 import { approveTemplate } from '../chat/templates/templates'
 import { defineStore } from 'pinia'
@@ -457,6 +458,9 @@ export type LiveStatus = 'running' | 'waiting' | 'unseen'
 let nextId = 1
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** How long after a new Claude chat starts to re-read the list for its title. */
+const TITLE_LOOKS_MS = [3_000, 15_000, 60_000]
 
 export const useChat = defineStore('chat', () => {
   const provider = shallowRef<AgentProvider | null>(null)
@@ -932,8 +936,8 @@ export const useChat = defineStore('chat', () => {
   /** A name for a chat in a toast: its title in the list, else what it started with. */
   function titleOf(conv: Conversation) {
     const listed = conv.sessionId ? chats.value.find((c) => c.sessionId === conv.sessionId)?.title : undefined
-    const first = conv.messages.find((m) => m.role === 'user')?.text.replace(/\s+/g, ' ').trim()
-    const name = conv.pendingTitle ?? listed ?? first
+    const first = conv.messages.find((m) => m.role === 'user')?.text
+    const name = conv.pendingTitle ?? listed ?? (first && titleFromPrompt(first, 40))
     return name ? (name.length > 40 ? `${name.slice(0, 39)}…` : name) : 'A chat'
   }
 
@@ -1080,7 +1084,11 @@ export const useChat = defineStore('chat', () => {
           push(conv, { role: 'notice', turnId: e.turnId, text })
         }
         listUnder(conv)
-        if (isNew) void refreshChats() // a new chat shows up in the list while it runs
+        if (isNew) {
+          void refreshChats() // a new chat shows up in the list while it runs
+          // Claude Code writes its own short title moments later: look again, so a long first reply doesn't leave the prompt as the name.
+          if (claude) for (const ms of TITLE_LOOKS_MS) setTimeout(() => { if (conv.activeTurnId === e.turnId) void refreshChats() }, ms)
+        }
         conv.startedTurnId = e.turnId
         // "Send now" was pressed before the turn could be stopped.
         if (conv.sendNext !== null) void provider.value?.abort(e.turnId)

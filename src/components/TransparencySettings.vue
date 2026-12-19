@@ -14,13 +14,15 @@ const plugins = usePlugins()
 const NAMES: Record<Backdrop, string> = { clear: 'Clear', blur: 'Blurred', acrylic: 'Frosted grey', mica: 'Mica' }
 const ABOUT: Record<Backdrop, string> = {
   clear: 'The desktop shows through as it is.',
-  blur: 'Blurred, in the theme’s own colors. Moving or resizing the window may lag or flicker.',
+  blur: 'Windows 11’s frosted glass. Solid while Tinkr isn’t active, and on Windows 10.',
   acrylic: 'Windows’ frosted glass. It moves smoothly, but greys out theme colors, and is solid while Tinkr isn’t active.',
   mica: 'A soft tint of your wallpaper, not what’s behind the window. Solid while Tinkr isn’t active.',
 }
 
 const chosen = computed(() => appearance.choices.backdrop)
 const inEffect = computed(() => appearance.transparency.backdrop)
+/** A saved choice this system doesn't offer ("clear" on Windows) shows as what it gets. */
+const selected = computed(() => (!chosen.value || chosen.value === 'off' || appearance.supported.includes(chosen.value) ? (chosen.value ?? '') : (inEffect.value ?? 'off')))
 const themeSays = computed(() => (appearance.theme.backdrop ? NAMES[appearance.theme.backdrop] : 'off'))
 const backdropTip = computed(() => (inEffect.value ? ABOUT[inEffect.value] : 'Show the desktop behind Tinkr.'))
 /** Is there anything to see through to? */
@@ -45,7 +47,7 @@ const of = (id: string) => appearance.transparency.panel[id] ?? appearance.trans
       :changed="chosen !== undefined"
       @reset="appearance.setBackdrop(undefined)"
     >
-      <select v-bind="bind" data-testid="backdrop" :value="chosen ?? ''" @change="appearance.setBackdrop((($event.target as HTMLSelectElement).value || undefined) as Backdrop | 'off' | undefined)">
+      <select v-bind="bind" data-testid="backdrop" :value="selected" @change="appearance.setBackdrop((($event.target as HTMLSelectElement).value || undefined) as Backdrop | 'off' | undefined)">
         <option value="">From the theme ({{ themeSays }})</option>
         <option value="off">Off</option>
         <option v-for="b in appearance.supported" :key="b" :value="b">{{ NAMES[b] }}</option>

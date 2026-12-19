@@ -1,20 +1,19 @@
-// The native half of see-through: what the system draws behind the window. The window
-// itself is always created able to be see-through (see window.cjs);
-// while the page paints a solid background, nothing shows.
+// The native half of see-through: what the system draws behind the window.
+// While the page paints a solid background, nothing shows.
 //
-// On Windows: "acrylic" and "mica" are drawn by the desktop window manager. They add a
-// grey layer of their own, which theme colors fade into, and turn solid while Tinkr
-// isn't the active window or Windows' "Transparency effects" are off. "blur" only blurs,
-// so theme colors stay true, but it relies on an undocumented call that can lag or
-// flicker while the window moves (window-vibrancy's documentation says so). Linux can
-// only show the desktop as it is. macOS needs private APIs for a see-through window,
-// which Tinkr doesn't turn on.
+// On Windows the window itself isn't see-through, so that it can snap to screen edges
+// (electron/src/effects.cjs), and there is no "clear". Windows 11 22H2 and later draws
+// "acrylic" and "mica"; "blur" is acrylic too. They add a grey layer of their own, which
+// theme colors fade into, and turn solid while Tinkr isn't the active window or Windows'
+// "Transparency effects" are off. Older Windows shows a solid window. Linux can only show
+// the desktop as it is. macOS needs private APIs for a see-through window, which Tinkr
+// doesn't turn on.
 
 import { host } from '../host'
 import type { Backdrop } from './transparency'
 
 export function supportedBackdrops(userAgent = navigator.userAgent): Backdrop[] {
-  if (userAgent.includes('Windows')) return ['clear', 'blur', 'acrylic', 'mica']
+  if (userAgent.includes('Windows')) return ['blur', 'acrylic', 'mica']
   if (userAgent.includes('Mac')) return []
   return ['clear']
 }

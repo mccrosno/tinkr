@@ -44,9 +44,17 @@ function permits(permission, origin, devOrigin = null, details = null) {
   return APP_PERMISSIONS.includes(permission)
 }
 
-/** Is the window solid rather than see-through? See-through (the compositor or the system blurs behind it) unless TINKR_OPAQUE=1. */
-function windowIsOpaque(platform, env) {
-  return env.TINKR_OPAQUE === '1'
+/**
+ * How the main window is made. Linux and macOS: see-through (the compositor blurs behind it). Windows: never, because a see-through
+ * window has no thick frame there, so dragging it to a screen edge doesn't snap it. Windows 11 22H2 and later still draws its
+ * materials behind a clear background; older Windows gets a solid one. TINKR_OPAQUE=1 makes a solid window anywhere.
+ * `release` is `os.release()`, such as "10.0.22631".
+ */
+function windowSurface(platform, env, release) {
+  const opaque = env.TINKR_OPAQUE === '1'
+  const windows = platform === 'win32'
+  const solid = opaque || (windows && !(Number(String(release).split('.')[2]) >= 22621))
+  return { transparent: !opaque && !windows, backgroundColor: solid ? '#000000' : '#00000000' }
 }
 
-module.exports = { windowIsOpaque, materialOf, themeSource, permits, originOf, APP_PERMISSIONS }
+module.exports = { windowSurface, materialOf, themeSource, permits, originOf, APP_PERMISSIONS }

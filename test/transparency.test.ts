@@ -54,7 +54,11 @@ describe('how see-through things are', () => {
     const glass = theme({ backdrop: 'acrylic', translucency: 0.4 })
     expect(resolveTransparency(glass, none, supportedBackdrops('X11; Linux x86_64')).backdrop).toBe('clear')
     expect(resolveTransparency(glass, none, supportedBackdrops('Macintosh; Intel Mac OS X')).backdrop).toBeNull()
-    expect(supportedBackdrops('Windows NT 10.0')).toEqual(WINDOWS)
+    const windows = supportedBackdrops('Windows NT 10.0')
+    expect(windows).toEqual(['blur', 'acrylic', 'mica'])
+    // No clear see-through there: a theme or a saved choice asking for it gets blur.
+    expect(resolveTransparency(theme({ backdrop: 'clear' }), none, windows).backdrop).toBe('blur')
+    expect(resolveTransparency(theme(), { backdrop: 'clear', panel: {} }, windows).backdrop).toBe('blur')
   })
 
   test('saved choices are checked and kept in range', () => {

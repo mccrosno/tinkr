@@ -7,6 +7,7 @@ import { host, onHostEvent } from './host'
 import { pinia } from './pinia'
 import { closeHandler } from './app/closeGuard'
 import { keepChatInFolder, openFolder } from './app/workspace'
+import { keepOpenTabs } from './app/openTabs'
 import { isPicturePath } from './markup/files'
 import { guardWindow } from './app/windowGuards'
 import { vueErrorHandler } from './app/devMode'
@@ -134,10 +135,14 @@ chat.connect(provider)
 setRunners({ sqlite: (file, sql, maxRows) => provider.querySqlite(file, sql, maxRows) })
 // Wired before the last folder is reopened, and not by a plugin: plugins load later.
 keepChatInFolder()
-void ws.init(async () => {
-  await settingsReady()
-  return prefs.reopenFolder.get()
-})
+void ws
+  .init(async () => {
+    await settingsReady()
+    return prefs.reopenFolder.get()
+  })
+  // The last run's editor tabs, once plugins (which may draw some of them) are there.
+  .then(() => Promise.all([settingsReady(), pluginsReady()]))
+  .then(() => keepOpenTabs())
 // What Claude is doing, on <html>, so a theme or plugin stylesheet can react to it.
 watch(
   () => chat.activityKind,

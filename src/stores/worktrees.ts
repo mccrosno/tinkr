@@ -168,23 +168,21 @@ export const useWorktrees = defineStore('worktrees', () => {
   }
 
   /**
-   * Send the new chat's first message in a new worktree: ask about leaving the folder
-   * (unsaved files, terminals) first, make the worktree, open it, carry the chat's picks
-   * over, run Setup there, and send. Opening a folder closes the old folder's terminals,
+   * Send the new chat's first message in a new worktree: make the worktree, open it,
+   * carry the chat's picks over, run Setup there, and send. Opening a folder closes the old folder's terminals,
    * so Setup is started after it. True if the message was sent (the box can be emptied).
    */
   async function startInNewWorktree(): Promise<boolean> {
     const source = ws.root
     if (!source || creating.value || !wantedNow.value) return false
     const text = chat.draft
-    const { confirmLeave, openFolder } = await import('../app/workspace')
-    if (!(await confirmLeave())) return false
+    const { openFolder } = await import('../app/workspace')
     creating.value = true
     error.value = ''
     const choices = chat.draftChoices()
     try {
       const made = await makeWorktree(source, text)
-      await openFolder(made.folder, { showFiles: false, confirmed: true })
+      await openFolder(made.folder, { showFiles: false })
       const root = ws.root
       if (!root || !samePath(root, made.folder)) throw new Error(`it was made at ${made.folder}, but couldn't be opened${ws.error ? `: ${ws.error}` : ''}`)
       await chat.setProject(root)

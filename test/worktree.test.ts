@@ -1,3 +1,6 @@
+import { useWorkspace } from '../src/stores/workspace'
+import { useEditor } from '../src/stores/editor'
+import { FakeFs, FakeHost } from './fakeFs'
 // Chats in git worktrees: naming, the git commands on real throwaway repositories, the
 // checks before removing one, and that only the card can ask for one.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
@@ -310,13 +313,22 @@ describe('making and removing from the store', () => {
 
 describe('switching folders', () => {
   beforeEach(() => setActivePinia(createPinia()))
-  test('running terminals are not asked about, and nothing here closes them', async () => {
-    const { confirmLeave } = await import('../src/app/workspace')
+  test('editor tabs and terminals stay when the folder changes', async () => {
+    const { openFolder, closeFolder } = await import('../src/app/workspace')
+    const fs = new FakeFs({ '/x/one/a.ts': 'a', '/x/two/b.ts': 'b' })
+    useWorkspace().configure({ fs, host: new FakeHost(fs) })
+    await openFolder('/x/one')
+    const editor = useEditor()
+    await editor.open('/x/one/a.ts')
+    editor.updateText('/x/one/a.ts', 'unsaved')
     const terminal = useTerminal()
-    const a = terminal.create('/x/proj-a')
-    const b = terminal.create('/x/proj')
-    expect(await confirmLeave()).toBe(true) // nothing to ask: the dialog would throw here
-    expect(terminal.tabs.map((t) => t.key)).toEqual([a, b])
+    const key = terminal.create('/x/one')
+
+    await openFolder('/x/two')
+    expect(editor.tabs.map((t) => t.text)).toEqual(['unsaved'])
+    await closeFolder()
+    expect(editor.tabs.map((t) => t.path)).toEqual(['/x/one/a.ts'])
+    expect(terminal.tabs.map((t) => t.key)).toEqual([key])
   })
 })
 

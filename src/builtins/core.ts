@@ -80,6 +80,9 @@ function activate(api: TinkrApi) {
   // After a preset is laid out: it may show an editor or terminal that has nothing to show.
   layout.onApplied((reason) => {
     if (reason === 'chat') {
+      // An editor with files open stays up across chats, even where the arrangement just
+      // laid out has it hidden: switching chats mustn't lose the file being read.
+      if (editorWanted.value && !layout.visible.editor) layout.show('editor', { activate: false })
       // A chat's own arrangement decides what is on screen, so the stores follow it.
       // No shell is started, and nothing empty is left up, just by switching chats.
       if (layout.shown.editor && !editor.tabs.length) layout.putAway('editor')

@@ -2,10 +2,8 @@
 // built-in plugin registers these as commands (workspace.openFolder, chat.openIn, ...),
 // so any plugin, button or shortcut uses the same path.
 
-import { host } from '../host'
 import { watch } from 'vue'
 import { useChat } from '../stores/chat'
-import { useEditor } from '../stores/editor'
 import { useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
 import { useWorkspace } from '../stores/workspace'
@@ -25,38 +23,20 @@ export function keepChatInFolder() {
 }
 
 /**
- * Ask before leaving the folder if that would discard unsaved edits. Returns true if it's OK
- * to continue. Claude's unreviewed changes stay on disk either way, so they don't need a
- * warning, and terminals stay open (each tab keeps the folder it was started in), so
- * nothing running in them is lost.
+ * What belongs to the old folder: its pending review. Editor tabs stay (a tab holds a whole
+ * path, so it still reads and saves), and so do terminals.
  */
-export async function confirmLeave() {
-  const files = useEditor().dirtyCount
-  if (!files) return true
-  return host.dialog.ask({
-    message: `You have unsaved changes in ${files} file(s).\n\nContinue?`,
-    title: 'Unsaved changes',
-    kind: 'warning',
-    okLabel: 'Discard changes',
-    cancelLabel: 'Cancel',
-  })
-}
-
-/** Everything that belongs to the old folder: its tabs and pending review. Terminals stay open. */
 function leaveFolder() {
-  useEditor().closeAll()
   useReview().clear()
 }
 
 /**
  * Open a folder (a path, or pick one). Opening it yourself brings the Files panel to
  * the front; `showFiles: false` leaves the panels as they are (when a chat from another
- * folder is being opened from the Chats list). `confirmed`: the caller has already asked
- * with `confirmLeave`.
+ * folder is being opened from the Chats list).
  */
-export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {}, confirmed = false } = {}) {
-  if (!confirmed && !(await confirmLeave())) return
-  onLeaving() // the user can't cancel from here on
+export async function openFolder(path?: string, { showFiles = true, onLeaving = () => {} } = {}) {
+  onLeaving()
   const ws = useWorkspace()
   const before = ws.root
   if (path) await ws.openFolder(path)
@@ -68,7 +48,6 @@ export async function openFolder(path?: string, { showFiles = true, onLeaving = 
 }
 
 export async function closeFolder({ onLeaving = () => {} } = {}) {
-  if (!(await confirmLeave())) return
   onLeaving()
   leaveFolder()
   await useWorkspace().closeFolder()
@@ -76,8 +55,7 @@ export async function closeFolder({ onLeaving = () => {} } = {}) {
 
 /**
  * A chat project's overview, in its main folder if it has one: a message sent there starts a
- * chat in it. Leaving the open folder asks first as usual; cancelled, or a folder that can't
- * be opened, shows the overview where you are.
+ * chat in it. A folder that can't be opened shows the overview where you are.
  */
 export async function openProjectChat(id: string) {
   const chat = useChat()
@@ -93,8 +71,7 @@ export async function openProjectChat(id: string) {
 
 /**
  * Open a chat from the all-folders list that belongs to another folder: switch to that
- * folder (or close the folder, for a chat without one) the usual way, which asks first
- * about unsaved edits and running terminals, then show the chat.
+ * folder (or close the folder, for a chat without one) the usual way, then show the chat.
  */
 export async function openChatIn(folder: string | null, sessionId: string) {
   const chat = useChat()
@@ -110,7 +87,7 @@ export async function openChatIn(folder: string | null, sessionId: string) {
     else await openFolder(folder, { showFiles: false, onLeaving })
     const arrived = folder === null ? ws.root === null : !!ws.root && samePath(ws.root, folder)
     if (!arrived) {
-      // Cancelled, or the folder couldn't be opened (moved or deleted): say so in the list.
+      // The folder couldn't be opened (moved or deleted): say so in the list.
       if (ws.error) chat.chatsError = `Couldn't open that chat's folder: ${ws.error}`
       return
     }

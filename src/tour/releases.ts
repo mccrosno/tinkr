@@ -355,6 +355,16 @@ function tour350(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.2',
+    headline: 'Open files stay open',
+    features: [],
+    enhancements: ['Tinkr reopens your editor tabs after a restart'],
+    fixes: [
+      'Switching to a chat in another folder no longer closes your editor tabs or asks to discard unsaved edits',
+      'Switching away from a chat with its own layout no longer hides an editor that has files open',
+    ],
+  },
+  {
     version: '3.5.1',
     headline: 'Windows snaps to screen edges again',
     features: [],

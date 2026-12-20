@@ -6,7 +6,7 @@ import { prefs } from '../app/preferences'
 import { host } from '../host'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
-import { baseName, joinPath, relativeTo, samePath } from '../workspace/fs'
+import { baseName, isInside, joinPath, relativeTo, samePath } from '../workspace/fs'
 import { cards, groupOfTab, idsOfPath, moveTab as moveGroupTab, neighbor, reconcile, removeTab, renamePath, reveal as showFile, splitOff, tabPath } from '../editor/groups'
 import type { DragSource, DropTarget, Node, Side } from '../layout/tree'
 import { languageOf } from '../editor/languages'
@@ -44,6 +44,9 @@ export interface Tab {
   savedText: string
   /** Set when the file changed on disk while there were unsaved edits. */
   conflict: boolean
+  /** The newer disk text a conflict was about, and the one the user chose to write over. */
+  seen?: string
+  kept?: string
   /** Why the file can't be edited (too big, binary), if so. */
   unsupported: string | null
   /** Bumped when the store replaces the text (reload), so the view resets its document. */
@@ -253,7 +256,7 @@ export const useEditor = defineStore('editor', () => {
    * Open a file in a tab (or bring its tab forward), at a line if one is given. A picture
    * is shown in the viewer instead; then, as when opening fails, this returns null.
    */
-  async function open(path: string, line: number | null = null) {
+  async function open(path: string, line: number | null = null, { beside = true } = {}) {
     lastError.value = null
     const existing = find(path)
     // A plugin with a view for pictures of this type shows them in a tab instead.
@@ -280,7 +283,7 @@ export const useEditor = defineStore('editor', () => {
       if (line) tab.asText = true
       tabs.value.push(tab)
       activePath.value = path
-      if (prefs.openIn.get() === 'beside') openBeside()
+      if (beside && prefs.openIn.get() === 'beside') openBeside()
       if (line && !unsupported) reveal.value = { path, line }
       return tab
     } catch (e) {
@@ -336,6 +339,12 @@ export const useEditor = defineStore('editor', () => {
     const tab = path ? find(path) : undefined
     if (!tab || tab.unsupported) return false
     if (tab.untitled) return saveAs(tab, choose)
+    // Only the open folder is watched: a tab from another one may be behind the disk.
+    const root = useWorkspace().root
+    if (!root || !isInside(tab.path, root)) {
+      await onDiskChange([tab.path])
+      if (tab.conflict) return false
+    }
     try {
       const text = tab.text
       const written = encode(text, { eol: tab.eol ?? 'lf', mixed: tab.mixed ?? null }, tab.onDisk)
@@ -376,13 +385,6 @@ export const useEditor = defineStore('editor', () => {
     return true
   }
 
-  function closeAll() {
-    tabs.value = []
-    activePath.value = null
-    reveal.value = null
-    panelOpen.value = false
-  }
-
   /**
    * Files changed on disk (from the workspace watcher). Clean tabs reload silently;
    * tabs with unsaved edits are flagged so the user decides.
@@ -408,7 +410,8 @@ export const useEditor = defineStore('editor', () => {
         continue // our own save, or no real change
       }
       if (isDirty(tab)) {
-        tab.conflict = disk !== tab.text
+        tab.seen = disk
+        tab.conflict = disk !== tab.text && disk !== tab.kept
         continue
       }
       replaceText(tab, disk, read.endings)
@@ -454,7 +457,9 @@ export const useEditor = defineStore('editor', () => {
   /** Resolve a conflict by keeping the editor's text (the next save overwrites disk). */
   function keepMine(path: string) {
     const tab = find(path)
-    if (tab) tab.conflict = false
+    if (!tab) return
+    tab.conflict = false
+    tab.kept = tab.seen
   }
 
   function replaceText(tab: Tab, text: string, endings: DiskEndings) {
@@ -486,6 +491,6 @@ export const useEditor = defineStore('editor', () => {
     compare, setCompare, keepCompared, dropCompared,
     tabs, activePath, active, lastError, dirtyCount, panelOpen, reveal,
     groups, activeGroup, sides, tabOfId, tabsOfPath, focusGroup, activateTab, splitTab, splitActive, dropTab, removeEntry, resized,
-    isDirty, newFile, onRenamed, open, updateText, setEol, setLanguage, rewrite, save, saveAll, close, closeAll, onDiskChange, reloadFromDisk, keepMine,
+    isDirty, newFile, onRenamed, open, updateText, setEol, setLanguage, rewrite, save, saveAll, close, onDiskChange, reloadFromDisk, keepMine,
   }
 })

@@ -355,6 +355,13 @@ function tour350(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.3',
+    headline: 'Plugins can choose where a file dialog opens',
+    features: [],
+    enhancements: ['A plugin can open its file dialogs in a folder of its choosing, such as its own saved folder, and can ask for a file to open with `api.files.open`'],
+    fixes: [],
+  },
+  {
     version: '3.5.2',
     headline: 'Open files stay open',
     features: [],

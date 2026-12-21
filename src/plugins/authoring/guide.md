@@ -929,7 +929,12 @@ const names = await api.data.list('sprites')
 ```
 
 Paths are relative, with `/`; a file is at most 20 MB. `api.files.save({ name: 'fox.png',
-data: bytes })` asks the user where to put a copy and answers the path, or null. For files
+data: bytes })` asks the user where to put a copy and answers the path, or null.
+`api.files.open({ multiple: true, filters })` asks them to pick files and answers a list of
+`{ name, path, readText(), readBytes() }` (empty if they cancel); no permission is needed,
+since only what they pick can be read. Both take `startIn` (Tinkr 3.5.3), the folder the
+dialog opens in: `{ data: 'sprites' }` is a folder of your data folder, or give a full
+path such as one under `api.workspace.root()`. For files
 in the open folder, `api.workspace` (needs `"fs"`) has `readBytes`, `writeBytes`,
 `createDir`, `remove` and `rename`. `api.agent.attach(blob, 'fox.png')` (needs `"agent"`)
 puts a picture in the message box for the user to send.

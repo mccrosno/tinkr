@@ -210,7 +210,7 @@ const ARTICLES: Record<string, Article> = {
       '- Pick an element (Windows): the button in the panel\'s header. Click an element on the page to add it to your message (its selector, text, size, styles, component name and, for Claude, a picture). Esc cancels.',
       '- Downloads are not saved, and pages are refused the camera, microphone, location and notifications.',
       '- The page is drawn inside the panel, so notifications and menus appear over it. Moving the panel, or closing and opening it again, reloads the page: the address comes back, but not the scroll position or back history.',
-      '- When an agent takes a picture of a panel that is closed, hidden or a background tab, Tinkr shows it for the picture and puts the layout back afterwards.',
+      "- A picture of the Browser panel while it is closed, hidden or a background tab is taken by showing it for a moment and putting the layout back (its page can't be drawn off screen, as other panels are).",
       '- Windows and Linux are supported; macOS is untested.',
     ],
   },

@@ -6,7 +6,7 @@ import { ancestors, type Links } from './tree'
 /** `worktree`: the chat works in a worktree Tinkr made, which the menu offers to remove. */
 export function chatMenu(
   chat: { pinned: boolean; running: boolean; worktree?: boolean; project?: string | null },
-  run: { pin(): void; rename(): void; remove(): void; exportZip?(): void; removeWorktree?(): void; moveToProject?(project: string | null): void; moveToFolder?(): void },
+  run: { pin(): void; rename(): void; remove(): void; reference?(): void; exportZip?(): void; removeWorktree?(): void; moveToProject?(project: string | null): void; moveToFolder?(): void },
   projects: readonly { id: string; name: string }[] = [],
 ) {
   type Item = { label: string; action: string; run(): void; separator?: boolean; danger?: boolean; disabled?: boolean }
@@ -20,6 +20,8 @@ export function chatMenu(
   const items: Item[] = [
     { label: chat.pinned ? 'Unpin' : 'Pin to the top', action: 'pin', run: run.pin },
     { label: 'Rename', action: 'rename', run: run.rename },
+    // Puts a chip for this chat in the message box, so another chat can be told to read it.
+    ...(run.reference ? [{ label: 'Reference…', action: 'reference', run: run.reference }] : []),
     ...(run.exportZip ? [{ label: 'Export…', action: 'export', run: run.exportZip }] : []),
     ...moves.map((m, i) => ({ ...m, separator: i === 0 })),
     // Its saved file moves, so not while it is being written.

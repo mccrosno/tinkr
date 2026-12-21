@@ -11,6 +11,7 @@ import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { chatOrder, pinnedChats } from '../app/pinnedChats'
 import { groupByDay, timeAgo } from '../chat/dates'
 import { applyOrder, MAX_ORDER, nudgePin, placePin, unpin } from '../chat/order'
+import { chatRef } from '../chat/refs'
 import { chatMenu, deleteProjectQuestion, deleteQuestion, projectMenu } from '../chat/rowMenu'
 import { slotItems } from '../plugins/menuActions'
 import { chatProjects } from '../app/chatProjects'
@@ -502,6 +503,10 @@ const menuItems = computed(() => {
       {
         pin: () => togglePin(m.id),
         rename: () => void startRename(m.id, m.title),
+        reference: () => {
+          chat.addRef(chatRef(m.id, m.title, found?.agent ?? 'claude'))
+          emit('show-chat')
+        },
         remove: () => remove(m.id, m.title),
         exportZip: () => void chat.exportSavedChat(m.id),
         removeWorktree: () => void askRemoveWorktree(folder!),

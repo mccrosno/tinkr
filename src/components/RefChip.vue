@@ -15,12 +15,12 @@ function remove() {
 }
 const editor = useEditor()
 
-const purposeLabel = () => (props.refData.card ? (props.refData.card.failed ? 'Failed' : 'Card') : props.refData.element ? 'Element' : props.refData.purpose === 'change' ? 'Change' : 'Ask')
-const openFile = () => (props.refData.element || props.refData.card ? undefined : editor.open(props.refData.path))
+const purposeLabel = () => (props.refData.chat ? 'Chat' : props.refData.card ? (props.refData.card.failed ? 'Failed' : 'Card') : props.refData.element ? 'Element' : props.refData.purpose === 'change' ? 'Change' : 'Ask')
+const openFile = () => (props.refData.element || props.refData.card || props.refData.chat ? undefined : editor.open(props.refData.path))
 </script>
 
 <template>
-  <span class="chip" :class="[refData.purpose, { card: refData.card, failed: refData.card?.failed }]" :title="refData.text">
+  <span class="chip" :class="[refData.purpose, { card: refData.card || refData.chat, failed: refData.card?.failed }]" :title="refData.chat ? `${refData.chat.title} (${refData.chat.agent} chat ${refData.chat.id})` : refData.text">
     <span class="purpose">{{ purposeLabel() }}</span>
     <button type="button" class="label" @click="openFile">{{ refLabel(refData) }}</button>
     <button v-if="removable" type="button" class="remove" :aria-label="`Remove ${refLabel(refData)}`" @click="remove">×</button>

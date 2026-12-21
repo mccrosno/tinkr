@@ -5,6 +5,7 @@
 import { host } from '../host'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
+import { stageElement } from './panelStage'
 import type { ReportImage } from '@shared/protocol'
 
 export interface Box {
@@ -89,13 +90,21 @@ const sized = (el: Element | null) => {
 }
 
 /**
+ * Panels whose content isn't ordinary page content, so it can't be drawn outside the window: the Browser panel's view.
+ * They are shown on screen for the picture (`bringForward`) instead of being drawn off screen (`stagedShot`).
+ */
+const NEEDS_SCREEN = new Set(['browser'])
+
+/** True when the panel is drawn on screen now (not closed, hidden or a tab behind another). */
+const onScreen = (panel: string) => useLayout().state(panel) === 'open' && sized(panelElement(panel))
+
+/**
  * Brings a panel that is closed or hidden onto the screen for the picture, and gives back what puts the layout as it
  * was: a closed panel is closed again, a hidden card hidden again, and the tab that was in front is put back in front.
  * A panel already drawn is left alone.
  */
 async function bringForward(panel: string): Promise<() => void> {
   const layout = useLayout()
-  if (!usePlugins().panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
   const before = layout.state(panel)
   // "Open" also counts a tab behind another on a visible card, which isn't drawn: that one is brought to the front.
   if (before === 'open' && sized(panelElement(panel))) return () => {}
@@ -113,25 +122,66 @@ async function bringForward(panel: string): Promise<() => void> {
   }
 }
 
-/** Waits (a few seconds at most) for a panel that was just shown to be drawn, since a plugin's panel mounts after it. */
-async function drawn(panel: string) {
+/** Waits (a few seconds at most) for an element that was just shown to be drawn, since a plugin's panel mounts after it. */
+async function drawn(find: () => Element | null) {
   const until = performance.now() + 3000
-  while (!sized(panelElement(panel)) && performance.now() < until) await new Promise<void>((done) => requestAnimationFrame(() => done()))
+  while (!sized(find()) && performance.now() < until) await new Promise<void>((done) => requestAnimationFrame(() => done()))
+}
+
+/** A panel that isn't on screen gets a moment after it is drawn to fit itself to its size (a terminal refits, an editor lays out). */
+const SETTLE_MS = 150
+
+/**
+ * A picture of a panel that isn't on screen, taken without showing it to the user: its content is borrowed into a stage
+ * outside the window (`panelStage.ts`), drawn there at a fixed size, photographed, and handed back. The layout isn't touched.
+ */
+async function stagedShot(panel: string, region?: Region): Promise<Shot> {
+  const plugins = usePlugins()
+  const entry = plugins.panels.get(panel)!
+  const wasVisible = entry.visible
+  const staged = stageElement(entry.el)
+  try {
+    // Panels are told when they are shown, as they are when a card is opened; the old state comes back afterwards.
+    if (!wasVisible) plugins.setPanelVisible(panel, true)
+    await drawn(() => entry.el)
+    if (!sized(entry.el)) throw new Error(`The panel "${panel}" has no size even off screen. It may have nothing to draw yet.`)
+    await painted()
+    await new Promise<void>((done) => setTimeout(done, SETTLE_MS))
+    await painted()
+    const rect = entry.el.getBoundingClientRect()
+    const box = region ? regionRect(region, rect) : rect
+    if (!box) throw new Error(`The region is outside the "${panel}" panel. x and y count from the panel's top-left corner, in CSS pixels.`)
+    try {
+      const bytes = new Uint8Array(
+        await host.window.captureRect({ x: box.left, y: box.top, width: box.width, height: box.height, scale: window.devicePixelRatio }),
+      )
+      return { image: { mediaType: 'image/png', data: toBase64(bytes) }, ...sizeOf(bytes) }
+    } catch (e) {
+      throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+    }
+  } finally {
+    staged.release()
+    if (!wasVisible) plugins.setPanelVisible(panel, false)
+  }
 }
 
 /**
- * A picture of the window, of the panel with this id, or of a `region` of either. A panel that is closed or hidden
- * is shown for the picture and put back afterwards. Throws with a message Claude can act on.
+ * A picture of the window, of the panel with this id, or of a `region` of either. A panel that is closed, hidden or
+ * behind another tab is drawn outside the window for the picture, so the user sees nothing change (only the Browser
+ * panel is shown and put back). Throws with a message Claude can act on.
  */
 export async function takeScreenshot(panel?: string, region?: Region): Promise<Shot> {
   // Check the region first: nothing is opened or captured for one that can't be right.
   if (region && !(Number.isFinite(region.x) && Number.isFinite(region.y) && region.width > 0 && region.height > 0 && Number.isFinite(region.width) && Number.isFinite(region.height))) {
     throw new Error('The region needs numbers for x and y, and a width and height above 0 (CSS pixels, from the top-left corner).')
   }
+  if (panel && !usePlugins().panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
+  // A panel nobody is looking at is drawn outside the window; one already on screen is just cut out of the window's picture.
+  if (panel && !NEEDS_SCREEN.has(panel) && !onScreen(panel)) return stagedShot(panel, region)
   const putBack = panel ? await bringForward(panel) : () => {}
   try {
     if (panel) {
-      await drawn(panel)
+      await drawn(() => panelElement(panel))
       if (!sized(panelElement(panel))) throw new Error(`The panel "${panel}" has no size on screen, even shown. It may be collapsed or have nothing to draw yet.`)
     }
     const element = panel ? panelElement(panel) : null

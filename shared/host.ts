@@ -310,6 +310,11 @@ export interface HostCommands {
   // The window.
   /** A PNG of what the page shows (not what the system draws behind it). */
   'window.capturePng': { args: void; result: Uint8Array }
+  /**
+   * A PNG of a rectangle of the page (CSS pixels from its top-left corner, `scale` = device pixels per CSS pixel), painted even
+   * where it lies outside the visible window. Used for a panel placed off screen for its picture.
+   */
+  'window.captureRect': { args: { x: number; y: number; width: number; height: number; scale: number }; result: Uint8Array }
   /** The same picture as raw frame bytes for recordings (electron/src/images.cjs `rawFrame`). */
   'window.captureFrame': { args: void; result: Uint8Array }
   /** RGBA pixels of a 16-pixel and a 32-pixel icon (each side's length is the pixel count times 4). */
@@ -394,7 +399,7 @@ export const HOST_COMMAND_NAMES = [
   'browser.consoleCapture', 'browser.text', 'browser.snapshot', 'browser.devtools',
   'pointer.supported', 'pointer.hold', 'pointer.area', 'pointer.alive', 'pointer.release', 'pointer.move',
   'map.tile',
-  'window.capturePng', 'window.captureFrame', 'window.setIcon', 'window.minimize', 'window.toggleMaximize', 'window.close', 'window.destroy',
+  'window.capturePng', 'window.captureRect', 'window.captureFrame', 'window.setIcon', 'window.minimize', 'window.toggleMaximize', 'window.close', 'window.destroy',
   'window.isMaximized', 'window.setBackdrop', 'window.setTheme', 'window.setCloseGuard',
   'dialog.message', 'dialog.ask', 'dialog.open', 'dialog.save', 'shell.openUrl', 'shell.reveal', 'path.home', 'path.downloads',
 ] as const

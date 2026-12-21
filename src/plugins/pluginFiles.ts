@@ -5,7 +5,7 @@
 
 import { host } from '../host'
 import { joinPath, parentOf, relativeTo, type FileSystem } from '../workspace/fs'
-import type { PluginDataApi, SaveFileOptions } from './api'
+import type { FileDialogStart, OpenFileOptions, PickedFile, PluginDataApi, SaveFileOptions } from './api'
 
 export const DATA_LIMITS = { fileBytes: 20 * 1024 * 1024, pathChars: 200, depth: 8 }
 
@@ -13,10 +13,18 @@ let configRoot: string | null = null
 /** Said once the config folder is open (see app/configFolder.ts). */
 export const setPluginConfigRoot = (dir: string | null) => (configRoot = dir)
 
-type PickPath = (options: { defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
+type Filters = { name: string; extensions: string[] }[]
+type PickPath = (options: { defaultPath?: string; filters?: Filters }) => Promise<string | null>
 let pickPath: PickPath = (options) => host.dialog.save(options)
 /** Tests have no dialogs. */
 export const setSavePicker = (picker: PickPath) => (pickPath = picker)
+
+type PickOpen = (options: { defaultPath?: string; filters?: Filters; title?: string; multiple: boolean }) => Promise<string[]>
+let pickOpen: PickOpen = async (options) => {
+  const picked = await host.dialog.open(options)
+  return picked === null ? [] : Array.isArray(picked) ? picked : [picked]
+}
+export const setOpenPicker = (picker: PickOpen) => (pickOpen = picker)
 
 // Plain names only: nothing that climbs out, names a drive or stream, or starts with a
 // dot (Tauri's scope skips dot names on Linux and macOS).
@@ -79,13 +87,48 @@ export function createDataApi(plugin: string, fs: FileSystem): PluginDataApi {
   }
 }
 
+/** The folder a dialog opens in, as a path, or undefined to leave it to the system. */
+async function startFolder(plugin: string, fs: FileSystem, startIn: FileDialogStart | undefined): Promise<string | undefined> {
+  if (startIn === undefined) return undefined
+  if (typeof startIn === 'string') {
+    if (!startIn || startIn.length > 1000) throw new Error('startIn: a folder path is text of at most 1000 characters')
+    return startIn
+  }
+  if (!startIn || typeof startIn.data !== 'string') throw new Error('startIn: give a folder path, or { data: "folder inside the plugin data folder" }')
+  if (!configRoot) throw new Error("Tinkr's config folder isn't open yet")
+  const base = joinPath(joinPath(configRoot, 'plugin-data'), plugin)
+  const dir = startIn.data ? segments(startIn.data).reduce(joinPath, base) : base
+  await fs.ensureDir(dir).catch(() => {})
+  return dir
+}
+
+/** Ask the user to pick files. An empty list if they cancel. */
+export async function openFiles(plugin: string, fs: FileSystem, options: OpenFileOptions = {}): Promise<PickedFile[]> {
+  const { multiple, filters, title, startIn } = options
+  const defaultPath = await startFolder(plugin, fs, startIn)
+  const paths = await pickOpen({
+    multiple: !!multiple,
+    ...(defaultPath ? { defaultPath } : {}),
+    ...(filters ? { filters } : {}),
+    ...(typeof title === 'string' ? { title: title.slice(0, 120) } : {}),
+  })
+  return paths.map((path) => ({
+    name: path.split(/[\\/]/).pop() ?? path,
+    path,
+    readText: () => fs.readText(path),
+    readBytes: () => fs.readBytes(path),
+  }))
+}
+
 /** Ask the user where to save, and save there. Null if they cancel. */
-export async function saveFileAs(fs: FileSystem, options: SaveFileOptions): Promise<string | null> {
-  const { name, data, filters } = options
+export async function saveFileAs(fs: FileSystem, options: SaveFileOptions, plugin = ''): Promise<string | null> {
+  const { name, data, filters, startIn } = options
   if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('files.save: data must be text or a Uint8Array')
-  // A suggested name only: no folders, so a plugin can't aim the dialog somewhere.
+  // The name has no folders; where the dialog opens is `startIn`, and the user still picks.
   const suggested = typeof name === 'string' ? name.split(/[\\/]/).pop()!.slice(0, 120) : undefined
-  const path = await pickPath({ ...(suggested ? { defaultPath: suggested } : {}), ...(filters ? { filters } : {}) })
+  const folder = await startFolder(plugin, fs, startIn)
+  const defaultPath = folder ? (suggested ? joinPath(folder, suggested) : folder) : suggested
+  const path = await pickPath({ ...(defaultPath ? { defaultPath } : {}), ...(filters ? { filters } : {}) })
   if (!path) return null
   // Tinkr's own folder holds approvals and plugin code.
   if (configRoot && relativeTo(configRoot, path) !== path) throw new Error("files.save: that's inside Tinkr's own folder")

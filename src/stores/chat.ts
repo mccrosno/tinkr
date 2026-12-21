@@ -75,7 +75,8 @@ import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { parseSlash } from '../chat/slash'
 import { chatsToStart, followUpTitles, type ChatToStart, type Tier } from '../../shared/startChat'
 import { newStartForm, tierModel, withNotes, type StartForm, type TierModels } from '../chat/startForm'
-import { formatHelperReplies, type HelperReply } from '../chat/helperReply'
+import { formatHelperReplies, formatParentMessage, type HelperReply } from '../chat/helperReply'
+import { messageText } from '../../shared/messageChat'
 import { MAX_ORDER, applyOrder, placePin } from '../chat/order'
 import { ancestors, cantMove, depthOf, lift, setParent } from '../chat/tree'
 import { applyStep, formatCompaction, upsertTask, type StepEntry } from '../chat/tasks'
@@ -215,8 +216,10 @@ export interface ReplyGroup {
 
 export interface QueuedMessage {
   id: number
-  /** A helper's reply on its way to the chat that started it. */
+  /** A helper's reply on its way to the chat that started it, or the message of that chat to a helper: not the user's own words. */
   fromHelper?: boolean
+  /** A message from a parent chat that wants this chat's next reply back (message_chat). */
+  replyTo?: Conversation
   /** Sent through the message box (or in its place), not by another chat or a schedule. */
   byUser?: boolean
   text: string
@@ -1294,20 +1297,23 @@ export const useChat = defineStore('chat', () => {
 
   /** A started chat finished a turn: note it on its card, and send replies back once all are in. */
   function finishSpawned(conv: Conversation, turnId: string, outcome: TurnOutcome) {
-    if (!conv.card) return
+    // A chat a parent messaged has no card when it was opened from disk, but still reports back.
+    if (!conv.card && !conv.reportTo) return
     const text = conv.messages.filter((m) => m.role === 'assistant' && m.turnId === turnId && m.text).map((m) => m.text).join('\n\n')
-    conv.card.done = outcome === 'success' ? 'finished' : outcome === 'error' ? 'failed' : 'stopped'
-    conv.card.reply = text
+    if (conv.card) {
+      conv.card.done = outcome === 'success' ? 'finished' : outcome === 'error' ? 'failed' : 'stopped'
+      conv.card.reply = text
+    }
     const parent = conv.reportTo
     const group = conv.group
     conv.reportTo = null
     conv.group = null
-    if (!parent || !group || !everyConversation().includes(parent)) return dropFollowUps(conv.card.then)
+    if (!parent || !group || !everyConversation().includes(parent)) return dropFollowUps(conv.card?.then)
     const said =
       outcome === 'success'
         ? text || '(It finished without saying anything.)'
         : `${outcome === 'error' ? 'It stopped with an error.' : 'The user stopped it before it finished.'}${text ? `\n\n${text}` : ''}`
-    group.replies.push({ title: conv.card.title, text: said })
+    group.replies.push({ title: conv.card?.title ?? titleOf(conv), text: said })
     if (outcome === 'success') group.ok = true
     if (outcome !== 'aborted') group.stopped = false
     sendReplies(parent, group)
@@ -1736,6 +1742,105 @@ export const useChat = defineStore('chat', () => {
     return { text: `Deleted ${checked.text.replace(/ \(running.*$/, '')}.`, isError: false }
   }
 
+  /** `conv` is to send its next reply to `parent`, as a helper that was started with `report` does. */
+  function expectReply(conv: Conversation, parent: Conversation) {
+    conv.reportTo = parent
+    conv.group = { waiting: 1, replies: [], ok: false, stopped: true, then: [] }
+  }
+
+  /**
+   * The chat a message_chat names, if `from` may message it: one `from` started, or one nested
+   * under it. Only those, so a message can't pass between unrelated chats or loop back up.
+   */
+  function messageTarget(from: Conversation | null, chatId: string): { conv?: Conversation; id: string; title: string } | { error: string } {
+    const conv = everyConversation().find((c) => c.key === chatId || c.sessionId === chatId)
+    const id = conv ? conv.sessionId : chatId
+    const saved = id ? chats.value.find((c) => c.sessionId === id) : undefined
+    if (!from) return { error: 'There is no chat to send it from.' }
+    if (!id && !conv) return { error: 'There is no chat with that id. Use the id start_chat returned.' }
+    if (!conv && !saved) return { error: 'There is no chat with that id. Use the id start_chat returned.' }
+    if (conv === from || (id && id === from.sessionId)) return { error: "That is this chat. Messages go to the chats this one started." }
+    const started = !!conv && from.messages.some((m) => m.spawn?.key === conv.key)
+    const nested = !!id && !!from.sessionId && ancestors(chatLinks.get(), id).includes(from.sessionId)
+    if (!started && !nested) return { error: 'Only chats this one started, or that are nested under it, can be messaged. Ask the user to say what they want sent.' }
+    const listed = id ? [...liveChats.value, ...chats.value].find((c) => c.sessionId === id)?.title : undefined
+    return { conv, id: id ?? '', title: (listed || (conv ? titleOf(conv) : '') || id || 'A chat').trim().slice(0, 80) }
+  }
+
+  /** Before the user is asked: which chat, and may it be messaged? `text` is what the question names. */
+  function checkMessageChatFor(from: Conversation | null, { chatId }: { chatId: string }) {
+    const target = messageTarget(from, chatId)
+    if ('error' in target) return { text: target.error, isError: true }
+    const working = target.conv && (target.conv.activeTurnId || target.conv.queue.length)
+    return { text: `“${target.title}”${working ? ' (working: the message goes into its running turn)' : ''}`, isError: false }
+  }
+
+  /** A saved chat that isn't open, loaded behind the one on screen so it can take a message. */
+  async function reviveChat(id: string): Promise<Conversation | string> {
+    if (!provider.value) return 'The agent is not connected.'
+    const listed = chats.value.find((c) => c.sessionId === id)
+    if (!listed || !isHere(listed.folder)) return 'That chat is saved in another folder, and messaging chats there is not built yet. Ask the user to open that folder.'
+    try {
+      const { items, agent } = await provider.value.loadChat(id, folderArg(id))
+      const known = everyConversation().find((c) => c.sessionId === id)
+      if (known) return known
+      const conv = blankConversation(listed.folder)
+      conv.messages = historyMessages(items)
+      conv.sessionId = id
+      conv.bypass = bypassed.has(id)
+      conv.agent = agent ?? 'claude'
+      const key = chatKeys.get(id)
+      if (key) conv.key = key
+      else chatKeys.set(id, conv.key)
+      parked.value.push(conv)
+      return conv
+    } catch (e) {
+      return `Couldn't load that chat: ${errorText(e)}`
+    }
+  }
+
+  /**
+   * The agent's message_chat, once the user has said yes. An idle chat starts a turn for the
+   * message; a working one is handed it in its running turn (queued, if its agent can't take
+   * messages mid-turn, and sent when the turn ends). Either way its next reply comes back.
+   */
+  async function messageChatFor(from: Conversation | null, ask: { chatId: string; message: string; report?: boolean }) {
+    if (!provider.value) return { text: 'The agent is not connected.', isError: true }
+    const target = messageTarget(from, ask.chatId)
+    if ('error' in target) return { text: target.error, isError: true }
+    const body = messageText(ask.message)
+    if (!body) return { text: 'The message is empty.', isError: true }
+    let conv = target.conv
+    if (!conv) {
+      const found = await reviveChat(target.id)
+      if (typeof found === 'string') return { text: found, isError: true }
+      conv = found
+    }
+    if (!from || !everyConversation().includes(from)) return { text: 'This chat is gone.', isError: true }
+    const report = ask.report !== false && !!from.sessionId
+    const item: QueuedMessage = { id: nextId++, fromHelper: true, text: formatParentMessage(titleOf(from), body), refs: [], files: [], ...(report ? { replyTo: from } : {}) }
+    const label = `“${target.title}”`
+    const back = report ? ` Its reply will be sent back to you here, so end your reply if you have nothing else to do meanwhile.` : " You won't get its reply."
+    if (!conv.activeTurnId && !conv.queue.length) {
+      const blocked = blockerOf(conv)
+      if (blocked) {
+        conv.queue.push(item)
+        return { text: `${label} is waiting for the user (${blocked}), so the message is queued and goes when they have answered.${back}`, isError: false }
+      }
+      await dispatch(conv, item)
+      const error = conv.messages.findLast((m) => m.role === 'error' && m.turnId === undefined)
+      if (!conv.activeTurnId && error) return { text: `Couldn't send it: ${error.text}`, isError: true }
+      return { text: `Sent to ${label}, which was idle: it started a turn for the message.${back}`, isError: false }
+    }
+    // Working: its next reply (the end of this turn) is the one that answers, so it is expected now.
+    if (report && !conv.reportTo) expectReply(conv, from)
+    conv.queue.push(item)
+    handOver(conv)
+    return item.sent
+      ? { text: `${label} is working. The message was handed to its running turn, which reads it at its next step.${back}`, isError: false }
+      : { text: `${label} is working and its agent can't take a message mid-turn, so the message is queued and goes as soon as the turn ends.${back}`, isError: false }
+  }
+
   /** The agent's run_command: checked before the user is asked, and held until the reply ends. */
   function commandFor(from: Conversation | null, command: string, run: boolean) {
     if (!from) return { text: 'There is no chat to run it in.', isError: true }
@@ -1806,6 +1911,8 @@ export const useChat = defineStore('chat', () => {
       else if (ask.action === 'checkExport') report = await checkExport(ask, exportToolDeps(conversationOf(turnId)))
       else if (ask.action === 'exportZip') report = await runExport(ask, exportToolDeps(conversationOf(turnId)))
       else if (ask.action === 'checkDeleteChat') report = checkDeleteChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'checkMessageChat') report = checkMessageChatFor(conversationOf(turnId), ask)
+      else if (ask.action === 'messageChat') report = await messageChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'deleteChat') report = await deleteChatFor(conversationOf(turnId), ask)
       else if (ask.action === 'checkCommand' || ask.action === 'runCommand') report = commandFor(conversationOf(turnId), ask.command, ask.action === 'runCommand')
       else if (ask.action === 'listTasks') report = listTasksReport(taskSources(), conversationOf(turnId)?.key ?? null)
@@ -1929,6 +2036,7 @@ export const useChat = defineStore('chat', () => {
     if (!provider.value) return
     const { text, refs, files } = item
     conv.afterReply = !!item.fromHelper
+    if (item.replyTo && !conv.reportTo) expectReply(conv, item.replyTo)
     // The first message fixes the chat's agent, whatever the default becomes later.
     const id = (conv.agent ??= agentOf(conv))
     // An id to fork or rewind at, which only saved history can do.

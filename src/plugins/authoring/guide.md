@@ -929,7 +929,12 @@ const names = await api.data.list('sprites')
 ```
 
 Paths are relative, with `/`; a file is at most 20 MB. `api.files.save({ name: 'fox.png',
-data: bytes })` asks the user where to put a copy and answers the path, or null. For files
+data: bytes })` asks the user where to put a copy and answers the path, or null.
+`api.files.open({ multiple: true, filters })` asks them to pick files and answers a list of
+`{ name, path, readText(), readBytes() }` (empty if they cancel); no permission is needed,
+since only what they pick can be read. Both take `startIn` (Tinkr 3.5.3), the folder the
+dialog opens in: `{ data: 'sprites' }` is a folder of your data folder, or give a full
+path such as one under `api.workspace.root()`. For files
 in the open folder, `api.workspace` (needs `"fs"`) has `readBytes`, `writeBytes`,
 `createDir`, `remove` and `rename`. `api.agent.attach(blob, 'fox.png')` (needs `"agent"`)
 puts a picture in the message box for the user to send.
@@ -1057,8 +1062,9 @@ nothing are only a note: fix the ones that should have matched.
 Don't guess how a plugin looks from positions: call `screenshot` (the user is asked first).
 For something that moves, `record` captures a few seconds and shows you frames from it. Saved as
 `.webp` or `.gif` it plays in a README; `.mp4` and `.webm` are videos.
-With `panel: "<plugin>.<panel>"` it captures just that panel, which is shown for the picture if it is closed or hidden (and put back after), so
-call `reload_plugin` first and the plugin is loaded. The picture comes back to you and is shown
+With `panel: "<plugin>.<panel>"` it captures just that panel. If the panel is closed, hidden or a background tab it is drawn
+off screen at 900x640 (nothing changes for the user, and the panel is told it is visible meanwhile), so its content should
+lay out at that size too. Call `reload_plugin` first so the plugin is loaded. The picture comes back to you and is shown
 in the chat. With `save_to: "docs/notes.png"` it is also saved as a PNG in the project: use
 that for a plugin's README, then link it with `![Notes panel](docs/notes.png)`. It
 captures the real window, so themes and blur show up. It only takes Tinkr's own window.

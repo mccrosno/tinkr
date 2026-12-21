@@ -353,7 +353,44 @@ function tour350(): RunningTour {
   }
 }
 
+function tour353(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'Chats can message their helpers',
+        text: 'When a chat starts helper chats, it can now send them new instructions with message_chat, even while they are working. You are asked first, and the helper is told the message came from its parent, not from you. Its next reply comes back to the sender.',
+        target: 'chat',
+      },
+      {
+        title: 'Point a chat at another chat',
+        text: 'Open the ··· menu of a past chat (or right-click it) and choose Reference…. A chip for that chat appears in the message box, and the agent reads that chat before it answers.',
+        target: { part: 'panel', panel: 'chats' },
+        before: () => useLayout().show('chats'),
+      },
+      {
+        title: 'Smaller things',
+        text: "Claude's screenshot tool no longer shows a hidden panel to photograph it: it draws the panel off screen, so nothing flashes and your layout stays put.\n\nPlugins can now open files with api.files.open, and choose the folder an open or save dialog starts in.",
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.3',
+    headline: 'Chats talk to each other, and a plugin can pick where dialogs open',
+    features: [
+      'A chat can send a message to a chat it started (message_chat), whether that chat is idle or still working: a working chat gets it in its running turn, and the reply comes back to the sender. You are asked first, and the receiving chat is told the message is from the other chat, not from you',
+      "Reference… in a past chat's menu (the ··· button or a right click in Chats) puts that chat in your message box, and the agent reads it before answering",
+      'A plugin can ask for a file to open with api.files.open, and both open and save dialogs can start in a folder the plugin chooses, such as its own saved folder',
+    ],
+    enhancements: [
+      'A message from a parent chat shows in the chat that receives it as a fold named "Message from the chat …", like a helper\'s reply',
+      "Claude's screenshot tool photographs a closed, hidden or background panel off screen, so nothing flashes and your layout never moves",
+    ],
+    fixes: [],
+    tour: tour353,
+  },
   {
     version: '3.5.2',
     headline: 'Open files stay open',

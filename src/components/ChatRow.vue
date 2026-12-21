@@ -71,7 +71,7 @@ const runningTool = computed(() => (props.row.kind === 'tools' ? props.row.tools
           <template v-if="message.role === 'user'">
             <template v-if="helperReplies.length">
               <details v-for="(reply, i) in helperReplies" :key="i" class="helper-reply" data-tk-part="chat.helperReply">
-                <summary>Reply from the chat <b>{{ reply.title }}</b></summary>
+                <summary>{{ reply.message ? "Message from" : "Reply from" }} the chat <b>{{ reply.title }}</b></summary>
                 <MessageBody :text="reply.text" />
               </details>
             </template>

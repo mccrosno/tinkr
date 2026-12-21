@@ -671,6 +671,10 @@ export type PluginAsk =
   | { action: 'startChat'; chats: ChatToStart[]; agent?: AgentId; nest?: boolean; report?: boolean; then?: string[] }
   /** Before the user is asked about starting a chat: was it already approved, or asked after a helper's reply? */
   | { action: 'checkStartChat'; titles: string[] }
+  /** Before the user is asked about sending a message to a chat this one started: does it exist, may it be sent? `text` names it, and says if it is running. */
+  | { action: 'checkMessageChat'; chatId: string }
+  /** Send `message` to a chat this one started (or that is nested under it), now or into its running turn. The user has said yes. `report`: its reply comes back here. */
+  | { action: 'messageChat'; chatId: string; message: string; report?: boolean }
   /** Rename a chat: `chatId` is a session id or a chat id from `startChat`; left out, the chat asking. */
   | { action: 'renameChat'; title: string; chatId?: string }
   /** Nest a chat under another ("" = top level), or reorder it before a neighbour. */

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { createDataApi, DATA_LIMITS, saveFileAs, setPluginConfigRoot, setSavePicker } from '../src/plugins/pluginFiles'
+import { createDataApi, DATA_LIMITS, openFiles, saveFileAs, setOpenPicker, setPluginConfigRoot, setSavePicker } from '../src/plugins/pluginFiles'
 import { createPinia, setActivePinia } from 'pinia'
 import { createApi } from '../src/plugins/host'
 import { useWorkspace } from '../src/stores/workspace'
@@ -47,6 +47,37 @@ describe('saving where the user picks', () => {
     await expect(saveFileAs(fs, { data: 'x' })).rejects.toThrow(/Tinkr's own folder/)
     setSavePicker(async () => null)
     expect(await saveFileAs(fs, { data: 'x' })).toBeNull()
+  })
+})
+
+describe('where a file dialog opens', () => {
+  test('save opens in the folder asked for, with the name in it', async () => {
+    const fs = new FakeFs({})
+    let seen: string | undefined
+    setSavePicker(async (o) => ((seen = o.defaultPath), '/home/a.png'))
+    await saveFileAs(fs, { name: 'a.png', data: 'x', startIn: '/art/sprites' }, 'studio')
+    expect(seen).toBe('/art/sprites/a.png')
+    await saveFileAs(fs, { data: 'x', startIn: '/art/sprites' }, 'studio')
+    expect(seen).toBe('/art/sprites')
+  })
+
+  test('open starts in a folder of the plugin data, made if missing, and reads what was picked', async () => {
+    const fs = new FakeFs({ '/picked.json': '{"a":1}' })
+    let asked: { defaultPath?: string; multiple: boolean } | undefined
+    setOpenPicker(async (o) => ((asked = o), ['/picked.json']))
+    const [file] = await openFiles('studio', fs, { startIn: { data: 'saved' }, multiple: true })
+    expect(asked?.defaultPath).toBe('/config/plugin-data/studio/saved')
+    expect(asked?.multiple).toBe(true)
+    expect(fs.dirs.has('/config/plugin-data/studio/saved')).toBe(true)
+    expect(file.name).toBe('picked.json')
+    expect(await file.readText()).toBe('{"a":1}')
+  })
+
+  test('a cancelled open is an empty list, and a start folder cannot climb out of the data folder', async () => {
+    const fs = new FakeFs({})
+    setOpenPicker(async () => [])
+    expect(await openFiles('studio', fs, {})).toEqual([])
+    await expect(openFiles('studio', fs, { startIn: { data: '../other' } })).rejects.toThrow(/data path/)
   })
 })
 

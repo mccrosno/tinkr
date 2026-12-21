@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, QUERY_DATA_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, MESSAGE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, QUERY_DATA_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
@@ -463,6 +463,7 @@ function changeLine(toolName: string, input: unknown) {
   if (toolName === LAYOUT_TOOL) return layoutLine(i)
   if (toolName === START_CHAT_TOOL) return `${text(i.agent) || 'claude'}: ${chatsToStart(i.chats).map((c) => c.title).join(', ')}`
   if (toolName === RENAME_CHAT_TOOL) return `${text(i.chat_id) ? 'chat ' + text(i.chat_id) : 'this chat'} → ${text(i.title)}`
+  if (toolName === MESSAGE_CHAT_TOOL) return `chat ${text(i.chat_id)}: ${text(i.message).replace(/\s+/g, ' ').slice(0, 80)}`
   if (toolName === RUN_COMMAND_TOOL) return text(i.command).trim()
   if (toolName === MOVE_CHAT_TOOL) {
     const what = text(i.chat_id) ? `chat ${text(i.chat_id)}` : 'this chat'
@@ -581,6 +582,9 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   }
   if (toolName === MOVE_CHAT_TOOL) {
     return { line, appChange: { verb: 'rearrange your chats', once: false, allowHint: 'Allow more rearranging for the rest of the chat' } }
+  }
+  if (toolName === MESSAGE_CHAT_TOOL) {
+    return { line, appChange: { verb: 'send a message to a chat it started', once: false, allowHint: 'Allow more messages to the chats it started for the rest of the chat', note: 'The chat is told the message is from this chat, not from you. It may act on it, and its reply comes back here.' } }
   }
   if (toolName === DELETE_CHAT_TOOL) {
     // Asked about each time, whatever the mode: it can't be undone.

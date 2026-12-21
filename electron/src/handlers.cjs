@@ -13,6 +13,7 @@ const { readDataFile, newExport } = require('./files.cjs')
 const { createOpenDocument } = require('./documents.cjs')
 const { runProgram } = require('./programs.cjs')
 const { iconSide, rgbaToBgra, rawFrame } = require('./images.cjs')
+const { captureRect } = require('./captureRect.cjs')
 const { materialOf, themeSource } = require('./effects.cjs')
 
 /** @typedef {import('../../shared/host').HostHandlers} HostHandlers */
@@ -47,12 +48,15 @@ function createHandlers(d) {
   const { app, dialog, shell, nativeTheme, nativeImage } = d.electron
   let pointerIndex = 0 // numbers the pointer stream's messages, which are in order
 
-  /** A picture of the window's page. */
-  const grab = async () => {
+  /** The window, if it is showing (a minimized or hidden one isn't painted, so nothing can be captured). */
+  const showing = () => {
     const w = d.win()
     if (w.isDestroyed() || w.isMinimized() || !w.isVisible()) throw "Tinkr's window is minimized or hidden, so there is nothing to capture."
-    return w.webContents.capturePage()
+    return w
   }
+
+  /** A picture of the window's page. */
+  const grab = async () => showing().webContents.capturePage()
 
   const openDocument = createOpenDocument({ scope, projectsDir: path.join(d.configDir, 'chat-projects'), open: (/** @type {string} */ file) => shell.openPath(file) })
 
@@ -151,6 +155,7 @@ function createHandlers(d) {
 
     // The window
     'window.capturePng': async () => (await grab()).toPNG(),
+    'window.captureRect': async (rect) => captureRect(showing().webContents, rect),
     'window.captureFrame': async () => {
       const image = await grab()
       const { width, height } = image.getSize()

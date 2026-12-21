@@ -17,6 +17,7 @@ import { AGENT_IDS, type AgentId } from '../../shared/agents'
 import { CHAT_PROJECT_LIMITS, PROJECT_OPS } from '../../shared/chatProject'
 import { CHAT_OPS, SCHEDULE_OPS } from '../../shared/scheduleTool'
 import { RECORD_FORMATS, type Artifact, type PluginAsk, type PluginToolCheck, type StartCheck, type RecordFormat, type ReportAttachment, type ReportImage, type ReportStill, type TaskCheck } from '../../shared/protocol'
+import { MESSAGE_LIMIT } from '../../shared/messageChat'
 import { gatedFrom } from '../../shared/data/sources'
 import { browserTools, type PageApprovals } from './browserTools'
 import { audioArtifact, checkSavePath, htmlArtifact, imageArtifact, savePicture, type Roots } from './artifacts'
@@ -26,7 +27,7 @@ const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
 const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'list_components', 'list_tasks', 'show', 'list_plugin_tools', 'tinkr_help', 'list_projects', 'list_schedules', 'query_data', 'card_help', 'reload_card'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
-const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer', 'start_chat', 'rename_chat', 'run_command', 'move_chat', 'delete_chat', 'change_project', 'change_schedule', 'change_chat', 'open_file', 'export_zip'] as const
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer', 'start_chat', 'rename_chat', 'run_command', 'move_chat', 'message_chat', 'delete_chat', 'change_project', 'change_schedule', 'change_chat', 'open_file', 'export_zip'] as const
 /** Runs a plugin's own code, so it has a permission check of its own (see agent.ts). */
 const CALL_NAME = 'call_plugin_tool'
 /** Only looks, but another chat's task is asked about, so it has a check of its own. */
@@ -52,6 +53,7 @@ export const START_CHAT_TOOL = fullName('start_chat')
 export const RENAME_CHAT_TOOL = fullName('rename_chat')
 export const RUN_COMMAND_TOOL = fullName('run_command')
 export const MOVE_CHAT_TOOL = fullName('move_chat')
+export const MESSAGE_CHAT_TOOL = fullName('message_chat')
 export const DELETE_CHAT_TOOL = fullName('delete_chat')
 export const CHANGE_PROJECT_TOOL = fullName('change_project')
 export const CHANGE_SCHEDULE_TOOL = fullName('change_schedule')
@@ -202,6 +204,13 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'reorder it. Chats are named by a session id from chats_search or the id start_chat returned. `chat_id` left out ' +
     'is this chat; `under` is the new parent ("" for the top level); `before` puts it ahead of that neighbour. Moving ' +
     "doesn't change whether a running helper reports back.",
+  message_chat:
+    'Send a message to a chat you started with start_chat (or one nested under this chat), whether it is idle or still ' +
+    'working. An idle chat starts a turn for it; a working chat gets it into its running turn, which reads it at its next ' +
+    'step, or at the end of the turn if its agent cannot take messages mid-turn. The chat is told the message is from ' +
+    'this chat, not the user. Name it by the id start_chat returned or its session id. `report` (default true) sends its ' +
+    'next reply back here, the way start_chat does with `report`, so end your reply if you have nothing else to do ' +
+    'meanwhile. Only chats under this one can be messaged. The user is asked first.',
   rename_chat:
     "Rename a chat in the user's chat list. Without `chat_id` it renames this chat; otherwise give a session id from " +
     'chats_search, or the id start_chat returned. Use short, plain titles. The user may be asked first. Only rename ' +
@@ -273,7 +282,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'The user may be asked first. Only change what the user asked for.',
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
-    '"files" or "notes.panel"), only that panel; one that is closed or hidden is shown for the picture and put back after. With `region` (`x`, `y`, `width`, `height` in CSS ' +
+    '"files" or "notes.panel"), only that panel; one that is closed, hidden or a background tab is drawn off screen at 900x640, so the user sees nothing change. With `region` (`x`, `y`, `width`, `height` in CSS ' +
     'pixels, the same window coordinates `inspect_ui` and `move_pointer` use), only that rectangle: from the window\u2019s top-left ' +
     'corner, or from the panel\u2019s when `panel` is given too (then it is cut to the panel). Use it to look closely at one ' +
     'element or area. The user is asked first, and the picture is also ' +
@@ -641,6 +650,17 @@ export function pluginTools(
         then: z.array(z.string().min(1).max(100)).max(3).optional().describe('With report: titles of the chats the user asked you to start afterwards'),
       },
       ({ chats, agent, nest, report, then }) => answer({ action: 'startChat', chats, agent, nest, report, then }),
+      listed,
+    ),
+    tool(
+      'message_chat',
+      DESCRIPTIONS.message_chat,
+      {
+        chat_id: z.string().min(1).describe('The id start_chat returned, or a session id from chats_search'),
+        message: z.string().min(1).max(MESSAGE_LIMIT).describe('What to tell it, complete on its own'),
+        report: z.boolean().optional().describe('Send its next reply back to you (default true)'),
+      },
+      ({ chat_id, message, report }) => answer({ action: 'messageChat', chatId: chat_id, message, report: report !== false }),
       listed,
     ),
     tool(

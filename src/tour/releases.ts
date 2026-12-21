@@ -355,6 +355,15 @@ function tour350(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.3',
+    headline: 'Chats can message the chats they started',
+    features: [
+      'A chat can send a message to a chat it started (message_chat), whether that chat is idle or still working: a working chat gets it in its running turn, and the reply comes back to the sender. You are asked first, and the receiving chat is told the message is from the other chat, not from you',
+    ],
+    enhancements: ['A message from a parent chat shows in the chat that receives it as a fold named "Message from the chat …", like a helper\'s reply'],
+    fixes: [],
+  },
+  {
     version: '3.5.2',
     headline: 'Open files stay open',
     features: [],

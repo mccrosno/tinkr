@@ -1953,6 +1953,88 @@ describe('started chats: helpers and separate ones', () => {
     expect(fake.sent).toHaveLength(sent + 2)
   })
 
+  /** The parent (still in "turn1") asks to message a chat; the answer it gets back. */
+  const message = async (chatId: string, text = 'now do B', report?: boolean) => {
+    fake.pluginAnswers.length = 0
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'm', action: 'messageChat', chatId, message: text, ...(report === undefined ? {} : { report }) })
+    await settle()
+    return fake.pluginAnswers.at(-1)![1] as { text: string; isError: boolean }
+  }
+
+  test('a message to a chat that is idle starts a turn for it, and its reply comes back', async () => {
+    await start('separate')
+    await run()
+    await finish('turn2', 'child')
+    const sentBefore = fake.sent.length
+    const answer = await message('child')
+    expect(answer.isError).toBe(false)
+    expect(answer.text).toContain('idle')
+    expect(fake.sent).toHaveLength(sentBefore + 1)
+    expect(fake.sent.at(-1)).toMatchObject({ sessionId: 'child' })
+    // It tells the chat who wrote it, and the chat list shows it as a message from the parent.
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)).toEqual([{ title: 'please', text: 'now do B', message: true }])
+    fake.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 'child', model: 'claude' })
+    fake.emit({ type: 'text', turnId: 'turn3', text: 'B done.' })
+    await finish('turn1', 'parent')
+    await finish('turn3', 'child')
+    expect(fake.sent.at(-1)).toMatchObject({ sessionId: 'parent' })
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)).toEqual([{ title: 'Typo check', text: 'B done.' }])
+  })
+
+  test('a message to a chat that is still working is handed to its running turn', async () => {
+    await start('separate')
+    await run()
+    const answer = await message('child')
+    expect(answer.isError).toBe(false)
+    expect(answer.text).toContain('running turn')
+    expect(fake.steered).toHaveLength(1)
+    expect(fake.steered[0].turnId).toBe('turn2')
+    expect(parseHelperReplies(fake.steered[0].text)[0]).toMatchObject({ text: 'now do B', message: true })
+    // Claude reads it, answers, and the answer to both goes back to the parent.
+    fake.emit({ type: 'steered', turnId: 'turn2', messageId: fake.steered[0].messageId, state: 'taken' })
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'Both done.' })
+    await finish('turn1', 'parent')
+    await finish('turn2', 'child')
+    expect(fake.sent.at(-1)).toMatchObject({ sessionId: 'parent' })
+    expect(parseHelperReplies(fake.sent.at(-1)!.text)[0].text).toContain('Both done.')
+  })
+
+  test('with report false nothing comes back', async () => {
+    await start('separate')
+    await run()
+    await finish('turn2', 'child')
+    await message('child', 'fyi', false)
+    fake.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 'child', model: 'claude' })
+    fake.emit({ type: 'text', turnId: 'turn3', text: 'ok' })
+    await finish('turn1', 'parent')
+    const sent = fake.sent.length
+    await finish('turn3', 'child')
+    expect(fake.sent).toHaveLength(sent)
+  })
+
+  test('only a chat this one started can be messaged, and not itself', async () => {
+    await start('separate')
+    await run()
+    expect((await message('nope')).isError).toBe(true)
+    const self = await message('parent')
+    expect(self.isError).toBe(true)
+    expect(self.text).toContain('this chat')
+    expect(fake.steered).toHaveLength(0)
+    expect(fake.sent).toHaveLength(2) // the parent's first message, the helper's prompt
+  })
+
+  test('the check names the chat, and says when it is working', async () => {
+    await start('separate')
+    await run()
+    fake.pluginAnswers.length = 0
+    fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: 'c', action: 'checkMessageChat', chatId: 'child' })
+    await settle()
+    const checked = fake.pluginAnswers.at(-1)![1]
+    expect(checked.isError).toBe(false)
+    expect(checked.text).toContain('working')
+    expect(checked.text).toContain('Typo check')
+  })
+
   test('past the nesting limit a chat is placed beside, and the agent is told', async () => {
     chatLinks.set({ parent: 'top', top: 'root' })
     fake.pluginAnswers.length = 0

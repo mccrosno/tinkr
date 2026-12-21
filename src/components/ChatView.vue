@@ -653,7 +653,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
         >
           <template v-if="m.role === 'user' && parseHelperReplies(m.text).length">
             <details v-for="(reply, i) in parseHelperReplies(m.text)" :key="i" class="helper-reply" data-tk-part="chat.helperReply">
-              <summary>Reply from the chat <b>{{ reply.title }}</b></summary>
+              <summary>{{ reply.message ? "Message from" : "Reply from" }} the chat <b>{{ reply.title }}</b></summary>
               <MessageBody :text="reply.text" />
             </details>
           </template>

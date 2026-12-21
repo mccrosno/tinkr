@@ -369,9 +369,7 @@ function tour353(): RunningTour {
       },
       {
         title: 'Smaller things',
-        text: "Claude's screenshot tool no longer shows a hidden panel to photograph it: it draws the panel off screen, so nothing flashes and your layout stays put.
-
-Plugins can now open files with api.files.open, and choose the folder an open or save dialog starts in.",
+        text: "Claude's screenshot tool no longer shows a hidden panel to photograph it: it draws the panel off screen, so nothing flashes and your layout stays put.\n\nPlugins can now open files with api.files.open, and choose the folder an open or save dialog starts in.",
       },
     ],
   }
@@ -387,7 +385,7 @@ export const RELEASES: Release[] = [
       'A plugin can ask for a file to open with api.files.open, and both open and save dialogs can start in a folder the plugin chooses, such as its own saved folder',
     ],
     enhancements: [
-      "A message from a parent chat shows in the chat that receives it as a fold named "Message from the chat …", like a helper's reply",
+      'A message from a parent chat shows in the chat that receives it as a fold named "Message from the chat …", like a helper\'s reply',
       "Claude's screenshot tool photographs a closed, hidden or background panel off screen, so nothing flashes and your layout never moves",
     ],
     fixes: [],

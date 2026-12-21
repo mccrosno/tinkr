@@ -1553,12 +1553,43 @@ export interface PluginDataApi {
   remove(path: string): Promise<void>
 }
 
+/**
+ * The folder a file dialog opens in: `{ data: 'saved' }` is a folder of the plugin's own
+ * data (see `api.data`; `{ data: '' }` is the data folder itself, and it is made if it
+ * isn't there yet), and a string is the full path of a folder, such as one under
+ * `api.workspace.root()`. If the folder is missing, the system picks where to open. Since 3.5.3.
+ */
+export type FileDialogStart = string | { data: string }
+
 export interface SaveFileOptions {
   /** The file name the dialog suggests. */
   name?: string
   data: string | Uint8Array
   /** E.g. [{ name: 'PNG picture', extensions: ['png'] }]. */
   filters?: { name: string; extensions: string[] }[]
+  /** Where the dialog opens. Since 3.5.3. */
+  startIn?: FileDialogStart
+}
+
+export interface OpenFileOptions {
+  /** Let the user pick several files. */
+  multiple?: boolean
+  /** E.g. [{ name: 'Sprites', extensions: ['json', 'png'] }]. */
+  filters?: { name: string; extensions: string[] }[]
+  /** The dialog's title. */
+  title?: string
+  /** Where the dialog opens. */
+  startIn?: FileDialogStart
+}
+
+/** A file the user picked in `api.files.open`. */
+export interface PickedFile {
+  /** The file's name, such as "fox.png". */
+  name: string
+  /** Its full path. */
+  path: string
+  readText(): Promise<string>
+  readBytes(): Promise<Uint8Array>
 }
 
 export interface EditorApi {
@@ -3889,7 +3920,15 @@ export interface TinkrApi {
    * Ask the user where to save a file, then save it there. Answers the path, or null if
    * they cancel. Since 2.2.0.
    */
-  files: { save(options: SaveFileOptions): Promise<string | null> }
+  files: {
+    save(options: SaveFileOptions): Promise<string | null>
+    /**
+     * Ask the user to pick a file (or several with `multiple`), opening in `startIn`.
+     * Answers what they picked, or an empty list if they cancel. No permission needed:
+     * only what the user picks can be read. Since 3.5.3.
+     */
+    open(options?: OpenFileOptions): Promise<PickedFile[]>
+  }
   editor: EditorApi
   /**
    * Throws unless plugin.json lists "agent" in `permissions`; `registerTool` needs

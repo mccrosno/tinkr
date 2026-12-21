@@ -63,7 +63,7 @@ import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Di
   CompletionDefinition, TerminalLinkDefinition, ChatApi, InlineDefinition, LayoutDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
-import { createDataApi, saveFileAs } from './pluginFiles'
+import { createDataApi, openFiles, saveFileAs } from './pluginFiles'
 import { createNotifications } from './notifications'
 import { hostRunner, type ProgramRunner } from './programs'
 import { createSpawnApi } from './programJobs'
@@ -926,7 +926,7 @@ export function createApi(
 
     // No permission: a folder of the plugin's own, and a file the user picks themselves.
     data: createDataApi(plugin.name, fs),
-    files: { save: (options) => saveFileAs(fs, options) },
+    files: { save: (options) => saveFileAs(fs, options, plugin.name), open: (options) => openFiles(plugin.name, fs, options) },
 
     editor: {
       open: async (path, options) => {

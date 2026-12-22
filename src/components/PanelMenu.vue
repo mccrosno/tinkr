@@ -76,6 +76,13 @@ function groupItems(id: string): MenuItem[] {
 function open(id: string, x: number, y: number) {
   const full = props.card.fullScreen
   const items: MenuItem[] = [{ label: full ? 'Exit full screen' : 'Full screen', run: () => layout.toggleFullScreen(id) }]
+  // Which chats have it: only this one (in its own layout), or every chat (in the shared layout).
+  // The chat is always this chat's own.
+  const scope = id !== 'chat' ? layout.scopeOf(id) : null
+  if (scope) {
+    items.push({ label: 'Only in this chat', action: 'scope-chat', hint: scope === 'chat' ? '✓' : undefined, separator: true, run: () => void layout.keepInChat(id) })
+    items.push({ label: 'In every chat', action: 'scope-every', hint: scope === 'shared' ? '✓' : undefined, run: () => void layout.shareWithEveryChat(id) })
+  }
   // The chat can't float: it is what a chat's floating panels float in.
   if (id !== 'chat') {
     items.push({ label: 'Float in this chat', separator: true, run: () => void layout.float(id, 'chat') })

@@ -140,6 +140,10 @@ const skinVm = computed<PermissionVM | null>(() => {
     </p>
     <p v-if="request.grant" class="note">"{{ request.grant.label }}": {{ request.grant.note }}</p>
     <p v-if="request.appChange?.note && request.state === 'pending'" class="note">{{ request.appChange.note }}</p>
+    <!-- A layout change for every chat: ticked, it stays in this chat (app/layoutPicks.ts). -->
+    <label v-if="request.appChange?.layoutScope && request.state === 'pending'" class="scope" data-testid="layout-scope">
+      <input type="checkbox" :checked="request.onlyHere !== false" @change="request.onlyHere = ($event.target as HTMLInputElement).checked" /> Only in this chat
+    </label>
     <template v-if="isPlan && request.revising !== undefined">
       <textarea ref="box" v-model="request.revising" class="revise" rows="3" placeholder="What should change?" aria-label="What should change in the plan" @keydown="onReviseKey" />
       <div class="tk-actions send">
@@ -219,6 +223,7 @@ const skinVm = computed<PermissionVM | null>(() => {
 <style scoped>
 .card.pending { border: 1px solid var(--tk-accent); border-radius: var(--tk-radius); padding: 8px 12px; background: var(--tk-surface); display: flex; flex-direction: column; gap: 6px; }
 .note { margin: 0; font-size: calc(12.5px * var(--tk-text-scale)); color: var(--tk-text-muted); }
+.scope { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .path { font-family: var(--tk-font-mono); font-size: calc(12.5px * var(--tk-text-scale)); overflow-wrap: anywhere; }
 .head { display: flex; gap: 8px; }
 .head span:first-child { flex: 1; }

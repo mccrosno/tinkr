@@ -792,6 +792,11 @@ export interface AppChange {
   allowHint?: string
   /** Tinkr itself remembers "for this chat", so it's offered for every agent. */
   kept?: boolean
+  /**
+   * A layout change for every chat: the card has a box, ticked to begin with, that keeps it to
+   * this chat. What was chosen stays in the app (`app/layoutPicks.ts`) and is read when the change is made.
+   */
+  layoutScope?: boolean
   /** Chats are to be started: what the agent asked for, which the user can change on the card. */
   startChat?: { chats: ChatToStart[]; agent?: AgentId; nest: boolean; report: boolean }
   /** With `startChat`: titles of the chats to start after it, which approving covers too. */

@@ -62,9 +62,11 @@ function layerElement() {
   if (layer?.isConnected) return layer
   layer = document.createElement('div')
   layer.setAttribute('data-tk-part', 'browser.layer')
-  // Above the docked panels, below floating ones and every menu.
+  // Above the docked panels, below floating ones, the viewer and every menu. That only works inside the
+  // main area's own stacking context (App.vue `.main`, where floats are 11 and the viewer 1002): on the
+  // body, this layer was above all of them and the page painted over the full-screen viewer.
   layer.style.cssText = 'position:fixed;inset:0;z-index:5;pointer-events:none'
-  document.body.append(layer)
+  ;(document.querySelector('main.main') ?? document.body).append(layer)
   return layer
 }
 

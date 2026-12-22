@@ -80,6 +80,18 @@ describe('layout changes', () => {
     })
   })
 
+  test('one for every chat is asked about each time, with the box that keeps it to this chat', async () => {
+    expect(await describeChange(LAYOUT, { op: 'close', panel: 'files', scope: 'window' }, plugins)).toMatchObject({
+      line: 'close files, for every chat',
+      appChange: { verb: 'change the panel layout', once: true, layoutScope: true },
+    })
+    expect((await describeChange(LAYOUT, { op: 'float', panel: 'files', scope: 'window' }, plugins)).appChange).toMatchObject({ once: true, layoutScope: true })
+    // Without `scope` it is for this chat: no box, and "for this chat" is offered.
+    const own = await describeChange(LAYOUT, { op: 'move', panel: 'files', side: 'left' }, plugins)
+    expect(own.appChange.once).toBe(false)
+    expect(own.appChange.layoutScope).toBeUndefined()
+  })
+
   test('"allow for this chat" covers the layout only, not settings', async () => {
     const events: SidecarEvent[] = []
     const agent = new Agent(() => '/claude', (e) => events.push(e))

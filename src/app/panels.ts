@@ -8,10 +8,16 @@
 // the background can't move what the user is looking at. It is given a layout of its own
 // first if it had none, since the shared one is the chat on screen's too. Panels floating
 // over every chat are the window's, so a background chat leaves them alone.
+//
+// What a chat does stays in that chat. The chat on screen without a layout of its own would be
+// rearranging the layout every chat shares, so it is given one first (`fromScreen`). Reaching
+// the shared layout takes `scope` "window", which the user is asked about, with a box on the
+// card that keeps it to this chat (app/layoutPicks.ts).
 
 import type { LayoutChange } from '@shared/protocol'
 import type { Axis } from '../layout/dock'
 import { useLayout, type ChatRef } from '../stores/layout'
+import { takeLayoutPick } from './layoutPicks'
 import { usePlugins } from '../stores/plugins'
 import type { Report } from './manage'
 
@@ -246,6 +252,10 @@ function fromBackground(change: LayoutChange, asking: ChatRef): Report {
   const { op, panel } = change
   const view = <T>(fn: () => T) => layout.forChat(asking, fn)
 
+  // `float` and `show` say it in their own words below.
+  if (change.scope === 'window' && op !== 'float' && op !== 'show')
+    return failure("A chat that isn't on screen can't change the layout every chat shares: that would change the chat the user is looking at. Leave `scope` out, to change this chat's own view.")
+
   if (op === 'chat_layout') {
     const on = change.on !== false
     layout.setOwnLayout(on, asking)
@@ -296,6 +306,46 @@ function fromBackground(change: LayoutChange, asking: ChatRef): Report {
   })
 }
 
+/** The ops that rearrange the docked cards, which for a chat without a layout of its own are every chat's. */
+const ARRANGE_OPS = new Set(['hide', 'close', 'resize', 'move', 'group', 'ungroup', 'use_layout'])
+
+/**
+ * `change` for every chat, done on the shared layout and on this chat's own one, which is
+ * what is on screen. Switching the preset is the exception: it is only this chat's.
+ */
+function forEveryChat(change: LayoutChange, asking: ChatRef | null): Report {
+  if (change.op === 'use_layout') {
+    const report = operate(change, asking)
+    return report.isError ? report : { ...report, text: `${report.text}\nThis chat keeps its own layout, so only this chat uses it: the layout the other chats share is changed from the layout menu.` }
+  }
+  const layout = useLayout()
+  const shared = layout.forShared(() => operate(change, asking))
+  const here = operate(change, asking)
+  if (!shared.isError || here.isError) return here
+  return { ...here, text: `${here.text}\nIn the layout the other chats share it didn't work: ${shared.text.split('\n')[0]}` }
+}
+
+/** A change from the chat on screen: kept to this chat unless it is for every chat and the user said so. */
+function fromScreen(change: LayoutChange, asking: ChatRef | null): Report {
+  const layout = useLayout()
+  const notes: string[] = []
+  let wanted = change
+  if (change.scope === 'window' && takeLayoutPick(asking?.key ?? layout.chatRef.key)) {
+    wanted = { ...change, scope: 'chat' }
+    notes.push('The user kept this to this chat, so it did not reach their other chats.')
+  }
+  const docked = !!wanted.panel && !layout.floatOf(wanted.panel)
+  // Bringing a docked panel forward changes the shared arrangement only if it isn't in front already.
+  const rearranges = (ARRANGE_OPS.has(wanted.op) && docked) || wanted.op === 'use_layout' || (wanted.op === 'show' && docked && layout.state(wanted.panel!) === 'open' && !layout.shown[wanted.panel!])
+  if (rearranges && wanted.scope !== 'window' && !layout.hasOwnLayout) {
+    layout.setOwnLayout(true, asking ?? undefined)
+    notes.push("This chat had no layout of its own, so it now keeps one: the panels in the user's other chats did not move (chat_layout with on false goes back to the shared layout).")
+  }
+  const everywhere = wanted.scope === 'window' && layout.hasOwnLayout && (rearranges || wanted.op === 'show')
+  const report = everywhere ? forEveryChat(wanted, asking) : operate(wanted, asking)
+  return notes.length && !report.isError ? { ...report, text: `${report.text}\n${notes.join(' ')}` } : report
+}
+
 export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
   const layout = useLayout()
   if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
@@ -308,7 +358,7 @@ export function changeLayout(change: LayoutChange, asking: ChatRef | null = null
       layout.setOwnLayout(on, asking ?? undefined)
       return changed(on ? 'This chat keeps its own layout now.' : 'This chat uses the shared layout again.')
     }
-    return operate(change, asking)
+    return fromScreen(change, asking)
   } finally {
     elsewhere = ''
     sharedOnly = false

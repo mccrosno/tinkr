@@ -442,10 +442,17 @@ function tour354(): RunningTour {
 export const RELEASES: Release[] = [
   {
     version: '3.5.7',
-    headline: 'Plugins panel fixed',
-    features: [],
-    enhancements: [],
+    headline: 'Panels stay in their chat; Plugins panel fixed',
+    features: [
+      'A docked panel’s ⋯ menu has "Only in this chat" and "In every chat" (the one in use has a ✓). "Only in this chat" gives the chat a layout of its own, as a copy of what you see, and takes the panel out of the shared layout, so other chats do not have it; "In every chat" puts it back in the shared layout. No need to save a whole layout for one panel',
+    ],
+    enhancements: [
+      'When an agent moves, resizes, hides or closes docked panels, or switches the layout, the chat it is in gets a layout of its own first, so your other chats keep theirs. The answer to the agent says so',
+      'An agent that wants a change for every chat (scope "window", on any op, not only show) is asked each time, on a card with an "Only in this chat" box that is ticked to begin with: leave it ticked and the change stays in this chat, untick it to let it reach every chat. A chat that is not on screen can never change the shared layout',
+      'What agents are told about panels says plainly that their changes stay in their own chat',
+    ],
     fixes: [
+      'The Browser page no longer draws over the full-screen viewer (a picture, an HTML artifact or a plugin’s view): the layer holding the pages now sits inside the window’s main area, above the docked panels and below floating panels, the viewer and menus',
       'The Plugins panel (and any plugin using the tk-group box) is drawn in its place again: the list floated over the header, and the rows did not respond. The frame drawn round grouped panels shared that class name; it is now tk-panel-group, and the part name "group" is unchanged',
     ],
   },

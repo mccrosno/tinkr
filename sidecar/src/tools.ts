@@ -483,6 +483,12 @@ function changeLine(toolName: string, input: unknown) {
 
 /** A change to the dock in one line: `resize files: width 300`. */
 function layoutLine(i: Record<string, unknown>) {
+  const line = layoutOp(i)
+  // `show` and `float` already say it.
+  return i.scope === 'window' && i.op !== 'show' && i.op !== 'float' ? `${line}, for every chat` : line
+}
+
+function layoutOp(i: Record<string, unknown>) {
   const text = (v: unknown) => (typeof v === 'string' ? v : '')
   const op = text(i.op)
   if (op === 'use_layout') return `switch to the layout ${text(i.layout)}`
@@ -559,14 +565,17 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     }
   }
   if (toolName === LAYOUT_TOOL) {
-    // Opening a panel for every chat changes the chat the user is looking at too: asked each time.
-    const everywhere = i.op === 'show' && i.scope === 'window'
+    // A change for every chat changes the chat the user is looking at too: asked each time, with a
+    // box (ticked) to keep it to this chat. Without `scope`, a change is for the asking chat alone.
+    const everywhere = i.scope === 'window'
     return {
       line,
       appChange: {
         verb: 'change the panel layout',
         once: everywhere,
-        ...(everywhere ? { note: 'This opens the panel in the layout every chat shares, so it also shows in the chat you are looking at. Without it, a panel opens in the chat that asked, and only there.' } : { allowHint: 'Allow more changes to the panel layout for the rest of the chat' }),
+        ...(everywhere
+          ? { layoutScope: true, note: 'This is for every chat, not just this one. Leave the box ticked to keep it to this chat.' }
+          : { allowHint: 'Allow more changes to the panel layout for the rest of the chat' }),
       },
     }
   }

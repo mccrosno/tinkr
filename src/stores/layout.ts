@@ -464,6 +464,83 @@ export const useLayout = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Run `fn` against the shared arrangement (what every chat without a layout of its own
+   * shows) while the chat on screen keeps its own: laid out on a dock that isn't on screen,
+   * then saved as the shared one, so the chat on screen doesn't move. A chat with no layout
+   * of its own is showing the shared arrangement already, and `fn` just runs. `save: false`
+   * only reads it.
+   */
+  function forShared<T>(fn: () => T, { save = true } = {}): T {
+    const live = host.value
+    if (!live || ghosting || !loadedFor) return fn()
+    const ghost = live.spawn()
+    const was = { host: live, loaded: loadedFor }
+    ghosting = true
+    host.value = ghost
+    loadedFor = null
+    const id = knownPreset(sharedId.value)
+    try {
+      const state = readJson<unknown>(store, keyState(id), null)
+      if (state && ghost.restore(state)) ghost.setHomeRules(isBuiltIn(id) ? id : 'agent')
+      else applyBase(id, ghost)
+      ghost.setAway(windowFloats.map((f) => f.panel))
+      const result = fn()
+      if (save) store.setItem(keyState(id), JSON.stringify(ghost.snapshot()))
+      return result
+    } finally {
+      ghosting = false
+      host.value = was.host
+      loadedFor = was.loaded
+      changes.value++
+      refreshShown()
+    }
+  }
+
+  /**
+   * Where a panel lives for the chat on screen: "shared" (in the layout every chat has, or
+   * floating over every chat) or "chat" (only here: in this chat's own layout, or floating
+   * in this chat). A panel that isn't open has no scope.
+   */
+  function scopeOf(id: PanelId): 'shared' | 'chat' | null {
+    const f = floatOf(id)
+    if (f) return f.scope === 'window' ? 'shared' : 'chat'
+    if (!host.value?.panelIds().includes(id)) return null
+    if (!loadedFor) return 'shared'
+    return forShared(() => host.value!.panelIds().includes(id), { save: false }) ? 'shared' : 'chat'
+  }
+
+  /**
+   * Make a panel this chat's own: other chats don't have it. A docked one goes into this chat's
+   * layout (made now, as a copy of what is on screen, if it had none) and out of the shared one;
+   * a floating one floats in this chat. False if there is no such panel, or it is the chat.
+   */
+  function keepInChat(id: PanelId): boolean {
+    if (id === CHAT || !usePlugins().panels.has(id)) return false
+    const f = floatOf(id)
+    if (f) return f.scope === 'chat' || float(id, 'chat')
+    if (!host.value?.panelIds().includes(id)) return false
+    setOwnLayout(true)
+    forShared(() => host.value!.close(id))
+    refreshShown()
+    return true
+  }
+
+  /**
+   * Make a panel every chat's: a docked one is added to the shared layout (it stays where it
+   * is here), a floating one floats over every chat. False if there is no such panel.
+   */
+  function shareWithEveryChat(id: PanelId): boolean {
+    if (id === CHAT || !usePlugins().panels.has(id)) return false
+    const f = floatOf(id)
+    if (f) return f.scope === 'window' || float(id, 'window')
+    if (!host.value?.panelIds().includes(id)) return false
+    if (!loadedFor) return true // the shared layout is what is on screen
+    forShared(() => host.value!.show(id, { activate: false }))
+    refreshShown()
+    return true
+  }
+
   // --- Floating panels ----------------------------------------------------------
 
   /** The page says how big the window's area is, and where in it the chat's conversation is. */
@@ -745,7 +822,7 @@ export const useLayout = defineStore('layout', () => {
     presets, active, activeId, shown, visible, empty,
     useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, groupWith, leaveGroup, renamingGroup, ungroup, renameGroup, hideGroup, closeGroup, toggleKeepGroup, groupOfPanel, toggleFullScreen, view, resize, move, current, state,
     chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
-    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, setChatPreset, forChat, setChat, chatStarted, chatCopied, chatForgotten, held,
+    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, setChatPreset, forChat, forShared, scopeOf, keepInChat, shareWithEveryChat, setChat, chatStarted, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,
   }
 })

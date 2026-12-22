@@ -49,6 +49,7 @@ import type {
 } from '../agent/types'
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
+import { pushLayoutPick } from '../app/layoutPicks'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
 import { useLayout } from './layout'
@@ -167,6 +168,8 @@ export interface ChatMessage {
     start?: StartForm
     /** The user answered "Do it here" to starting a chat. */
     doHere?: boolean
+    /** For a layout change for every chat (`appChange.layoutScope`): the box that keeps it to this chat. Ticked unless unticked. */
+    onlyHere?: boolean
     /** A plan being sent back: what is typed on its card (undefined = the box is closed). */
     revising?: string
     /** What the user asked to have changed in a plan. */
@@ -2369,6 +2372,10 @@ export const useChat = defineStore('chat', () => {
     // A note only ever goes with a refusal.
     const revision = decision === 'deny' ? note?.trim() || undefined : undefined
     m.permission.revision = revision
+    if (m.permission.appChange?.layoutScope && (decision === 'allow' || decision === 'allowForChat')) {
+      const asking = everyConversation().find((c) => c.messages.includes(m))
+      if (asking) pushLayoutPick(asking.key, m.permission.onlyHere !== false)
+    }
     const asked = m.permission.appChange?.startChat
     const conv = asked ? everyConversation().find((c) => c.messages.includes(m)) : undefined
     const form = asked ? (m.permission.start ?? newStartForm(asked)) : null

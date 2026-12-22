@@ -294,7 +294,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'a plugin to load with reload_plugin before taking the picture.',
   record:
     "Record Tinkr's window for a few seconds, to see or show something that moves: an animated theme, a plugin that " +
-    'draws, or what the user does while it records. With `panel`, only that panel; one that is closed, hidden or in the background is drawn off screen and keeps running, so the user sees nothing change (only the Browser panel must be on screen, and it is filmed from the page itself, not out of the window, so a layout change meanwhile does not get into the clip). A page that only plays sound after a click needs `click` or `activate`. `seconds` is ' +
+    'draws, or what the user does while it records. With `panel`, only that panel; one that is closed, hidden or in the background is drawn off screen and keeps running, so the user sees nothing change (the Browser panel is the own page of this chat, filmed from the page itself, so it works from a chat in the background, needs no panel on screen, and a layout change meanwhile does not get into the clip; open a page first with browser_open). A page that only plays sound after a click needs `click` or `activate`. `seconds` is ' +
     'how long (1 to 15, normally 5), `delay` how long to wait first (0 to 10, normally 1) and `fps` the frames a second ' +
     'to aim for (up to 30, normally 20). The user is asked first, and the recording is shown to them in the chat. ' +
     '`format`: "webp" (the default) and "gif" are animations that play in a README on GitHub; "mp4" and "webm" are ' +

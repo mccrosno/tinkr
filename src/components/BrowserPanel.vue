@@ -126,8 +126,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   visibility?.dispose()
+  // The page stays: it belongs to its chat, which may still be using it, not to the panel.
   browser.attach(null)
-  void browser.close()
 })
 
 function openMenu() {

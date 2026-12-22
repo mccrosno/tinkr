@@ -7,6 +7,7 @@ import { host } from '../host'
 import { clickAt, drainPageAudio, startPageAudio, stopPageAudio } from '../browser/pageAudio'
 import { listen, SILENCE } from '../sound/tap'
 import { useBrowser } from '../stores/browser'
+import type { ChatRef } from '../layout/chatRecords'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
 import { stageElement } from './panelStage'
@@ -40,6 +41,8 @@ export interface RecordOptions {
   click?: { x: number; y: number }
   /** The Browser panel only: treat the page as used by the user, so it may play sound. */
   activate?: boolean
+  /** The chat that asked. Its own page is the one filmed for the Browser panel, shown or not. */
+  chat?: ChatRef | null
 }
 
 /** What happened to the sound: none asked for or possible, played, or nothing was playing. */
@@ -87,9 +90,6 @@ async function grabRect(rect: { left: number; top: number; width: number; height
   }
 }
 
-/** Panels whose content is a native view, which can't be drawn outside the window (as in screenshot.ts). */
-const NEEDS_SCREEN = new Set(['browser'])
-
 /** A PNG from the Browser panel's page as pixels. */
 async function grabPicture(png: Promise<ArrayBuffer>): Promise<ImageData> {
   const picture = await createImageBitmap(new Blob([await png], { type: 'image/png' }))
@@ -106,7 +106,7 @@ let recording = false
 let pageSoundTimer: ReturnType<typeof setInterval> | undefined
 
 /** Record the window, or the panel with this id, for `seconds` after waiting `delay`. */
-export async function takeRecording({ panel, seconds, delay, format, fps, stills, audio = true, click, activate = false }: RecordOptions): Promise<Recording> {
+export async function takeRecording({ panel, seconds, delay, format, fps, stills, audio = true, click, activate = false, chat = null }: RecordOptions): Promise<Recording> {
   if (recording) throw new Error('A recording is already being made.')
   const plugins = usePlugins()
   if (panel && !plugins.panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
@@ -117,11 +117,11 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
   }
   // A panel nobody is looking at (closed, hidden, behind another tab, or in a chat that isn't open) is drawn outside the
   // window for the recording, so it keeps running and the user sees nothing change. One already on screen is cut out of the window.
-  const offScreen = !!panel && !(useLayout().state(panel) === 'open' && sized(element))
-  // The Browser panel's page is photographed from the page itself, not out of the window: whatever else moves
-  // over or around the panel meanwhile (a layout change, another card) isn't in the frames.
   const inBrowser = panel === 'browser'
-  if (offScreen && NEEDS_SCREEN.has(panel!)) throw new Error(`The panel "${panel}" isn't on screen, and its page can't be drawn anywhere else. Show it first (the panel list or the layout), then try again.`)
+  const offScreen = !!panel && !inBrowser && !(useLayout().state(panel) === 'open' && sized(element))
+  // The Browser panel's page is photographed from the page itself, not out of the window: whatever else moves
+  // over or around the panel meanwhile (a layout change, another card) isn't in the frames, and each chat has a
+  // page of its own, so the panel needn't be on screen at all.
 
   recording = true
   const entry = panel ? plugins.panels.get(panel)! : null
@@ -136,8 +136,8 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       if (!sized(entry!.el)) throw new Error(`The panel "${panel}" has no size even off screen. It may have nothing to draw yet.`)
       element = entry!.el
     }
-    const browser = useBrowser()
-    if (inBrowser && !browser.open) throw new Error('No page is open in the Browser panel. Open one first.')
+    const browser = useBrowser().pageFor(chat)
+    if (inBrowser && !browser.open.value) throw new Error("No page is open in this chat's browser. Open one first (browser_open).")
     const grabNow = staged ? () => grabRect(staged.rect) : inBrowser ? () => grabPicture(browser.picture()) : grab
     await sleep(delay * 1000)
     // Sound is only ever in a video, and is taken from now on.
@@ -279,7 +279,7 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
     }
   } finally {
     clearInterval(pageSoundTimer)
-    if (inBrowser) void stopPageAudio(useBrowser().devtools)
+    if (inBrowser) void stopPageAudio(useBrowser().pageFor(chat).devtools)
     listening?.stop()
     staged?.release()
     if (staged && !wasVisible) plugins.setPanelVisible(panel!, false)

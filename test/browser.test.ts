@@ -9,6 +9,7 @@ import { CONSOLE_LIMIT, consoleEntry, withEntry } from '../src/browser/console'
 import type { BrowserHost } from '../src/browser/native'
 import { keybindingOf } from '../src/app/keys'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
+import { useLayout } from '../src/stores/layout'
 import { useSettings } from '../src/stores/settings'
 
 describe('addresses', () => {
@@ -91,6 +92,7 @@ describe('the store', () => {
       calls.push(`open ${url}`)
     },
     close: async () => void calls.push('close'),
+    place: () => {},
     navigate: async (url) => void calls.push(`navigate ${url}`),
     action: async (action) => void calls.push(action),
     keys: async () => {},
@@ -109,14 +111,10 @@ describe('the store', () => {
     useBrowser().attach({} as Element) // the panel has been drawn
   })
 
-  test('waits for the panel to be drawn, then opens', async () => {
+  test('opens a page with no panel drawn, as a chat in the background does', async () => {
     setActivePinia(createPinia())
     const browser = useBrowser()
-    const asked = browser.load('https://a.com')
-    await new Promise((r) => setTimeout(r, 10))
-    expect(calls).toEqual([])
-    browser.attach({} as Element)
-    await asked
+    await browser.load('https://a.com')
     expect(calls.filter((c) => !c.startsWith('capture'))).toEqual(['open https://a.com/'])
   })
 
@@ -173,5 +171,28 @@ describe('the store', () => {
     expect(browser.errorCount).toBe(1)
     browser.onEvent({ type: 'loading', loading: true })
     expect(browser.errorCount).toBe(0)
+  })
+
+  test('each chat has its own page, and what a page reports goes to its own chat', async () => {
+    const layout = useLayout()
+    layout.setChat({ key: 'one', sessionId: null })
+    const browser = useBrowser()
+    await browser.load('https://one.example')
+    const other = browser.pageFor({ key: 'two', sessionId: null })
+    await other.load('https://two.example')
+    expect(calls.filter((c) => c.startsWith('open'))).toEqual(['open https://one.example/', 'open https://two.example/'])
+    // The panel's members are the page of the chat on screen.
+    expect(browser.url).toBe('https://one.example/')
+    expect(other.url.value).toBe('https://two.example/')
+    browser.onEvent({ type: 'title', title: 'Two', chat: 'two' })
+    browser.onEvent({ type: 'title', title: 'One', chat: 'one' })
+    expect(other.title.value).toBe('Two')
+    expect(browser.title).toBe('One')
+    // Another chat on screen shows its own page; the first keeps its own.
+    layout.setChat({ key: 'two', sessionId: null })
+    expect(browser.url).toBe('https://two.example/')
+    // A chat that got its saved id is still the same chat.
+    layout.setChat({ key: 'two', sessionId: 's2' })
+    expect(browser.pageFor({ key: '', sessionId: 's2' })).toBe(other)
   })
 })

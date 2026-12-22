@@ -37,8 +37,9 @@ export interface Chord {
   alt: boolean
 }
 
-/** What the Browser panel's view reports, pushed as `browser.event`. */
-export type BrowserEvent =
+/** What a chat's page reports, pushed as `browser.event` (with the chat it is about). */
+export type BrowserEvent = BrowserEventBody & { chat?: string }
+type BrowserEventBody =
   | { type: 'url'; url: string }
   | { type: 'title'; title: string }
   | { type: 'loading'; loading: boolean }
@@ -283,18 +284,18 @@ export interface HostCommands {
 
   // The Browser panel's native view (electron/src/browser.cjs). What it reports is the `browser.event` event.
   'browser.supported': { args: void; result: boolean }
-  'browser.open': { args: { url: string }; result: void }
-  'browser.close': { args: void; result: void }
-  'browser.navigate': { args: { url: string }; result: void }
-  'browser.action': { args: { action: BrowserAction }; result: void }
+  'browser.open': { args: { url: string; chat?: string }; result: void }
+  'browser.close': { args: { chat?: string } | void; result: void }
+  'browser.navigate': { args: { url: string; chat?: string }; result: void }
+  'browser.action': { args: { action: BrowserAction; chat?: string }; result: void }
   'browser.keys': { args: { chords: Chord[] }; result: void }
-  'browser.consoleCapture': { args: { enabled: boolean }; result: void }
+  'browser.consoleCapture': { args: { enabled: boolean; chat?: string }; result: void }
   /** The page's address, title and text, as JSON. */
-  'browser.text': { args: void; result: string }
+  'browser.text': { args: { chat?: string } | void; result: string }
   /** A PNG of the page. The view has to be showing. */
-  'browser.snapshot': { args: void; result: Uint8Array }
+  'browser.snapshot': { args: { chat?: string } | void; result: Uint8Array }
   /** One of the DevTools commands the view allows. Windows only. */
-  'browser.devtools': { args: { method: string; params: object }; result: unknown }
+  'browser.devtools': { args: { method: string; params: object; chat?: string }; result: unknown }
 
   // Holding and moving the mouse pointer (electron/src/pointer.cjs). Windows only; messages are the `pointer` stream.
   'pointer.supported': { args: void; result: boolean }

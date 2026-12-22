@@ -8,6 +8,7 @@ import { cardHelp } from '../chat/blocks/cardHelp'
 import { reportTemplate } from '../chat/templates/reload'
 import { browserPage, runBrowserTool } from '../app/browserTool'
 import { takeRecording, type RecordOptions } from '../app/recording'
+import type { ChatRef } from '../layout/chatRecords'
 import { takeScreenshot, type Region } from '../app/screenshot'
 import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
@@ -158,9 +159,9 @@ async function screenshotReport(panel?: string, region?: Region): Promise<Report
 }
 
 /** Make the recording the record tool asked for, and say what it holds. */
-async function recordReport(ask: RecordOptions): Promise<Report> {
+async function recordReport(ask: RecordOptions, chat: ChatRef | null): Promise<Report> {
   try {
-    const made = await takeRecording(ask)
+    const made = await takeRecording({ ...ask, chat })
     const of = ask.panel ? `the "${ask.panel}" panel` : "Tinkr's window"
     const rate = Math.round(made.frames / made.seconds)
     const sound =
@@ -190,7 +191,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'screenshot':
       return screenshotReport(ask.panel, ask.region)
     case 'record':
-      return recordReport(ask)
+      return recordReport(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'help':
       return tinkrHelp(ask.topic)
     case 'browserPage':

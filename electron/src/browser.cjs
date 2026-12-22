@@ -64,17 +64,19 @@ const withLimit = (promise, ms, what) => new Promise((resolve, reject) => {
 /**
  * `electron`: { session }. `getWindow()` is the main window, `emit(payload)` sends a `browser.event` to the page.
  * `partition` is the name of the page's own cookie store.
+ *
+ * Every chat has its own page (its own `<webview>`, told apart by `chat`, which the page puts after the `#` of the
+ * <webview>'s address). A page isn't throttled when nobody is looking at it, so a canvas or a timer keeps running
+ * while its chat is in the background. Calls without a chat mean the chat named '' (the tests, and old callers).
  */
-function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-browser' }) {
+function createBrowser({ electron, getWindow, emit: send, partition = 'persist:tinkr-browser' }) {
   const { session } = electron
-  let guest = null // the page's webContents: the <webview> Tinkr's page drew
+  const guests = new Map() // chat -> { wc, consoleOn }
   let chords = []
-  let consoleOn = false
   let sessionReady = false
+  let pending = '' // the chat of the <webview> being attached (will-attach-webview comes right before did-attach-webview)
 
-  const need = () => { if (!guest || guest.isDestroyed()) throw 'The browser isn\'t open.'; return guest }
-
-  function history(wc) { emit({ type: 'history', canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward() }) }
+  const need = (chat) => { const g = guests.get(chat); if (!g || g.wc.isDestroyed()) throw 'The browser isn\'t open.'; return g.wc }
 
   function prepareSession() {
     if (sessionReady) return
@@ -82,17 +84,23 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
     const ses = session.fromPartition(partition)
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)) // no camera, location, notifications...
     ses.setPermissionCheckHandler(() => false)
-    ses.on('will-download', (e, item) => { e.preventDefault(); emit({ type: 'download', url: item.getURL() }) }) // cancelled, and told
+    ses.on('will-download', (e, item) => { e.preventDefault(); send({ type: 'download', url: item.getURL(), chat: '' }) }) // cancelled, and told
   }
 
+  const attach = (chat) => { const wc = need(chat); if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); return wc.debugger }
+
   /** Takes over the page the <webview> made: the same guards the native view had, on its webContents. */
-  function adopt(wc) {
+  function adopt(wc, chat) {
     prepareSession()
-    // The panel being moved or closed and opened again makes a new guest (Electron reloads a <webview> that was
-    // detached): the console capture the old one had carries over.
-    const captureAgain = consoleOn
-    guest = wc
-    consoleOn = false
+    const emit = (payload) => send({ ...payload, chat })
+    function history() { emit({ type: 'history', canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward() }) }
+    // A <webview> that was detached and drawn again is a new guest: the console capture the old one had carries over.
+    const old = guests.get(chat)
+    const captureAgain = !!old?.consoleOn
+    guests.set(chat, { wc, consoleOn: false })
+    // A chat in the background keeps its page running (canvas, timers, sound). Set here, as the preference in the
+    // <webview>'s own settings left the page without frames.
+    wc.setBackgroundThrottling?.(false)
     const refuse = (e, to) => { if (!allowed(to)) { e.preventDefault(); emit({ type: 'external', url: to }); return true } return false }
     wc.on('will-navigate', (e, to) => { if (!refuse(e, to)) emit({ type: 'loading', loading: true }) })
     wc.on('will-redirect', (e, to) => { refuse(e, to) })
@@ -105,13 +113,13 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
     })
     wc.on('page-title-updated', (_e, title) => emit({ type: 'title', title }))
     wc.on('did-start-loading', () => emit({ type: 'loading', loading: true }))
-    wc.on('did-stop-loading', () => { emit({ type: 'url', url: wc.getURL() }); emit({ type: 'loading', loading: false }); history(wc) })
-    wc.on('did-navigate', (_e, to) => { emit({ type: 'url', url: to }); history(wc) })
-    wc.on('did-navigate-in-page', (_e, to) => { emit({ type: 'url', url: to }); history(wc) })
+    wc.on('did-stop-loading', () => { emit({ type: 'url', url: wc.getURL() }); emit({ type: 'loading', loading: false }); history() })
+    wc.on('did-navigate', (_e, to) => { emit({ type: 'url', url: to }); history() })
+    wc.on('did-navigate-in-page', (_e, to) => { emit({ type: 'url', url: to }); history() })
     wc.on('focus', () => emit({ type: 'focus', focused: true }))
     wc.on('blur', () => emit({ type: 'focus', focused: false }))
     wc.on('render-process-gone', () => emit({ type: 'crashed' }))
-    wc.on('destroyed', () => { if (guest === wc) { guest = null; consoleOn = false } })
+    wc.on('destroyed', () => { if (guests.get(chat)?.wc === wc) guests.delete(chat) })
     // Tinkr's own shortcuts are taken from the page while it has the keyboard, and told to Tinkr instead.
     wc.on('before-input-event', (e, input) => {
       if (input.type !== 'keyDown') return
@@ -124,19 +132,24 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
     })
     wc.debugger.on('message', (_e, method, params) => { const ev = devtoolsEvent(method, params); if (ev) emit(ev) })
     if (captureAgain) {
-      const d = attach()
-      consoleOn = true
-      Promise.all([d.sendCommand('Runtime.enable'), d.sendCommand('Log.enable')]).catch(() => { consoleOn = false })
+      const d = attach(chat)
+      guests.get(chat).consoleOn = true
+      Promise.all([d.sendCommand('Runtime.enable'), d.sendCommand('Log.enable')]).catch(() => { const g = guests.get(chat); if (g) g.consoleOn = false })
     }
   }
 
-  const attach = () => { const wc = need(); if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); return wc.debugger }
+  function release(chat) {
+    const g = guests.get(chat)
+    guests.delete(chat)
+    if (g && !g.wc.isDestroyed()) { try { g.wc.debugger.detach() } catch { /* not attached */ } }
+  }
 
   return {
     supported: () => true,
     /**
-     * Watches the window's page for the <webview> it draws. Whatever the page asks for, the guest gets this view's
+     * Watches the window's page for the <webview>s it draws. Whatever the page asks for, a guest gets this view's
      * cookie store, no preload and no Node, and only web addresses; a plugin can't make it something else.
+     * None of them is throttled while hidden: a chat in the background keeps its page running.
      */
     watch(pageContents) {
       pageContents.on('will-attach-webview', (e, preferences, params) => {
@@ -147,20 +160,24 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
         params.allowpopups = 'false'
         delete params.webpreferences
         delete params.preload
-        if (!allowed(params.src || 'about:blank')) e.preventDefault()
+        const src = String(params.src || 'about:blank')
+        const hash = src.indexOf('#')
+        // `about:blank#<chat>`: the part after the # is which chat's page this is.
+        pending = hash >= 0 ? decodeURIComponent(src.slice(hash + 1)) : ''
+        if (!allowed(hash >= 0 ? src.slice(0, hash) : src)) e.preventDefault()
       })
-      pageContents.on('did-attach-webview', (_e, wc) => adopt(wc))
+      pageContents.on('did-attach-webview', (_e, wc) => { adopt(wc, pending); pending = '' })
     },
-    /** Loads an address in the page the panel has drawn (the page waits for its <webview> before asking). */
-    open(url) {
+    /** Loads an address in the chat's page (the page waits for its <webview> before asking). */
+    open(url, chat = '') {
       if (!allowed(url)) throw 'Only web addresses can be opened.'
-      need().loadURL(url).catch(() => {}) // a failed load is shown by the page itself; the rejection is only for aborted navigations
+      need(chat).loadURL(url).catch(() => {}) // a failed load is shown by the page itself; the rejection is only for aborted navigations
     },
-    navigate(url) { if (!allowed(url)) throw 'Only web addresses can be opened.'; need().loadURL(url).catch(() => {}) },
-    action(name) {
+    navigate(url, chat = '') { if (!allowed(url)) throw 'Only web addresses can be opened.'; need(chat).loadURL(url).catch(() => {}) },
+    action(name, chat = '') {
       if (name === 'unfocus') { getWindow()?.webContents.focus(); return }
       if (name === 'clear') return session.fromPartition(partition).clearStorageData().then(() => session.fromPartition(partition).clearCache())
-      const wc = need()
+      const wc = need(chat)
       switch (name) {
         case 'back': wc.navigationHistory.goBack(); break
         case 'forward': wc.navigationHistory.goForward(); break
@@ -172,36 +189,42 @@ function createBrowser({ electron, getWindow, emit, partition = 'persist:tinkr-b
       }
     },
     keys(list) { chords = list },
-    // The page takes its <webview> out of the panel; this lets go of the guest.
-    close() {
-      const wc = guest
-      guest = null
-      consoleOn = false
-      if (wc && !wc.isDestroyed()) { try { wc.debugger.detach() } catch { /* not attached */ } }
+    // The page takes its <webview> out; this lets go of the guest. Without a chat, of every one.
+    close(chat) {
+      if (chat === undefined) for (const id of [...guests.keys()]) release(id)
+      else release(chat)
     },
-    async text() {
-      const result = await withLimit(need().executeJavaScript(READ_PAGE), 10_000, 'The page') // a page stuck in a loop never answers
+    async text(chat = '') {
+      const result = await withLimit(need(chat).executeJavaScript(READ_PAGE), 10_000, 'The page') // a page stuck in a loop never answers
       return JSON.stringify(result)
     },
-    async devtools(method, params) {
+    async devtools(method, params, chat = '') {
       if (!ALLOWED_DEVTOOLS.includes(method)) throw "That command isn't allowed."
       let parsed = {}
       try { parsed = params ? JSON.parse(params) : {} } catch { throw "The command's arguments aren't JSON." }
-      const result = await withLimit(attach().sendCommand(method, parsed), 15_000, 'The browser') // a click that opens an alert() is answered only once it is closed
+      const result = await withLimit(attach(chat).sendCommand(method, parsed), 15_000, 'The browser') // a click that opens an alert() is answered only once it is closed
       return JSON.stringify(result ?? {})
     },
-    async snapshot() {
-      const wc = need()
-      const image = await withLimit(wc.capturePage(), 5_000, 'The page')
-      return image.toPNG()
+    /** A picture of the page itself, which works whether or not the panel shows it. */
+    async snapshot(chat = '') {
+      const wc = need(chat)
+      // The page draws its own picture, so this works while the window is covered or minimized and the page is out of sight
+      // (capturePage needs the window on screen). A fixed command here: scripts can't ask for it.
+      try {
+        const shot = await withLimit(attach(chat).sendCommand('Page.captureScreenshot', { format: 'png' }), 5_000, 'The page')
+        return Buffer.from(shot.data, 'base64')
+      } catch {
+        const image = await withLimit(wc.capturePage(), 5_000, 'The page')
+        return image.toPNG()
+      }
     },
-    async consoleCapture(enabled) {
-      const d = attach()
-      consoleOn = enabled
+    async consoleCapture(enabled, chat = '') {
+      const d = attach(chat)
+      guests.get(chat).consoleOn = enabled
       await d.sendCommand(enabled ? 'Runtime.enable' : 'Runtime.disable')
       await d.sendCommand(enabled ? 'Log.enable' : 'Log.disable')
     },
-    state: () => ({ open: !!guest, consoleOn }),
+    state: (chat = '') => ({ open: guests.has(chat), consoleOn: !!guests.get(chat)?.consoleOn, pages: guests.size }),
   }
 }
 

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { ClaudeSidecarProvider } from '../src/agent/claudeSidecar'
-import { BROWSER_NOT_YOURS, browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
+import { browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
 import { useLayout } from '../src/stores/layout'
 import type { BrowserHost } from '../src/browser/native'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
@@ -12,12 +12,14 @@ import { slotItems } from '../src/plugins/menuActions'
 import { usePlugins } from '../src/stores/plugins'
 
 const ORIGIN = 'http://localhost:3000'
+let calls: string[] = []
 let page: { url: string; title: string; text: string; length: number }
 
 const fake: BrowserHost = {
   supported: async () => true,
-  open: async () => {},
+  open: async (url, chat) => void calls.push('open ' + url + ' ' + chat),
   close: async () => {},
+  place: () => {},
   navigate: async () => {},
   action: async () => {},
   keys: async () => {},
@@ -40,32 +42,29 @@ beforeEach(() => {
   setActivePinia(createPinia())
   setBrowserHost(fake)
   Object.assign(globalThis, { window: globalThis.window ?? { devicePixelRatio: 1 } })
+  calls = []
   page = { url: `${ORIGIN}/`, title: 'App', text: 'Hello', length: 5 }
 })
 
 describe('browser tools from a chat that is not on screen', () => {
-  test('are refused, before the user is asked and without opening the panel', async () => {
+  test('work on that chat\'s own page and leave the one on screen alone', async () => {
     const layout = useLayout()
     layout.setChat({ key: 'on-screen', sessionId: 's1' })
     const other = { key: 'background', sessionId: 's2' }
     const browser = await onPage()
-    const shown = browser.open
-    const asked = await browserPage(undefined, other)
-    expect(asked.isError).toBe(true)
-    expect(asked.text).toBe(BROWSER_NOT_YOURS)
-    for (const ask of [
-      { action: 'browserOpen', url: 'https://example.com/' },
-      { action: 'browserRead', origin: ORIGIN },
-      { action: 'browserClick', origin: ORIGIN, ref: 1, who: 'x' },
-      { action: 'browserJs', origin: ORIGIN, code: '1' },
-    ] as const) {
-      const report = await runBrowserTool(ask, other)
-      expect(report.isError).toBe(true)
-      expect(report.text).toBe(BROWSER_NOT_YOURS)
-    }
+    expect((await browserPage(undefined, other)).page).toBe('')
+    // The background chat opens its own page: no panel is shown, and the visible one doesn't change.
+    const opened = await runBrowserTool({ action: 'browserOpen', url: 'https://example.com/' }, other)
+    expect(opened.isError).toBe(false)
+    expect((await browserPage(undefined, other)).page).toBe('https://example.com/')
     expect(browser.url).toBe(`${ORIGIN}/`)
-    expect(browser.open).toBe(shown)
-    // The chat on screen still gets its page.
+    expect(browser.open).toBe(true)
+    expect(calls).toContainEqual('open https://example.com/ background')
+    // Its own page is the one read, and the chat on screen still gets its page.
+    page = { url: 'https://example.com/', title: 'Other', text: 'Elsewhere', length: 9 }
+    const read = await runBrowserTool({ action: 'browserRead', origin: 'https://example.com' }, other)
+    expect(read.isError).toBe(false)
+    expect(read.text).toContain('Elsewhere')
     expect((await browserPage(undefined, { key: 'on-screen', sessionId: 's1' })).page).toBe(`${ORIGIN}/`)
   })
 })

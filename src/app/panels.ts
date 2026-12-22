@@ -71,17 +71,68 @@ function describeLayout(): string {
   ].join('\n')
 }
 
-/** The panels as the chat that asks sees them. */
-export function listPanels(asking: ChatRef | null = null): Report {
+/** What this file needs of the chat list, which the chat store provides (it can't import the store). */
+export interface ChatNames {
+  /** A chat an agent named (a session id, or a chat id from start_chat), if there is one. */
+  find(name: string): ChatRef | undefined
+  title(ref: ChatRef): string
+}
+let names: ChatNames | null = null
+export function setChatNames(next: ChatNames | null) {
+  names = next
+}
+
+const idOf = (ref: ChatRef) => ref.sessionId ?? ref.key
+/** A chat an agent named: one the chat store knows, or one list_panels shows (a chat gone from memory can still keep a layout). */
+const resolveChat = (name: string): ChatRef | undefined => names?.find(name) ?? useLayout().recordedChats().find((r) => idOf(r.ref) === name)?.ref
+const titleOf = (ref: ChatRef) => names?.title(ref) ?? idOf(ref)
+const NO_CHAT = "There's no chat with that id. list_panels names the chats that keep something of their own, and chats_search finds any other."
+/** The most other chats list_panels names: a long list is a wall of text. */
+const MOST_OTHERS = 15
+
+/** The other chats that keep a layout of their own or panels floating in them, so an agent can find one to fix. */
+function otherChats(): string[] {
+  const rows = useLayout().recordedChats()
+  if (!rows.length) return []
+  const lines = rows.slice(0, MOST_OTHERS).map((r) => {
+    const parts = [r.layout ? `its own layout (${r.panels.join(', ') || 'no panels'})` : '', r.floats.length ? `floating in it: ${r.floats.join(', ')}` : ''].filter(Boolean)
+    return `- ${idOf(r.ref)} "${titleOf(r.ref)}": ${parts.join('; ')}`
+  })
+  return ['', 'Other chats that keep something of their own (pass one as `chat_id` to read or change its panels):', ...lines, ...(rows.length > MOST_OTHERS ? [`…and ${rows.length - MOST_OTHERS} more.`] : [])]
+}
+
+/** The panels as the chat that asks sees them, or as another chat (`chatId`) does. */
+export function listPanels(asking: ChatRef | null = null, chatId?: string): Report {
   const layout = useLayout()
   if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
-  const target = asking ?? layout.chatRef
+  const named = chatId ? resolveChat(chatId) : undefined
+  if (chatId && !named) return failure(NO_CHAT)
+  const target = named ?? asking ?? layout.chatRef
   elsewhere = layout.isOnScreen(target) ? '' : NOT_ON_SCREEN
   try {
-    return done(layout.forChat(target, describeLayout))
+    const text = layout.forChat(target, describeLayout)
+    return done(named ? `The panels of the chat "${titleOf(named)}":\n${text}` : [text, ...otherChats()].join('\n'))
   } finally {
     elsewhere = ''
   }
+}
+
+/** A change in a few words, for the card that asks about it. */
+function changeText(c: Partial<LayoutChange>): string {
+  const target = [c.panel, c.layout].filter(Boolean).join(' ')
+  const detail = [c.to ? `${c.side ?? 'next'} of ${c.to}` : c.side ? `the ${c.side} edge` : '', c.width ? `width ${c.width}` : '', c.height ? `height ${c.height}` : ''].filter(Boolean).join(', ')
+  return `${c.op ?? 'change'}${target ? ` ${target}` : ''}${detail ? ` (${detail})` : ''}`
+}
+
+/**
+ * Before the user is asked about changing another chat's panels: which chat it is, or why it
+ * can't be. What this says is what the card shows, so it names the chat and the change.
+ */
+export function checkLayoutChat(change: Partial<LayoutChange> & { chatId: string }): Report {
+  const named = resolveChat(change.chatId)
+  if (!named) return failure(NO_CHAT)
+  if (change.scope === 'window') return failure('`scope` "window" is for the chat that asks. Leave it out to change that chat\'s own panels.')
+  return done(`${changeText(change)} in the chat "${titleOf(named)}"`)
 }
 
 /** A change that was made: what happened, then how things stand now. */
@@ -349,6 +400,15 @@ function fromScreen(change: LayoutChange, asking: ChatRef | null): Report {
 export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
   const layout = useLayout()
   if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
+  if (change.chatId) {
+    // Another chat's panels: done as that chat would, on its own view if it isn't on screen.
+    const named = resolveChat(change.chatId)
+    if (!named) return failure(NO_CHAT)
+    if (change.scope === 'window') return failure('`scope` "window" is for the chat that asks. Leave it out to change that chat\'s own panels.')
+    const { chatId: _chatId, ...own } = change
+    const report = changeLayout(own, named)
+    return { ...report, text: `The chat "${titleOf(named)}":\n${report.text}` }
+  }
   const background = !!asking && !layout.isOnScreen(asking)
   elsewhere = background ? NOT_ON_SCREEN : ''
   try {

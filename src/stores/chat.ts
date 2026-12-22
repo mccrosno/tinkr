@@ -50,6 +50,7 @@ import type {
 import { refusedCommand } from '../app/agentCommand'
 import { chatLinks, childOrder, closedChats } from '../app/chatTree'
 import { pushLayoutPick } from '../app/layoutPicks'
+import { setChatNames } from '../app/panels'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
 import { useLayout } from './layout'
@@ -352,6 +353,8 @@ export interface Conversation {
   folder: string | null
   /** It finished, or needs an answer, while it wasn't on screen. */
   unseen: boolean
+  /** It answered, but background work keeps the turn open: the reply is done, so the list says so. */
+  replied: boolean
   /** A title asked for before the chat had a saved session to carry it. */
   pendingTitle: string | null
   /** Another chat's Claude started it with `start_chat`. */
@@ -446,6 +449,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   bypass: false,
   folder,
   unseen: false,
+  replied: false,
   pendingTitle: null,
   spunOff: false,
   scheduled: null,
@@ -1015,7 +1019,7 @@ export const useChat = defineStore('chat', () => {
     for (const c of everyConversation()) {
       if (!c.sessionId) continue
       const waiting = c.messages.some((m) => m.permission?.state === 'pending')
-      const status = waiting ? 'waiting' : c.activeTurnId ? 'running' : c.unseen ? 'unseen' : null
+      const status = waiting ? 'waiting' : c.activeTurnId && !c.replied ? 'running' : c.unseen ? 'unseen' : null
       if (status) out[c.sessionId] = status
     }
     return out
@@ -1061,6 +1065,7 @@ export const useChat = defineStore('chat', () => {
         break
       case 'turnStarted': {
         if (!conv) break
+        conv.replied = false
         chatKeys.set(e.sessionId, conv.key)
         // Read before the chat gets its session id.
         const chosen = modeOf(conv)
@@ -1116,6 +1121,7 @@ export const useChat = defineStore('chat', () => {
         break
       case 'text':
         if (conv) {
+          conv.replied = false
           assistantFor(conv, e.turnId).text += e.text
           conv.thinking = ''
           conv.thinkingTokens = 0
@@ -1125,7 +1131,10 @@ export const useChat = defineStore('chat', () => {
         if (conv) push(conv, { role: 'artifact', text: '', turnId: e.turnId, artifact: e.artifact })
         break
       case 'thinkingDelta':
-        if (conv) conv.thinking = (conv.thinking + e.text).slice(-2000)
+        if (conv) {
+          conv.replied = false
+          conv.thinking = (conv.thinking + e.text).slice(-2000)
+        }
         break
       case 'thinkingTokens':
         if (conv) conv.thinkingTokens = e.tokens
@@ -1149,6 +1158,7 @@ export const useChat = defineStore('chat', () => {
         break
       case 'toolUse':
         if (conv) conv.thinking = ''
+        if (conv) conv.replied = false
         if (conv) push(conv, { role: 'tool', text: '', turnId: e.turnId, tool: { id: e.toolUseId, name: e.name, summary: e.summary, status: 'running' } })
         break
       case 'todos':
@@ -1159,6 +1169,15 @@ export const useChat = defineStore('chat', () => {
         if (m?.tool) m.tool.status = e.isError ? 'error' : 'done'
         break
       }
+      case 'replyFinished':
+        // Claude answered and only background work keeps the turn open: say it's done, not "Running…".
+        if (!conv || e.turnId !== conv.activeTurnId) break
+        conv.replied = true
+        if (conv !== current.value) {
+          conv.unseen = true
+          tellAbout(conv, 'has finished (background work is still running)')
+        }
+        break
       case 'backgroundTasks':
         if (conv) conv.backgroundTasks = e.count
         break
@@ -1236,9 +1255,11 @@ export const useChat = defineStore('chat', () => {
         turnModels.delete(e.turnId)
         if (e.outcome === 'error') push(conv, { role: 'error', text: e.message ?? 'The turn failed.', turnId: e.turnId, ...(e.signInNeeded ? { signIn: true } : {}) })
         addLog(`turn ${e.turnId} ${e.outcome} in ${e.durationMs} ms`)
+        const alreadyTold = conv.replied
+        conv.replied = false
         if (conv !== current.value && e.outcome !== 'aborted') {
           conv.unseen = true
-          tellAbout(conv, e.outcome === 'error' ? 'stopped with an error' : 'has finished')
+          if (!alreadyTold || e.outcome === 'error') tellAbout(conv, e.outcome === 'error' ? 'stopped with an error' : 'has finished')
         }
         void refreshChats() // a new chat appears in the list; a continued one moves to the top
         // Stopping a chat also stops it waiting for its helpers: nothing restarts it.
@@ -2799,6 +2820,17 @@ export const useChat = defineStore('chat', () => {
   function setPluginRequestHandler(handler: PluginRequestHandler) {
     pluginRequestHandler = handler
   }
+
+  // Lets list_panels and change_layout name another chat (app/panels.ts).
+  setChatNames({
+    find: (name) => {
+      const open = everyConversation().find((c) => c.key === name || c.sessionId === name)
+      if (open) return { key: open.key, sessionId: open.sessionId ?? null }
+      const saved = chats.value.find((c) => c.sessionId === name)
+      return saved ? { key: '', sessionId: saved.sessionId } : undefined
+    },
+    title: (ref) => (ref.sessionId ? ([...liveChats.value, ...chats.value].find((c) => c.sessionId === ref.sessionId)?.title || 'untitled chat') : 'a new chat'),
+  })
 
   /** Start a fresh chat. One that is running keeps going in the background. */
   function newChat() {

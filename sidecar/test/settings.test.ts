@@ -92,6 +92,12 @@ describe('layout changes', () => {
     expect(own.appChange.layoutScope).toBeUndefined()
   })
 
+  test('another chat’s panels are asked about each time, with no box for every chat', async () => {
+    const other = await describeChange(LAYOUT, { op: 'close', panel: 'studio', chat_id: 'abc' }, plugins)
+    expect(other.appChange).toMatchObject({ verb: "change another chat's panels", once: true })
+    expect(other.appChange.layoutScope).toBeUndefined()
+  })
+
   test('"allow for this chat" covers the layout only, not settings', async () => {
     const events: SidecarEvent[] = []
     const agent = new Agent(() => '/claude', (e) => events.push(e))

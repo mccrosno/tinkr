@@ -413,6 +413,18 @@ export const useLayout = defineStore('layout', () => {
   /** Is this the chat on screen? */
   const isOnScreen = (target: ChatRef) => sameChat(target, chat.value)
 
+  /**
+   * The other chats that keep something of their own: a layout, or panels floating in them. For
+   * an agent to find a chat whose panels need fixing (`list_panels`); the chat on screen isn't one.
+   */
+  function recordedChats(): { ref: ChatRef; layout: boolean; panels: PanelId[]; floats: PanelId[] }[] {
+    changes.value
+    return records
+      .entries()
+      .filter(({ ref }) => !sameChat(ref, chat.value))
+      .map(({ ref, record }) => ({ ref, layout: !!record.layout, panels: record.layout ? [...panelsInSaved(record.layout.state)] : [], floats: (record.floats ?? []).map((f) => f.panel) }))
+  }
+
   /** The floats a chat keeps of its own (not the window's). */
   const chatFloats = (target: ChatRef): Float[] => records.get(target)?.floats ?? []
 
@@ -822,7 +834,7 @@ export const useLayout = defineStore('layout', () => {
     presets, active, activeId, shown, visible, empty,
     useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, groupWith, leaveGroup, renamingGroup, ungroup, renameGroup, hideGroup, closeGroup, toggleKeepGroup, groupOfPanel, toggleFullScreen, view, resize, move, current, state,
     chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
-    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, setChatPreset, forChat, forShared, scopeOf, keepInChat, shareWithEveryChat, setChat, chatStarted, chatCopied, chatForgotten, held,
+    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, recordedChats, setChatPreset, forChat, forShared, scopeOf, keepInChat, shareWithEveryChat, setChat, chatStarted, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,
   }
 })

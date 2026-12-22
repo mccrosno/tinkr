@@ -111,6 +111,7 @@ Run from the repo root:
 | `bun e2e/ui.e2e.ts` | Overlay and restyling checks with the pet and ball examples written to `~/.config/tinkr/plugins`; free; turns safe mode on and off, reloads the window, and removes what it added |
 | `bun e2e/agentPanels.e2e.ts 9333` | Panels opened by agents and the "All panels" list (3.5.8): `show` docks in the chat's own layout, a chat not on screen changes the shared layout only when allowed, the list's height and header; free, in a second copy (`dev-second.ps1`) |
 | `bun e2e/agentPanelsLive.e2e.ts 9333` | A real agent opening panels with `change_layout` (docked, and "every chat" with the box unticked); two Sonnet turns, about 20 cents; second copy |
+| `bun e2e/steerReply.e2e.ts 9333 [fast] [effort]` | A message sent while Claude works: its bubble, then Claude's reply to it, in the chat's data and on screen; one Sonnet turn with a few quick commands, a few cents; second copy |
 | `bun e2e/layout.e2e.ts` | Docking checks (presets, shortcuts, content surviving a switch, hide/show sizes, closing and reopening cards, the rail, the empty dock, save/reset/delete); free, saves and restores the user's layouts and pins |
 | `bun e2e/history.e2e.ts` | Desktop-style chat checks with real Claude turns on Haiku (model/effort pickers, dropped and picked attachments, history list, reopen + continue, rename, delete, all folders); a few cents |
 | `bun e2e/authoring.e2e.ts` | Claude writes a plugin in the running app (kit files, the permission card, `reload_plugin`, review and reject); one Haiku turn, a few cents |

@@ -1,8 +1,13 @@
 // Answers Claude's tools for the dock (list_panels and change_layout) in text Claude can
 // act on. The changes are the ones the user can make by hand, through the layout store.
 // By the time one gets here, the sidecar has asked the user where Tinkr's rules say to.
-// Floating a panel in a chat, and giving a chat its own layout, mean the chat that asks,
-// which needn't be the one on screen.
+//
+// Every call is about the chat that asks, which needn't be the one on screen. The chat on
+// screen is arranged live. A chat that isn't is arranged on a dock that isn't on screen
+// (`forChat` in the layout store) and saved as that chat's own layout, so a chat working in
+// the background can't move what the user is looking at. It is given a layout of its own
+// first if it had none, since the shared one is the chat on screen's too. Panels floating
+// over every chat are the window's, so a background chat leaves them alone.
 
 import type { LayoutChange } from '@shared/protocol'
 import type { Axis } from '../layout/dock'
@@ -15,6 +20,10 @@ const CHAT = 'chat'
 
 const done = (text: string): Report => ({ text, isError: false })
 const failure = (text: string): Report => ({ text, isError: true })
+
+/** Said under every answer to a chat that isn't on screen, set by the call being answered. */
+let elsewhere = ''
+const NOT_ON_SCREEN = "This chat isn't on screen: only its own view of the panels was read or changed, and what the user is looking at didn't move."
 
 /** Every card with its panels, then the closed panels and the presets. */
 function describeLayout(): string {
@@ -39,7 +48,7 @@ function describeLayout(): string {
     return `- ${tabs}: ${c.box.width} x ${c.box.height} at (${c.box.x}, ${c.box.y})${inGroup ? ` [in the group "${inGroup.name}"]` : ''}`
   })
   const floating = layout.floats.map((f) => {
-    const where = f.scope === 'window' ? 'over every chat' : 'in the chat on screen'
+    const where = f.scope === 'window' ? 'over every chat' : 'in this chat'
     const how = f.hidden ? ', hidden' : f.collapsed ? ', rolled up' : ''
     return `- floating ${where}${how}: ${name(f.panel)}: ${Math.round(f.width)} x ${Math.round(f.height)}`
   })
@@ -49,15 +58,24 @@ function describeLayout(): string {
     `The dock is ${width} x ${height} pixels. Each line is a card; panels on one line are its tabs. Cards in a group are moved, sized and hidden as one.`,
     ...(lines.length ? lines : ['(nothing)']),
     ...floating,
-    ...(layout.hasOwnLayout ? ['The chat on screen keeps its own layout.'] : []),
+    layout.hasOwnLayout ? 'This chat keeps its own layout.' : 'This chat uses the shared layout that every chat without its own layout has.',
     `Closed: ${closed.join(', ') || 'none'}`,
     `Layout presets: ${layout.presets.map((p) => `${p.id} ("${p.name}")${p.id === layout.active?.id ? ' [current]' : ''}`).join(', ')}`,
+    ...(elsewhere ? [elsewhere] : []),
   ].join('\n')
 }
 
-export function listPanels(): Report {
-  if (!useLayout().view()) return failure("Tinkr's panels aren't laid out yet.")
-  return done(describeLayout())
+/** The panels as the chat that asks sees them. */
+export function listPanels(asking: ChatRef | null = null): Report {
+  const layout = useLayout()
+  if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
+  const target = asking ?? layout.chatRef
+  elsewhere = layout.isOnScreen(target) ? '' : NOT_ON_SCREEN
+  try {
+    return done(layout.forChat(target, describeLayout))
+  } finally {
+    elsewhere = ''
+  }
 }
 
 /** A change that was made: what happened, then how things stand now. */
@@ -108,17 +126,13 @@ function resize(panel: string, { width, height }: LayoutChange): Report {
   return any ? changed(results.join(' ')) : failure(results.join(' '))
 }
 
-const same = (a: ChatRef, b: ChatRef) => (a.sessionId || b.sessionId ? a.sessionId === b.sessionId : a.key === b.key)
-
 function float(panel: string, { scope = 'chat', width, height }: LayoutChange, asking: ChatRef | null): Report {
   const layout = useLayout()
   if (panel === CHAT) return failure("The chat can't float: it is what a chat's floating panels float in.")
   const chat = asking ?? undefined
   if (!layout.float(panel, scope, { chat, width, height })) return failure(`"${panel}" couldn't be floated.`)
   if (scope === 'window') return changed(`"${panel}" is floating over every chat.`)
-  // The chat on screen may not be this one.
-  const elsewhere = !!asking && !same(asking, layout.chatRef)
-  return changed(`"${panel}" is floating in this chat.${elsewhere ? ' This chat isn’t on screen, so the user sees it when they open it.' : ''}`)
+  return changed(`"${panel}" is floating in this chat.${elsewhere ? ' The user sees it when they open this chat.' : ''}`)
 }
 
 function move(panel: string, { to, side }: LayoutChange): Report {
@@ -156,16 +170,37 @@ function ungroup(panel: string): Report {
   return changed('Took the group apart. Its cards stay where they were.')
 }
 
-export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
+/** Open a panel in the layout every chat shares (what show used to do). */
+function showEverywhere(panel: string): Report {
+  useLayout().show(panel)
+  return changed(`"${panel}" is showing, in the layout every chat shares.${covering(panel)}`)
+}
+
+/**
+ * Open a panel for the chat that asks and no other: a panel that isn't open comes up as a
+ * small window in this chat (the user can dock it), one that is open is brought forward.
+ * The shared layout is left as it is, so the chat on screen isn't rearranged by another.
+ */
+function showHere(panel: string, { width, height }: LayoutChange, asking: ChatRef | null): Report {
   const layout = useLayout()
-  if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
+  if (panel === CHAT) return changed('The chat is always showing.')
+  if (layout.state(panel) === 'open') {
+    // Bringing a docked card forward changes the arrangement: only one this chat may arrange.
+    if (layout.floatOf(panel) || !sharedOnly) layout.show(panel)
+    return changed(`"${panel}" is open in this chat.${covering(panel)}`)
+  }
+  if (!layout.float(panel, 'chat', { chat: asking ?? undefined, width, height })) return failure(`"${panel}" couldn't be opened.`)
+  return changed(`"${panel}" is open in this chat only, as a small window. It stays in this chat; the user can dock it from its title bar.${elsewhere ? ' The user sees it when they open this chat.' : ''}`)
+}
+
+/** True while a chat that is not on screen and has no layout of its own is being answered: its docked arrangement is the shared one. */
+let sharedOnly = false
+
+/** What happens to a panel in the chat that asks; the chat is the one the layout store is showing (or is pretending to). */
+function operate(change: LayoutChange, asking: ChatRef | null): Report {
+  const layout = useLayout()
   const { op, panel } = change
   if (op === 'use_layout') return switchLayout(change.layout)
-  if (op === 'chat_layout') {
-    const on = change.on !== false
-    layout.setOwnLayout(on, asking ?? undefined)
-    return changed(on ? 'This chat keeps its own layout now.' : 'This chat uses the shared layout again.')
-  }
   if (!panel) return failure(`${op} needs \`panel\`: a panel id from list_panels.`)
   if (!usePlugins().panels.has(panel)) return failure(`There's no panel "${panel}". list_panels shows the ones there are.`)
 
@@ -177,8 +212,8 @@ export function changeLayout(change: LayoutChange, asking: ChatRef | null = null
       layout.dock(panel)
       return changed(`Docked "${panel}".${covering(panel)}`)
     case 'show':
-      layout.show(panel)
-      return changed(`"${panel}" is showing.${covering(panel)}`)
+      // For this chat only, unless `scope` says every chat.
+      return change.scope === 'window' ? showEverywhere(panel) : showHere(panel, change, asking)
     case 'hide':
       if (cardWith(panel)?.tabs.includes(CHAT)) return failure(`"${panel}" wasn't hidden: hiding takes its whole card, and the chat is on it.`)
       if (layout.state(panel) !== 'open') return changed(`"${panel}" is already ${layout.state(panel)}.`)
@@ -197,5 +232,85 @@ export function changeLayout(change: LayoutChange, asking: ChatRef | null = null
       return group(panel, change)
     case 'ungroup':
       return ungroup(panel)
+    default:
+      return failure(`There's no layout operation "${String(op)}".`)
+  }
+}
+
+/** The ops that only touch a chat's own floats when the panel is one of them. */
+const FLOAT_OPS = new Set(['show', 'hide', 'close', 'resize'])
+
+/** A call from a chat that isn't on screen: its own view, never the one the user is looking at. */
+function fromBackground(change: LayoutChange, asking: ChatRef): Report {
+  const layout = useLayout()
+  const { op, panel } = change
+  const view = <T>(fn: () => T) => layout.forChat(asking, fn)
+
+  if (op === 'chat_layout') {
+    const on = change.on !== false
+    layout.setOwnLayout(on, asking)
+    return view(() => changed(on ? 'This chat keeps its own layout now.' : 'This chat uses the shared layout again.'))
+  }
+  if (op === 'use_layout') {
+    const wanted = change.layout
+    if (!wanted) return failure('use_layout needs `layout`: a preset id or name.')
+    const preset = layout.presets.find((p) => p.id === wanted) ?? layout.presets.find((p) => p.name.toLowerCase() === wanted.toLowerCase())
+    if (!preset) return failure(`There's no layout "${wanted}". list_panels shows the ones there are.`)
+    // The shared layout is the chat on screen's too, so this chat gets one of its own to change.
+    const gave = !layout.hasLayoutOf(asking)
+    if (gave) layout.setOwnLayout(true, asking)
+    layout.setChatPreset(asking, preset.id)
+    return view(() => {
+      if (layout.state(CHAT) !== 'open') layout.show(CHAT, { activate: false })
+      return changed(`${gave ? 'This chat now keeps its own layout, and it ' : 'This chat '}uses the layout "${preset.name}".`)
+    })
+  }
+  if (!panel) return failure(`${op} needs \`panel\`: a panel id from list_panels.`)
+  if (!usePlugins().panels.has(panel)) return failure(`There's no panel "${panel}". list_panels shows the ones there are.`)
+
+  if (op === 'float') {
+    if ((change.scope ?? 'chat') === 'window')
+      return failure("A chat that isn't on screen can't float a panel over every chat: that would cover the chat the user is looking at. Float it in this chat instead (scope \"chat\").")
+    if (panel === CHAT) return failure("The chat can't float: it is what a chat's floating panels float in.")
+    if (!layout.float(panel, 'chat', { chat: asking, width: change.width, height: change.height })) return failure(`"${panel}" couldn't be floated.`)
+    return view(() => changed(`"${panel}" is floating in this chat. The user sees it when they open this chat.`))
+  }
+
+  // A float of this chat's own is changed without touching any arrangement.
+  if (op === 'show' && change.scope === 'window')
+    return failure("A chat that isn't on screen can't open a panel for every chat: that would change the chat the user is looking at. Open it in this chat (leave `scope` out).")
+  const ownFloat = layout.chatFloats(asking).some((f) => f.panel === panel)
+  let gave = false
+  // Opening a panel here is a float of this chat's own, so needs no layout of its own.
+  if (op !== 'show' && !(ownFloat && FLOAT_OPS.has(op)) && !layout.hasLayoutOf(asking)) {
+    // The shared layout is the chat on screen's too, so this chat gets one of its own to change.
+    layout.setOwnLayout(true, asking)
+    gave = true
+  }
+  sharedOnly = !layout.hasLayoutOf(asking)
+  return view(() => {
+    if (layout.floatOf(panel)?.scope === 'window')
+      return failure(`"${panel}" is floating over every chat, so it isn't this chat's to change while another chat is on screen. Float it in this chat first (op "float", scope "chat").`)
+    const report = operate(change, asking)
+    return gave && !report.isError ? { ...report, text: `${report.text}\nThis chat had no layout of its own, so it now keeps one (chat_layout with on false goes back to the shared layout).` } : report
+  })
+}
+
+export function changeLayout(change: LayoutChange, asking: ChatRef | null = null): Report {
+  const layout = useLayout()
+  if (!layout.view()) return failure("Tinkr's panels aren't laid out yet.")
+  const background = !!asking && !layout.isOnScreen(asking)
+  elsewhere = background ? NOT_ON_SCREEN : ''
+  try {
+    if (background) return fromBackground(change, asking!)
+    if (change.op === 'chat_layout') {
+      const on = change.on !== false
+      layout.setOwnLayout(on, asking ?? undefined)
+      return changed(on ? 'This chat keeps its own layout now.' : 'This chat uses the shared layout again.')
+    }
+    return operate(change, asking)
+  } finally {
+    elsewhere = ''
+    sharedOnly = false
   }
 }

@@ -6,6 +6,8 @@ import { RECORD_FORMATS, type RecordFormat } from '@shared/protocol'
 import { animatedWebp, changedRect, type Frame, type Rect } from './animatedWebp'
 
 export interface Encoder {
+  /** True when the file carries sound (only videos can, and only where the webview can encode it). */
+  readonly audio?: boolean
   /** Take the picture now on the canvas, taken `at` milliseconds into the recording. */
   add(at: number): void
   /** The file. `end` is how long the recording was, in milliseconds. */
@@ -21,6 +23,13 @@ const VIDEO_TYPES = {
   mp4: ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'],
   webm: ['video/webm;codecs=vp9', 'video/webm'],
 }
+/** The same with sound, tried first when there is some to put in. */
+const VIDEO_WITH_SOUND_TYPES = {
+  mp4: ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1,opus'],
+  webm: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=opus'],
+}
+/** Enough for speech and music in a small file. */
+const AUDIO_BITS_PER_SECOND = 96_000
 
 export const mediaTypeOf = (format: RecordFormat) => RECORD_FORMATS[format]
 
@@ -108,17 +117,22 @@ function gif({ canvas, draw }: Surface): Encoder {
 }
 
 /** MP4 or WebM, from the webview's own video encoder, which keeps time by the clock. */
-function video({ canvas, draw }: Surface, format: 'mp4' | 'webm'): Encoder {
-  const mimeType = typeof MediaRecorder === 'undefined' ? undefined : VIDEO_TYPES[format].find((t) => MediaRecorder.isTypeSupported(t))
+function video({ canvas, draw }: Surface, format: 'mp4' | 'webm', sound?: MediaStreamTrack): Encoder {
+  const supported = (types: string[]) => (typeof MediaRecorder === 'undefined' ? undefined : types.find((t) => MediaRecorder.isTypeSupported(t)))
+  // With sound if there is some to record and this webview can put it in this kind of file.
+  const withSound = sound ? supported(VIDEO_WITH_SOUND_TYPES[format]) : undefined
+  const mimeType = withSound ?? supported(VIDEO_TYPES[format])
   if (!mimeType) throw new Error(`This system can't encode ${format}. Use webp or gif.`)
   // A frame rate of 0: a frame goes into the video only when `requestFrame` says so.
   const stream = canvas.captureStream(0)
   const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITS_PER_SECOND })
+  if (withSound && sound) stream.addTrack(sound)
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITS_PER_SECOND, ...(withSound ? { audioBitsPerSecond: AUDIO_BITS_PER_SECOND } : {}) })
   const parts: Blob[] = []
   recorder.ondataavailable = (e) => parts.push(e.data)
   recorder.start()
   return {
+    audio: !!withSound,
     add: () => track.requestFrame(),
     async finish() {
       // The last picture again, so that it lasts until now.
@@ -135,8 +149,9 @@ function video({ canvas, draw }: Surface, format: 'mp4' | 'webm'): Encoder {
   }
 }
 
-export function encoderFor(format: RecordFormat, surface: Surface): Encoder {
+/** `sound` is what the page played meanwhile; only the videos take it. */
+export function encoderFor(format: RecordFormat, surface: Surface, sound?: MediaStreamTrack): Encoder {
   if (format === 'webp') return webp(surface)
   if (format === 'gif') return gif(surface)
-  return video(surface, format)
+  return video(surface, format, sound)
 }

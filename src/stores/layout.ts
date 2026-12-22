@@ -117,6 +117,8 @@ export const useLayout = defineStore('layout', () => {
   const changes = ref(0)
   /** The chat whose own layout the dock is showing; null while it shows a preset's. */
   let loadedFor: ChatRef | null = null
+  /** True while `forChat` arranges a chat that isn't on screen, on a dock that isn't either. */
+  let ghosting = false
   /** The room floats have, as the page last measured it. */
   let windowArea: Area = DEFAULT_AREA
   let chatArea: Box | null = null
@@ -156,6 +158,8 @@ export const useLayout = defineStore('layout', () => {
   }
 
   function refreshShown() {
+    // Arranging a chat that isn't on screen must not change what the page says is showing.
+    if (ghosting) return
     const registry = usePlugins()
     const h = host.value
     const inLayout = new Set(h?.panelIds() ?? [])
@@ -187,7 +191,7 @@ export const useLayout = defineStore('layout', () => {
   function saveNow() {
     clearTimeout(saveTimer)
     saveTimer = undefined
-    if (!host.value || applying) return
+    if (!host.value || applying || ghosting) return
     try {
       const state = host.value.snapshot()
       if (loadedFor) records.update(loadedFor, (r) => (r.layout = { preset: r.layout?.preset ?? sharedId.value, state }))
@@ -211,8 +215,7 @@ export const useLayout = defineStore('layout', () => {
   }
 
   /** The preset's starting arrangement. */
-  function applyBase(id: string) {
-    const h = host.value!
+  function applyBase(id: string, h: DockHost = host.value!) {
     const c = custom.value.find((p) => p.id === id) ?? usePlugins().presets.find((p) => p.id === id)
     const base = c && ('base' in c ? c.base : c.layout)
     if (c && h.restore(base)) return h.setHomeRules('agent')
@@ -404,6 +407,60 @@ export const useLayout = defineStore('layout', () => {
     else {
       loadedFor = null
       apply('chat')
+    }
+  }
+
+  /** Is this the chat on screen? */
+  const isOnScreen = (target: ChatRef) => sameChat(target, chat.value)
+
+  /** The floats a chat keeps of its own (not the window's). */
+  const chatFloats = (target: ChatRef): Float[] => records.get(target)?.floats ?? []
+
+  /** Does the chat keep an arrangement of its own? */
+  const hasLayoutOf = (target: ChatRef) => (changes.value, !!records.get(target)?.layout)
+
+  /** The chat uses another preset, starting from how that was last arranged. Only for a chat with its own layout that isn't on screen. */
+  function setChatPreset(target: ChatRef, id: string): boolean {
+    if (isOnScreen(target) || !records.get(target)?.layout || !presets.value.some((p) => p.id === id)) return false
+    records.update(target, (r) => (r.layout = { preset: id, state: null }))
+    changes.value++
+    return true
+  }
+
+  /**
+   * Run `fn` against what `target` sees, which is the chat on screen's arrangement (live)
+   * or, for a chat that isn't on screen, its own: laid out on a dock that isn't on screen,
+   * so nothing the user is looking at moves. A change is saved to the chat's own layout
+   * (a chat without one is only read: give it one first with `setOwnLayout`). The shared
+   * layout and the window's floats are never changed this way.
+   */
+  function forChat<T>(target: ChatRef, fn: () => T): T {
+    const live = host.value
+    if (!live || isOnScreen(target)) return fn()
+    const own = records.get(target)?.layout
+    const ghost = live.spawn()
+    const was = { host: live, chat: chat.value, loaded: loadedFor }
+    ghosting = true
+    host.value = ghost
+    chat.value = target
+    loadedFor = own ? target : null
+    try {
+      const id = knownPreset(own?.preset ?? sharedId.value)
+      const states = [own?.state, readJson<unknown>(store, keyState(id), null)]
+      if (states.some((s) => !!s && ghost.restore(s))) ghost.setHomeRules(isBuiltIn(id) ? id : 'agent')
+      else applyBase(id, ghost)
+      ghost.setAway(floats.value.map((f) => f.panel))
+      const result = fn()
+      // Whatever `fn` did to the arrangement is the chat's now.
+      if (records.get(target)?.layout) records.update(target, (r) => (r.layout = { preset: r.layout!.preset, state: ghost.snapshot() }))
+      return result
+    } finally {
+      ghosting = false
+      host.value = was.host
+      chat.value = was.chat
+      loadedFor = was.loaded
+      changes.value++
+      refreshShown()
     }
   }
 
@@ -670,6 +727,11 @@ export const useLayout = defineStore('layout', () => {
     return host.value?.activePanel() ?? null
   }
   function state(id: PanelId): PanelState {
+    if (ghosting) {
+      const f = floatOf(id)
+      if (f) return f.hidden ? 'hidden' : 'open'
+      return host.value!.isVisible(id) ? 'open' : host.value!.panelIds().includes(id) ? 'hidden' : 'closed'
+    }
     return visible[id] ? 'open' : present[id] ? 'hidden' : 'closed'
   }
 
@@ -683,7 +745,7 @@ export const useLayout = defineStore('layout', () => {
     presets, active, activeId, shown, visible, empty,
     useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, groupWith, leaveGroup, renamingGroup, ungroup, renameGroup, hideGroup, closeGroup, toggleKeepGroup, groupOfPanel, toggleFullScreen, view, resize, move, current, state,
     chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
-    hasOwnLayout, setOwnLayout, setChat, chatStarted, chatCopied, chatForgotten, held,
+    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, setChatPreset, forChat, setChat, chatStarted, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,
   }
 })

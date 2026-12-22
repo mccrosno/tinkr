@@ -375,6 +375,33 @@ function tour353(): RunningTour {
   }
 }
 
+function tour355(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'A chat arranges only itself',
+        text: 'When Claude or another agent opens, moves or closes panels, it now does so in the chat that asked, not in whichever chat you happen to be looking at. A chat working in the background gets a layout of its own, and your view stays where it was.\n\nThe answer it gets says which chat it changed.',
+        target: 'chat',
+      },
+      {
+        title: 'Panels open in the chat that asked',
+        text: 'When an agent opens a panel, it comes up as a small window in that chat only, and nowhere else. Opening it for every chat is a separate question, asked each time.',
+        target: 'chat',
+      },
+      {
+        title: 'Recordings keep running, and have sound',
+        text: 'Claude can record a panel that is in the background without showing it, and the Browser panel from its own page, so a layout change during the clip does not get into it. mp4 and webm recordings carry the sound Tinkr plays, the Browser page included, and a page that waits for a click can be clicked first. Nothing from other programs is recorded.',
+        target: 'chat',
+      },
+      {
+        title: 'The Browser stays with the chat on screen',
+        text: 'There is one Browser panel, and it belongs to the chat you are looking at. A chat in the background can no longer open it or use it: it is told so before you are asked, and nothing is shown over what you are doing.\n\nOpen that chat, and ask again.',
+        target: 'chat',
+      },
+    ],
+  }
+}
+
 function tour354(): RunningTour {
   const openList = () => document.querySelector<HTMLButtonElement>('[data-testid="all-panels"]')?.click()
   return {
@@ -396,6 +423,25 @@ function tour354(): RunningTour {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.5',
+    headline: 'A chat arranges only its own panels',
+    features: [
+      'list_panels and change_layout act on the chat that calls them. A chat that is not on screen arranges its own view only, on a layout of its own (given to it first if it had none), so it can no longer open, move or close panels in the chat you are looking at; the answer says which chat it changed',
+    ],
+    enhancements: [
+      'When an agent opens a panel, it opens as a small window in that chat only; opening it for every chat (scope window) is asked about each time, and only the chat on screen may ask',
+      'A chat in the background cannot float a panel over every chat, or change one that is, since that would cover the chat you are using',
+      'The browser tools say, before you are asked, that a chat which is not on screen cannot use the one Browser panel',
+    ],
+    fixes: [
+      'Recording a panel that is closed, hidden or in the background now works: it is drawn off screen and keeps running, instead of failing because it was not on screen',
+      'Recording the Browser panel films the page itself, so a layout change during the clip no longer puts other cards into it; a panel on screen is cut out at its place in each frame and may be resized meanwhile',
+      'Recordings in mp4 or webm now carry the sound Tinkr plays (a game, a sound in a reply, the Browser page), and the answer says whether any was heard. Only Tinkr is recorded, never other programs. A page that only plays after a click can be clicked or marked as used with the click and activate options',
+      'A background chat that opened the Browser or Pixel Studio panels, or turned its own layout on, moved the panels of the chat on screen instead of its own',
+    ],
+    tour: tour355,
+  },
   {
     version: '3.5.4',
     headline: 'Panels open as many times as you want',

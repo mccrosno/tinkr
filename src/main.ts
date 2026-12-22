@@ -25,6 +25,7 @@ import { watchSafeModeShortcut } from './plugins/safeMode'
 import { TINKR_VERSION } from './plugins/version'
 import { startDesktopNotifications } from './app/desktopNotify'
 import { startEventSounds } from './sound/events'
+import { installAudioTap } from './sound/tap'
 import { recordFor } from './app/worktreeRecords'
 import { useAppearance } from './stores/appearance'
 import { useChat } from './stores/chat'
@@ -127,6 +128,8 @@ chat.setPluginRequestHandler(async (ask, caller) => {
 
 // Sounds for a finished reply, an error and a question (the user chooses which).
 startEventSounds()
+// A recording can then hear what the page plays (see sound/tap.ts); nothing is heard until one is made.
+installAudioTap()
 // And a desktop notification for the same, while Tinkr isn't in front.
 startDesktopNotifications()
 const provider = new ClaudeSidecarProvider()

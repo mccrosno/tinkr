@@ -130,7 +130,16 @@ function createBrowser({ electron, getWindow, emit: send, partition = 'persist:t
       e.preventDefault()
       emit({ type: 'key', ...chord })
     })
-    wc.debugger.on('message', (_e, method, params) => { const ev = devtoolsEvent(method, params); if (ev) emit(ev) })
+    wc.debugger.on('message', (_e, method, params) => {
+      // A screencast frame (recordings): taken, told it was, and passed on as a picture. Only started by `screencast`.
+      if (method === 'Page.screencastFrame') {
+        wc.debugger.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
+        emit({ type: 'frame', data: params.data })
+        return
+      }
+      const ev = devtoolsEvent(method, params)
+      if (ev) emit(ev)
+    })
     if (captureAgain) {
       const d = attach(chat)
       guests.get(chat).consoleOn = true
@@ -217,6 +226,12 @@ function createBrowser({ electron, getWindow, emit: send, partition = 'persist:t
         const image = await withLimit(wc.capturePage(), 5_000, 'The page')
         return image.toPNG()
       }
+    },
+    /** Starts or stops the page pushing its frames as JPEGs (`frame` events). A recording uses them instead of asking for a picture per frame, which is slow. */
+    async screencast(on, chat = '') {
+      const d = attach(chat)
+      if (on) await d.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: 1920, maxHeight: 1920, everyNthFrame: 1 })
+      else await d.sendCommand('Page.stopScreencast')
     },
     async consoleCapture(enabled, chat = '') {
       const d = attach(chat)

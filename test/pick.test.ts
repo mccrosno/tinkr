@@ -91,6 +91,7 @@ describe('the store', () => {
     action: async () => {},
     keys: async () => {},
     consoleCapture: async () => {},
+    screencast: async () => {},
     snapshot: async () => new ArrayBuffer(1),
     devtools: async (method: string) => {
       calls.push(method)

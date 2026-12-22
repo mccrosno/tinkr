@@ -275,12 +275,29 @@ function makePage(id: string, isActive: () => boolean, sendKeys: () => void, set
         if (entry) entries.value = withEntry(entries.value, entry)
         break
       }
+      case 'frame':
+        frame = e.data
+        break
       case 'crashed':
         leftPage()
         crashed.value = true
         loading.value = false
         break
     }
+  }
+
+  // --- Frames, for recordings -----------------------------------------------------
+  /** The newest frame the page pushed (a base64 JPEG), while frames are on. Not reactive: it changes many times a second. */
+  let frame: string | null = null
+  const latestFrame = () => frame
+  /** The page starts pushing its frames. They are far quicker than asking for a picture each time. */
+  async function startFrames() {
+    frame = null
+    await host.screencast(true, id)
+  }
+  async function stopFrames() {
+    await host.screencast(false, id).catch(() => {})
+    frame = null
   }
 
   /** Another page: stop picking, and forget a pick still being read. */
@@ -295,7 +312,7 @@ function makePage(id: string, isActive: () => boolean, sendKeys: () => void, set
 
   return {
     id, open, url, title, loading, canBack, canForward, crashed, notice, entries, errorCount, capturing, captureAnyway,
-    addressFocus, picking, picked, startPick, stopPick, load, show, go, action, close, restore, lastUrl, onEvent, readText, picture, devtools,
+    addressFocus, picking, picked, startPick, stopPick, startFrames, stopFrames, latestFrame, load, show, go, action, close, restore, lastUrl, onEvent, readText, picture, devtools,
   }
 }
 

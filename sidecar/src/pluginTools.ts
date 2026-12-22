@@ -520,9 +520,10 @@ export function pluginTools(
         click: z.object({ x: z.number().min(0).max(10000), y: z.number().min(0).max(10000) }).optional().describe('Browser panel only: a real click at this point of the page (CSS pixels from its top-left corner) before recording, for a page that only plays sound or draws after a click'),
         activate: z.boolean().optional().describe('Browser panel only: treat the page as used by the user, so it may play sound without a click'),
         audio: z.boolean().optional().describe('mp4 and webm: also record the sound Tinkr plays (the default); false for a silent video'),
+        region: z.object({ x: z.number().min(0), y: z.number().min(0), width: z.number().min(2), height: z.number().min(2) }).optional().describe('Record just this part (CSS pixels from the top-left corner of the panel, or of the window without a panel). A smaller clip is cheaper to encode, so it keeps a higher frame rate'),
         group: groupArg,
       },
-      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title, audio, click, activate, group }) => {
+      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title, audio, click, activate, region, group }) => {
         const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
         const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
         const kind = format ?? FORMATS.find((f) => save_to?.toLowerCase().endsWith(`.${f}`)) ?? 'webp'
@@ -532,7 +533,7 @@ export function pluginTools(
         } catch (e) {
           return failed(message(e))
         }
-        const report = await ask({ action: 'record', panel, seconds, delay, format: kind, fps, stills, ...(audio === false ? { audio } : {}), ...(click ? { click } : {}), ...(activate ? { activate } : {}) }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
+        const report = await ask({ action: 'record', panel, seconds, delay, format: kind, fps, stills, ...(audio === false ? { audio } : {}), ...(click ? { click } : {}), ...(activate ? { activate } : {}), ...(region ? { region } : {}) }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
         if (report.isError || !report.recording) return failed(report.text)
         try {
           if (save_to) savedTo = await savePicture(save_to, report.recording.data, env.roots, `.${kind}`)

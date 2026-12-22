@@ -449,9 +449,11 @@ export const RELEASES: Release[] = [
     enhancements: [
       'The page of a chat is not throttled while it is out of sight, so a canvas, timers and sound keep running there',
       'Closing the Browser panel, moving it or switching chats no longer reloads the page: it stays with its chat until Tinkr closes',
+      'record takes a region (a part of the panel or window, in CSS pixels), and its answer says the frame rate reached and how long a frame and the file took',
       'Pictures of a page are taken from the page itself, which also works while Tinkr is covered by another window',
     ],
     fixes: [
+      'Recording the Browser page is smooth: the page pushes its own frames instead of being photographed once per frame (it came out at 13 to 24 frames a second when 30 were asked for; a test page now records at the full 30, with sound)',
       'The browser tools no longer refuse a chat that is not on screen',
     ],
     tour: tour356,

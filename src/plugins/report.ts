@@ -174,7 +174,7 @@ async function recordReport(ask: RecordOptions, chat: ChatRef | null): Promise<R
               ? ''
               : " It has no sound: this system can't record it."
             : ' (webp and gif have no sound: use mp4 or webm for that.)'
-    return { text: `Recorded ${made.seconds} seconds of ${of} as ${ask.format} (${made.width} x ${made.height} pixels, ${made.frames} frames, about ${rate} a second).${sound}`, isError: false, recording: made.file, stills: made.stills }
+    return { text: `Recorded ${made.seconds} seconds of ${of} as ${ask.format} (${made.width} x ${made.height} pixels, ${made.frames} frames, about ${rate} a second of the ${ask.fps} asked for; a frame took ${made.grabMs} ms to get and the file ${made.encodeMs} ms to finish).${sound}${rate < ask.fps * 0.8 ? ' It came out slower than asked: a smaller region, a lower fps or a narrower panel makes frames cheaper.' : ''}`, isError: false, recording: made.file, stills: made.stills }
   } catch (e) {
     return failure(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`)
   }

@@ -24,6 +24,7 @@ const fake: BrowserHost = {
   action: async () => {},
   keys: async () => {},
   consoleCapture: async () => {},
+  screencast: async () => {},
   text: async () => JSON.stringify(page),
   snapshot: async () => new Uint8Array([1, 2, 3]).buffer,
   devtools: async () => ({}),

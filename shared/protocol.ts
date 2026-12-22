@@ -652,7 +652,7 @@ export type PluginAsk =
    * Record the window, or one panel, for `seconds` after waiting `delay` seconds, aiming
    * for `fps` frames a second, and hand back `stills` of the frames. The user has said yes already.
    */
-  | { action: 'record'; panel?: string; seconds: number; delay: number; format: RecordFormat; fps: number; stills: number; audio?: boolean; click?: { x: number; y: number }; activate?: boolean }
+  | { action: 'record'; panel?: string; seconds: number; delay: number; format: RecordFormat; fps: number; stills: number; audio?: boolean; click?: { x: number; y: number }; activate?: boolean; region?: { x: number; y: number; width: number; height: number } }
   | { action: 'listSettings'; name?: string }
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }

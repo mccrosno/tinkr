@@ -6,7 +6,7 @@
 import { host } from '../host'
 import { clickAt, drainPageAudio, startPageAudio, stopPageAudio } from '../browser/pageAudio'
 import { listen, SILENCE } from '../sound/tap'
-import { useBrowser } from '../stores/browser'
+import { useBrowser, type Page } from '../stores/browser'
 import type { ChatRef } from '../layout/chatRecords'
 import { useLayout } from '../stores/layout'
 import { usePlugins } from '../stores/plugins'
@@ -41,6 +41,8 @@ export interface RecordOptions {
   click?: { x: number; y: number }
   /** The Browser panel only: treat the page as used by the user, so it may play sound. */
   activate?: boolean
+  /** Record just this part: CSS pixels from the top-left corner of the panel (or of the window without a panel). */
+  region?: { x: number; y: number; width: number; height: number }
   /** The chat that asked. Its own page is the one filmed for the Browser panel, shown or not. */
   chat?: ChatRef | null
 }
@@ -57,6 +59,10 @@ export interface Recording {
   frames: number
   sound: RecordedSound
   seconds: number
+  /** How long a frame took to get, on average, in milliseconds. */
+  grabMs: number
+  /** How long finishing the file took, in milliseconds. */
+  encodeMs: number
 }
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
@@ -90,6 +96,26 @@ async function grabRect(rect: { left: number; top: number; width: number; height
   }
 }
 
+let lastFrame: { text: string; image: ImageData } | null = null
+
+/** The newest frame the page pushed, as pixels (the same pixels again while the page hasn't changed). Without one, a picture is asked for. */
+async function grabScreencast(page: Page): Promise<ImageData> {
+  const text = page.latestFrame()
+  if (!text) return grabPicture(page.picture())
+  if (lastFrame?.text === text) return lastFrame.image
+  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+  try {
+    const canvas = canvasOf(bitmap.width, bitmap.height)
+    canvas.draw.drawImage(bitmap, 0, 0)
+    const image = canvas.draw.getImageData(0, 0, bitmap.width, bitmap.height)
+    lastFrame = { text, image }
+    return image
+  } finally {
+    bitmap.close()
+  }
+}
+
 /** A PNG from the Browser panel's page as pixels. */
 async function grabPicture(png: Promise<ArrayBuffer>): Promise<ImageData> {
   const picture = await createImageBitmap(new Blob([await png], { type: 'image/png' }))
@@ -106,7 +132,7 @@ let recording = false
 let pageSoundTimer: ReturnType<typeof setInterval> | undefined
 
 /** Record the window, or the panel with this id, for `seconds` after waiting `delay`. */
-export async function takeRecording({ panel, seconds, delay, format, fps, stills, audio = true, click, activate = false, chat = null }: RecordOptions): Promise<Recording> {
+export async function takeRecording({ panel, seconds, delay, format, fps, stills, audio = true, click, activate = false, region, chat = null }: RecordOptions): Promise<Recording> {
   if (recording) throw new Error('A recording is already being made.')
   const plugins = usePlugins()
   if (panel && !plugins.panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
@@ -138,7 +164,13 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
     }
     const browser = useBrowser().pageFor(chat)
     if (inBrowser && !browser.open.value) throw new Error("No page is open in this chat's browser. Open one first (browser_open).")
-    const grabNow = staged ? () => grabRect(staged.rect) : inBrowser ? () => grabPicture(browser.picture()) : grab
+    const grabNow = staged ? () => grabRect(staged.rect) : inBrowser ? () => grabScreencast(browser) : grab
+    lastFrame = null
+    // The page pushes its frames, so each is there at once: a picture asked for per frame is what made recordings choppy.
+    if (inBrowser) {
+      await browser.startFrames()
+      for (let waited = 0; !browser.latestFrame() && waited < 1500; waited += 50) await sleep(50)
+    }
     await sleep(delay * 1000)
     // Sound is only ever in a video, and is taken from now on.
     listening = (format === 'mp4' || format === 'webm') && audio ? listen() : null
@@ -164,10 +196,19 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
     const first = await grabNow()
     // Which part of each grabbed frame is kept, and how big it ends up. A panel of the window is cut out at
     // its place as it is at that moment, so a layout change meanwhile moves the cut with it.
-    const whole: Rect = { x: 0, y: 0, w: first.width, h: first.height }
-    const cutOut = (frame: ImageData): Rect | null =>
+    const wholePart = (frame: ImageData): Rect | null =>
       panel && !staged && !inBrowser ? cropBox(frame, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, element!.getBoundingClientRect()) : { x: 0, y: 0, w: frame.width, h: frame.height }
-    const box = panel && !staged && !inBrowser ? cutOut(first) : whole
+    // The asked-for region, inside the part that is the panel (or window): its CSS pixels turned into the frame's.
+    const cutOut = (frame: ImageData): Rect | null => {
+      const part = wholePart(frame)
+      if (!part || !region) return part
+      const cssWidth = !panel ? window.innerWidth : staged ? staged.rect.width : inBrowser ? frame.width / window.devicePixelRatio : element!.getBoundingClientRect().width
+      const k = part.w / cssWidth
+      const x = Math.min(part.w - 2, Math.round(region.x * k))
+      const y = Math.min(part.h - 2, Math.round(region.y * k))
+      return { x: part.x + x, y: part.y + y, w: Math.max(2, Math.min(part.w - x, Math.round(region.width * k))), h: Math.max(2, Math.min(part.h - y, Math.round(region.height * k))) }
+    }
+    const box = cutOut(first)
     if (!box) throw new Error(`The panel "${panel}" is outside the window.`)
     const scale = Math.min(1, MAX_WIDTH / box.w)
     // Video encoders want even sizes.
@@ -220,7 +261,9 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
     const start = performance.now()
     add(0)
     // Captures are started on the clock and used in the order they were started.
-    const waiting: { frame: Promise<ImageData>; at: number }[] = []
+    const waiting: { frame: Promise<ImageData>; at: number; began: number }[] = []
+    let grabTotal = 0
+    let grabbed = 0
     let next = 1000 / fps
     let resized = false
     while (!resized) {
@@ -230,7 +273,7 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
         const frame = grabNow()
         // Awaited below; this only stops a failure being reported as unhandled meanwhile.
         frame.catch(() => {})
-        waiting.push({ frame, at: now })
+        waiting.push({ frame, at: now, began: performance.now() })
         next = Math.max(next + 1000 / fps, now)
         continue
       }
@@ -245,6 +288,8 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       const frame = await (due ? Promise.race([oldest.frame, due]) : oldest.frame)
       if (!frame) continue
       waiting.shift()
+      grabTotal += performance.now() - oldest.began
+      grabbed++
       // Resized part way through: the frames wouldn't line up, so stop here.
       // A panel is cut out of each frame as it is then, so it can change size; the whole window can't.
       resized = !panel && (frame.width !== first.width || frame.height !== first.height)
@@ -263,7 +308,9 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       if (rest) listening.inject(rest.samples, rest.rate)
       await sleep(300)
     }
+    const finishing = performance.now()
     const bytes = await encoder.finish(end)
+    const encodeMs = Math.round(performance.now() - finishing)
     const sound: RecordedSound = !encoder.audio || !listening ? 'none' : listening.peak() > SILENCE ? 'heard' : 'silent'
     if (bytes.length > MAX_BYTES) {
       throw new Error(`The recording came out larger than ${MAX_BYTES / 1024 / 1024} MB. Record fewer seconds or one panel, or use mp4, which is much smaller when a lot moves.`)
@@ -276,10 +323,15 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       frames,
       sound,
       seconds: Math.round(end / 100) / 10,
+      grabMs: grabbed ? Math.round(grabTotal / grabbed) : 0,
+      encodeMs,
     }
   } finally {
     clearInterval(pageSoundTimer)
-    if (inBrowser) void stopPageAudio(useBrowser().pageFor(chat).devtools)
+    if (inBrowser) {
+      void stopPageAudio(useBrowser().pageFor(chat).devtools)
+      void useBrowser().pageFor(chat).stopFrames()
+    }
     listening?.stop()
     staged?.release()
     if (staged && !wasVisible) plugins.setPanelVisible(panel!, false)

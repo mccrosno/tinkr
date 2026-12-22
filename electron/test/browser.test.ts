@@ -202,3 +202,17 @@ test('each chat has its own page, never throttled once attached, and its events 
   b.close()
   expect(b.state('chat 1').open).toBe(false)
 })
+
+test('a screencast passes the page its frames as pictures and acknowledges each', async () => {
+  const view = fake(false)
+  let message: Function = () => {}
+  view.wc.debugger.on = (_n: string, f: Function) => { message = f }
+  view.adopt()
+  await view.b.screencast(true)
+  expect(view.sent[0]).toEqual(['Page.startScreencast', expect.objectContaining({ format: 'jpeg' })])
+  message({}, 'Page.screencastFrame', { sessionId: 7, data: 'abc' })
+  expect(view.events).toContainEqual({ type: 'frame', data: 'abc', chat: '' })
+  expect(view.sent).toContainEqual(['Page.screencastFrameAck', { sessionId: 7 }])
+  await view.b.screencast(false)
+  expect(view.sent.at(-1)?.[0]).toBe('Page.stopScreencast')
+})

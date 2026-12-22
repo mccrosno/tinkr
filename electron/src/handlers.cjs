@@ -139,6 +139,7 @@ function createHandlers(d) {
     'browser.action': ({ action, chat }) => browser.action(action, chat),
     'browser.keys': ({ chords }) => browser.keys(chords),
     'browser.consoleCapture': ({ enabled, chat }) => browser.consoleCapture(enabled, chat),
+    'browser.screencast': ({ on, chat }) => browser.screencast(on, chat),
     'browser.text': (a) => browser.text(a?.chat),
     'browser.snapshot': (a) => browser.snapshot(a?.chat),
     'browser.devtools': async ({ method, params, chat }) => JSON.parse(await browser.devtools(method, JSON.stringify(params), chat)),

@@ -17,6 +17,7 @@ type BrowserEventBody =
   | { type: 'external'; url: string }
   | { type: 'devtools'; method: string; params: string }
   | { type: 'crashed' }
+  | { type: 'frame'; data: string }
 
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'focus' | 'unfocus' | 'devtools' | 'clear'
 
@@ -32,6 +33,8 @@ export interface BrowserHost {
   action(action: BrowserAction, chat: string): Promise<void>
   keys(chords: Chord[]): Promise<void>
   consoleCapture(enabled: boolean, chat: string): Promise<void>
+  /** The chat's page pushes its frames as JPEG `frame` events (base64) while this is on. */
+  screencast(on: boolean, chat: string): Promise<void>
   /** The page's address, title and text, as JSON. */
   text(chat: string): Promise<string>
   /** A PNG of the page. It works whether or not the panel shows it. */
@@ -47,8 +50,9 @@ const PARTITION = 'persist:tinkr-browser'
 // Every chat's page is a <webview> in one layer that is never moved: Electron reloads a <webview> that is taken out of
 // the page and put back, so a page can't travel between the panel and somewhere to wait. The layer covers the window
 // without taking clicks. The chat shown in the panel has its page laid over the panel's page area (kept in step with it
-// every frame); every other page sits out of sight at a size of its own, still drawn and not throttled.
-const OFF_SCREEN = 'left:-20000px;top:0;width:1024px;height:768px'
+// every frame); every other page sits invisible at a size of its own, still drawn and not throttled.
+// Out of sight means see-through and not clickable, but still inside the window: a page placed outside it never gets a surface, so it couldn't be pictured.
+const OFF_SCREEN = 'left:0;top:0;width:1024px;height:768px;opacity:0;pointer-events:none'
 const pages = new Map<string, HTMLElement>()
 let layer: HTMLElement | null = null
 let tracked: { chat: string; area: Element } | null = null
@@ -67,7 +71,7 @@ function layerElement() {
 function styleFor(chat: string) {
   const area = tracked?.chat === chat && tracked.area.isConnected ? tracked.area : null
   const r = area?.getBoundingClientRect()
-  return r && r.width > 0 && r.height > 0 ? `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px` : OFF_SCREEN
+  return r && r.width > 0 && r.height > 0 ? `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:auto` : OFF_SCREEN
 }
 
 function settle() {
@@ -76,7 +80,7 @@ function settle() {
     if (el.dataset.place !== place) {
       el.dataset.place = place
       // Over the panel's message, white until a page paints (the window behind is see-through).
-      el.style.cssText = `position:absolute;${place};border:0;background:#fff;display:flex;pointer-events:auto`
+      el.style.cssText = `position:absolute;border:0;background:#fff;display:flex;${place}`
     }
   }
   frame = tracked ? requestAnimationFrame(settle) : 0
@@ -123,6 +127,7 @@ export const nativeBrowser: BrowserHost = {
   action: (action, chat) => host.browser.action({ action, chat }),
   keys: (chords) => host.browser.keys({ chords }),
   consoleCapture: (enabled, chat) => host.browser.consoleCapture({ enabled, chat }),
+  screencast: (on, chat) => host.browser.screencast({ on, chat }),
   text: (chat) => host.browser.text({ chat }),
   snapshot: async (chat) => {
     const png = await host.browser.snapshot({ chat })

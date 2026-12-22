@@ -50,6 +50,7 @@ type BrowserEventBody =
   | { type: 'external'; url: string }
   | { type: 'devtools'; method: string; params: string }
   | { type: 'crashed' }
+  | { type: 'frame'; data: string }
 
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'focus' | 'unfocus' | 'devtools' | 'clear'
 
@@ -290,6 +291,8 @@ export interface HostCommands {
   'browser.action': { args: { action: BrowserAction; chat?: string }; result: void }
   'browser.keys': { args: { chords: Chord[] }; result: void }
   'browser.consoleCapture': { args: { enabled: boolean; chat?: string }; result: void }
+  /** The page pushes its frames as JPEG `frame` events while this is on (recordings). */
+  'browser.screencast': { args: { on: boolean; chat?: string }; result: void }
   /** The page's address, title and text, as JSON. */
   'browser.text': { args: { chat?: string } | void; result: string }
   /** A PNG of the page. The view has to be showing. */
@@ -397,7 +400,7 @@ export const HOST_COMMAND_NAMES = [
   'program.run', 'program.spawn', 'program.cancel', 'program.write', 'program.closeStdin',
   'pty.spawn', 'pty.write', 'pty.resize', 'pty.kill',
   'browser.supported', 'browser.open', 'browser.close', 'browser.navigate', 'browser.action', 'browser.keys',
-  'browser.consoleCapture', 'browser.text', 'browser.snapshot', 'browser.devtools',
+  'browser.consoleCapture', 'browser.screencast', 'browser.text', 'browser.snapshot', 'browser.devtools',
   'pointer.supported', 'pointer.hold', 'pointer.area', 'pointer.alive', 'pointer.release', 'pointer.move',
   'map.tile',
   'window.capturePng', 'window.captureRect', 'window.captureFrame', 'window.setIcon', 'window.minimize', 'window.toggleMaximize', 'window.close', 'window.destroy',

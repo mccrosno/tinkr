@@ -8,12 +8,19 @@
 // The chat is asked to run a few slow commands; while it does, a message is queued that asks
 // for a reply in words before the next command. Then the rows of the chat are read back.
 
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { connect, deleteTestChats, sleep } from './cdp'
 
 const cdp = await connect(Number(process.argv[2] ?? 9222))
 const js = <T = unknown>(expr: string) => cdp.evaluate<T>(expr)
 const chat = `window.__tinkr.pinia._s.get('chat')`
 const WORD = 'PINEAPPLE'
+const THINK = process.argv[5] === 'think'
+const STEER = THINK
+  ? `While you work: before your next command, answer in two or three sentences of plain text whether a short loop variable is better named count or n, and why. Put the word ${WORD} in your answer.`
+  : `While you work: before your next command, write one sentence in words that contains the word ${WORD}.`
 const FIRST =
   process.argv[3] === 'fast'
     ? 'Run the shell commands "echo 1" through "echo 8", each as its own Bash call, one after another, with one short sentence before each. Then reply "done".'
@@ -37,7 +44,7 @@ try {
   await js(`${chat}.send(${JSON.stringify(FIRST)})`)
   await until('first command running', `${chat}.messages.some(m => m.tool?.name === 'Bash')`, 120_000)
   // The message goes in while the turn runs.
-  await js(`${chat}.send('While you work: before your next command, write one sentence in words that contains the word ${WORD}.')`)
+  await js(`${chat}.send(${JSON.stringify(STEER)})`)
   const t0 = Date.now()
   while (await js<boolean>(`${chat}.busy`)) {
     if (Date.now() - t0 > 240_000) throw new Error('the turn did not finish')
@@ -52,16 +59,37 @@ try {
   const list = JSON.parse(rows) as { role: string; tool: string | null; text: string }[]
   list.forEach((r, i) => console.log(String(i).padStart(2), r.role.padEnd(10), (r.tool ?? '').padEnd(8), r.text))
   const bubble = list.findIndex((r) => r.role === 'user' && r.text.startsWith('While you work'))
-  const reply = list.findIndex((r) => r.role === 'assistant' && r.text.toUpperCase().includes(WORD))
+  // The first reply text after the bubble: with a reasoning question the keyword is not always in it.
+  const reply = list.findIndex((r, i) => i > bubble && bubble >= 0 && r.role === 'assistant' && r.text.trim().length > 0 && (THINK || r.text.toUpperCase().includes(WORD)))
   console.log('\nbubble at', bubble, 'reply at', reply)
-  // What is drawn: the reply's words must be in the window, after the bubble's text.
+  // What Claude Code recorded for the same turn: the blocks after the steered message.
+  const found = readdirSync(join(homedir(), '.claude', 'projects'))
+    .map((d) => join(homedir(), '.claude', 'projects', d, `${session}.jsonl`))
+    .find((f) => existsSync(f))
+  if (found) {
+    const recorded = readFileSync(found, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    const at = recorded.findIndex((r) => JSON.stringify(r).includes('While you work'))
+    const kinds: string[] = []
+    for (const r of recorded.slice(at + 1, at + 14)) {
+      const c = r.message?.content
+      if (r.type === 'assistant' && Array.isArray(c)) kinds.push(...c.map((b: { type: string; text?: string; thinking?: string }) => (b.type === 'text' ? `text(${(b.text ?? '').length})` : b.type === 'thinking' ? `thinking(${(b.thinking ?? '').length})` : b.type)))
+      if (kinds.includes('tool_use')) break
+    }
+    console.log('recorded after the message:', kinds.join(', '))
+    console.log('the note reached the model:', JSON.stringify(recorded[at]).includes('thinking is not shown'), '/', recorded.some((r) => JSON.stringify(r).includes('thinking is not shown')))
+    for (const r of recorded.slice(at + 1, at + 14))
+      for (const b of Array.isArray(r.message?.content) ? r.message.content : [])
+        if (b.type === 'thinking' && b.thinking) console.log('thinking text:', JSON.stringify(b.thinking))
+  }
+  // What is drawn: the reply's own opening words must be on screen, after the bubble.
+  const opening = (list[reply]?.text ?? '').replace(/[^\w ]/g, '').split(' ').slice(0, 4).join(' ')
   const drawn = await js<{ reply: boolean; bubble: boolean; order: boolean }>(`(() => {
-    const t = document.body.innerText
+    const t = document.body.innerText.replace(/[^\\w\\s]/g, '')
     const b = t.indexOf('While you work')
-    const r = t.toUpperCase().indexOf('${WORD}', b + 80)
+    const r = t.indexOf(${JSON.stringify(opening)}, b + 20)
     return { bubble: b >= 0, reply: r >= 0, order: b >= 0 && r > b }
   })()`)
-  console.log('drawn:', JSON.stringify(drawn))
+  console.log('drawn:', JSON.stringify(drawn), 'looking for', JSON.stringify(opening))
   console.log(drawn.reply && drawn.order ? 'PASS the reply is drawn after its bubble' : 'FAIL the reply to the message is not drawn on screen')
   if (!(drawn.reply && drawn.order)) drawnWrong = true
   const okBubble = bubble >= 0

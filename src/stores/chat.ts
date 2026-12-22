@@ -355,6 +355,8 @@ export interface Conversation {
   unseen: boolean
   /** It answered, but background work keeps the turn open: the reply is done, so the list says so. */
   replied: boolean
+  /** A message sent into the running turn was taken and Claude has written no reply text since. */
+  awaitingSteerReply: boolean
   /** A title asked for before the chat had a saved session to carry it. */
   pendingTitle: string | null
   /** Another chat's Claude started it with `start_chat`. */
@@ -450,6 +452,7 @@ const blankConversation = (folder: string | null): Conversation => ({
   folder,
   unseen: false,
   replied: false,
+  awaitingSteerReply: false,
   pendingTitle: null,
   spunOff: false,
   scheduled: null,
@@ -1122,6 +1125,7 @@ export const useChat = defineStore('chat', () => {
       case 'text':
         if (conv) {
           conv.replied = false
+          conv.awaitingSteerReply = false
           assistantFor(conv, e.turnId).text += e.text
           conv.thinking = ''
           conv.thinkingTokens = 0
@@ -1157,6 +1161,7 @@ export const useChat = defineStore('chat', () => {
         if (conv) conv.steps[e.toolUseId] = applyStep(conv.steps[e.toolUseId], e.step)
         break
       case 'toolUse':
+        if (conv) answerFromThinking(conv, e.turnId)
         if (conv) conv.thinking = ''
         if (conv) conv.replied = false
         if (conv) push(conv, { role: 'tool', text: '', turnId: e.turnId, tool: { id: e.toolUseId, name: e.name, summary: e.summary, status: 'running' } })
@@ -1229,6 +1234,7 @@ export const useChat = defineStore('chat', () => {
       case 'turnFinished': {
         finishedTurns.add(e.turnId)
         if (!conv) break
+        answerFromThinking(conv, e.turnId)
         if (e.sessionId) conv.sessionId = e.sessionId
         listUnder(conv)
         if (conv.pendingTitle && conv.sessionId) {
@@ -2119,6 +2125,19 @@ export const useChat = defineStore('chat', () => {
     }
   }
 
+  /**
+   * A message sent into a running turn that Claude had to think about is often answered inside
+   * a thinking block, and then Claude goes straight on with its next tool call: no reply text
+   * is ever sent, so the answer would be lost with the thinking line. When that happens, the
+   * thinking is shown as the reply (measured with e2e/steerReply.e2e.ts).
+   */
+  function answerFromThinking(conv: Conversation, turnId: string) {
+    if (!conv.awaitingSteerReply) return
+    conv.awaitingSteerReply = false
+    const text = conv.thinking.trim()
+    if (text) push(conv, { role: 'assistant', text, turnId })
+  }
+
   /** Hand queued messages to the running turn, in order. */
   function handOver(conv: Conversation) {
     const turnId = conv.startedTurnId
@@ -2146,6 +2165,7 @@ export const useChat = defineStore('chat', () => {
     if (state === 'taken') {
       conv.queue = conv.queue.filter((q) => q.id !== item.id)
       showSent(conv, item)
+      conv.awaitingSteerReply = true
     } else if (state === 'withdrawn') {
       if (then === 'edit') takeBack(conv, item)
       else if (then === 'remove') conv.queue = conv.queue.filter((q) => q.id !== item.id)

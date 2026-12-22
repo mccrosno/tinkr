@@ -79,7 +79,7 @@ function openFloating(id: PanelId) {
 </script>
 
 <template>
-  <PopupBox class="panel-list" style="width: 300px" role="dialog" label="All panels" :x="x" :y="y" :anchor="anchor" @close="closeList">
+  <PopupBox class="panel-list" style="width: 300px; max-height: min(340px, 60vh)" role="dialog" label="All panels" :x="x" :y="y" :anchor="anchor" @close="closeList">
     <div ref="box" class="head">
       <div class="tk-menu-title">All panels</div>
       <input v-model="query" class="search" data-autofocus="true" data-tk-part="palette.input" type="search" placeholder="Search panels" aria-label="Search panels" autocomplete="off" @keydown="onSearchKey" />
@@ -119,8 +119,8 @@ function openFloating(id: PanelId) {
 
 <style scoped>
 /* A little shorter than the window; it scrolls, and the title and search stay in view. */
-.panel-list { max-height: min(420px, calc(100vh - 8px)); }
-.head { position: sticky; top: 0; z-index: 1; background: var(--tk-popup); padding-bottom: 4px; }
+/* The popup has 5px of padding; the header reaches up over it so rows don't show above it. */
+.head { position: sticky; top: -5px; margin-top: -5px; padding-top: 5px; z-index: 1; background: var(--tk-popup); padding-bottom: 4px; }
 .search { width: 100%; box-sizing: border-box; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--tk-border); background: var(--tk-bg); outline: none; font-size: calc(13px * var(--tk-text-scale)); }
 .none { padding: 8px 10px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .row { display: flex; align-items: center; gap: 4px; }

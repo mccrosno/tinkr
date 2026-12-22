@@ -375,7 +375,38 @@ function tour353(): RunningTour {
   }
 }
 
+function tour354(): RunningTour {
+  const openList = () => document.querySelector<HTMLButtonElement>('[data-testid="all-panels"]')?.click()
+  return {
+    steps: [
+      {
+        title: 'Open a panel as many times as you like',
+        text: 'Panels from plugins, such as Pixel Studio, can now be opened more than once by default. Each copy stands alone in its own card, with its own content, and is remembered with your layout.\n\nPress a panel that is already open in "All panels" and you get another copy.',
+        target: 'rail',
+        action: { label: 'Open "All panels"', run: openList },
+      },
+      {
+        title: 'Search and right-click "All panels"',
+        text: 'The list shows each panel once (not every copy), is a little shorter, and scrolls. Start typing to search it; Enter opens the first match.\n\nRight-click a panel for Open, Open another, Hide, Close and Pin.',
+        target: 'rail',
+        action: { label: 'Open "All panels"', run: openList },
+      },
+    ],
+  }
+}
+
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.4',
+    headline: 'Panels open as many times as you want',
+    features: [
+      'Panels from plugins (Pixel Studio and others) can be opened more than once by default; a plugin can opt out with multiple: false. Each copy has its own card and content',
+      '"All panels" lists each panel once, with a search box that starts as you type, and a right-click menu per panel (Open, Open another, Hide, Close, Pin)',
+    ],
+    enhancements: ['"All panels" is a little shorter and scrolls with its title and search kept in view; pressing an open panel there opens another copy of it, when it allows that'],
+    fixes: [],
+    tour: tour354,
+  },
   {
     version: '3.5.3',
     headline: 'Chats talk to each other, and a plugin can pick where dialogs open',

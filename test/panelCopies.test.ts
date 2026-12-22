@@ -62,6 +62,17 @@ describe('opening copies', () => {
     expect(plugins.openInstance('view')).toBeNull()
   })
 
+  test('a plugin panel allows copies by default, unless it says false; Tinkr own panels ask', () => {
+    const plugins = usePlugins()
+    const { def } = watched({ multiple: undefined })
+    plugins.registerPanel('p', 'view', def, undefined, true)
+    expect(plugins.openInstance('view')).toBe('view#2')
+    plugins.registerPanel('p', 'off', { ...watched().def, id: 'off', multiple: false }, undefined, true)
+    expect(plugins.openInstance('off')).toBeNull()
+    plugins.registerPanel('core', 'own', { ...watched().def, id: 'own', multiple: undefined })
+    expect(plugins.openInstance('own')).toBeNull()
+  })
+
   test('a number freed by closing a copy is used again', () => {
     const plugins = usePlugins()
     plugins.registerPanel('p', 'view', watched().def)

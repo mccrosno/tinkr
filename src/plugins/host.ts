@@ -643,7 +643,7 @@ export function createApi(
     plugin: { name: plugin.name, dir: plugin.dir, manifest: plugin.manifest, url: fileUrl },
 
     panels: {
-      register: (def) => register(() => registry.registerPanel(plugin.name, fullId(def.id), def, fileUrl)),
+      register: (def) => register(() => registry.registerPanel(plugin.name, fullId(def.id), def, fileUrl, !plugin.builtIn)),
     },
 
     slashCommands: {

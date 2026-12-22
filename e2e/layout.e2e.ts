@@ -304,7 +304,7 @@ try {
   // --- Groups (3.4.0): cards that move, size and hide as one -------------------------------
   await js(`${layout}.switchTo('agent'); ${layout}.show('editor'); ${layout}.show('terminal')`)
   await until('editor and terminal in the layout', `${inLayout('editor')} && ${inLayout('terminal')}`, 3000)
-  const frames = () => js<number>(`document.querySelectorAll('.tk-group').length`)
+  const frames = () => js<number>(`document.querySelectorAll('.tk-panel-group').length`)
   const groupBox = () => js<{ x: number; y: number; width: number; height: number; panels: string[] } | null>(`(() => { const g = ${dock}.view().groups[0]; return g ? { ...g.box, panels: g.panels } : null })()`)
   /** A real drag with the mouse events a person makes, from one point to another (window coordinates). */
   async function mouseDrag(from: [number, number], to: [number, number], modifiers = 0) {
@@ -318,7 +318,7 @@ try {
 
   // Made from a card's menu: "Group with Chat" on the Editor.
   await panelMenu('editor', 'Group with Chat')
-  await until('a group frame is drawn', `document.querySelectorAll('.tk-group').length === 1`, 3000)
+  await until('a group frame is drawn', `document.querySelectorAll('.tk-panel-group').length === 1`, 3000)
   let group = await groupBox()
   if (!group || group.panels.slice().sort().join() !== 'chat,editor') throw new Error(`wrong group: ${JSON.stringify(group)}`)
   const stripText = await js<string>(`document.querySelector('.tk-group-name').textContent.trim()`)
@@ -369,7 +369,7 @@ try {
   const ungroup = `[...document.querySelectorAll('.context-menu [role=menuitem]')].find(b => b.textContent.trim() === 'Ungroup')`
   await until('Ungroup item', `!!${ungroup}`, 2000)
   await js(`${ungroup}.click()`)
-  await until('ungrouped', `${dock}.view().groups.length === 0 && document.querySelectorAll('.tk-group').length === 0`, 2000)
+  await until('ungrouped', `${dock}.view().groups.length === 0 && document.querySelectorAll('.tk-panel-group').length === 0`, 2000)
   if (!(await box('chat')) || !(await box('editor'))) throw new Error('ungrouping took a panel off the screen')
   pass('"Ungroup" in the group\'s menu leaves the cards where they were')
 

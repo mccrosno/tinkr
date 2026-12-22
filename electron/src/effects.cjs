@@ -25,7 +25,7 @@ function originOf(url) {
 }
 
 /** The permissions the app's own page may be granted. Everything else, and every other page, is refused. */
-const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']
+const APP_PERMISSIONS = ['notifications', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock']
 /**
  * Is this a microphone and nothing else? Chromium asks for "media" with the kinds wanted (`mediaTypes` when asking, `mediaType` when
  * only checking). A request that also wants the camera, or doesn't say, is refused: dictation needs audio and nothing more.

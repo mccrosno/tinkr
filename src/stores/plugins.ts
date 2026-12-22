@@ -175,11 +175,14 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   /** A panel; `url` turns a path inside the plugin's folder into a URL (for an icon file). */
-  function registerPanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string = (p) => p): Disposable {
+  function registerPanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string = (p) => p, copiesByDefault = false): Disposable {
     if (panels.has(id)) throw new Error(`a panel with id "${id}" is already registered`)
     if (id.includes('#')) throw new Error(`a panel id can't hold "#" (${id}): it names the copies of a panel`)
-    makePanel(plugin, id, def, url, def.title)
-    if (!def.multiple) return { dispose: () => unregisterPanel(id) }
+    // A plugin's panel can be opened more than once unless it says `multiple: false`;
+    // Tinkr's own panels (chat, editor...) only if they ask.
+    const multiple = def.multiple ?? copiesByDefault
+    makePanel(plugin, id, def, url, def.title, undefined, multiple)
+    if (!multiple) return { dispose: () => unregisterPanel(id) }
     multiples.set(id, { plugin, def, url })
     // A command beside the panel's own: the copies are opened from the palette too.
     const command = registerCommand(plugin, `${id}.another`, { id: `${id}.another`, title: `${def.title}: open another`, run: () => openInstance(id) })
@@ -193,7 +196,7 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   /** Build one panel (the first, or a copy): its element, entry and `mount`. */
-  function makePanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string, title: string, base?: string) {
+  function makePanel(plugin: string, id: string, def: PanelDefinition, url: (path: string) => string, title: string, base?: string, multiple = !!def.multiple) {
     const el = document.createElement('div')
     el.className = 'tk-panel-root'
     el.dataset.panelRoot = id
@@ -214,7 +217,7 @@ export const usePlugins = defineStore('plugins', () => {
         : {}),
       el: markRaw(el),
       visible: false,
-      ...(def.multiple ? { multiple: true } : {}),
+      ...(multiple ? { multiple: true } : {}),
       ...(base ? { base } : {}),
     })
     panels.set(id, entry)
@@ -263,7 +266,7 @@ export const usePlugins = defineStore('plugins', () => {
     while (used.has(n)) n++
     if (used.size + 1 >= MAX_PANEL_COPIES) return null
     const id = instanceId(base, n)
-    makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base)
+    makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base, true)
     keepInstances([...savedInstances().filter((s) => s !== id), id])
     return id
   }
@@ -286,7 +289,7 @@ export const usePlugins = defineStore('plugins', () => {
       .sort((a, b) => a[1] - b[1])
     const from = multiples.get(base)
     if (!from) return
-    for (const [id, n] of was.slice(0, MAX_PANEL_COPIES - 1)) makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base)
+    for (const [id, n] of was.slice(0, MAX_PANEL_COPIES - 1)) makePanel(from.plugin, id, from.def, from.url, `${from.def.title} ${n}`, base, true)
   }
 
   function unregisterPanel(id: string) {

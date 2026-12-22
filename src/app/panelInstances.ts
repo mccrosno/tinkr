@@ -19,6 +19,9 @@ export function openAnother(from: string): string | null {
   layout.show(id)
   // Beside what it was opened from, along the card's longer side, so that both stay in view.
   const card = layout.view()?.cards.find((c) => c.tabs.includes(from) && !c.hidden)
+  // A copy stands alone: never as a tab among other panels (or its sibling copies). If it
+  // can't go beside the one it came from (that one is hidden), it takes the window's edge.
   if (card) layout.move(id, { beside: from, side: card.box.width >= card.box.height ? 'right' : 'bottom' })
+  else layout.move(id, { edge: 'right' })
   return id
 }

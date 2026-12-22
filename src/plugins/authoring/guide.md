@@ -114,7 +114,9 @@ export function activate(api) {
 
 ### Panels that can be opened more than once
 
-Add `multiple: true` to `api.panels.register` (and `"minTinkr": "1.6.1"`) and the user can open
+A plugin's panel can be opened more than once by default (since 3.5.4; before that it needed
+`multiple: true` and `"minTinkr": "1.6.1"`). Say `multiple: false` if a second copy makes no
+sense (one shared device, one native view). The user can open
 another copy ("Open another" in the panel's menu, and "<title>: open another" in the command
 palette; at most 8). Each copy calls `mount` itself with its own `el`, and `ctx.id` is its own
 id (`notes.panel#2`), so keep a copy's state inside `mount`, not in variables the copies share.

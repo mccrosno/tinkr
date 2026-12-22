@@ -57,7 +57,8 @@ function registered(name: string) {
   const manifest = r.record(name)?.manifest
   const parts = [
     ['panels', mine(r.panels.values()).map((p) => p.id)],
-    ['commands', mine(r.commands.values()).map((c) => (c.keybinding ? `${c.id} (${c.keybinding})` : c.id))],
+    // The "<panel>: open another" command Tinkr adds for each panel is not the plugin's own.
+    ['commands', mine(r.commands.values()).filter((c) => !(c.id.endsWith('.another') && r.panels.has(c.id.slice(0, -'.another'.length)))).map((c) => (c.keybinding ? `${c.id} (${c.keybinding})` : c.id))],
     ['actions', mine(r.actions).map((a) => `${a.key} (${a.def.slot})`)],
     ['themes', mine(r.themes).map((t) => t.id)],
     ['layout presets', mine(r.presets).map((p) => p.name)],

@@ -315,8 +315,9 @@ export interface PanelDefinition {
   /** No longer used: since the interface refresh, every panel can be closed from its menu. */
   closable?: boolean
   /**
-   * Let the user open the panel more than once ("Open another" in its menu and the command
-   * palette; at most 8). Each copy calls `mount` for itself, with its own element and its
+   * Let the user open the panel more than once ("Open another" in its menu, the command
+   * palette and by pressing its row in "All panels"; at most 8). A plugin's panel allows it
+   * unless this is `false` (since 3.5.4; before that it was off unless `true`). Each copy calls `mount` for itself, with its own element and its
    * own `ctx.id` ("<id>#2", "<id>#3"…), so keep what a copy shows in the closure of `mount`,
    * not in variables shared by every copy. Closing a copy ends it: `mount`'s cleanup runs.
    * Copies are remembered and come back in the layout. Since 1.6.1.

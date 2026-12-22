@@ -70,8 +70,8 @@ onMounted(async () => {
   resize = new ResizeObserver(place)
   resize.observe(box.value)
   // The keyboard starts on the button marked `data-autofocus`, else on the first.
-  const first =
-    box.value.querySelector<HTMLButtonElement>('button[data-autofocus="true"]:not(:disabled)') ??
+  const first: HTMLElement | null =
+    box.value.querySelector<HTMLElement>('[data-autofocus="true"]:not(:disabled)') ??
     box.value.querySelector<HTMLButtonElement>('button:not(:disabled)')
   first?.focus()
 })

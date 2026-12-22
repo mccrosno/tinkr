@@ -270,7 +270,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'exact command and asked every time. It runs after your reply ends, so finish the reply once this returns; you ' +
     "don't see its output. Some commands are only for the user and are refused.",
   change_layout:
-    "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel`, or bring it to the front), " +
+    "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel` for THIS chat only, as a small window in it, or bring it to the front; `scope` \"window\" docks it in the layout every chat shares instead), " +
     'hide (hide the card `panel` is on, keeping its place), close (take `panel` out of the layout), resize (set ' +
     '`width` and/or `height` of the card `panel` is on, in pixels), move (put `panel` on a `side` of the panel `to`, ' +
     'with side "tab" for the same card, or without `to` along that edge of the window), group (make the card `panel` ' +
@@ -294,11 +294,11 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'a plugin to load with reload_plugin before taking the picture.',
   record:
     "Record Tinkr's window for a few seconds, to see or show something that moves: an animated theme, a plugin that " +
-    'draws, or what the user does while it records. With `panel`, only that panel, which must be on screen. `seconds` is ' +
+    'draws, or what the user does while it records. With `panel`, only that panel; one that is closed, hidden or in the background is drawn off screen and keeps running, so the user sees nothing change (only the Browser panel must be on screen, and it is filmed from the page itself, not out of the window, so a layout change meanwhile does not get into the clip). A page that only plays sound after a click needs `click` or `activate`. `seconds` is ' +
     'how long (1 to 15, normally 5), `delay` how long to wait first (0 to 10, normally 1) and `fps` the frames a second ' +
     'to aim for (up to 30, normally 20). The user is asked first, and the recording is shown to them in the chat. ' +
     '`format`: "webp" (the default) and "gif" are animations that play in a README on GitHub; "mp4" and "webm" are ' +
-    'videos, much smaller when a lot moves. With `save_to` (a path inside the project ending in the format, e.g. ' +
+    'videos, much smaller when a lot moves, and they also record the sound Tinkr itself plays (not other programs; `audio` false turns it off). With `save_to` (a path inside the project ending in the format, e.g. ' +
     '"docs/demo.mp4") it is saved there too. You see it as `stills` frames (1 to 12, normally 6) spread over the ' +
     'recording, each with its time: ask for more to follow a quick movement. You can do nothing else while it records, ' +
     'so set the window up first, and tell the user beforehand if they are meant to do something during it.',
@@ -517,9 +517,12 @@ export function pluginTools(
         format: z.enum(FORMATS).optional().describe('The kind of file; taken from save_to if left out'),
         save_to: z.string().optional().describe('A path inside the project (or the chat project’s folder) to save the recording to, e.g. "docs/demo.mp4"'),
         title: z.string().optional().describe('What the recording shows, as a caption in the chat'),
+        click: z.object({ x: z.number().min(0).max(10000), y: z.number().min(0).max(10000) }).optional().describe('Browser panel only: a real click at this point of the page (CSS pixels from its top-left corner) before recording, for a page that only plays sound or draws after a click'),
+        activate: z.boolean().optional().describe('Browser panel only: treat the page as used by the user, so it may play sound without a click'),
+        audio: z.boolean().optional().describe('mp4 and webm: also record the sound Tinkr plays (the default); false for a silent video'),
         group: groupArg,
       },
-      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title, group }) => {
+      async ({ panel, seconds = RECORD_LIMITS.seconds.usual, delay = RECORD_LIMITS.delay.usual, fps = RECORD_LIMITS.fps.usual, stills = RECORD_LIMITS.stills.usual, format, save_to, title, audio, click, activate, group }) => {
         const failed = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true })
         const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
         const kind = format ?? FORMATS.find((f) => save_to?.toLowerCase().endsWith(`.${f}`)) ?? 'webp'
@@ -529,7 +532,7 @@ export function pluginTools(
         } catch (e) {
           return failed(message(e))
         }
-        const report = await ask({ action: 'record', panel, seconds, delay, format: kind, fps, stills }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
+        const report = await ask({ action: 'record', panel, seconds, delay, format: kind, fps, stills, ...(audio === false ? { audio } : {}), ...(click ? { click } : {}), ...(activate ? { activate } : {}) }, (seconds + delay) * 1000 + RECORD_GRACE_MS)
         if (report.isError || !report.recording) return failed(report.text)
         try {
           if (save_to) savedTo = await savePicture(save_to, report.recording.data, env.roots, `.${kind}`)
@@ -611,7 +614,7 @@ export function pluginTools(
         panel: z.string().optional().describe('A panel id from list_panels (every op but use_layout and chat_layout)'),
         width: z.number().int().positive().optional().describe('resize, float: the width in pixels'),
         height: z.number().int().positive().optional().describe('resize, float: the height in pixels'),
-        scope: z.enum(['chat', 'window']).optional().describe('float: over this chat only (the default) or over every chat'),
+        scope: z.enum(['chat', 'window']).optional().describe('show, float: for this chat only (the default: the panel opens as a small window in this chat) or, "window", for every chat (show docks it in the shared layout; float keeps it over every chat). The user is asked every time for "window"'),
         on: z.boolean().optional().describe('chat_layout: true gives this chat its own layout, false goes back to the shared one'),
         to: z.string().optional().describe('move, group: the panel to put it next to; leave out (move only) for an edge of the window'),
         side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`; group: which side of `to` (not "tab")'),

@@ -163,7 +163,17 @@ async function recordReport(ask: RecordOptions): Promise<Report> {
     const made = await takeRecording(ask)
     const of = ask.panel ? `the "${ask.panel}" panel` : "Tinkr's window"
     const rate = Math.round(made.frames / made.seconds)
-    return { text: `Recorded ${made.seconds} seconds of ${of} as ${ask.format} (${made.width} x ${made.height} pixels, ${made.frames} frames, about ${rate} a second).`, isError: false, recording: made.file, stills: made.stills }
+    const sound =
+      made.sound === 'heard'
+        ? ' It has the sound Tinkr played meanwhile.'
+        : made.sound === 'silent'
+          ? ' It has a sound track, but Tinkr played nothing while it recorded.'
+          : ask.format === 'mp4' || ask.format === 'webm'
+            ? ask.audio === false
+              ? ''
+              : " It has no sound: this system can't record it."
+            : ' (webp and gif have no sound: use mp4 or webm for that.)'
+    return { text: `Recorded ${made.seconds} seconds of ${of} as ${ask.format} (${made.width} x ${made.height} pixels, ${made.frames} frames, about ${rate} a second).${sound}`, isError: false, recording: made.file, stills: made.stills }
   } catch (e) {
     return failure(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`)
   }

@@ -488,6 +488,7 @@ function layoutLine(i: Record<string, unknown>) {
   if (op === 'use_layout') return `switch to the layout ${text(i.layout)}`
   if (op === 'chat_layout') return i.on === false ? 'use the shared layout for this chat again' : 'give this chat its own layout'
   if (op === 'float') return `float ${text(i.panel)} ${i.scope === 'window' ? 'over every chat' : 'in this chat'}`
+  if (op === 'show') return `show ${text(i.panel)} ${i.scope === 'window' ? 'for every chat (in the shared layout)' : 'in this chat only'}`
   if (op === 'dock') return `dock ${text(i.panel)}`
   if (op === 'group') return `group ${text(i.panel)} with ${text(i.to)}`
   const line = `${op} ${text(i.panel)}`
@@ -552,13 +553,22 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
       appChange: {
         verb: 'record the Tinkr window',
         once: false,
-        note: 'The recording is shown in the chat, and the agent sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done.',
+        note: 'The recording is shown in the chat, and the agent sees frames from it. It can include anything visible in Tinkr while it runs: your files, chats, terminals and other plugins. It records the screen, so it includes the web page in the Browser panel, and you should keep other windows off Tinkr until it is done. A video (mp4 or webm) also has the sound Tinkr itself plays, never the sound of other programs.',
         allowHint: 'Allow more recordings of the Tinkr window for the rest of the chat',
       },
     }
   }
   if (toolName === LAYOUT_TOOL) {
-    return { line, appChange: { verb: 'change the panel layout', once: false, allowHint: 'Allow more changes to the panel layout for the rest of the chat' } }
+    // Opening a panel for every chat changes the chat the user is looking at too: asked each time.
+    const everywhere = i.op === 'show' && i.scope === 'window'
+    return {
+      line,
+      appChange: {
+        verb: 'change the panel layout',
+        once: everywhere,
+        ...(everywhere ? { note: 'This opens the panel in the layout every chat shares, so it also shows in the chat you are looking at. Without it, a panel opens in the chat that asked, and only there.' } : { allowHint: 'Allow more changes to the panel layout for the rest of the chat' }),
+      },
+    }
   }
   if (toolName === START_CHAT_TOOL) {
     const chats = chatsToStart(i.chats)

@@ -4,6 +4,12 @@
 // The sidecar has already asked the user.
 
 import { host } from '../host'
+import { clickAt, drainPageAudio, startPageAudio, stopPageAudio } from '../browser/pageAudio'
+import { listen, SILENCE } from '../sound/tap'
+import { useBrowser } from '../stores/browser'
+import { useLayout } from '../stores/layout'
+import { usePlugins } from '../stores/plugins'
+import { stageElement } from './panelStage'
 import type { RecordFormat, ReportImage, ReportStill } from '@shared/protocol'
 import type { Rect } from './animatedWebp'
 import { canvasBytes, canvasOf, encoderFor, mediaTypeOf } from './recordingFormats'
@@ -28,7 +34,16 @@ export interface RecordOptions {
   fps: number
   /** How many frames to hand back as still pictures. */
   stills: number
+  /** Record the sound Tinkr plays too (mp4 and webm only). On unless false. */
+  audio?: boolean
+  /** The Browser panel only: a real click at this point of the page (CSS pixels) before recording, for a page that only plays after one. */
+  click?: { x: number; y: number }
+  /** The Browser panel only: treat the page as used by the user, so it may play sound. */
+  activate?: boolean
 }
+
+/** What happened to the sound: none asked for or possible, played, or nothing was playing. */
+export type RecordedSound = 'none' | 'heard' | 'silent'
 
 export interface Recording {
   file: ReportImage
@@ -37,6 +52,7 @@ export interface Recording {
   height: number
   /** Frames captured. */
   frames: number
+  sound: RecordedSound
   seconds: number
 }
 
@@ -54,25 +70,104 @@ async function grab(): Promise<ImageData> {
   return new ImageData(new Uint8ClampedArray(bytes.subarray(8)), width, height)
 }
 
+/** A rectangle of the page as pixels, for a panel drawn outside the window (it isn't in the window's own picture). */
+async function grabRect(rect: { left: number; top: number; width: number; height: number }): Promise<ImageData> {
+  const png = await host.window
+    .captureRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height, scale: window.devicePixelRatio })
+    .catch((e) => {
+      throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+    })
+  const picture = await createImageBitmap(new Blob([png as BlobPart], { type: 'image/png' }))
+  try {
+    const canvas = canvasOf(picture.width, picture.height)
+    canvas.draw.drawImage(picture, 0, 0)
+    return canvas.draw.getImageData(0, 0, picture.width, picture.height)
+  } finally {
+    picture.close()
+  }
+}
+
+/** Panels whose content is a native view, which can't be drawn outside the window (as in screenshot.ts). */
+const NEEDS_SCREEN = new Set(['browser'])
+
+/** A PNG from the Browser panel's page as pixels. */
+async function grabPicture(png: Promise<ArrayBuffer>): Promise<ImageData> {
+  const picture = await createImageBitmap(new Blob([await png], { type: 'image/png' }))
+  try {
+    const canvas = canvasOf(picture.width, picture.height)
+    canvas.draw.drawImage(picture, 0, 0)
+    return canvas.draw.getImageData(0, 0, picture.width, picture.height)
+  } finally {
+    picture.close()
+  }
+}
+
 let recording = false
+let pageSoundTimer: ReturnType<typeof setInterval> | undefined
 
 /** Record the window, or the panel with this id, for `seconds` after waiting `delay`. */
-export async function takeRecording({ panel, seconds, delay, format, fps, stills }: RecordOptions): Promise<Recording> {
+export async function takeRecording({ panel, seconds, delay, format, fps, stills, audio = true, click, activate = false }: RecordOptions): Promise<Recording> {
   if (recording) throw new Error('A recording is already being made.')
-  const element = panel ? document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`) : null
-  const onScreen = () => {
-    const rect = element?.getBoundingClientRect()
+  const plugins = usePlugins()
+  if (panel && !plugins.panels.has(panel)) throw new Error(`There's no panel "${panel}". list_panels shows the ones there are.`)
+  let element = panel ? document.querySelector<HTMLElement>(`.panel-host[data-panel="${CSS.escape(panel)}"]`) : null
+  const sized = (el: Element | null | undefined) => {
+    const rect = el?.getBoundingClientRect()
     return !!rect && rect.width >= 2 && rect.height >= 2
   }
-  if (panel && !onScreen()) throw new Error(`The panel "${panel}" isn't on screen. Show it first (the panel list or the layout), then try again.`)
+  // A panel nobody is looking at (closed, hidden, behind another tab, or in a chat that isn't open) is drawn outside the
+  // window for the recording, so it keeps running and the user sees nothing change. One already on screen is cut out of the window.
+  const offScreen = !!panel && !(useLayout().state(panel) === 'open' && sized(element))
+  // The Browser panel's page is photographed from the page itself, not out of the window: whatever else moves
+  // over or around the panel meanwhile (a layout change, another card) isn't in the frames.
+  const inBrowser = panel === 'browser'
+  if (offScreen && NEEDS_SCREEN.has(panel!)) throw new Error(`The panel "${panel}" isn't on screen, and its page can't be drawn anywhere else. Show it first (the panel list or the layout), then try again.`)
 
   recording = true
+  const entry = panel ? plugins.panels.get(panel)! : null
+  const wasVisible = !!entry?.visible
+  const staged = offScreen ? stageElement(entry!.el) : null
+  let listening: ReturnType<typeof listen> = null
   try {
+    if (staged) {
+      // Panels are told when they are shown, as they are when a card is opened; the old state comes back afterwards.
+      if (!wasVisible) plugins.setPanelVisible(panel!, true)
+      await new Promise<void>((done) => requestAnimationFrame(() => done()))
+      if (!sized(entry!.el)) throw new Error(`The panel "${panel}" has no size even off screen. It may have nothing to draw yet.`)
+      element = entry!.el
+    }
+    const browser = useBrowser()
+    if (inBrowser && !browser.open) throw new Error('No page is open in the Browser panel. Open one first.')
+    const grabNow = staged ? () => grabRect(staged.rect) : inBrowser ? () => grabPicture(browser.picture()) : grab
     await sleep(delay * 1000)
-    const first = await grab()
-    // Which part of each grabbed frame is kept, and how big it ends up.
+    // Sound is only ever in a video, and is taken from now on.
+    listening = (format === 'mp4' || format === 'webm') && audio ? listen() : null
+    // The page's own sound, which is in another process: copied by a script in it, and fetched as the clip runs.
+    let pageSound: ReturnType<typeof setInterval> | undefined
+    if (inBrowser) {
+      if (listening) {
+        await startPageAudio(browser.devtools, activate)
+        const live = listening
+        pageSound = setInterval(() => {
+          void drainPageAudio(browser.devtools, activate)
+            .then((got) => got && live.inject(got.samples, got.rate))
+            .catch(() => {})
+        }, 250)
+      }
+      if (click) {
+        await clickAt(browser.devtools, click.x, click.y)
+        // The page's response to the click (a sound starting, a canvas drawing) is part of the clip.
+        await sleep(100)
+      }
+    }
+    pageSoundTimer = pageSound
+    const first = await grabNow()
+    // Which part of each grabbed frame is kept, and how big it ends up. A panel of the window is cut out at
+    // its place as it is at that moment, so a layout change meanwhile moves the cut with it.
     const whole: Rect = { x: 0, y: 0, w: first.width, h: first.height }
-    const box = panel ? cropBox(first, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, element!.getBoundingClientRect()) : whole
+    const cutOut = (frame: ImageData): Rect | null =>
+      panel && !staged && !inBrowser ? cropBox(frame, { cssWidth: window.innerWidth, cssHeight: window.innerHeight, scale: window.devicePixelRatio }, element!.getBoundingClientRect()) : { x: 0, y: 0, w: frame.width, h: frame.height }
+    const box = panel && !staged && !inBrowser ? cutOut(first) : whole
     if (!box) throw new Error(`The panel "${panel}" is outside the window.`)
     const scale = Math.min(1, MAX_WIDTH / box.w)
     // Video encoders want even sizes.
@@ -90,13 +185,26 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       copy.draw.drawImage(small.canvas, 0, 0, copy.canvas.width, copy.canvas.height)
       taken.push({ png: canvasBytes(copy.canvas, 'image/png'), at })
     }
+    let lastBox = box
     const draw = (frame: ImageData) => {
+      // A frame can be another size when a panel was resized meanwhile.
+      if (source.canvas.width !== frame.width || source.canvas.height !== frame.height) {
+        source.canvas.width = frame.width
+        source.canvas.height = frame.height
+      }
       source.draw.putImageData(frame, 0, 0)
-      small.draw.drawImage(source.canvas, box.x, box.y, box.w, box.h, 0, 0, width, height)
+      const part = cutOut(frame) ?? lastBox
+      lastBox = part
+      // Fitted into the clip's size, with bars where the shape differs.
+      const fit = Math.min(width / part.w, height / part.h)
+      const w = Math.round(part.w * fit)
+      const h = Math.round(part.h * fit)
+      small.draw.clearRect(0, 0, width, height)
+      small.draw.drawImage(source.canvas, part.x, part.y, part.w, part.h, Math.round((width - w) / 2), Math.round((height - h) / 2), w, h)
     }
 
     draw(first)
-    const encoder = encoderFor(format, small)
+    const encoder = encoderFor(format, small, listening?.track)
     let frames = 0
     let last = 0
     const add = (at: number) => {
@@ -119,7 +227,7 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       const now = performance.now() - start
       const over = now >= seconds * 1000
       if (!over && waiting.length < IN_FLIGHT && now >= next) {
-        const frame = grab()
+        const frame = grabNow()
         // Awaited below; this only stops a failure being reported as unhandled meanwhile.
         frame.catch(() => {})
         waiting.push({ frame, at: now })
@@ -138,7 +246,8 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       if (!frame) continue
       waiting.shift()
       // Resized part way through: the frames wouldn't line up, so stop here.
-      resized = frame.width !== first.width || frame.height !== first.height
+      // A panel is cut out of each frame as it is then, so it can change size; the whole window can't.
+      resized = !panel && (frame.width !== first.width || frame.height !== first.height)
       if (resized) break
       draw(frame)
       add(oldest.at)
@@ -147,7 +256,15 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
     // The end of the recording is always among the stills.
     if (stills > 0 && taken.at(-1)?.at !== last) keepStill(last)
 
+    if (inBrowser && listening) {
+      clearInterval(pageSound)
+      // What the page played since the last fetch.
+      const rest = await drainPageAudio(browser.devtools, activate).catch(() => null)
+      if (rest) listening.inject(rest.samples, rest.rate)
+      await sleep(300)
+    }
     const bytes = await encoder.finish(end)
+    const sound: RecordedSound = !encoder.audio || !listening ? 'none' : listening.peak() > SILENCE ? 'heard' : 'silent'
     if (bytes.length > MAX_BYTES) {
       throw new Error(`The recording came out larger than ${MAX_BYTES / 1024 / 1024} MB. Record fewer seconds or one panel, or use mp4, which is much smaller when a lot moves.`)
     }
@@ -157,9 +274,15 @@ export async function takeRecording({ panel, seconds, delay, format, fps, stills
       width,
       height,
       frames,
+      sound,
       seconds: Math.round(end / 100) / 10,
     }
   } finally {
+    clearInterval(pageSoundTimer)
+    if (inBrowser) void stopPageAudio(useBrowser().devtools)
+    listening?.stop()
+    staged?.release()
+    if (staged && !wasVisible) plugins.setPanelVisible(panel!, false)
     recording = false
   }
 }

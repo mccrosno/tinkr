@@ -577,19 +577,18 @@ describe('a panel’s scope, from its menu', () => {
 describe('opening a panel is for the chat that asks', () => {
   const arrangement = () => JSON.stringify(dock.snapshot())
 
-  test('show opens it as a small window in that chat only', () => {
+  test('show docks it in that chat only, never floats it', () => {
     const layout = start()
-    const before = arrangement()
     const report = changeLayout({ op: 'show', panel: 'studio' }, A)
     expect(report.isError).toBe(false)
     expect(report.text).toContain('this chat only')
-    expect(layout.floatOf('studio')?.scope).toBe('chat')
-    // Not docked in the shared layout.
-    expect(arrangement()).toBe(before)
+    expect(layout.floatOf('studio')).toBeUndefined()
+    expect(floating()).toEqual([])
+    expect(layout.state('studio')).toBe('open')
+    // The chat got a layout of its own, so the other chat's panels did not move.
+    expect(layout.hasLayoutOf(A)).toBe(true)
     layout.setChat(B)
     expect(layout.state('studio')).toBe('closed')
-    layout.setChat(A)
-    expect(layout.state('studio')).toBe('open')
   })
 
   test('from a chat that is not on screen it leaves the chat on screen alone', () => {
@@ -598,9 +597,10 @@ describe('opening a panel is for the chat that asks', () => {
     expect(changeLayout({ op: 'show', panel: 'studio' }, B).isError).toBe(false)
     expect(arrangement()).toBe(before)
     expect(floating()).toEqual([])
-    expect(layout.hasLayoutOf(B)).toBe(false)
+    expect(layout.hasLayoutOf(B)).toBe(true)
     layout.setChat(B)
-    expect(layout.floatOf('studio')?.scope).toBe('chat')
+    expect(layout.state('studio')).toBe('open')
+    expect(layout.floatOf('studio')).toBeUndefined()
   })
 
   test('for every chat is the shared layout, and only the chat on screen may ask for it', () => {

@@ -234,11 +234,12 @@ function showEverywhere(panel: string): Report {
 }
 
 /**
- * Open a panel for the chat that asks and no other: a panel that isn't open comes up as a
- * small window in this chat (the user can dock it), one that is open is brought forward.
- * The shared layout is left as it is, so the chat on screen isn't rearranged by another.
+ * Open a panel for the chat that asks and no other: docked in this chat's own layout (the
+ * caller gave the chat one if it had none), or brought forward if it is open. It floats only
+ * when asked to (op float). The shared layout is left as it is, so the chat on screen isn't
+ * rearranged by another.
  */
-function showHere(panel: string, { width, height }: LayoutChange, asking: ChatRef | null): Report {
+function showHere(panel: string): Report {
   const layout = useLayout()
   if (panel === CHAT) return changed('The chat is always showing.')
   if (layout.state(panel) === 'open') {
@@ -246,8 +247,8 @@ function showHere(panel: string, { width, height }: LayoutChange, asking: ChatRe
     if (layout.floatOf(panel) || !sharedOnly) layout.show(panel)
     return changed(`"${panel}" is open in this chat.${covering(panel)}`)
   }
-  if (!layout.float(panel, 'chat', { chat: asking ?? undefined, width, height })) return failure(`"${panel}" couldn't be opened.`)
-  return changed(`"${panel}" is open in this chat only, as a small window. It stays in this chat; the user can dock it from its title bar.${elsewhere ? ' The user sees it when they open this chat.' : ''}`)
+  layout.show(panel)
+  return changed(`"${panel}" is open, docked, in this chat only.${covering(panel)}${elsewhere ? ' The user sees it when they open this chat.' : ''}`)
 }
 
 /** True while a chat that is not on screen and has no layout of its own is being answered: its docked arrangement is the shared one. */
@@ -270,7 +271,7 @@ function operate(change: LayoutChange, asking: ChatRef | null): Report {
       return changed(`Docked "${panel}".${covering(panel)}`)
     case 'show':
       // For this chat only, unless `scope` says every chat.
-      return change.scope === 'window' ? showEverywhere(panel) : showHere(panel, change, asking)
+      return change.scope === 'window' ? showEverywhere(panel) : showHere(panel)
     case 'hide':
       if (cardWith(panel)?.tabs.includes(CHAT)) return failure(`"${panel}" wasn't hidden: hiding takes its whole card, and the chat is on it.`)
       if (layout.state(panel) !== 'open') return changed(`"${panel}" is already ${layout.state(panel)}.`)
@@ -342,8 +343,8 @@ function fromBackground(change: LayoutChange, asking: ChatRef): Report {
     return failure("A chat that isn't on screen can't open a panel for every chat: that would change the chat the user is looking at. Open it in this chat (leave `scope` out).")
   const ownFloat = layout.chatFloats(asking).some((f) => f.panel === panel)
   let gave = false
-  // Opening a panel here is a float of this chat's own, so needs no layout of its own.
-  if (op !== 'show' && !(ownFloat && FLOAT_OPS.has(op)) && !layout.hasLayoutOf(asking)) {
+  // Opening a panel docks it, so the chat needs a layout of its own (unless it is a float of this chat's own).
+  if (!(ownFloat && FLOAT_OPS.has(op)) && !layout.hasLayoutOf(asking)) {
     // The shared layout is the chat on screen's too, so this chat gets one of its own to change.
     layout.setOwnLayout(true, asking)
     gave = true
@@ -387,7 +388,8 @@ function fromScreen(change: LayoutChange, asking: ChatRef | null): Report {
   }
   const docked = !!wanted.panel && !layout.floatOf(wanted.panel)
   // Bringing a docked panel forward changes the shared arrangement only if it isn't in front already.
-  const rearranges = (ARRANGE_OPS.has(wanted.op) && docked) || wanted.op === 'use_layout' || (wanted.op === 'show' && docked && layout.state(wanted.panel!) === 'open' && !layout.shown[wanted.panel!])
+  // Opening a panel that isn't open docks it, which is a change to the arrangement too.
+  const rearranges = (ARRANGE_OPS.has(wanted.op) && docked) || wanted.op === 'use_layout' || (wanted.op === 'show' && docked && !(layout.state(wanted.panel!) === 'open' && layout.shown[wanted.panel!]))
   if (rearranges && wanted.scope !== 'window' && !layout.hasOwnLayout) {
     layout.setOwnLayout(true, asking ?? undefined)
     notes.push("This chat had no layout of its own, so it now keeps one: the panels in the user's other chats did not move (chat_layout with on false goes back to the shared layout).")

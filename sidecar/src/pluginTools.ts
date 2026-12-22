@@ -271,7 +271,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'exact command and asked every time. It runs after your reply ends, so finish the reply once this returns; you ' +
     "don't see its output. Some commands are only for the user and are refused.",
   change_layout:
-    "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel` for THIS chat only, as a small window in it, or bring it to the front; `scope` \"window\" docks it in the layout every chat shares instead), " +
+    "Arrange Tinkr's panels, as the user can by hand. `op` is one of: show (open `panel` docked, in THIS chat's own layout only, or bring it to the front; it never floats unless the user asked for that; `scope` \"window\" docks it in the layout every chat shares instead), " +
     'hide (hide the card `panel` is on, keeping its place), close (take `panel` out of the layout), resize (set ' +
     '`width` and/or `height` of the card `panel` is on, in pixels), move (put `panel` on a `side` of the panel `to`, ' +
     'with side "tab" for the same card, or without `to` along that edge of the window), group (make the card `panel` ' +
@@ -627,7 +627,7 @@ export function pluginTools(
         panel: z.string().optional().describe('A panel id from list_panels (every op but use_layout and chat_layout)'),
         width: z.number().int().positive().optional().describe('resize, float: the width in pixels'),
         height: z.number().int().positive().optional().describe('resize, float: the height in pixels'),
-        scope: z.enum(['chat', 'window']).optional().describe('Every op: for this chat only (the default; show opens the panel as a small window in this chat) or, only if the user asked for every chat, "window" (the layout every chat shares; float keeps it over every chat). The user is asked every time for "window" and can keep it to this chat'),
+        scope: z.enum(['chat', 'window']).optional().describe('Every op: for this chat only (the default; show docks the panel in the layout of this chat) or, only if the user asked for every chat, "window" (the layout every chat shares; float keeps it over every chat). The user is asked every time for "window" and can keep it to this chat'),
         on: z.boolean().optional().describe('chat_layout: true gives this chat its own layout, false goes back to the shared one'),
         to: z.string().optional().describe('move, group: the panel to put it next to; leave out (move only) for an edge of the window'),
         side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`; group: which side of `to` (not "tab")'),

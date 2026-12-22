@@ -441,6 +441,16 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.8',
+    headline: 'Agents dock panels; "All panels" is shorter',
+    features: [],
+    enhancements: [],
+    fixes: [
+      'When an agent opens a panel it is docked, not floated. It is docked in that chat’s own layout (given to the chat first if it had none), so your other chats still keep theirs. It floats only when asked to. Before, a panel opened as a floating window, and docking it afterwards put it in the layout every chat shares',
+      'The "All panels" list is no longer as tall as the window: it stops at about 340 pixels (or 60% of the window, if that is less) and scrolls, with its title and search kept in view. Rows no longer show through above the title while scrolling',
+    ],
+  },
+  {
     version: '3.5.7',
     headline: 'Panels stay in their chat; Plugins panel fixed',
     features: [

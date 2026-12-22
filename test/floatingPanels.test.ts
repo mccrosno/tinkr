@@ -379,10 +379,12 @@ describe('change_layout from a chat that is not on screen', () => {
     expect(layout.activeId).toBe('agent')
   })
 
-  test('floats in its own chat, but not over every chat', () => {
+  test('floats in its own chat, and over every chat only when the user allowed it', () => {
     const layout = start()
-    expect(changeLayout({ op: 'float', panel: 'studio', scope: 'window' }, B).isError).toBe(true)
+    // Nothing allowed: "window" stays in this chat.
+    expect(changeLayout({ op: 'float', panel: 'studio', scope: 'window' }, B).isError).toBe(false)
     expect(floating()).toEqual([])
+    expect(layout.floatOf('studio')).toBeUndefined()
     expect(changeLayout({ op: 'float', panel: 'studio' }, B).isError).toBe(false)
     expect(floating()).toEqual([])
     // A float of its own is changed without giving it a layout.
@@ -458,12 +460,27 @@ describe('what an agent does stays in its chat unless the user lets it reach eve
     expect(layout.state('terminal')).toBe('open')
   })
 
-  test('a chat that is not on screen cannot change the shared layout at all', () => {
-    start()
+  test('a chat that is not on screen keeps a change to itself unless the user let it reach every chat', () => {
+    const layout = start()
     const before = arrangement()
+    // The box was left ticked, or the card was skipped: only this chat's own view changes.
     const report = changeLayout({ op: 'close', panel: 'terminal', scope: 'window' }, B)
-    expect(report.isError).toBe(true)
+    expect(report.isError).toBe(false)
     expect(arrangement()).toBe(before)
+    layout.setChat(B)
+    expect(layout.state('terminal')).toBe('closed')
+  })
+
+  test('a chat that is not on screen changes the shared layout when the user allowed every chat', () => {
+    const layout = start()
+    const before = arrangement()
+    pushLayoutPick(B.key, false)
+    const report = changeLayout({ op: 'close', panel: 'terminal', scope: 'window' }, B)
+    expect(report.isError).toBe(false)
+    expect(report.text).toContain('every chat shares')
+    expect(arrangement()).not.toBe(before)
+    layout.setChat(B)
+    expect(layout.state('terminal')).toBe('closed')
   })
 
   test('switching the layout preset is this chat’s alone', () => {
@@ -605,7 +622,8 @@ describe('opening a panel is for the chat that asks', () => {
 
   test('for every chat is the shared layout, and only the chat on screen may ask for it', () => {
     const layout = start()
-    expect(changeLayout({ op: 'show', panel: 'studio', scope: 'window' }, B).isError).toBe(true)
+    // From a chat that is not on screen, with nothing allowed, it stays in that chat.
+    expect(changeLayout({ op: 'show', panel: 'studio', scope: 'window' }, B).isError).toBe(false)
     expect(layout.state('studio')).toBe('closed')
     pushLayoutPick(A.key, false) // the user let it reach every chat
     expect(changeLayout({ op: 'show', panel: 'studio', scope: 'window' }, A).text).toContain('every chat shares')

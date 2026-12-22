@@ -444,7 +444,9 @@ export const RELEASES: Release[] = [
     version: '3.5.8',
     headline: 'Agents dock panels; "All panels" is shorter',
     features: [],
-    enhancements: [],
+    enhancements: [
+      'A chat that is not on screen can now change the layout every chat shares, or float a panel over every chat, when you ask it to (scope "window"). You are asked each time, with the "Only in this chat" box ticked to begin with; untick it to let the change reach every chat. Before, only the chat on screen could, so a chat working in the background could not clean up a panel left in the shared layout',
+    ],
     fixes: [
       'When an agent opens a panel it is docked, not floated. It is docked in that chat’s own layout (given to the chat first if it had none), so your other chats still keep theirs. It floats only when asked to. Before, a panel opened as a floating window, and docking it afterwards put it in the layout every chat shares',
       'The "All panels" list is no longer as tall as the window: it stops at about 340 pixels (or 60% of the window, if that is less) and scrolls, with its title and search kept in view. Rows no longer show through above the title while scrolling',

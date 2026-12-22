@@ -284,7 +284,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "user happens to be looking at: if this chat isn't on screen, only its own view changes (it is given a layout of its " +
     'own first, if it had none), and a panel floating over every chat is left alone. ' +
     'Everything stays in this chat: a change to the panels never reaches the user’s other chats unless they asked for every chat, ' +
-    'and only then do you pass `scope` "window" (the user is asked, and can keep it to this chat). ' +
+    'and only then do you pass `scope` "window" (the user is asked, and can keep it to this chat). That works from a chat that is not on screen too: ' +
+    'when the user allows it, it is done on the layout every chat shares. ' +
     'To fix another chat that left a panel open where it should not be, pass its `chat_id` (list_panels shows what it has; the ' +
     'user is asked each time); a panel floating over every chat, or in the shared layout, is changed from the chat the user is ' +
     'looking at, not through `chat_id`. ' +

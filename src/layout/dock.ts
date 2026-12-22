@@ -128,6 +128,11 @@ export interface DockHost {
    * nothing to resize against.
    */
   resizePanel(id: PanelId, length: number, axis?: Axis): number | null
+  /**
+   * A second dock of the same kind and size that isn't on screen, to arrange what a chat
+   * that isn't on screen sees without touching the one that is.
+   */
+  spawn(): DockHost
   /** The cards and where they are. */
   view(): DockView
   /** Visible and the front tab of its card. */
@@ -290,6 +295,12 @@ export class Dock implements DockHost {
 
   setArea(width: number, height: number) {
     this.area = { width, height }
+  }
+
+  spawn(): DockHost {
+    const copy = new Dock(this.info, this.gap, this.headHeight, this.groupStyle)
+    copy.setArea(this.area.width, this.area.height)
+    return copy
   }
 
   private geometry(root = this.root) {

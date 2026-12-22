@@ -375,6 +375,23 @@ function tour353(): RunningTour {
   }
 }
 
+function tour355(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'A chat arranges only itself',
+        text: 'When Claude or another agent opens, moves or closes panels, it now does so in the chat that asked, not in whichever chat you happen to be looking at. A chat working in the background gets a layout of its own, and your view stays where it was.\n\nThe answer it gets says which chat it changed.',
+        target: 'chat',
+      },
+      {
+        title: 'The Browser stays with the chat on screen',
+        text: 'There is one Browser panel, and it belongs to the chat you are looking at. A chat in the background can no longer open it or use it: it is told so before you are asked, and nothing is shown over what you are doing.\n\nOpen that chat, and ask again.',
+        target: 'chat',
+      },
+    ],
+  }
+}
+
 function tour354(): RunningTour {
   const openList = () => document.querySelector<HTMLButtonElement>('[data-testid="all-panels"]')?.click()
   return {
@@ -396,6 +413,19 @@ function tour354(): RunningTour {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.5',
+    headline: 'A chat arranges only its own panels',
+    features: [
+      'list_panels and change_layout act on the chat that calls them. A chat that is not on screen arranges its own view only, on a layout of its own (given to it first if it had none), so it can no longer open, move or close panels in the chat you are looking at; the answer says which chat it changed',
+    ],
+    enhancements: [
+      'A chat in the background cannot float a panel over every chat, or change one that is, since that would cover the chat you are using',
+      'The browser tools say, before you are asked, that a chat which is not on screen cannot use the one Browser panel',
+    ],
+    fixes: ['A background chat that opened the Browser or Pixel Studio panels, or turned its own layout on, moved the panels of the chat on screen instead of its own'],
+    tour: tour355,
+  },
   {
     version: '3.5.4',
     headline: 'Panels open as many times as you want',

@@ -300,10 +300,10 @@ describe('change_layout', () => {
     start()
     const report = changeLayout({ op: 'float', panel: 'studio' }, B)
     expect(report.isError).toBe(false)
-    expect(report.text).toContain('isn’t on screen')
+    expect(report.text).toContain("isn't on screen")
     expect(floating()).toEqual([])
     useLayout().setChat(B)
-    expect(listPanels().text).toContain('floating in the chat on screen: studio')
+    expect(listPanels().text).toContain('floating in this chat: studio')
   })
 
   test('docks, refuses the chat, and gives a chat its own layout', () => {
@@ -314,5 +314,98 @@ describe('change_layout', () => {
     expect(cardOf('studio')).toBeDefined()
     changeLayout({ op: 'chat_layout', on: true }, A)
     expect(useLayout().hasOwnLayout).toBe(true)
+  })
+})
+
+describe('change_layout from a chat that is not on screen', () => {
+  const arrangement = () => JSON.stringify(dock.snapshot())
+
+  test('changes only that chat, which is given a layout of its own first', () => {
+    const layout = start()
+    const before = arrangement()
+    const report = changeLayout({ op: 'show', panel: 'studio' }, B)
+    expect(report.isError).toBe(false)
+    expect(report.text).toContain("isn't on screen")
+    expect(report.text).toContain('now keeps one')
+    // The chat on screen is exactly as it was.
+    expect(arrangement()).toBe(before)
+    expect(layout.state('studio')).toBe('closed')
+    expect(layout.hasOwnLayout).toBe(false)
+    expect(layout.hasLayoutOf(B)).toBe(true)
+    // The other chat has it when the user opens that chat, and A is as it was when they go back.
+    layout.setChat(B)
+    expect(layout.state('studio')).toBe('open')
+    layout.setChat(A)
+    expect(layout.state('studio')).toBe('closed')
+    expect(arrangement()).toBe(before)
+  })
+
+  test('closing, hiding and resizing happen in its own layout too', () => {
+    const layout = start()
+    changeLayout({ op: 'show', panel: 'studio' }, B)
+    const before = arrangement()
+    expect(changeLayout({ op: 'close', panel: 'files' }, B).isError).toBe(false)
+    expect(changeLayout({ op: 'close', panel: 'terminal' }, B).isError).toBe(false)
+    expect(arrangement()).toBe(before)
+    expect(layout.state('files')).not.toBe('closed')
+    layout.setChat(B)
+    expect(layout.state('files')).toBe('closed')
+    expect(layout.state('terminal')).toBe('closed')
+  })
+
+  test('reads its own view, and says which chat it is', () => {
+    const layout = start()
+    changeLayout({ op: 'show', panel: 'studio' }, B)
+    const text = listPanels(B).text
+    expect(text).toContain('studio')
+    expect(text).toContain('This chat keeps its own layout.')
+    expect(text).toContain("isn't on screen")
+    // The chat on screen is told about itself.
+    const mine = listPanels(A).text
+    expect(mine).toContain('This chat uses the shared layout')
+    expect(mine).not.toContain("isn't on screen")
+    expect(layout.state('studio')).toBe('closed')
+  })
+
+  test('uses a layout preset for itself only', () => {
+    const layout = start()
+    const report = changeLayout({ op: 'use_layout', layout: 'editor' }, B)
+    expect(report.isError).toBe(false)
+    expect(layout.activeId).toBe('agent')
+    layout.setChat(B)
+    expect(layout.activeId).toBe('editor')
+    expect(layout.state('chat')).toBe('open')
+    layout.setChat(A)
+    expect(layout.activeId).toBe('agent')
+  })
+
+  test('floats in its own chat, but not over every chat', () => {
+    const layout = start()
+    expect(changeLayout({ op: 'float', panel: 'studio', scope: 'window' }, B).isError).toBe(true)
+    expect(floating()).toEqual([])
+    expect(changeLayout({ op: 'float', panel: 'studio' }, B).isError).toBe(false)
+    expect(floating()).toEqual([])
+    // A float of its own is changed without giving it a layout.
+    expect(changeLayout({ op: 'hide', panel: 'studio' }, B).isError).toBe(false)
+    expect(layout.hasLayoutOf(B)).toBe(false)
+    layout.setChat(B)
+    expect(layout.floatOf('studio')?.hidden).toBe(true)
+  })
+
+  test('leaves a panel floating over every chat to the chat on screen', () => {
+    const layout = start()
+    changeLayout({ op: 'float', panel: 'studio', scope: 'window' }, A)
+    const report = changeLayout({ op: 'close', panel: 'studio' }, B)
+    expect(report.isError).toBe(true)
+    expect(report.text).toContain('over every chat')
+    expect(layout.floatOf('studio')?.scope).toBe('window')
+    expect(layout.floatOf('studio')?.hidden).toBeUndefined()
+  })
+
+  test('the chat on screen is still changed live', () => {
+    const layout = start()
+    expect(changeLayout({ op: 'show', panel: 'studio' }, A).isError).toBe(false)
+    expect(layout.state('studio')).toBe('open')
+    expect(layout.hasLayoutOf(A)).toBe(false)
   })
 })

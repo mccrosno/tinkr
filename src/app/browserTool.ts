@@ -6,7 +6,7 @@ import type { BrowserAsk } from '@shared/protocol'
 import { originOf, webUrl } from '@shared/webAddress'
 import { click, elementLine, findElement, listElements, runScript, scroll, type } from '../browser/control'
 import { BROWSER_PANEL, useBrowser } from '../stores/browser'
-import { useLayout } from '../stores/layout'
+import { useLayout, type ChatRef } from '../stores/layout'
 import type { Report } from './manage'
 import { toBase64 } from './screenshot'
 
@@ -27,9 +27,11 @@ export function fromPage(text: string, marker = Math.random().toString(36).slice
 }
 
 /** Where the browser is now, for the question the user is asked. */
-export async function browserPage(ref?: number): Promise<Report & { page?: string; password?: boolean }> {
+export async function browserPage(ref?: number, asking: ChatRef | null = null): Promise<Report & { page?: string; password?: boolean }> {
   const browser = useBrowser()
   if (!browser.supported) return failure(UNSUPPORTED)
+  // Said before the user is asked about something that wouldn't be done.
+  if (asking && !useLayout().isOnScreen(asking)) return failure(BROWSER_NOT_YOURS)
   const page = browser.open && webUrl(browser.url) ? browser.url : ''
   if (!page || ref === undefined) return { ...done(''), page }
   const found = await findElement(browser.devtools, ref).catch(() => null)
@@ -127,8 +129,14 @@ async function screenshot(origin: string): Promise<Report> {
   return moved(origin) ?? { ...done('A picture of the page.'), image: { mediaType: 'image/png', data: toBase64(new Uint8Array(png)) } }
 }
 
-export async function runBrowserTool(ask: BrowserAsk): Promise<Report> {
+/** What a chat that isn't on screen is told: there is one Browser panel, and it belongs to the chat the user is looking at. */
+export const BROWSER_NOT_YOURS =
+  "Not done: the Browser panel is one page, shown only for the chat the user is looking at, and this chat isn't on screen. Opening or using it from here would change or cover what they are doing, so Tinkr leaves it alone. Try again when the user has opened this chat, or use another way to get the page (a command that fetches it, for example)."
+
+/** `asking` is the chat that called: from one that isn't on screen the browser is left alone, and no panel is shown over the user's own layout. */
+export async function runBrowserTool(ask: BrowserAsk, asking: ChatRef | null = null): Promise<Report> {
   if (!useBrowser().supported) return failure(UNSUPPORTED)
+  if (asking && !useLayout().isOnScreen(asking)) return failure(BROWSER_NOT_YOURS)
   try {
     return await run(ask)
   } catch (e) {

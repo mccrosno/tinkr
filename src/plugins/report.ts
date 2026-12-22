@@ -184,7 +184,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'help':
       return tinkrHelp(ask.topic)
     case 'browserPage':
-      return browserPage(ask.ref)
+      return browserPage(ask.ref, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'browserOpen':
     case 'browserRead':
     case 'browserConsole':
@@ -193,7 +193,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'browserType':
     case 'browserScroll':
     case 'browserJs':
-      return runBrowserTool(ask)
+      return runBrowserTool(ask, caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'reloadCard':
       return reportTemplate(ask.name)
     case 'cardHelp':
@@ -204,7 +204,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':
-      return listPanels()
+      return listPanels(caller && { key: caller.chatId, sessionId: caller.sessionId })
     case 'listComponents':
       return listComponentsTool({ id: ask.id, provider: ask.provider, query: ask.query })
     case 'changeLayout':

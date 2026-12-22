@@ -4,7 +4,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { ClaudeSidecarProvider } from '../src/agent/claudeSidecar'
-import { browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
+import { BROWSER_NOT_YOURS, browserPage, fromPage, MAX_PAGE_TEXT, runBrowserTool } from '../src/app/browserTool'
+import { useLayout } from '../src/stores/layout'
 import type { BrowserHost } from '../src/browser/native'
 import { setBrowserHost, useBrowser } from '../src/stores/browser'
 import { slotItems } from '../src/plugins/menuActions'
@@ -40,6 +41,33 @@ beforeEach(() => {
   setBrowserHost(fake)
   Object.assign(globalThis, { window: globalThis.window ?? { devicePixelRatio: 1 } })
   page = { url: `${ORIGIN}/`, title: 'App', text: 'Hello', length: 5 }
+})
+
+describe('browser tools from a chat that is not on screen', () => {
+  test('are refused, before the user is asked and without opening the panel', async () => {
+    const layout = useLayout()
+    layout.setChat({ key: 'on-screen', sessionId: 's1' })
+    const other = { key: 'background', sessionId: 's2' }
+    const browser = await onPage()
+    const shown = browser.open
+    const asked = await browserPage(undefined, other)
+    expect(asked.isError).toBe(true)
+    expect(asked.text).toBe(BROWSER_NOT_YOURS)
+    for (const ask of [
+      { action: 'browserOpen', url: 'https://example.com/' },
+      { action: 'browserRead', origin: ORIGIN },
+      { action: 'browserClick', origin: ORIGIN, ref: 1, who: 'x' },
+      { action: 'browserJs', origin: ORIGIN, code: '1' },
+    ] as const) {
+      const report = await runBrowserTool(ask, other)
+      expect(report.isError).toBe(true)
+      expect(report.text).toBe(BROWSER_NOT_YOURS)
+    }
+    expect(browser.url).toBe(`${ORIGIN}/`)
+    expect(browser.open).toBe(shown)
+    // The chat on screen still gets its page.
+    expect((await browserPage(undefined, { key: 'on-screen', sessionId: 's1' })).page).toBe(`${ORIGIN}/`)
+  })
 })
 
 describe('browser tools in the app', () => {

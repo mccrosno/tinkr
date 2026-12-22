@@ -84,6 +84,9 @@ class FakeDock implements DockHost {
   view() {
     return { cards: [], groups: [], sashes: [] }
   }
+  spawn() {
+    return new FakeDock()
+  }
   isShown(id: PanelId) {
     return this.isVisible(id) && (this.front === id || id === 'chat')
   }

@@ -103,7 +103,7 @@ test('navigation to a non-web address is stopped and reported', () => {
   let stopped = false
   handlers['will-navigate']({ preventDefault: () => { stopped = true } }, 'mailto:a@b.c')
   expect(stopped).toBe(true)
-  expect(events).toContainEqual({ type: 'external', url: 'mailto:a@b.c' })
+  expect(events).toContainEqual({ type: 'external', url: 'mailto:a@b.c', chat: '' })
 })
 
 test('popups with a size stay connected, other new windows load in the view', () => {
@@ -122,7 +122,7 @@ test('claimed shortcuts are told to Tinkr and kept from the page', () => {
   let stopped = false
   handlers['before-input-event']({ preventDefault: () => { stopped = true } }, { type: 'keyDown', key: 'P', code: 'KeyP', control: true, shift: true, alt: false })
   expect(stopped).toBe(true)
-  expect(events).toContainEqual({ type: 'key', key: 0x50, ctrl: true, shift: true, alt: false })
+  expect(events).toContainEqual({ type: 'key', key: 0x50, ctrl: true, shift: true, alt: false, chat: '' })
   stopped = false
   handlers['before-input-event']({ preventDefault: () => { stopped = true } }, { type: 'keyDown', key: 'p', code: 'KeyP', control: false, shift: false, alt: false })
   expect(stopped).toBe(false)
@@ -144,7 +144,7 @@ test('text, snapshot and console capture', async () => {
   expect(JSON.parse(await b.text())).toEqual({ url: 'https://a', title: 't', text: 'hi', length: 2 })
   expect([...(await b.snapshot())]).toEqual([1, 2, 3])
   await b.consoleCapture(true)
-  expect(sent.map((s: any) => s[0])).toEqual(['Runtime.enable', 'Log.enable'])
+  expect(sent.map((s: any) => s[0])).toEqual(['Page.captureScreenshot', 'Runtime.enable', 'Log.enable'])
 })
 
 test('unfocus works without a page, and closing leaves nothing open', () => {
@@ -166,4 +166,53 @@ test('a new page, after the panel was moved or reopened, keeps the console captu
   await Promise.resolve()
   expect(sent.map((s: any) => s[0])).toEqual(['Runtime.enable', 'Log.enable'])
   expect(b.state().consoleOn).toBe(true)
+})
+
+test('each chat has its own page, never throttled once attached, and its events say whose they are', async () => {
+  const { b, page, events } = fake(false)
+  const prefs: any = {}
+  page['will-attach-webview']({ preventDefault: () => {} }, prefs, { src: 'about:blank#chat%201' })
+  expect(prefs.backgroundThrottling).toBeUndefined()
+  const make = (name: string) => {
+    const wc: any = {
+      on: (n: string, f: Function) => { (wc.h ??= {})[n] = f }, isDestroyed: () => false, loadURL: async (u: string) => { wc.url = u }, getURL: () => wc.url ?? '',
+      setWindowOpenHandler: () => {}, setBackgroundThrottling: (on: boolean) => { wc.throttled = on }, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+      capturePage: async () => ({ toPNG: () => Buffer.from(name) }),
+      debugger: { on: () => {}, isAttached: () => true, attach: () => {}, detach: () => {}, sendCommand: async () => ({}) },
+    }
+    return wc
+  }
+  const one = make('one')
+  page['did-attach-webview']({}, one)
+  page['will-attach-webview']({ preventDefault: () => {} }, {}, { src: 'about:blank#b' })
+  const two = make('two')
+  page['did-attach-webview']({}, two)
+  b.open('https://a.example', 'chat 1')
+  b.open('https://b.example', 'b')
+  expect(one.throttled).toBe(false)
+  expect(one.url).toBe('https://a.example')
+  expect(two.url).toBe('https://b.example')
+  expect((await b.snapshot('b')).toString()).toBe('two')
+  two.h['page-title-updated']({}, 'Two')
+  expect(events).toContainEqual({ type: 'title', title: 'Two', chat: 'b' })
+  expect(() => b.open('https://c.example', 'nobody')).toThrow("The browser isn't open.")
+  b.close('b')
+  expect(b.state('b').open).toBe(false)
+  expect(b.state('chat 1').open).toBe(true)
+  b.close()
+  expect(b.state('chat 1').open).toBe(false)
+})
+
+test('a screencast passes the page its frames as pictures and acknowledges each', async () => {
+  const view = fake(false)
+  let message: Function = () => {}
+  view.wc.debugger.on = (_n: string, f: Function) => { message = f }
+  view.adopt()
+  await view.b.screencast(true)
+  expect(view.sent[0]).toEqual(['Page.startScreencast', expect.objectContaining({ format: 'jpeg' })])
+  message({}, 'Page.screencastFrame', { sessionId: 7, data: 'abc' })
+  expect(view.events).toContainEqual({ type: 'frame', data: 'abc', chat: '' })
+  expect(view.sent).toContainEqual(['Page.screencastFrameAck', { sessionId: 7 }])
+  await view.b.screencast(false)
+  expect(view.sent.at(-1)?.[0]).toBe('Page.stopScreencast')
 })

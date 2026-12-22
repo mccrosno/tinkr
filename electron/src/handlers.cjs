@@ -133,15 +133,16 @@ function createHandlers(d) {
 
     // The Browser panel's view
     'browser.supported': () => browser.supported(),
-    'browser.open': ({ url }) => browser.open(url),
-    'browser.close': () => browser.close(),
-    'browser.navigate': ({ url }) => browser.navigate(url),
-    'browser.action': ({ action }) => browser.action(action),
+    'browser.open': ({ url, chat }) => browser.open(url, chat),
+    'browser.close': (a) => browser.close(a?.chat),
+    'browser.navigate': ({ url, chat }) => browser.navigate(url, chat),
+    'browser.action': ({ action, chat }) => browser.action(action, chat),
     'browser.keys': ({ chords }) => browser.keys(chords),
-    'browser.consoleCapture': ({ enabled }) => browser.consoleCapture(enabled),
-    'browser.text': () => browser.text(),
-    'browser.snapshot': () => browser.snapshot(),
-    'browser.devtools': async ({ method, params }) => JSON.parse(await browser.devtools(method, JSON.stringify(params))),
+    'browser.consoleCapture': ({ enabled, chat }) => browser.consoleCapture(enabled, chat),
+    'browser.screencast': ({ on, chat }) => browser.screencast(on, chat),
+    'browser.text': (a) => browser.text(a?.chat),
+    'browser.snapshot': (a) => browser.snapshot(a?.chat),
+    'browser.devtools': async ({ method, params, chat }) => JSON.parse(await browser.devtools(method, JSON.stringify(params), chat)),
 
     // The mouse pointer
     'pointer.supported': () => pointer.supported(),

@@ -375,6 +375,23 @@ function tour353(): RunningTour {
   }
 }
 
+function tour356(): RunningTour {
+  return {
+    steps: [
+      {
+        title: 'Every chat has its own browser',
+        text: 'The Browser panel now shows the page of the chat you are in, and each chat keeps a page of its own. Switch chats and the page switches with you.\n\nA chat working in the background opens and uses its own page unseen, so it no longer has to wait for you or covers what you are doing.',
+        target: 'chat',
+      },
+      {
+        title: 'Background pages keep running',
+        text: 'The page of a chat is not slowed down when you are not looking at it: a canvas, a timer or a sound keeps going, so Claude can take a picture of it or record it, with sound, from the background.',
+        target: 'chat',
+      },
+    ],
+  }
+}
+
 function tour355(): RunningTour {
   return {
     steps: [
@@ -423,6 +440,24 @@ function tour354(): RunningTour {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '3.5.6',
+    headline: 'One browser per chat',
+    features: [
+      'Every chat has its own browser page. The Browser panel shows the page of the chat on screen; browser_open, browser_read, browser_click and the other browser tools, and record of the Browser panel, work from a chat in the background on its own page, without showing or changing anything you are looking at',
+    ],
+    enhancements: [
+      'The page of a chat is not throttled while it is out of sight, so a canvas, timers and sound keep running there',
+      'Closing the Browser panel, moving it or switching chats no longer reloads the page: it stays with its chat until Tinkr closes',
+      'record takes a region (a part of the panel or window, in CSS pixels), and its answer says the frame rate reached and how long a frame and the file took',
+      'Pictures of a page are taken from the page itself, which also works while Tinkr is covered by another window',
+    ],
+    fixes: [
+      'Recording the Browser page is smooth: the page pushes its own frames instead of being photographed once per frame (it came out at 13 to 24 frames a second when 30 were asked for; a test page now records at the full 30, with sound)',
+      'The browser tools no longer refuse a chat that is not on screen',
+    ],
+    tour: tour356,
+  },
   {
     version: '3.5.5',
     headline: 'A chat arranges only its own panels',

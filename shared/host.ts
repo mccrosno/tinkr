@@ -37,8 +37,9 @@ export interface Chord {
   alt: boolean
 }
 
-/** What the Browser panel's view reports, pushed as `browser.event`. */
-export type BrowserEvent =
+/** What a chat's page reports, pushed as `browser.event` (with the chat it is about). */
+export type BrowserEvent = BrowserEventBody & { chat?: string }
+type BrowserEventBody =
   | { type: 'url'; url: string }
   | { type: 'title'; title: string }
   | { type: 'loading'; loading: boolean }
@@ -49,6 +50,7 @@ export type BrowserEvent =
   | { type: 'external'; url: string }
   | { type: 'devtools'; method: string; params: string }
   | { type: 'crashed' }
+  | { type: 'frame'; data: string }
 
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'focus' | 'unfocus' | 'devtools' | 'clear'
 
@@ -283,18 +285,20 @@ export interface HostCommands {
 
   // The Browser panel's native view (electron/src/browser.cjs). What it reports is the `browser.event` event.
   'browser.supported': { args: void; result: boolean }
-  'browser.open': { args: { url: string }; result: void }
-  'browser.close': { args: void; result: void }
-  'browser.navigate': { args: { url: string }; result: void }
-  'browser.action': { args: { action: BrowserAction }; result: void }
+  'browser.open': { args: { url: string; chat?: string }; result: void }
+  'browser.close': { args: { chat?: string } | void; result: void }
+  'browser.navigate': { args: { url: string; chat?: string }; result: void }
+  'browser.action': { args: { action: BrowserAction; chat?: string }; result: void }
   'browser.keys': { args: { chords: Chord[] }; result: void }
-  'browser.consoleCapture': { args: { enabled: boolean }; result: void }
+  'browser.consoleCapture': { args: { enabled: boolean; chat?: string }; result: void }
+  /** The page pushes its frames as JPEG `frame` events while this is on (recordings). */
+  'browser.screencast': { args: { on: boolean; chat?: string }; result: void }
   /** The page's address, title and text, as JSON. */
-  'browser.text': { args: void; result: string }
+  'browser.text': { args: { chat?: string } | void; result: string }
   /** A PNG of the page. The view has to be showing. */
-  'browser.snapshot': { args: void; result: Uint8Array }
+  'browser.snapshot': { args: { chat?: string } | void; result: Uint8Array }
   /** One of the DevTools commands the view allows. Windows only. */
-  'browser.devtools': { args: { method: string; params: object }; result: unknown }
+  'browser.devtools': { args: { method: string; params: object; chat?: string }; result: unknown }
 
   // Holding and moving the mouse pointer (electron/src/pointer.cjs). Windows only; messages are the `pointer` stream.
   'pointer.supported': { args: void; result: boolean }
@@ -396,7 +400,7 @@ export const HOST_COMMAND_NAMES = [
   'program.run', 'program.spawn', 'program.cancel', 'program.write', 'program.closeStdin',
   'pty.spawn', 'pty.write', 'pty.resize', 'pty.kill',
   'browser.supported', 'browser.open', 'browser.close', 'browser.navigate', 'browser.action', 'browser.keys',
-  'browser.consoleCapture', 'browser.text', 'browser.snapshot', 'browser.devtools',
+  'browser.consoleCapture', 'browser.screencast', 'browser.text', 'browser.snapshot', 'browser.devtools',
   'pointer.supported', 'pointer.hold', 'pointer.area', 'pointer.alive', 'pointer.release', 'pointer.move',
   'map.tile',
   'window.capturePng', 'window.captureRect', 'window.captureFrame', 'window.setIcon', 'window.minimize', 'window.toggleMaximize', 'window.close', 'window.destroy',

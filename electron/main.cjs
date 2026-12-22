@@ -43,6 +43,10 @@ const PRIVILEGES = { standard: true, secure: true, supportFetchAPI: true, corsEn
 protocol.registerSchemesAsPrivileged([{ scheme: 'tinkr-app', privileges: PRIVILEGES }, { scheme: 'tinkr-plugin', privileges: PRIVILEGES }])
 
 // One running copy, since two would overwrite each other's settings. Not when run from a checkout (like debug builds today), so a development copy can start beside an installed one.
+// A window covered by another one, or minimized, is not told to stop drawing: pages in chats' browsers keep running and
+// can be pictured and recorded while the user works in other programs.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 if ((installed || process.env.TINKR_SINGLE === '1') && !app.requestSingleInstanceLock()) app.exit(0)
 
 let main = null // { win, state }

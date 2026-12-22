@@ -463,7 +463,7 @@ function keySash(e: KeyboardEvent, sash: Sash) {
 <template>
   <div ref="root" class="tk-dock" data-tk-part="dock">
     <!-- Behind the cards, which are drawn inside them. -->
-    <section v-for="g in view.groups" :key="g.id" class="tk-group" data-tk-part="group" :data-group="g.id" :data-style="appearance.groupStyle" :style="place(g.box)">
+    <section v-for="g in view.groups" :key="g.id" class="tk-panel-group" data-tk-part="group" :data-group="g.id" :data-style="appearance.groupStyle" :style="place(g.box)">
       <GroupHeader :group="g" :compact="appearance.groupStyle === 'compact'" @press="pressGroup($event, g)" />
     </section>
     <section

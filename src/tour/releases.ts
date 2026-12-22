@@ -441,6 +441,15 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.7',
+    headline: 'Plugins panel fixed',
+    features: [],
+    enhancements: [],
+    fixes: [
+      'The Plugins panel (and any plugin using the tk-group box) is drawn in its place again: the list floated over the header, and the rows did not respond. The frame drawn round grouped panels shared that class name; it is now tk-panel-group, and the part name "group" is unchanged',
+    ],
+  },
+  {
     version: '3.5.6',
     headline: 'One browser per chat',
     features: [

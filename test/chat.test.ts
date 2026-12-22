@@ -976,6 +976,20 @@ describe('history', () => {
     ])
   })
 
+  test('a chat that answered but has background work left shows as finished, not running', async () => {
+    await chat.send('first')
+    started('turn1', 's1')
+    chat.newChat()
+    expect(chat.liveStatus).toEqual({ s1: 'running' })
+    fake.emit({ type: 'replyFinished', turnId: 'turn1' })
+    expect(chat.liveStatus).toEqual({ s1: 'unseen' })
+    expect(useNotifications().toasts.at(-1)?.text).toContain('has finished')
+    await chat.openChat('s1')
+    expect(chat.liveStatus).toEqual({}) // seen; only background work is left
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'more' })
+    expect(chat.liveStatus).toEqual({ s1: 'running' }) // it picked up again
+  })
+
   test('a chat that finishes out of sight is marked until it is opened, then forgotten once idle', async () => {
     await chat.send('first')
     started('turn1', 's1')

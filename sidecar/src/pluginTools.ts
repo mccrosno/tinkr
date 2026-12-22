@@ -168,7 +168,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_panels:
     "List Tinkr's panels (id, title, and whether each is open, hidden or closed), where each card is and how big it is " +
     'in pixels, the floating panels and the layout presets, as THIS chat sees them (the chat that calls it, which may not be ' +
-    'the one the user is looking at). Call this before change_layout.',
+    'the one the user is looking at). It also names the other chats that keep a layout of their own or panels floating in them: ' +
+    'pass one as `chat_id` to see its panels instead. Call this before change_layout.',
   list_components:
     "List the shared interface components Tinkr plugins can use (api.components: segmented controls, tabs, hover " +
     'cards and the like, from Tinkr and from plugins): ids, versions, who provides them, props, events, parts, tokens ' +
@@ -284,6 +285,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'own first, if it had none), and a panel floating over every chat is left alone. ' +
     'Everything stays in this chat: a change to the panels never reaches the user’s other chats unless they asked for every chat, ' +
     'and only then do you pass `scope` "window" (the user is asked, and can keep it to this chat). ' +
+    'To fix another chat that left a panel open where it should not be, pass its `chat_id` (list_panels shows what it has; the ' +
+    'user is asked each time); a panel floating over every chat, or in the shared layout, is changed from the chat the user is ' +
+    'looking at, not through `chat_id`. ' +
     'Only change what the user asked for.',
   screenshot:
     "Take a picture of Tinkr's window and look at it, instead of guessing from positions. With `panel` (a panel id such as " +
@@ -436,7 +440,13 @@ export function pluginTools(
       },
       listed,
     ),
-    tool('list_panels', DESCRIPTIONS.list_panels, {}, () => answer({ action: 'listPanels' }), { ...listed, annotations: { readOnlyHint: true } }),
+    tool(
+      'list_panels',
+      DESCRIPTIONS.list_panels,
+      { chat_id: z.string().optional().describe('Another chat, by session id or the id start_chat returned: see its panels instead of this chat’s') },
+      ({ chat_id }) => answer({ action: 'listPanels', chatId: chat_id }),
+      { ...listed, annotations: { readOnlyHint: true } },
+    ),
     tool(
       'list_components',
       DESCRIPTIONS.list_components,
@@ -622,8 +632,9 @@ export function pluginTools(
         to: z.string().optional().describe('move, group: the panel to put it next to; leave out (move only) for an edge of the window'),
         side: z.enum(['left', 'right', 'top', 'bottom', 'tab']).optional().describe('move: which side, or "tab" for the same card as `to`; group: which side of `to` (not "tab")'),
         layout: z.string().optional().describe('use_layout: a layout preset id or name from list_panels'),
+        chat_id: z.string().optional().describe('Change this other chat’s panels instead of this chat’s (a session id, or the id start_chat returned; list_panels names the chats that keep something of their own). The user is asked each time'),
       },
-      (change) => answer({ action: 'changeLayout', ...change }),
+      ({ chat_id, ...change }) => answer({ action: 'changeLayout', ...change, chatId: chat_id }),
       listed,
     ),
     tool(

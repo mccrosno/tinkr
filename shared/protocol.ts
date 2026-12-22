@@ -656,7 +656,10 @@ export type PluginAsk =
   | { action: 'listSettings'; name?: string }
   | { action: 'changeSetting'; key: string; value?: SettingValue; name?: string }
   | { action: 'setPluginEnabled'; name: string; enabled: boolean }
-  | { action: 'listPanels' }
+  /** Without `chatId`, as the asking chat sees them; with it, as that other chat does (a session id, or a chat id from `startChat`). */
+  | { action: 'listPanels'; chatId?: string }
+  /** Before the user is asked about changing another chat's panels: which chat it is, or why it can't be. */
+  | ({ action: 'checkLayoutChat'; chatId: string } & Partial<Omit<LayoutChange, 'chatId'>>)
   /** `list_components`: one component in full (`id`), or a list narrowed by `provider` and `query` words. */
   | { action: 'listComponents'; id?: string; provider?: string; query?: string }
   /** The tasks of every open chat and plugins' runs, without their content. */
@@ -726,6 +729,8 @@ export type PluginAsk =
  */
 export interface LayoutChange {
   op: 'show' | 'hide' | 'close' | 'resize' | 'move' | 'group' | 'ungroup' | 'use_layout' | 'float' | 'dock' | 'chat_layout'
+  /** Arrange this other chat's panels instead of the asking chat's (a session id, or a chat id from `startChat`). The user is asked each time. */
+  chatId?: string
   /** float: over the asking chat (the default) or over every chat. */
   scope?: 'chat' | 'window'
   /** chat_layout: give the asking chat its own layout, or (false) the shared one again. */

@@ -115,6 +115,14 @@ export class ChatRecords {
     return [...this.saved.values(), ...this.drafts.values()]
   }
 
+  /** Every record with the chat it belongs to (a saved chat by its session id, one that hasn't started by its key). */
+  entries(): { ref: ChatRef; record: ChatRecord }[] {
+    return [
+      ...[...this.saved].map(([sessionId, record]) => ({ ref: { key: '', sessionId }, record })),
+      ...[...this.drafts].map(([key, record]) => ({ ref: { key, sessionId: null }, record })),
+    ]
+  }
+
   private persist() {
     if (this.saved.size > MAX_RECORDS) {
       const oldest = [...this.saved].sort((a, b) => (a[1].used ?? 0) - (b[1].used ?? 0))

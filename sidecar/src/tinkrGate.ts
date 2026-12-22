@@ -269,7 +269,7 @@ async function gateProject(input: Record<string, unknown>, gate: ToolGate): Prom
 }
 
 /** An export, or a change to a scheduled chat or to one chat in the list: checked by the app first, which says what it would do. */
-async function gateChecked(tool: string, check: 'checkSchedule' | 'checkChatChange' | 'checkExport', input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+async function gateChecked(tool: string, check: 'checkSchedule' | 'checkChatChange' | 'checkExport' | 'checkLayoutChat', input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
   const { chat_id, ...rest } = input
   const report = await gate.askApp({ action: check, ...rest, chatId: typeof chat_id === 'string' ? chat_id : undefined } as PluginAsk, CHECK_TIMEOUT_MS)
   if (report.isError) return { refused: report.text }
@@ -452,6 +452,8 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
   if (toolName === CHANGE_SCHEDULE_TOOL) return gateChecked(toolName, 'checkSchedule', input, gate)
   if (toolName === CHANGE_CHAT_TOOL) return gateChecked(toolName, 'checkChatChange', input, gate)
   if (toolName === EXPORT_TOOL) return gateChecked(toolName, 'checkExport', input, gate)
+  // Another chat's panels: the app says which chat it is (or that it can't be), and the user is asked each time.
+  if (toolName === LAYOUT_TOOL && typeof input.chat_id === 'string' && input.chat_id) return gateChecked(toolName, 'checkLayoutChat', input, gate)
   if (policy.appChange) return gateChange(toolName, input, gate)
   return { refused: "That isn't one of Tinkr's tools." }
 }

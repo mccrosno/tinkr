@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { pushLayoutPick } from '../src/app/layoutPicks'
-import { changeLayout, listPanels } from '../src/app/panels'
+import { changeLayout, checkLayoutChat, listPanels, setChatNames } from '../src/app/panels'
 import { ChatRecords, MAX_RECORDS, panelsInSaved } from '../src/layout/chatRecords'
 import { Dock } from '../src/layout/dock'
 import { FLOAT_HEADER, MIN_FLOAT, floatBox, movedBox, newFloat, placeAt, readFloats, resizedBox } from '../src/layout/floats'
@@ -472,6 +472,67 @@ describe('what an agent does stays in its chat unless the user lets it reach eve
     expect(layout.activeId).toBe('editor')
     layout.setChat(B)
     expect(layout.activeId).toBe('agent')
+  })
+})
+
+describe('seeing and fixing another chat’s panels', () => {
+  beforeEach(() =>
+    setChatNames({
+      find: (name) => (name === 'a' ? A : name === 'b' ? B : undefined),
+      title: (ref) => (ref.sessionId === 'a' ? 'Alpha' : 'Beta'),
+    }),
+  )
+
+  test('list_panels names the other chats that keep something of their own', () => {
+    start()
+    expect(listPanels(A).text).not.toContain('Other chats')
+    changeLayout({ op: 'close', panel: 'terminal' }, B)
+    changeLayout({ op: 'float', panel: 'studio' }, B)
+    const text = listPanels(A).text
+    expect(text).toContain('Other chats that keep something of their own')
+    expect(text).toContain('b "Beta": its own layout')
+    expect(text).toContain('floating in it: studio')
+  })
+
+  test('reads another chat’s panels, as that chat sees them', () => {
+    const layout = start()
+    changeLayout({ op: 'close', panel: 'terminal' }, B)
+    const text = listPanels(A, 'b').text
+    expect(text).toContain('The panels of the chat "Beta"')
+    expect(text).toContain('Closed: terminal')
+    // The chat on screen was only read.
+    expect(layout.state('terminal')).toBe('open')
+    expect(listPanels(A, 'nobody').isError).toBe(true)
+  })
+
+  test('fixes a panel another chat left open, without touching the chat on screen', () => {
+    const layout = start()
+    changeLayout({ op: 'float', panel: 'studio' }, B)
+    expect(listPanels(A, 'b').text).toContain('floating in this chat: studio')
+    const report = changeLayout({ op: 'close', panel: 'studio', chatId: 'b' }, A)
+    expect(report.isError).toBe(false)
+    expect(report.text).toContain('The chat "Beta"')
+    layout.setChat(B)
+    expect(layout.floatOf('studio')).toBeUndefined()
+    layout.setChat(A)
+    expect(layout.hasLayoutOf(A)).toBe(false)
+  })
+
+  test('rearranging another chat gives it a layout of its own, not the shared one', () => {
+    const layout = start()
+    changeLayout({ op: 'close', panel: 'terminal', chatId: 'b' }, A)
+    expect(layout.hasLayoutOf(B)).toBe(true)
+    expect(layout.state('terminal')).toBe('open')
+    layout.setChat(B)
+    expect(layout.state('terminal')).toBe('closed')
+  })
+
+  test('says why it cannot, and is described for the card', () => {
+    start()
+    expect(changeLayout({ op: 'close', panel: 'terminal', chatId: 'nobody' }, A).isError).toBe(true)
+    expect(changeLayout({ op: 'close', panel: 'terminal', chatId: 'b', scope: 'window' }, A).isError).toBe(true)
+    expect(checkLayoutChat({ chatId: 'b', op: 'move', panel: 'editor', side: 'bottom' })).toEqual({ text: 'move editor (the bottom edge) in the chat "Beta"', isError: false })
+    expect(checkLayoutChat({ chatId: 'zzz', op: 'close' }).isError).toBe(true)
   })
 })
 

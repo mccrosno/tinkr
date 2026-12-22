@@ -449,9 +449,11 @@ export const RELEASES: Release[] = [
     enhancements: [
       'When an agent moves, resizes, hides or closes docked panels, or switches the layout, the chat it is in gets a layout of its own first, so your other chats keep theirs. The answer to the agent says so',
       'An agent that wants a change for every chat (scope "window", on any op, not only show) is asked each time, on a card with an "Only in this chat" box that is ticked to begin with: leave it ticked and the change stays in this chat, untick it to let it reach every chat. A chat that is not on screen can never change the shared layout',
+      'An agent can see and fix another chat’s panels: list_panels names the other chats that keep a layout of their own or panels floating in them, and chat_id on list_panels and change_layout reads or changes that chat’s panels. Changing another chat is asked about each time, with the chat’s title on the card, and only touches that chat’s own view. So when one chat leaves a mess, another can clean it up',
       'What agents are told about panels says plainly that their changes stay in their own chat',
     ],
     fixes: [
+      'A chat whose reply is done but whose background work keeps its turn open now shows as Finished (and you are told, when it is not on screen) instead of Running… until the background work ends. It went back to Running… if the agent starts working again',
       'The Browser page no longer draws over the full-screen viewer (a picture, an HTML artifact or a plugin’s view): the layer holding the pages now sits inside the window’s main area, above the docked panels and below floating panels, the viewer and menus',
       'The Plugins panel (and any plugin using the tk-group box) is drawn in its place again: the list floated over the header, and the rows did not respond. The frame drawn round grouped panels shared that class name; it is now tk-panel-group, and the part name "group" is unchanged',
     ],

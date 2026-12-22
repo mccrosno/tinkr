@@ -567,13 +567,17 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
   if (toolName === LAYOUT_TOOL) {
     // A change for every chat changes the chat the user is looking at too: asked each time, with a
     // box (ticked) to keep it to this chat. Without `scope`, a change is for the asking chat alone.
-    const everywhere = i.scope === 'window'
+    const everywhere = i.scope === 'window' && !i.chat_id
+    // Another chat's panels are changed behind that chat's back: asked about each time, naming the chat.
+    const other = typeof i.chat_id === 'string' && !!i.chat_id
     return {
       line,
       appChange: {
-        verb: 'change the panel layout',
-        once: everywhere,
-        ...(everywhere
+        verb: other ? "change another chat's panels" : 'change the panel layout',
+        once: everywhere || other,
+        ...(other
+          ? { note: "This changes how that chat's panels are arranged, which you see when you open it. Nothing in the chat you are looking at moves, unless it is that chat." }
+          : everywhere
           ? { layoutScope: true, note: 'This is for every chat, not just this one. Leave the box ticked to keep it to this chat.' }
           : { allowHint: 'Allow more changes to the panel layout for the rest of the chat' }),
       },

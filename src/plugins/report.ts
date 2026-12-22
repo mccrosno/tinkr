@@ -12,7 +12,7 @@ import type { ChatRef } from '../layout/chatRecords'
 import { takeScreenshot, type Region } from '../app/screenshot'
 import { tinkrHelp } from '../app/help'
 import { changeSetting, listPlugins, listSettings, setPluginEnabled, type Report } from '../app/manage'
-import { changeLayout, listPanels } from '../app/panels'
+import { changeLayout, checkLayoutChat, listPanels } from '../app/panels'
 import { listComponentsTool } from '../app/components'
 import { movePointer } from '../app/pointerTool'
 import { openFileTool } from '../app/openFileTool'
@@ -215,7 +215,9 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'listPlugins':
       return listPlugins()
     case 'listPanels':
-      return listPanels(caller && { key: caller.chatId, sessionId: caller.sessionId })
+      return listPanels(caller && { key: caller.chatId, sessionId: caller.sessionId }, ask.chatId)
+    case 'checkLayoutChat':
+      return checkLayoutChat(ask)
     case 'listComponents':
       return listComponentsTool({ id: ask.id, provider: ask.provider, query: ask.query })
     case 'changeLayout':

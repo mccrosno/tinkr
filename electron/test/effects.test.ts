@@ -22,6 +22,8 @@ test('the theme follows the system unless told', () => {
 test('only the app page gets the few permissions it uses', () => {
   expect(permits('notifications', 'tinkr-app://localhost')).toBe(true)
   expect(permits('display-capture', 'tinkr-app://localhost')).toBe(true)
+  expect(permits('pointerLock', 'tinkr-app://localhost')).toBe(true) // a game panel holding the mouse
+  expect(permits('pointerLock', 'https://example.com')).toBe(false)
   expect(permits('geolocation', 'tinkr-app://localhost')).toBe(false)
   expect(permits('notifications', 'tinkr-app://localhost/')).toBe(true) // Electron's own spelling
   expect(permits('notifications', 'http://localhost:1420', 'http://localhost:1420')).toBe(true)

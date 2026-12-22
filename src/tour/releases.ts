@@ -441,6 +441,15 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.9',
+    headline: 'Game panels can hold the mouse',
+    features: [],
+    enhancements: [],
+    fixes: [
+      'A panel can now lock the mouse pointer (pointer lock). Tinkr refused the request, so game panels such as Voxel Valley could not hold the mouse and fell back to looking around by moving it over the view. Only Tinkr’s own page is given this; every other page is still refused',
+    ],
+  },
+  {
     version: '3.5.8',
     headline: 'Agents dock panels; "All panels" is shorter',
     features: [],

@@ -140,7 +140,6 @@ const moreOptions = computed<PickerOption[]>(() => {
   for (const a of actions.value) {
     out.push({ value: `action:${a.key}`, label: a.def.title, action: true, disabled: !checkAction(a, 'isEnabled', true), checked: a.def.isActive ? checkAction(a, 'isActive', false) : undefined })
   }
-  if (chat.contextPercent !== null) out.push({ value: 'context', label: `Context ${chat.contextPercent}% full`, action: true, disabled: true })
   return out
 })
 function pickMore(value: string) {
@@ -161,6 +160,8 @@ function pickMore(value: string) {
 
 // Whether the controls fit. The slot's width doesn't depend on what is in it, and the
 // controls are always laid out at their full width (only hidden), so this can't flicker.
+// That holds only while nothing beside the slot depends on `collapsed`: hiding something in
+// `.end` when folded widens the slot, the controls fit again, and the row flips forever.
 const slotEl = ref<HTMLElement>()
 const controls = ref<HTMLElement>()
 const collapsed = ref(false)
@@ -306,7 +307,7 @@ const composerVm = computed<ComposerVM | null>(() => {
     </div>
     <div class="end">
       <span
-        v-if="chat.contextPercent !== null && !collapsed"
+        v-if="chat.contextPercent !== null"
         class="context"
         :class="{ full: chat.contextPercent >= 80 }"
         role="img"

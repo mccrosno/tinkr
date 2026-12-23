@@ -441,6 +441,15 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.5.10',
+    headline: 'No more flickering under the message box',
+    features: [],
+    enhancements: [],
+    fixes: [
+      'At some narrow widths, the controls under the message box flickered quickly between showing and folding into the "…" button. The context ring is now shown beside that button too, so folding no longer changes how much room there is',
+    ],
+  },
+  {
     version: '3.5.9',
     headline: 'Game panels can hold the mouse',
     features: [],

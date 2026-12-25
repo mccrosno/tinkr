@@ -441,6 +441,22 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.6.0',
+    headline: 'A clearer Tasks panel, and themes with styles',
+    features: [
+      'A theme can have styles: several looks under one card in Appearance, picked with the circles below it',
+      'A task that is waiting for you can be answered from the Tasks panel',
+      'The Tasks panel can be filtered to what needs you, what is running or what failed, and each chat\'s tasks can be folded away',
+    ],
+    enhancements: [
+      'The Tasks panel is easier to read, and a task\'s page leads with what it is doing and its result',
+      'The task list in the chat takes less room, and "+N more" opens it up',
+      'Tabs that don\'t fit shrink to icons',
+      'All panels lists the open ones first, with a pin button on each',
+    ],
+    fixes: [],
+  },
+  {
     version: '3.5.10',
     headline: 'No more flickering under the message box',
     features: [],

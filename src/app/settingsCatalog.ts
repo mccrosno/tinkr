@@ -121,7 +121,7 @@ function fixedSettings(): CatalogSetting[] {
     {
       key: 'appearance.theme',
       label: 'Theme',
-      accepts: { kind: 'choice', options: appearance.themes.map((t) => t.id) },
+      accepts: { kind: 'choice', options: appearance.looks.map((t) => t.id) },
       value: () => appearance.selectedId,
       changed: () => saved('appearance.theme'),
       set: (v) => appearance.select(v as string),

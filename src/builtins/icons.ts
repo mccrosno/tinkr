@@ -25,6 +25,11 @@ export const PANEL_ICONS = {
 } as const
 
 export const UI_ICONS = {
+  // Task states and kinds, in the Tasks panel.
+  spinner: 'M12 3a9 9 0 1 0 9 9',
+  question: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .900-1 1.700M12 17v.01',
+  hourglass: 'M6 3h12M6 21h12M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3',
+  agent: 'M12 4v4M5 8h14v11H5zM9 13v.01M15 13v.01',
   volumeHigh: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
   volumeLow: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5',
   volumeOff: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5',

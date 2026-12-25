@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Every folder, chat project and chat that has a theme of its own, so one can be removed
 // without going there.
+import { findLook, lookName } from '../theme/styles'
 import { computed } from 'vue'
 import { chatProjects } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
@@ -21,6 +22,11 @@ function place(scope: ThemeScope, key: string) {
   return { name: title || 'A chat in another folder', kind: 'Chat', full: '' }
 }
 
+const nameOf = (id: string) => {
+  const look = findLook(appearance.themes, id)
+  return look ? lookName(look) : `${id} (not loaded)`
+}
+
 const rows = computed(() => {
   const rules = scopedThemes.rules()
   return [...THEME_SCOPES].reverse().flatMap((scope) =>
@@ -28,7 +34,7 @@ const rows = computed(() => {
       scope,
       key,
       ...place(scope, key),
-      theme: appearance.themes.find((t) => t.id === id)?.name ?? `${id} (not loaded)`,
+      theme: nameOf(id),
     })),
   )
 })

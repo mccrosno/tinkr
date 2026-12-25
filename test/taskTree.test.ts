@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { resultOf, taskBlock, taskRows } from '../src/chat/taskTree'
+import { filterRows, resultOf, stateLabel, taskBlock, taskRows } from '../src/chat/taskTree'
 import type { TaskInfo } from '../src/agent/types'
 
 let clock = 0
@@ -73,5 +73,31 @@ describe('the chat block', () => {
   test('everything over is one line', () => {
     const block = taskBlock([task('a', done), task('b', { status: 'failed' }), task('c', { ...command, status: 'stopped' })])!
     expect(block.done?.label).toBe('2 sub-agents and 1 command finished · 1 failed · 1 stopped')
+  })
+})
+
+describe('filtering the list', () => {
+  const tasks = () => [
+    task('a', done),
+    task('b', { parentTaskId: 'a', ...done }),
+    task('c', { parentTaskId: 'b', status: 'failed' }),
+    task('d', { parentTaskId: 'a', ...done }),
+    task('e', done),
+  ]
+  const ids = (filter: Parameters<typeof filterRows>[1], asking = new Set<string>()) =>
+    filterRows(taskRows(tasks(), new Set(), asking), filter).map((r) => r.task.id)
+
+  test('a match keeps the rows it sits under, and no others', () => {
+    expect(ids('failed')).toEqual(['a', 'b', 'c'])
+    expect(ids('running')).toEqual([])
+    expect(ids('all')).toEqual(['e', 'a', 'b', 'c', 'd'])
+  })
+
+  test('needs you is a question, not any waiting row', () => {
+    const rows = taskRows([task('r', done), task('k', { parentTaskId: 'r' })], new Set())
+    expect(rows[0]!.state).toBe('waiting')
+    expect(filterRows(rows, 'needsYou')).toEqual([])
+    expect(stateLabel('waiting')).toBe('Waiting')
+    expect(stateLabel('waiting', true)).toBe('Needs you')
   })
 })

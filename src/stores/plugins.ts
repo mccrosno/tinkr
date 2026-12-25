@@ -7,6 +7,7 @@
 // and back to a hidden "parking" box when the panel leaves the layout, so a panel's
 // content is never rebuilt by layout changes.
 
+import { lookId, readStyles, styleDefinition } from '../theme/styles'
 import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
 import { computed, markRaw, reactive, ref, shallowReactive, shallowRef } from 'vue'
@@ -448,6 +449,27 @@ export const usePlugins = defineStore('plugins', () => {
     return theme
   }
 
+  /** A theme with its styles resolved: the entry is the first look, and lists them all. */
+  function resolveStyled(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string, skinDefs: SkinDef[]): ResolvedTheme {
+    const styles = readStyles(def.styles, (m) => addLog(plugin, 'warn', `theme "${id}": ${m}`))
+    if (!styles.length) return resolveTheme(plugin, id, def, url, skinDefs)
+    // The skins are the theme's: resolved once, and every look uses them.
+    const base = resolveTheme(plugin, id, def, url, skinDefs)
+    const looks: ResolvedTheme[] = []
+    for (const [i, style] of styles.entries()) {
+      try {
+        const look = resolveTheme(plugin, id, { ...styleDefinition(def, style), skins: undefined }, url)
+        looks.push({ ...look, id: lookId(id, style.id, i), skins: base.skins, styleName: typeof style.name === 'string' && style.name ? style.name : style.id })
+      } catch (e) {
+        addLog(plugin, 'warn', `style "${style.id}" of ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    // A first style that failed leaves no look with the theme's plain id.
+    if (!looks.length) return base
+    looks[0] = { ...looks[0]!, id }
+    return { ...looks[0], styles: looks }
+  }
+
   /** A theme; `url` turns a path inside the plugin's folder into a URL (built-ins pass URLs already). */
   function registerTheme(plugin: string, id: string, def: ThemeDefinition, url: (path: string) => string): ThemeHandle {
     if (themes.value.some((t) => t.id === id)) throw new Error(`a theme with id "${id}" is already registered`)
@@ -458,7 +480,7 @@ export const usePlugins = defineStore('plugins', () => {
       offered = defs.map((d) => skinRegistry.register(d))
     }
     const defs: SkinDef[] = []
-    themes.value.push(resolveTheme(plugin, id, def, url, defs))
+    themes.value.push(resolveStyled(plugin, id, def, url, defs))
     offer(defs)
     let removed = false
     return {
@@ -473,7 +495,7 @@ export const usePlugins = defineStore('plugins', () => {
         const i = themes.value.findIndex((t) => t.id === id)
         if (removed || i < 0) return
         const nextDefs: SkinDef[] = []
-        themes.value[i] = resolveTheme(plugin, id, next, url, nextDefs)
+        themes.value[i] = resolveStyled(plugin, id, next, url, nextDefs)
         offer(nextDefs)
       },
     }

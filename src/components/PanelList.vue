@@ -22,7 +22,8 @@ const rail = useRail()
 /** What's typed in the search box: the list starts searching as soon as you type. */
 const query = ref('')
 
-const STATE_LABELS = { open: 'Open', hidden: 'Hidden', closed: 'Closed' }
+// The headings say open or not, so a row only says what they don't.
+const STATE_LABELS = { open: '', hidden: 'Hidden', closed: '' }
 // Copies of a panel (Pixel Studio 2...) are not listed: the panel's own row stands for them.
 const rows = computed(() =>
   [...plugins.panels.values()]
@@ -37,6 +38,14 @@ const rows = computed(() =>
     }),
 )
 
+/** The open ones first, under their own heading; each group keeps the registry's order. */
+const groups = computed(() =>
+  [
+    { name: 'Open', rows: rows.value.filter((p) => p.state === 'open') },
+    { name: 'Not open', rows: rows.value.filter((p) => p.state !== 'open') },
+  ].filter((g) => g.rows.length),
+)
+
 /** Show the panel; if it is already in the layout and allows copies, open another one. */
 function open(p: { id: PanelId; multiple?: boolean; state: 'open' | 'hidden' | 'closed' }) {
   emit('close')
@@ -47,7 +56,7 @@ function open(p: { id: PanelId; multiple?: boolean; state: 'open' | 'hidden' | '
 const box = ref<HTMLElement>()
 function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
-    const first = rows.value.find((p) => p.enabled)
+    const first = groups.value.flatMap((g) => g.rows).find((p) => p.enabled)
     if (first) open(first)
   } else if (e.key === 'ArrowDown') {
     box.value?.querySelector<HTMLButtonElement>('.open:not(:disabled)')?.focus()
@@ -84,7 +93,9 @@ function openFloating(id: PanelId) {
       <div class="tk-menu-title">All panels</div>
       <input v-model="query" class="search" data-autofocus="true" data-tk-part="palette.input" type="search" placeholder="Search panels" aria-label="Search panels" autocomplete="off" @keydown="onSearchKey" />
     </div>
-    <div v-for="p in rows" :key="p.id" class="row" :data-panel-item="p.id" @contextmenu.prevent="openMenu($event, p)">
+    <template v-for="g in groups" :key="g.name">
+    <div class="group">{{ g.name }}</div>
+    <div v-for="p in g.rows" :key="p.id" class="row" :data-panel-item="p.id" @contextmenu.prevent="openMenu($event, p)">
       <button type="button" class="tk-menu-item open" data-tk-part="menu.item" :disabled="!p.enabled" :title="p.multiple && p.state !== 'closed' ? `Open another ${p.title}` : undefined" @click="open(p)">
         <AppIcon :icon="p.icon" :title="p.title" :size="16" />
         <span class="title">{{ p.title }}</span>
@@ -104,14 +115,16 @@ function openFloating(id: PanelId) {
       <span v-else class="float" />
       <button
         type="button"
-        class="pin"
+        class="tk-icon-button pin"
         :aria-pressed="rail.isPinned(p.id)"
+        :title="`${rail.isPinned(p.id) ? 'Unpin' : 'Pin'} ${p.title}`"
         :aria-label="`${rail.isPinned(p.id) ? 'Unpin' : 'Pin'} ${p.title}`"
         @click="rail.togglePin(p.id)"
       >
-        {{ rail.isPinned(p.id) ? 'Unpin' : 'Pin' }}
+        <AppIcon :icon="{ path: UI_ICONS.pin }" :size="15" />
       </button>
     </div>
+    </template>
     <div v-if="!rows.length" class="none">No panel matches "{{ query }}"</div>
   </PopupBox>
   <ContextMenu v-if="menu" v-bind="menu" @close="menu = null" />
@@ -129,7 +142,8 @@ function openFloating(id: PanelId) {
 .state { font-size: calc(11px * var(--tk-text-scale)); color: var(--tk-text-muted); }
 .float { flex: none; width: 24px; height: 24px; color: var(--tk-text-muted); }
 .float:hover:not(:disabled) { color: var(--tk-text); }
-.pin { flex: none; width: 52px; height: 24px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: none; font-size: calc(11px * var(--tk-text-scale)); }
-.pin:hover { border-color: var(--tk-text-muted); }
-.pin[aria-pressed='true'] { background: var(--tk-surface-2); }
+.group { padding: 8px 10px 2px; color: var(--tk-text-muted); font-size: calc(11px * var(--tk-text-scale)); font-weight: 600; text-transform: uppercase; }
+.pin { flex: none; width: 24px; height: 24px; color: var(--tk-text-muted); }
+.pin:hover { color: var(--tk-text); }
+.pin[aria-pressed='true'] { background: var(--tk-surface-2); color: var(--tk-text); }
 </style>

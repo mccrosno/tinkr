@@ -1408,6 +1408,35 @@ textarea.
   whole multiples with sharp edges.
 - `light` and `dark` sides can each have an `icon`.
 
+## Theme styles (3.6.0)
+
+Looks that belong together are one theme with `styles`, not several themes: one card in
+Appearance, with a circle under it for each style. Use `"minTinkr": "3.6.0"`.
+
+```json
+{
+  "id": "harbor", "name": "Harbor", "kind": "dark",
+  "tokens": { "accent": "#3fb0c9", "radius": "10px" },
+  "styles": [
+    { "id": "night", "name": "Night" },
+    { "id": "buoy", "name": "Buoy", "tokens": { "accent": "#ff7a2e" }, "cssFile": "buoy.css" },
+    { "id": "tide", "name": "Tide", "kind": "system",
+      "light": { "tokens": { "bg": "#eef6f8" } }, "dark": { "tokens": { "bg": "#08161c" } } }
+  ]
+}
+```
+
+- A style lists only what differs. Its `tokens`, `icons`, `background`, `light` and `dark`
+  are laid over the theme's, its CSS comes after the theme's, and anything else (`kind`,
+  `icon`, `translucency`...) replaces the theme's. `skins` and `remote` are the theme's
+  alone.
+- The first style is the default and has the theme's own id, so list the look people
+  already had first. The others are `<theme id>:<style id>`. At most 12.
+- A style follows the OS between light and dark as a theme does: `kind: "system"` with
+  sides.
+- Each circle is half the style's panel color and half its accent, so give styles accents
+  that can be told apart.
+
 ## Alerts: dialogs and toasts
 
 `api.alerts.fire(options)` shows a dialog, or with `toast: true` a small message. No

@@ -169,10 +169,20 @@ function paint() {
 watch([() => appearance.panelColors, () => [...plugins.panels.keys()].join()], paint, { immediate: true, flush: 'sync' })
 watch([view, floating], paint, { flush: 'post' })
 
-/** A card with more tabs than fit scrolls its header to the one in front. */
+/** A header too narrow for every tab's name shows the icons of the ones behind (PanelTab.vue). */
+function fitTabs() {
+  for (const row of root.value?.querySelectorAll<HTMLElement>('.tk-tabs') ?? []) {
+    // Measured with every name showing, before anything is painted.
+    row.removeAttribute('data-tk-compact')
+    if (row.scrollWidth > row.clientWidth) row.setAttribute('data-tk-compact', '')
+  }
+}
+
+/** A card with more tabs than fit, even as icons, scrolls its header to the one in front. */
 watch(
   view,
   () => {
+    fitTabs()
     for (const tab of root.value?.querySelectorAll<HTMLElement>('.tk-tab[data-tk-state=active]') ?? []) {
       const row = tab.parentElement!
       const from = tab.offsetLeft - row.offsetLeft

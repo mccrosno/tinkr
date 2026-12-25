@@ -14,6 +14,7 @@ import type { PanelColors } from '../layout/panelColors'
 import { SYSTEM_THEME, applyTheme, forScheme, type ResolvedTheme } from '../theme/apply'
 import { iconFollower, loadIcon } from '../theme/icon'
 import { backdropSetter, supportedBackdrops } from '../theme/backdrop'
+import { allLooks, familyOf, findLook } from '../theme/styles'
 import { ruleAt, scopedTheme, type ThemePlace, type ThemeScope } from '../theme/scoped'
 import { amount, readChoices, resolveTransparency, type Backdrop, type Transparency } from '../theme/transparency'
 import { updateWindowIcon } from '../theme/windowIcon'
@@ -27,6 +28,8 @@ import { skinRegistry } from '../kit/skin/registry'
 import { useSettings } from './settings'
 
 const KEY_THEME = 'appearance.theme'
+/** The look last picked of each theme that has styles: theme id → look id. */
+const KEY_STYLES = 'appearance.themeStyles'
 /** For each theme that loads from other hosts, the hosts the user was last told about. */
 const KEY_REMOTE_SEEN = 'appearance.remoteSeen'
 const KEY_REDUCE = 'appearance.reduceEffects'
@@ -58,10 +61,23 @@ export const useAppearance = defineStore('appearance', () => {
    * "themes" plugin registers System too, with the user's settings for it.
    */
   const themes = computed<ResolvedTheme[]>(() =>
-    [plugins.themes.find((t) => t.id === 'system') ?? SYSTEM_THEME, ...plugins.themes.filter((t) => t.id !== 'system')].map((t) =>
-      forScheme(t, osLight.value),
-    ),
+    [plugins.themes.find((t) => t.id === 'system') ?? SYSTEM_THEME, ...plugins.themes.filter((t) => t.id !== 'system')].map((t) => ({
+      ...forScheme(t, osLight.value),
+      ...(t.styles ? { styles: t.styles.map((s) => forScheme(s, osLight.value)) } : {}),
+    })),
   )
+  /** Every look there is to choose: a theme's styles each count. */
+  const looks = computed(() => allLooks(themes.value))
+  /** The look a theme's card shows and picks: the last one chosen, or its first. */
+  function lookOf(theme: ResolvedTheme) {
+    const id = settings.appValue<Record<string, string>>(KEY_STYLES, {})?.[theme.id]
+    return theme.styles?.find((s) => s.id === id) ?? theme.styles?.[0] ?? theme
+  }
+  function rememberStyle(id: string) {
+    const family = themes.value.find((t) => t.id === familyOf(id))
+    if (!family?.styles) return
+    settings.setAppValue(KEY_STYLES, { ...settings.appValue<Record<string, string>>(KEY_STYLES, {}), [family.id]: id })
+  }
   const selectedId = computed(() => settings.appValue<string>(KEY_THEME, 'system'))
   /** null = never decided (the blur check decides the first time a theme uses blur). */
   const reduceEffects = computed(() => settings.appValue<boolean | null>(KEY_REDUCE, null))
@@ -103,11 +119,11 @@ export const useAppearance = defineStore('appearance', () => {
   }
   /** Where the chat on screen is (main.ts keeps it up to date). */
   const place = shallowRef<ThemePlace | null>(null)
-  const usable = (id: string) => themes.value.some((t) => t.id === id)
+  const usable = (id: string) => !!findLook(themes.value, id)
   const draftOf = () => (place.value ? scopedThemes.draft(place.value.chatKey) : undefined)
   /** The folder's, project's or chat's theme that's on here, or null. */
   const scoped = computed(() => (place.value ? scopedTheme(scopedThemes.rules(), place.value, draftOf(), usable) : null))
-  const theme = computed(() => themes.value.find((t) => t.id === (scoped.value?.id ?? selectedId.value)) ?? SYSTEM_THEME)
+  const theme = computed(() => findLook(themes.value, scoped.value?.id ?? selectedId.value) ?? SYSTEM_THEME)
   /** Bumped after each apply, for things that copy colors out of CSS (the terminal). */
   const revision = ref(0)
   const probing = ref(false)
@@ -162,6 +178,7 @@ export const useAppearance = defineStore('appearance', () => {
   }
 
   function select(id: string) {
+    rememberStyle(id)
     settings.setAppValue(KEY_THEME, id === 'system' ? undefined : id)
   }
 
@@ -174,6 +191,7 @@ export const useAppearance = defineStore('appearance', () => {
    */
   function setFor(scope: ThemeScope | null, id: string | undefined) {
     if (!scope) return select(id ?? 'system')
+    if (id) rememberStyle(id)
     const at = place.value
     if (!at) return
     if (scope === 'chat') {
@@ -294,13 +312,15 @@ export const useAppearance = defineStore('appearance', () => {
     if (!t.remote?.length || !settings.loaded) return
     const seen = settings.appValue<Record<string, string>>(KEY_REMOTE_SEEN, {})
     const hosts = t.remote.join(', ')
-    if (seen[t.id] === hosts) return
-    settings.setAppValue(KEY_REMOTE_SEEN, { ...seen, [t.id]: hosts })
+    // Once for the theme, not again for each of its styles.
+    const family = familyOf(t.id)
+    if (seen[family] === hosts) return
+    settings.setAppValue(KEY_REMOTE_SEEN, { ...seen, [family]: hosts })
     useNotifications().show({ level: 'info', text: `The ${t.name} theme loads files from ${hosts}. Only use themes and plugins from people you trust.` })
   }
 
   return {
-    themes, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, controlLabels, setControlLabels, groupStyle, setGroupStyle, skinChoices, setSkin, useTinkrLook, followThemeSkins, start, probeIfNeeded,
+    themes, looks, lookOf, theme, selectedId, place, scoped, ruleFor, setFor, selectShown, reduceEffects, revision, probing, folder, userThemes, select, setReduceEffects, controlLabels, setControlLabels, groupStyle, setGroupStyle, skinChoices, setSkin, useTinkrLook, followThemeSkins, start, probeIfNeeded,
     supported, choices, transparency, panelColors, gap, nav, icon, setBackdrop: chooseBackdrop, setPanels, setFrame, setPanel,
   }
 })

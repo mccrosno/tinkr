@@ -508,6 +508,7 @@ export type PartName =
   | 'color.code'
   | 'appearance'
   | 'appearance.theme'
+  | 'appearance.styles'
   | 'plugins'
   | 'plugins.row'
   | 'console'
@@ -545,6 +546,7 @@ export type PartName =
   | 'float'
   | 'float.header'
   | 'tab'
+  | 'tab.icon'
   | 'panel'
   | 'chat'
   | 'chat.messages'
@@ -629,6 +631,8 @@ export type PartName =
   | 'project.gallery.item'
   | 'tasks.header'
   | 'tasks.group'
+  | 'tasks.filters'
+  | 'tasks.summary'
   | 'tasks.row'
   | 'tasks.transcript'
   | 'chat.start.tab'
@@ -1481,6 +1485,24 @@ export interface ThemeDefinition {
    * unless the user picked another look in Appearance. `api.skins.targets()` lists the targets. Since 3.1.0.
    */
   skins?: Record<string, string | ThemeSkin>
+  /**
+   * Several looks under this theme's one card in Appearance, each with what differs from
+   * the theme. The first is used until another is picked, and has the theme's own id; the
+   * others are "<theme id>:<style id>". At most 12. Since 3.6.0.
+   */
+  styles?: ThemeStyle[]
+}
+
+/**
+ * One look of a theme (`ThemeDefinition.styles`). `tokens`, `icons`, `background`, `light`
+ * and `dark` are laid over the theme's, `css` is added after it, and the rest replaces
+ * the theme's. Since 3.6.0.
+ */
+export type ThemeStyle = Partial<Omit<ThemeDefinition, 'id' | 'name' | 'styles' | 'skins' | 'remote'>> & {
+  /** Unique within the theme: letters, numbers, - and _. */
+  id: string
+  /** What Appearance calls it. */
+  name: string
 }
 
 /** A skin written in a theme: a template (with CSS), or colours only. Since 3.1.0. */
@@ -1502,7 +1524,9 @@ export interface ThemeSkin {
 }
 
 /** A theme as a JSON file (listed in plugin.json `themes`): like ThemeDefinition, but CSS and templates can come from files. */
-export type ThemeFile = Omit<ThemeDefinition, 'css' | 'skins'> & {
+export type ThemeFile = Omit<ThemeDefinition, 'css' | 'skins' | 'styles'> & {
+  /** As ThemeDefinition's, and a style's CSS can be a file too: `cssFile`. */
+  styles?: (ThemeStyle & { cssFile?: string })[]
   /** Path of a CSS file inside the plugin's folder. */
   cssFile?: string
   /** As ThemeDefinition's, and a skin's template and CSS can be files: `templateFile`, `cssFile` (paths inside the folder). */

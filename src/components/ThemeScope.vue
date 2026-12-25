@@ -2,6 +2,7 @@
 // Which theme the cards below pick: the one used everywhere, or this folder's, chat
 // project's or chat's own. It starts on whichever is in effect, so picking a card changes
 // what's on screen.
+import { lookName } from '../theme/styles'
 import { computed, watch } from 'vue'
 import { chatProjects } from '../app/chatProjects'
 import { UI_ICONS } from '../builtins/icons'
@@ -44,7 +45,7 @@ const hidden = computed(() => {
   const on = appearance.scoped
   if (!on || on.scope === scope.value) return ''
   const order: (ThemeScope | '')[] = ['chat', 'project', 'folder', '']
-  return order.indexOf(on.scope) < order.indexOf(scope.value) ? `On screen: ${appearance.theme.name}, set for ${NAMES[on.scope]}.` : ''
+  return order.indexOf(on.scope) < order.indexOf(scope.value) ? `On screen: ${lookName(appearance.theme)}, set for ${NAMES[on.scope]}.` : ''
 })
 const title: Record<ThemeScope, string> = { chat: 'Remove this chat’s theme', project: 'Remove the project’s theme', folder: 'Remove the folder’s theme' }
 </script>

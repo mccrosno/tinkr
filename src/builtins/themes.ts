@@ -2,6 +2,7 @@
 // panel. Themes from plugins on disk use the same `api.themes.register` (or a JSON file in
 // plugin.json) and the same settings.
 
+import { familyOf } from '../theme/styles'
 import AppearancePanel from '../components/AppearancePanel.vue'
 import { useSettingsView } from '../stores/settingsView'
 import type { ThemeHandle, TinkrApi } from '../plugins/api'
@@ -35,8 +36,8 @@ async function activate(api: TinkrApi) {
     title: 'Theme: switch to the next one',
     run() {
       const a = useAppearance()
-      const i = a.themes.findIndex((t) => t.id === a.theme.id)
-      a.selectShown(a.themes[(i + 1) % a.themes.length].id)
+      const i = a.themes.findIndex((t) => t.id === familyOf(a.theme.id))
+      a.selectShown(a.lookOf(a.themes[(i + 1) % a.themes.length]!).id)
     },
   })
 

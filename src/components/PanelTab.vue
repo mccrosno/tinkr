@@ -8,6 +8,7 @@
 // on this component are forwarded to the kit's tab element, so choosing, dragging and
 // the keys work the same; a press on the close button is not forwarded, as before.
 import { computed, onBeforeUnmount, ref, useAttrs, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import Tk from './Tk'
 import { useSkinned } from './skinned'
 import { useKeybindings } from '../stores/keybindings'
@@ -25,6 +26,7 @@ const hint = computed(() => (props.panel === 'editor' || props.panel === 'termin
 defineOptions({ inheritAttrs: false })
 const attrs = useAttrs()
 const skinned = useSkinned('tk-dock-tab')
+const panelIcon = computed(() => plugins.panels.get(props.panel)?.icon)
 /** The panel's icon, as path data: the kit draws that; a file icon ({ url }) isn't drawn. */
 const icon = computed(() => {
   const found = plugins.panels.get(props.panel)?.icon
@@ -74,6 +76,7 @@ onBeforeUnmount(() => {
   </span>
   <!-- `inheritAttrs` is off (the skinned branch forwards listeners by hand), so the dock's listeners are bound here. -->
   <div v-else v-bind="attrs" class="tk-tab" role="tab" tabindex="0" :aria-selected="active" data-tk-part="tab" :data-tk-panel="panel" :data-tk-state="active ? 'active' : undefined">
+    <span v-if="panelIcon" class="tk-tab-icon" data-tk-part="tab.icon" :title="title" aria-hidden="true"><AppIcon :icon="panelIcon" :size="15" /></span>
     <span class="title" :title="title">{{ title }}</span>
     <!-- `.stop` on the press: it isn't picking or dragging the tab. -->
     <button type="button" class="tk-tab-close" tabindex="-1" :aria-label="`Close ${title}`" :title="hint" @pointerdown.stop.prevent @click.stop="layout.close(panel)">
@@ -87,4 +90,11 @@ onBeforeUnmount(() => {
 .tk-tab-close { display: flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: min(5px, var(--tk-radius-control)); background: none; color: var(--tk-text-muted); cursor: pointer; }
 .tk-tab-close:hover { background: var(--tk-border); color: var(--tk-text); }
 svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+/* A header too narrow for every name (DockLayout marks it) shows the icons of the tabs behind.
+   Their names are only hidden from sight, so each tab keeps its own. After the rules above, to win over them. */
+.tk-tab-icon { display: none; flex: none; }
+:global(.tk-tabs[data-tk-compact] .tk-tab:not([data-tk-state~='active'])) { padding: 0 8px; }
+:global(.tk-tabs[data-tk-compact] .tk-tab:not([data-tk-state~='active']) .tk-tab-icon) { display: flex; }
+:global(.tk-tabs[data-tk-compact] .tk-tab:not([data-tk-state~='active']) .tk-tab-icon + .title) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:global(.tk-tabs[data-tk-compact] .tk-tab:not([data-tk-state~='active']) .tk-tab-icon ~ .tk-tab-close) { display: none !important; /* the kit's tab rules are in a later layer */ }
 </style>

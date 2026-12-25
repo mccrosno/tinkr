@@ -81,6 +81,8 @@ Themes are picked in the Appearance panel, and a theme's settings, reload, folde
 
 A theme can be a plugin with no code: list JSON files in `plugin.json` (`"themes": ["mytheme.json"]`), each with a `kind` (`dark` or `light`), the colors to change (`tokens`, e.g. `"accent": "#3fb0c9"`), and optionally a background picture (PNG, JPEG, WebP, GIF or SVG, animated ones too), how see-through the panels are over it, blur, and a CSS file. Tokens set shapes as well as colors, such as `"gap": "8px"` for the space between panels, the corner radius of controls, their height, and how tabs look; `"nav": "rail"` keeps the side bar to icons. The built-in "Refined" and "Console" themes change shape using only tokens. See [`examples/plugins/harbor-theme`](../examples/plugins/harbor-theme).
 
+Since 3.6.0 a theme can have styles: several looks under one card, picked with the circles below it. Each entry in `"styles"` has an `id`, a `name` and only what differs from the theme (`tokens`, `background`, `cssFile`, `kind` with light and dark sides...). The first is the default and keeps the theme's id; the others are `<theme id>:<style id>`.
+
 Since 2.5.0 a theme can set the `text-scale` and `motion` tokens, give a "system" theme a light and a dark side, and use `url("./picture.png")` in its CSS for files in its own folder. Since 2.4.0 the user can give a folder, a chat project or a single chat a theme of its own (Appearance, "Use for"), so a theme shouldn't assume it is the only one.
 
 A theme can also have its own icon (`"icon": "coin.png"`), which replaces the logo in the window and, on Windows and Linux, the taskbar icon. For pixel art add `"iconPixelated": true` to keep its edges sharp.

@@ -43,7 +43,7 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const parsed = JSON.parse(await folder.readText(file)) as ThemeFile
   if (!parsed || typeof parsed !== 'object') throw new Error('it should hold a JSON object')
   const stem = file.replace(/\.json$/i, '')
-  const { cssFile, skins: skinFiles, background, icon, light, dark, ...def } = parsed
+  const { cssFile, skins: skinFiles, background, icon, light, dark, styles, ...def } = parsed
   /** A picture the file names, read in as a data URL. */
   async function read(path: string) {
     if (isUrl(path)) return path
@@ -58,6 +58,17 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
   const side = async (s: ThemeFile['light']) =>
     s && { ...s, ...(s.background ? { background: await embed(s.background) } : {}), ...(s.icon ? { icon: await read(s.icon) } : {}) }
   const sides = { light: await side(light), dark: await side(dark) }
+  /** A style with the files it names read in, as the theme's are. */
+  const look = async (s: NonNullable<ThemeFile['styles']>[number]) =>
+    s && {
+      ...s,
+      ...(s.background ? { background: await embed(s.background) } : {}),
+      ...(s.icon ? { icon: await read(s.icon) } : {}),
+      ...(s.light ? { light: await side(s.light) } : {}),
+      ...(s.dark ? { dark: await side(s.dark) } : {}),
+      ...(s.cssFile ? { css: await folder.readText(inside(s.cssFile)) } : {}),
+    }
+  const looks = Array.isArray(styles) ? await Promise.all(styles.map(look)) : styles
   const skins = await readSkinFiles(skinFiles, (path) => folder.readText(inside(path)))
   return {
     ...def,
@@ -69,6 +80,7 @@ async function readTheme(folder: ThemeFolder, file: string): Promise<ThemeDefini
     ...(sides.dark ? { dark: sides.dark } : {}),
     ...(cssFile ? { css: await folder.readText(inside(cssFile)) } : {}),
     ...(skins ? { skins } : {}),
+    ...(looks ? { styles: looks } : {}),
   }
 }
 

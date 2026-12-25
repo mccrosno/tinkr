@@ -8,6 +8,35 @@ import type { TaskInfo } from '../agent/types'
 /** What a row's dot says. "waiting" wants the user, or has replied and still has work running. */
 export type RowState = 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
 
+/** A state in words. */
+export const stateLabel = (state: RowState, needsYou = false) =>
+  ({ running: 'Running', waiting: needsYou ? 'Needs you' : 'Waiting', completed: 'Done', failed: 'Failed', stopped: 'Stopped' })[state]
+
+/** What the list can be narrowed to. */
+export type TaskFilter = 'all' | 'needsYou' | 'running' | 'failed'
+
+export const matchesFilter = (r: { state: RowState; needsYou: boolean }, filter: TaskFilter) =>
+  filter === 'all' || (filter === 'needsYou' ? r.needsYou : r.state === filter)
+
+/**
+ * The rows matching `filter`, with the ones they sit under so the nesting still reads.
+ * `rows` must be unfolded: a folded row's tasks aren't in it.
+ */
+export function filterRows(rows: TaskRow[], filter: TaskFilter): TaskRow[] {
+  if (filter === 'all') return rows
+  const kept: TaskRow[] = []
+  // Backwards: `below` is the depth of the nearest kept row still looking for its parent.
+  let below = 0
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i]!
+    const parent = r.depth < below
+    if (!parent && !matchesFilter(r, filter)) continue
+    kept.push(r)
+    below = r.depth
+  }
+  return kept.reverse()
+}
+
 export interface TaskRow {
   task: TaskInfo
   title: string
@@ -153,6 +182,8 @@ export interface TaskBlock {
   agents: TaskRow[]
   /** "+8 more: 5 running, 3 done", or ''. */
   more: string
+  /** The agents that line stands for, to be listed when it is opened. */
+  rest: TaskRow[]
   /** Background commands of Claude's own that are still going, or failed ones when all is over. */
   commands: TaskRow[]
   /** Finished work, folded into one line: "2 sub-agents finished · 1 failed". */
@@ -202,5 +233,5 @@ export function taskBlock(tasks: TaskInfo[], asking: ReadonlySet<string> = new S
     ]
     done = { label: label.filter(Boolean).join(' · '), rows: finished }
   }
-  return { agents: lines, more, commands: liveCommands, done }
+  return { agents: lines, more, rest: more ? [...extra, ...folded] : [], commands: liveCommands, done }
 }

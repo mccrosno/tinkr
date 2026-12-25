@@ -21,6 +21,7 @@ import { usePlugins, type PluginRecord } from '../stores/plugins'
 import { useSettings } from '../stores/settings'
 import { useSettingsView } from '../stores/settingsView'
 import type { ResolvedTheme } from '../theme/apply'
+import { allLooks, familyOf, findLook, lookName } from '../theme/styles'
 import { USER_PREFIX, baseTokens, copyTheme } from '../theme/userThemes'
 import { joinPath } from '../workspace/fs'
 import { UI_ICONS } from '../builtins/icons'
@@ -102,9 +103,9 @@ async function makeCopy() {
   problem.value = ''
   try {
     // As registered: `appearance.theme` has the side that's on already mixed in.
-    const t = usePlugins().themes.find((p) => p.id === appearance.theme.id) ?? appearance.theme
+    const t = allLooks(usePlugins().themes).find((p) => p.id === appearance.theme.id) ?? appearance.theme
     const kind = t.kind ?? systemKind()
-    const file = await copyTheme(folder, t, kind, baseTokens(tokensCss, kind), fetchPicture)
+    const file = await copyTheme(folder, { ...t, name: lookName(t) }, kind, baseTokens(tokensCss, kind), fetchPicture)
     await appearance.userThemes?.load()
     appearance.selectShown(USER_PREFIX + file.replace(/\.json$/, ''))
     if (await editor.open(joinPath(folder.dir, file))) layout.show('editor')
@@ -122,7 +123,7 @@ function showFolder() {
 
 const source = (t: ResolvedTheme) => {
   let where = t.plugin === 'themes' ? t.name : `${t.name} (from the ${t.plugin} plugin)`
-  if (t.id.startsWith(USER_PREFIX)) where = `${t.name} (themes/${t.id.slice(USER_PREFIX.length)}.json)`
+  if (t.id.startsWith(USER_PREFIX)) where = `${t.name} (themes/${familyOf(t.id).slice(USER_PREFIX.length)}.json)`
   // The hosts it may load files from (its "remote" list), so the user can see them before picking it.
   return t.remote?.length ? `${where}. Loads files from ${t.remote.join(', ')}.` : where
 }
@@ -136,10 +137,14 @@ const themePlugins = computed(() => plugins.plugins.filter((p) => isThemePlugin(
  * isn't loaded (off, waiting for an OK, or broken).
  */
 const cards = computed(() => [
-  ...appearance.themes.map((t) => ({ key: t.id, theme: t as ResolvedTheme | null, plugin: themePlugins.value.find((p) => p.name === t.plugin) })),
+  ...appearance.themes.map((t) => {
+    // A theme's card shows the look marked, or else the one it would pick.
+    const theme = (familyOf(chosen.value) === t.id ? findLook(appearance.themes, chosen.value) : undefined) ?? appearance.lookOf(t)
+    return { key: t.id, theme: theme as ResolvedTheme | null, styles: t.styles, plugin: themePlugins.value.find((p) => p.name === t.plugin) }
+  }),
   ...themePlugins.value
     .filter((p) => !appearance.themes.some((t) => t.plugin === p.name))
-    .map((p) => ({ key: `plugin:${p.name}`, theme: null as ResolvedTheme | null, plugin: p as PluginRecord | undefined })),
+    .map((p) => ({ key: `plugin:${p.name}`, theme: null as ResolvedTheme | null, styles: undefined as ResolvedTheme[] | undefined, plugin: p as PluginRecord | undefined })),
 ])
 
 const UNLOADED: Record<PluginRecord['state'], string> = {
@@ -153,6 +158,12 @@ const UNLOADED: Record<PluginRecord['state'], string> = {
 }
 
 const titleOf = (p: PluginRecord) => p.manifest.displayName ?? p.name
+
+/** A style's dot: half its panel color, half its accent. */
+function swatchOf(t: ResolvedTheme) {
+  const p = preview(t)
+  return { background: `linear-gradient(135deg, ${p.sidePanel.background} 50%, ${p.accent.background} 50%)` }
+}
 
 /** Picking a theme whose plugin isn't loaded loads it (asking first if need be), then picks it. */
 async function pick(card: { theme: ResolvedTheme | null; plugin?: PluginRecord }) {
@@ -267,6 +278,7 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             </span>
             <span v-else class="swatch unloaded">No preview yet</span>
             <span class="name">{{ c.theme ? c.theme.name : titleOf(c.plugin!) }}</span>
+            <span v-if="c.theme?.styleName" class="kind">{{ c.theme.styleName }}</span>
             <span v-if="c.theme" class="kind">{{ c.theme.kind ? (c.theme.kind === 'dark' ? 'Dark' : 'Light') : 'Follows your OS' }}{{ c.theme.background ? ' · picture' : '' }}{{ c.theme.backdrop ? ' · see-through' : '' }}{{ c.theme.id.startsWith(USER_PREFIX) ? ' · yours' : '' }}{{ c.theme.remote?.length ? ' · loads from the web' : '' }}</span>
             <span v-else class="kind">{{ UNLOADED[c.plugin!.state] }}</span>
           </button>
@@ -281,6 +293,21 @@ const usesBlur = computed(() => appearance.theme.blur > 0 && !!appearance.theme.
             title="More"
             @click="toggleMenu(c.key, menuName(c)!, $event)"
           >···</button>
+          <!-- Beside the card's button, not in it: a button can't hold others. -->
+          <div v-if="c.styles && c.styles.length > 1" class="styles" data-tk-part="appearance.styles" role="group" :aria-label="`Styles of ${c.theme!.name}`">
+            <button
+              v-for="s in c.styles"
+              :key="s.id"
+              type="button"
+              class="style"
+              :data-style="s.id"
+              :style="swatchOf(s)"
+              :title="s.styleName"
+              :aria-label="s.styleName"
+              :aria-pressed="s.id === c.theme!.id"
+              @click="appearance.setFor(scope || null, s.id)"
+            />
+          </div>
         </li>
       </ul>
 
@@ -361,7 +388,12 @@ h2 { font-size: calc(12px * var(--tk-text-scale)); text-transform: uppercase; le
 .mini-panel { flex: none; }
 .mini-panel.main { position: relative; flex: 1; }
 .mini-accent { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 8px; }
-.themes li { position: relative; }
+.themes li { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.themes li > .card { flex: 1; }
+.styles { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px; }
+.style { width: 22px; height: 22px; padding: 0; border: 2px solid var(--tk-border); border-radius: 50%; cursor: pointer; }
+.style:hover { border-color: var(--tk-text-muted); }
+.style[aria-pressed='true'] { border-color: var(--tk-text); }
 .more { position: absolute; top: 10px; right: 10px; background: var(--tk-popup); }
 .swatch.unloaded { align-items: center; justify-content: center; border-style: dashed; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .broken { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tk-danger); font-size: calc(12px * var(--tk-text-scale)); overflow-wrap: anywhere; }

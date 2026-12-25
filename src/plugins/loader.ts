@@ -336,10 +336,14 @@ export class PluginLoader {
         } catch (e) {
           throw new Error(`theme file ${file}: ${e instanceof Error ? e.message : String(e)}`)
         }
-        const { cssFile, skins: skinFiles, ...def } = theme
+        const { cssFile, skins: skinFiles, styles, ...def } = theme
+        // Anything but a list goes on as it is, to be reported with the theme.
+        const looks = Array.isArray(styles)
+          ? await Promise.all(styles.map(async (s) => (s?.cssFile ? { ...s, css: await source.readFile(name, s.cssFile) } : s)))
+          : styles
         const css = cssFile ? await source.readFile(name, cssFile) : undefined
         const skins = await readSkinFiles(skinFiles, (path) => source.readFile(name, path))
-        handle.api.themes.register({ ...def, ...(css !== undefined ? { css } : {}), ...(skins ? { skins } : {}) })
+        handle.api.themes.register({ ...def, ...(looks ? { styles: looks } : {}), ...(css !== undefined ? { css } : {}), ...(skins ? { skins } : {}) })
       }
       // A themes-only plugin (no "main") runs no code.
       if (manifest.themes?.length && !manifest.main) {

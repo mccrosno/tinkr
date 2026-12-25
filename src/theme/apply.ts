@@ -19,6 +19,9 @@ export interface ResolvedTheme {
   /** The plugin it came from ("themes" for the built-in ones). */
   plugin: string
   name: string
+  /** For a theme with styles: the look's own name, and on the theme every look (theme/styles.ts). */
+  styleName?: string
+  styles?: ResolvedTheme[]
   /** null = follow the OS (the "System" theme). */
   kind: 'dark' | 'light' | null
   tokens: Record<string, string>

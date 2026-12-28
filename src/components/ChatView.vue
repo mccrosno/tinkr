@@ -11,6 +11,7 @@ import { applyCompletion, completionsFor, typingAt } from '../chat/completions'
 import type { CompletionItem } from '../plugins/api'
 import { turnModelName } from '../chat/models'
 import { groupRuns, summarizeTools } from '../chat/progress'
+import { escapeStop } from '../chat/escapeStop'
 import { applySlash, commandsFor, matchCommands, slashAt, type SlashEntry } from '../chat/slash'
 import { useAccount } from '../stores/account'
 import { useChat, type ChatMessage } from '../stores/chat'
@@ -369,10 +370,17 @@ function onKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter' && !e.isComposing && !e.altKey && continueListAtCaret()) {
     // A new line inside a list carries the list on (1. gives 2., - gives -).
     e.preventDefault()
-  } else if (e.key === 'Escape' && !e.shiftKey && chat.busy) {
-    chat.stop()
+  } else if (e.key === 'Escape' && !e.shiftKey && chat.busy && !chat.onlyBackground) {
+    // A held key is one press, not two.
+    if (!e.repeat) escapeKey.press()
   }
 }
+
+const escapeKey = escapeStop(() => void chat.stop())
+const escapeArmed = escapeKey.armed
+// A first press is about the reply that was running, in the chat that was on screen.
+watch([() => chat.busy, () => chat.onlyBackground, () => chat.messages], escapeKey.disarm)
+onBeforeUnmount(escapeKey.disarm)
 
 // Stay at the end while the user is there. Watching the height, not the messages, covers all
 // that makes the chat taller or the room for it smaller: text, tool lines and cards, pictures
@@ -764,6 +772,9 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
         </div>
         <p v-if="chat.attachError" class="attach-error" role="alert">{{ chat.attachError }}</p>
         <p v-if="voice.error" class="attach-error" role="alert" data-testid="voice-error">{{ voice.error }}</p>
+        <p v-if="escapeArmed" class="escape-warning" role="alert" data-tk-part="chat.escapeWarning">
+          Press Esc again to stop {{ chat.agentLabel }}'s reply. Background tasks keep going.
+        </p>
         <ComposerInput
           ref="input"
           v-model="chat.draft"
@@ -794,6 +805,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drop-hint { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tk-accent); border-radius: var(--tk-radius); background: var(--tk-surface); color: var(--tk-text); font-size: calc(15px * var(--tk-text-scale)); opacity: 0.92; pointer-events: none; }
 .attach-error { margin: 0; color: var(--tk-danger); font-size: calc(12.5px * var(--tk-text-scale)); }
+.escape-warning { margin: 0; color: var(--tk-warn); font-size: calc(12.5px * var(--tk-text-scale)); }
 .scroller { flex: 1; overflow-y: auto; }
 .column { max-width: var(--tk-chat-width, 780px); margin: 0 auto; padding: 0 20px; }
 .scroller .column { padding-top: 16px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 14px; font-size: var(--tk-chat-font-size); }

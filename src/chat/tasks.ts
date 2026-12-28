@@ -15,6 +15,7 @@ export interface StepEntry {
   status?: 'running' | 'done' | 'error'
   input?: string
   output?: string
+  pictures?: string[]
 }
 
 /** Steps kept per task: a long-running agent would otherwise grow the list without end. */

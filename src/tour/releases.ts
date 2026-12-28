@@ -441,6 +441,13 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.6.1',
+    headline: 'Sub-agents read like a chat, and Esc is safer',
+    features: ['Open a sub-agent in the Tasks panel to follow it as a chat: what it was asked, what it says, and each thing it does, with edits shown as changes and the screenshots it looks at'],
+    enhancements: ['Stopping a reply now takes two presses of Esc, with a warning after the first'],
+    fixes: ['Stopping a reply no longer stops the sub-agents and commands running in the background'],
+  },
+  {
     version: '3.6.0',
     headline: 'A clearer Tasks panel, and themes with styles',
     features: [

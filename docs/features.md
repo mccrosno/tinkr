@@ -59,6 +59,7 @@ The full list of what Tinkr does, grouped by area. [The README](../README.md) ha
 |---|---|
 | Ctrl+Shift+P | Command palette: commands, files and past chats |
 | Ctrl+N | New chat |
+| Esc, then Esc | Stop the running reply (from the message box) |
 | Shift+Esc | Focus the message box |
 | Ctrl+O | Open a folder |
 | Ctrl+Alt+N | New file |

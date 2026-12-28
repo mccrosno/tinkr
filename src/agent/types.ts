@@ -143,7 +143,7 @@ export interface AgentProvider {
   refreshStatus(): Promise<void>
   /** Send a message. `sessionId` continues a conversation; null starts a new one. Returns the turn id. */
   send(sessionId: string | null, text: string, options?: SendOptions): Promise<string>
-  abort(turnId: string): Promise<void>
+  abort(turnId: string, opts?: { keepBackground?: boolean }): Promise<void>
   /** Give a running turn another message; `messageId` is a UUID. Answered with `steered`. */
   steer(turnId: string, messageId: string, text: string, attachments?: Attachment[]): Promise<void>
   /** Take back a steered message Claude hasn't read yet. */

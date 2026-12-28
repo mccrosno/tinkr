@@ -78,6 +78,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'chat.attachment': { element: 'A file or picture attached to a message, sent or about to be', repeats: true },
   'chat.tool': { element: 'The one-line row for something Claude did (read a file, ran a command)', repeats: true, states: ['running', 'done', 'error'] },
   'chat.composer': { element: 'The bordered box you type in, with its buttons', states: ['busy'] },
+  'chat.escapeWarning': { element: 'The warning in the message box after Esc is pressed once while a reply runs (a second press stops it)' },
   'chat.input': { element: 'The text field inside the box (a CodeMirror editor: type with the .cm-content inside it; dictated words that may still change are .cm-range-interim)' },
   'chat.todos': { element: "Claude's live to-do list while it works", states: ['pending', 'in_progress', 'completed'] },
   'chat.todos.marker': { element: 'The round box before a to-do item (the item has data-tk-state)', repeats: true },

@@ -1,7 +1,7 @@
 // Runs Claude Agent SDK turns and reports them as protocol events.
 
 import { STEP_LIMITS, stepInput } from './steps'
-import { resultOf } from './savedTasks'
+import { picturesOf, resultOf } from './savedTasks'
 import { type UUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { CARD_FILES, CARDS_FOLDER, templateFingerprint } from '../../shared/cardTemplates'
@@ -135,7 +135,7 @@ export async function readAccount(cliPath: string): Promise<{ auth: AuthStatus; 
 }
 
 interface RunningTurn {
-  abort: () => void
+  abort: (keepBackground?: boolean) => void
   setMode: (mode: ChatMode) => Promise<void>
   stopTask: (taskId: string) => Promise<void>
   background: (toolUseId: string) => Promise<boolean>
@@ -354,6 +354,9 @@ export class Agent {
         enableFileCheckpointing: true,
         // Sub-agents report a one-line summary of what they're doing (shown in the Tasks panel).
         agentProgressSummaries: true,
+        // Tinkr has a stop button for each task, so an interrupt stops only Claude's answer
+        // and leaves background agents running. Without this the CLI kills them too.
+        perTaskStopAffordance: true,
         // And their whole conversation, which the panel shows like a chat.
         forwardSubagentText: true,
         abortController,
@@ -378,7 +381,14 @@ export class Agent {
     steering.attach(q)
     this.running.set(turnId, {
       steering,
-      abort: () => {
+      abort: (keepBackground) => {
+        // Only the answer stops while background work is alive: the turn stays open for it.
+        if (keepBackground && end.background > 0) {
+          if (end.idle) return // nothing is being answered
+          end.interrupt()
+          void steering.withdrawAll().finally(() => q.interrupt().catch(() => {}))
+          return
+        }
         aborted = true
         // Take back messages Claude hasn't read, or the CLI would carry on with them.
         // Then ask it to stop politely; kill it if it hasn't within 3 s.
@@ -527,7 +537,7 @@ ${ev.delta.text}` : ev.delta.text
             if (m.parent_tool_use_id === null) {
               this.emit({ type: 'toolResult', turnId, toolUseId: block.tool_use_id, isError: block.is_error === true })
             } else {
-              this.emit({ type: 'subagentStep', turnId, toolUseId: m.parent_tool_use_id, step: { id: block.tool_use_id, status: block.is_error === true ? 'error' : 'done', output: resultOf(block.content) } })
+              this.emit({ type: 'subagentStep', turnId, toolUseId: m.parent_tool_use_id, step: { id: block.tool_use_id, status: block.is_error === true ? 'error' : 'done', output: resultOf(block.content), ...picturesOf(block.content) } })
             }
           }
         } else if (m.type === 'result') {
@@ -546,6 +556,7 @@ ${ev.delta.text}` : ev.delta.text
         if (end.takeParked()) this.emit({ type: 'replyFinished', turnId })
         if (over) {
           const result = end.outcome
+          if (end.stopped) return finish('aborted', { costUsd: result?.costUsd })
           if (!result || result.success) return finish('success', { costUsd: result?.costUsd })
           return finish('error', { costUsd: result.costUsd, message: result.error })
         }
@@ -634,9 +645,9 @@ ${ev.delta.text}` : ev.delta.text
     }
   }
 
-  abort(turnId: string) {
+  abort(turnId: string, keepBackground?: boolean) {
     if (this.starting.has(turnId)) this.starting.set(turnId, true)
-    this.running.get(turnId)?.abort()
+    this.running.get(turnId)?.abort(keepBackground)
     this.cancelWaiting(turnId)
   }
 

@@ -4,7 +4,7 @@
 // narrowed by state. Opening one shows its result, steps and instructions, with ways to
 // carry it on.
 import { prefs } from '../app/preferences'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { type StepEntry, carryOnPrompt, formatDuration, formatTokens, isAgentTask, isLive, rowTip, taskKind, taskModel, taskTitle } from '../chat/tasks'
 import { modelLabel, modelPickerOptions } from '../chat/models'
 import type { TaskInfo } from '../agent/types'
@@ -22,7 +22,6 @@ import QuestionCard from './QuestionCard.vue'
 import TaskTranscript from './TaskTranscript.vue'
 import TaskCard from './TaskCard.vue'
 import TaskState from './TaskState.vue'
-import MessageBody from './MessageBody.vue'
 import { type RowState, type TaskFilter, type TaskRow, counted, filterRows, matchesFilter, resultOf, stateLabel, taskRows } from '../chat/taskTree'
 
 const chat = useChat()
@@ -91,17 +90,32 @@ const steps = computed(() => chat.stepsOf(task.value?.toolUseId, open.value?.key
 
 // A time of 0 is a saved task, whose times weren't kept.
 const took = (t: TaskInfo) => (t.startedAt ? formatDuration((t.endedAt ?? now.value) - t.startedAt) : '')
-const result = computed(() => (task.value && !isLive(task.value) && isAgentTask(task.value) ? resultOf(steps.value) : ''))
 /** The open task's row, which says its state and what it is doing as the list does. */
 const openRow = computed(() => unfolded.value.find((g) => g.key === open.value?.key)?.all.find((r) => r.task.id === task.value?.id) ?? null)
 /** What was reported of it: what a saved task or a command doesn't have is left out. */
 const stats = (t: TaskInfo) =>
-  [
-    { label: 'Time', value: took(t) },
-    { label: 'Tools', value: t.toolUses ? String(t.toolUses) : '' },
-    { label: 'Tokens', value: t.tokens ? formatTokens(t.tokens).replace(' tokens', '') : '' },
-    { label: 'Model', value: t.model ? modelName(t) : '' },
-  ].filter((x) => x.value)
+  [took(t), t.toolUses ? `${t.toolUses} tool${t.toolUses === 1 ? '' : 's'}` : '', t.tokens ? formatTokens(t.tokens) : '', t.model ? modelName(t) : ''].filter(Boolean).join(' · ')
+
+/** The line under a running agent's last message. */
+const working = computed(() => {
+  const r = openRow.value
+  const t = task.value
+  return r && t && isLive(t) ? { label: r.doing, since: t.startedAt || now.value, waiting: r.needsYou } : undefined
+})
+
+// Like a chat, an open task starts at its newest message and stays there as more arrive,
+// until the user scrolls up.
+const detail = ref<HTMLElement | null>(null)
+let following = true
+const onScroll = () => {
+  const el = detail.value
+  if (el) following = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+}
+const toEnd = () => {
+  if (following && detail.value) detail.value.scrollTop = detail.value.scrollHeight
+}
+watch(() => task.value?.id, () => (following = true))
+watch([detail, steps], () => void nextTick(toEnd), { deep: true })
 
 /** Only a turn that is still running can stop or move one of its tasks. */
 const canStop = computed(() => !!task.value && isLive(task.value) && !!group.value?.busy && !task.value.noStop)
@@ -158,7 +172,8 @@ const familyName = (m: string) => (MODEL_LADDER.includes(m) ? m[0]!.toUpperCase(
 const runModels = [{ value: '', label: 'Auto model' }, ...MODEL_LADDER.map((m) => ({ value: m, label: familyName(m) }))]
 const stopRun = (key: number) => backgroundRuns.find((r) => r.key === key)?.stop()
 const modelName = (t: TaskInfo) => {
-  const listed = chat.modelsOf('claude').find((m) => m.resolvedModel === t.model)
+  // Not the "Default" entry, which names no model.
+  const listed = chat.modelsOf('claude').find((m) => m.resolvedModel === t.model && m.value !== 'default')
   return listed ? modelLabel(listed).replace(' (latest)', '') : taskModel(t)
 }
 </script>
@@ -199,41 +214,19 @@ const modelName = (t: TaskInfo) => {
           <span>{{ stateLabel(openRow.state, openRow.needsYou) }}</span>
           <span class="meta">{{ kindOf(task) }}<template v-if="!task.background && isLive(task)"> · Claude is waiting for it</template></span>
         </p>
-        <p v-if="openRow && isLive(task) && !openRow.needsYou" class="meta">{{ openRow.doing }}</p>
         <p v-if="task.error" class="error">{{ task.error }}</p>
         <template v-for="p in asksOf(open!.key, task.id)" :key="p.requestId">
           <QuestionCard v-if="p.questions" class="ask" :request="p" />
           <PermissionCard v-else class="ask" :request="p" />
         </template>
-        <dl v-if="stats(task).length" class="stats">
-          <div v-for="x in stats(task)" :key="x.label"><dt>{{ x.label }}</dt><dd :title="x.value">{{ x.value }}</dd></div>
-        </dl>
+        <p v-if="stats(task)" class="meta">{{ stats(task) }}</p>
       </div>
-      <div :key="task.id" class="detail">
-        <template v-if="isAgentTask(task)">
-          <details v-if="result" class="section" open>
-            <summary><AppIcon :icon="{ path: UI_ICONS.document }" :size="16" /><span>Result</span><AppIcon class="chevron" :icon="{ path: UI_ICONS.chevronDown }" :size="14" /></summary>
-            <div class="body"><MessageBody :text="result" /></div>
-          </details>
-          <details class="section" :open="!result">
-            <summary><AppIcon :icon="{ path: PANEL_ICONS.tasks }" :size="16" /><span>Steps</span><span v-if="steps.length" class="meta">{{ steps.length }}</span><AppIcon class="chevron" :icon="{ path: UI_ICONS.chevronDown }" :size="14" /></summary>
-            <div class="body"><TaskTranscript from="" :steps="steps" :live="isLive(task)" /></div>
-          </details>
-          <details v-if="task.prompt" class="section">
-            <summary><AppIcon :icon="{ path: PANEL_ICONS.chat }" :size="16" /><span>Instructions</span><AppIcon class="chevron" :icon="{ path: UI_ICONS.chevronDown }" :size="14" /></summary>
-            <div class="body">
-              <p class="meta">From {{ chat.agentLabel }}, in {{ group!.title }}</p>
-              <MessageBody :text="task.prompt" />
-            </div>
-          </details>
+      <div :key="task.id" ref="detail" class="detail" @scroll="onScroll">
+        <TaskTranscript v-if="isAgentTask(task)" :prompt="task.prompt" :from="chat.agentLabel" :steps="steps" :live="isLive(task)" :working="working" />
+        <template v-else>
+          <pre v-if="task.prompt" class="command">{{ task.prompt }}</pre>
+          <p class="meta">{{ task.summary || 'Its output goes back to the chat when it ends.' }}</p>
         </template>
-        <details v-else class="section" open>
-          <summary><AppIcon :icon="{ path: PANEL_ICONS.terminal }" :size="16" /><span>Command</span><AppIcon class="chevron" :icon="{ path: UI_ICONS.chevronDown }" :size="14" /></summary>
-          <div class="body">
-            <pre v-if="task.prompt" class="command">{{ task.prompt }}</pre>
-            <p class="meta">{{ task.summary || 'Its output goes back to the chat when it ends.' }}</p>
-          </div>
-        </details>
       </div>
       <footer v-if="isAgentTask(task) && task.prompt" class="foot">
         <template v-if="converting">
@@ -338,17 +331,6 @@ li.child { margin-left: calc(var(--depth) * var(--indent) - var(--indent) / 2); 
 .summary p { margin: 0; overflow-wrap: anywhere; }
 .summary .state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
 .summary .state .meta { margin-left: auto; font-weight: 400; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 4px; margin: 0; }
-.stats div { min-width: 0; padding: 5px 7px; border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
-.stats dt { color: var(--tk-text-muted); font-size: calc(11.5px * var(--tk-text-scale)); }
-.stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.section { min-width: 0; border-radius: var(--tk-radius-sm); background: var(--tk-surface); }
-.section > summary { display: flex; align-items: center; gap: 8px; padding: 8px; font-weight: 600; list-style: none; cursor: pointer; }
-.section > summary::-webkit-details-marker { display: none; }
-.section > summary .chevron { margin-left: auto; }
-.section:not([open]) > summary .chevron { rotate: -90deg; }
-.body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 10px 10px; user-select: text; }
-.body p { margin: 0; }
 .meta { margin: 0; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); font-weight: 400; }
 .detail { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .detail > * { flex: none; }

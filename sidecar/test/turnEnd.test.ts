@@ -122,3 +122,33 @@ describe('TurnEnd', () => {
     expect(end.take(state('idle'))).toBe(false)
   })
 })
+
+test('an answer the user stopped is not a failure, and background work keeps the turn open', () => {
+  const end = new TurnEnd()
+  const state = (s: string) => ({ type: 'system', subtype: 'session_state_changed', state: s }) as never
+  const tasks = (...ids: string[]) => ({ type: 'system', subtype: 'background_tasks_changed', tasks: ids.map((task_id) => ({ task_id })) }) as never
+  end.take(state('running'))
+  end.take(tasks('a'))
+  end.interrupt()
+  expect(end.take({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [], total_cost_usd: 0 } as never)).toBe(false)
+  expect(end.stopped).toBe(true)
+  expect(end.outcome?.success).toBe(true)
+  // The reply counts as finished at once: no "idle" follows an interrupt.
+  expect(end.idle).toBe(true)
+  expect(end.takeParked()).toBe(true)
+  end.take(tasks())
+  // The task's report is a new answer: the turn then ended as usual, not as stopped.
+  end.take(state('running'))
+  end.take({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0 } as never)
+  expect(end.stopped).toBe(false)
+  expect(end.take(state('idle'))).toBe(true)
+})
+
+test('an answer with sub-agents still running counts as finished without an "idle"', () => {
+  const end = new TurnEnd()
+  end.take({ type: 'system', subtype: 'session_state_changed', state: 'running' } as never)
+  end.take({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: 'local_agent' }] } as never)
+  expect(end.take({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0 } as never)).toBe(false)
+  expect(end.idle).toBe(true)
+  expect(end.takeParked()).toBe(true)
+})

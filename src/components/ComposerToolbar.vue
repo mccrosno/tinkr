@@ -44,7 +44,8 @@ const voiceTitle = computed(() => {
 const stopSkinned = useSkinned('tk-stop')
 // Drawn by a skin only once one is chosen for view:composer; the same state as the markup below.
 const skinned = useSkinned('view:composer')
-const stopVm = computed(() => stopVM({ hint: 'Stop (Esc)', quiet: props.canSubmit }, () => chat.stop()))
+const stopHint = computed(() => (chat.onlyBackground ? 'Stop background tasks' : 'Stop (Esc twice)'))
+const stopVm = computed(() => stopVM({ hint: stopHint.value, quiet: props.canSubmit }, () => chat.stop()))
 
 /** What a mode means in this chat: each agent's Manual and Auto work its own way. */
 function describeMode(mode: ChatMode): string {
@@ -244,7 +245,7 @@ const composerVm = computed<ComposerVM | null>(() => {
       <!-- Stop is its own protected target (tk-stop): this port only holds whatever draws it. -->
       <Teleport :to="ports.stop">
         <SkinnedView v-if="chat.busy && stopSkinned" target="tk-stop" :vm="stopVm" />
-        <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
+        <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" :title="stopHint" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
           <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
         </button>
       </Teleport>
@@ -319,7 +320,7 @@ const composerVm = computed<ComposerVM | null>(() => {
       </span>
       <!-- Drawn by a skin when one is chosen for tk-stop (protected: armed only once it is checked visible). -->
       <SkinnedView v-if="chat.busy && stopSkinned" target="tk-stop" :vm="stopVm" />
-      <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" title="Stop (Esc)" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
+      <button v-else-if="chat.busy" type="button" class="round" :class="{ quiet: canSubmit }" aria-label="Stop" :title="stopHint" data-testid="stop" data-tk-part="chat.stop" @click="chat.stop()">
         <AppIcon :icon="{ path: UI_ICONS.stop }" :size="16" />
       </button>
       <button

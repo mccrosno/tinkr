@@ -105,7 +105,7 @@ async function handle(line: string) {
     // These name a turn or a request, which only one of the two knows.
     case 'abort':
       others.abort(req.turnId)
-      return agent.abort(req.turnId)
+      return agent.abort(req.turnId, req.keepBackground)
     case 'permissionResponse':
       others.respond(req.requestId, req.decision)
       return agent.respond(req.requestId, req.decision, req.answers, req.note)

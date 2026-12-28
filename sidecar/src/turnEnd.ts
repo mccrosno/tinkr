@@ -33,6 +33,8 @@ export interface ResultInfo {
 export class TurnEnd {
   /** Ids of the live background tasks that count (the CLI marks housekeeping ones "ambient"). */
   private live = new Set<string>()
+  /** Is one of them a sub-agent? */
+  private agents = false
   /** The CLI's last reported state; null until it reports one (older CLIs never do). */
   private state: 'running' | 'idle' | null = null
   private sawResult = false
@@ -56,6 +58,25 @@ export class TurnEnd {
     const was = this.parked
     this.parked = false
     return was
+  }
+
+  /** The user stopped Claude's answer: the next result is that answer being cut off. */
+  private interrupting = false
+  private cutOff = false
+
+  /** Claude's answer is being interrupted while its background tasks carry on. */
+  interrupt() {
+    this.interrupting = true
+  }
+
+  /** Was the last answer one the user stopped (so no later round has answered since)? */
+  get stopped() {
+    return this.cutOff
+  }
+
+  /** How the CLI last said it was: "idle" once it has nothing to do but wait. */
+  get idle() {
+    return this.state === 'idle'
   }
 
   /** A message was pushed into the turn: it isn't over until the CLI has dealt with it. */
@@ -98,7 +119,9 @@ export class TurnEnd {
     if (this.finished) return false
 
     if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
-      this.live = new Set(m.tasks.filter((t) => !t.ambient).map((t) => t.task_id))
+      const tasks = m.tasks.filter((t) => !t.ambient)
+      this.live = new Set(tasks.map((t) => t.task_id))
+      this.agents = tasks.some((t) => t.task_type === 'local_agent')
       return false
     }
 
@@ -113,8 +136,11 @@ export class TurnEnd {
     }
 
     if (m.type === 'result') {
+      // An answer the user stopped ends in an error, which isn't a failure of the turn.
+      this.cutOff = this.interrupting
+      this.interrupting = false
       const info: ResultInfo =
-        m.subtype === 'success' && !m.is_error
+        this.cutOff || (m.subtype === 'success' && !m.is_error)
           ? { success: true, costUsd: m.total_cost_usd }
           : { success: false, error: m.subtype === 'success' ? m.result : m.errors.join('\n') || m.subtype, costUsd: m.total_cost_usd }
       // The empty result the CLI sends for a notification it was holding from an earlier
@@ -125,6 +151,15 @@ export class TurnEnd {
         this.answered = true
         this.last = info
         if (!info.success) this.failure ??= info
+      }
+      // The CLI sends no "idle" while background agents run, or after an interrupted answer
+      // with tasks left, so the answer itself says Claude is waiting. It reports "running"
+      // again when it takes up more work.
+      const waiting = this.cutOff ? this.live.size > 0 : this.agents
+      if (this.state !== null && waiting && this.expected.size === 0) {
+        this.state = 'idle'
+        this.answered = false
+        this.parked = true
       }
       // A CLI that reports no state: the result is all there is to go on.
       if (this.state === null && this.sawResult && this.quiet) return (this.finished = true)

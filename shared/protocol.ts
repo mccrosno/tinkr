@@ -124,8 +124,10 @@ export type SidecarRequest =
   | { type: 'subagents'; requestId: string; sessionId: string; cwd?: string }
   /** Change a running turn's permission mode. Answered with `modeChanged`. */
   | { type: 'setMode'; turnId: string; mode: ChatMode }
-  /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). */
-  | { type: 'abort'; turnId: string }
+  /** Stop a running turn. The turn still ends with `turnFinished` (outcome "aborted"). With
+   *  `keepBackground`, only Claude's answer stops while background tasks are running, and the
+   *  turn goes on until they are done. */
+  | { type: 'abort'; turnId: string; keepBackground?: boolean }
   /**
    * The user's answer to a `permissionRequest`. For one with `questions`: "allow" with
    * `answers` answers them, and "deny" skips them. For a plan: "deny" with a `note` asks
@@ -336,6 +338,8 @@ export interface StepUpdate {
   /** A tool call's input and what came back, to read (cut off when very long). */
   input?: string
   output?: string
+  /** Pictures the call came back with (a screenshot, an image file it read), as data: URLs. */
+  pictures?: string[]
 }
 
 /** A sub-agent of a saved chat (see `subagents`). */

@@ -24,6 +24,20 @@ export const resultOf = (content: unknown) =>
     .join('\n')
     .slice(0, STEP_LIMITS.output)
 
+/** How many pictures a step keeps, and the longest base64 of one (about 4 MB of picture). */
+const PICTURES = { most: 4, length: 5_500_000 }
+
+/** The pictures in a tool's result, for the Tasks panel to draw; `{}` if it has none. */
+export function picturesOf(content: unknown): { pictures?: string[] } {
+  const pictures = (Array.isArray(content) ? content : [])
+    .flatMap((b) => {
+      const source = (b as { type?: string; source?: { type?: string; media_type?: string; data?: string } } | null)?.type === 'image' ? (b as { source?: { type?: string; media_type?: string; data?: string } }).source : undefined
+      return source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(source.media_type ?? '') && source.data && source.data.length <= PICTURES.length ? [`data:${source.media_type};base64,${source.data}`] : []
+    })
+    .slice(0, PICTURES.most)
+  return pictures.length ? { pictures } : {}
+}
+
 /** What Claude Code notes beside a sub-agent's transcript. */
 export type SubagentMeta = { description?: string; agentType?: string; toolUseId?: string }
 
@@ -43,7 +57,7 @@ export function savedTask(id: string, messages: SessionMessage[], cwd?: string, 
       for (const b of blocksOf(message?.content)) {
         if (b.type === 'text') prompt ||= b.text ?? ''
         const step = b.type === 'tool_result' && b.tool_use_id ? steps.get(b.tool_use_id) : undefined
-        if (step) Object.assign(step, { output: resultOf(b.content), status: b.is_error ? 'error' : 'done' })
+        if (step) Object.assign(step, { output: resultOf(b.content), ...picturesOf(b.content), status: b.is_error ? 'error' : 'done' })
       }
     }
   }

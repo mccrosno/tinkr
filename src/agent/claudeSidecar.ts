@@ -276,8 +276,8 @@ export class ClaudeSidecarProvider implements AgentProvider {
     return this.request({ type: 'stopTask', turnId, taskId })
   }
 
-  abort(turnId: string) {
-    return this.request({ type: 'abort', turnId })
+  abort(turnId: string, opts?: { keepBackground?: boolean }) {
+    return this.request({ type: 'abort', turnId, ...opts })
   }
 
   steer(turnId: string, messageId: string, text: string, attachments?: Attachment[]) {

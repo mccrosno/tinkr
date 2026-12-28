@@ -768,6 +768,8 @@ export const useChat = defineStore('chat', () => {
 
   /** How many background tasks the running turn has alive. */
   const backgroundTasks = computed(() => current.value.backgroundTasks)
+  /** Claude has answered and only background tasks keep the turn open. */
+  const onlyBackground = computed(() => current.value.replied && current.value.backgroundTasks > 0)
 
   /** For the working indicator; null when no turn is running. */
   const activity = computed<Activity | null>(() => {
@@ -2378,13 +2380,16 @@ export const useChat = defineStore('chat', () => {
   async function stop() {
     current.value.sendNext = null // a plain stop leaves queued messages waiting
     const turn = current.value.activeTurnId
-    if (turn && turn !== 'pending') await provider.value?.abort(turn)
+    // Stopping a reply leaves background tasks running. With the reply done and only them
+    // left, Stop means them.
+    if (turn && turn !== 'pending') await provider.value?.abort(turn, { keepBackground: !current.value.replied })
   }
 
   /** Stop the reply of a chat that isn't on screen. */
   async function stopChat(id: string) {
-    const turn = parked.value.find((c) => c.sessionId === id)?.activeTurnId
-    if (turn && turn !== 'pending') await provider.value?.abort(turn)
+    const conv = parked.value.find((c) => c.sessionId === id)
+    const turn = conv?.activeTurnId
+    if (turn && turn !== 'pending') await provider.value?.abort(turn, { keepBackground: !conv!.replied })
   }
 
   /** Another agent's plan limits, read at most once per `maxAgeMs`. */
@@ -2906,7 +2911,7 @@ export const useChat = defineStore('chat', () => {
     connection, disconnectReason, cli, auth, messages, sessionId, contextPercent, activeTurnId, turnStartedAt, log, projectRoot, draft, draftRefs, focusRequests,
     models, model, effort, modelOption, effortLevels, effectiveEffort, draftAttachments, attachError, chats, chatsError, openingChat, switchingToChat,
     allFolders, isHere, lastChat,
-    blocker, busy, backgroundTasks, canSend, pendingPermissions, streamingId, activity,
+    blocker, busy, backgroundTasks, onlyBackground, canSend, pendingPermissions, streamingId, activity,
     connect, send, stop, respondToPermission, addRef, removeRef, onFileEvent, newChat, setProject, restart, recheck,
     mode, defaultMode, autoAvailable, setMode,
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat, moveChatToFolder,

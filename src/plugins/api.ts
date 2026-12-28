@@ -554,6 +554,7 @@ export type PartName =
   | 'chat.bubble'
   | 'chat.tool'
   | 'chat.composer'
+  | 'chat.escapeWarning'
   | 'chat.input'
   | 'chat.toolbar'
   | 'chat.worktree'

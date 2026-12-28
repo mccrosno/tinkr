@@ -60,7 +60,7 @@ const file = computed(() => {
 .tool .name { color: var(--tk-text); flex: none; }
 .tool .summary { font-family: var(--tk-font-mono); font-size: calc(12px * var(--tk-text-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .background { min-width: 22px; height: 18px; }
-.tool .link { border: 0; padding: 0; background: none; color: inherit; }
+.tool .link { border: 0; padding: 0; background: none; color: inherit; text-align: left; }
 .tool .link:hover { color: var(--tk-accent); text-decoration: underline; }
 @keyframes pulse { to { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .tool.running .status { animation: none; } }

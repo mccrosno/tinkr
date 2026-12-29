@@ -9,7 +9,7 @@ import { CALL_PLUGIN_TOOL as CALL, PLUGIN_TOOLS, pluginTools } from '../src/plug
 import { decide, describePluginCall, describeTool } from '../src/tools'
 
 const PLUGINS = '/home/me/.config/tinkr/plugins'
-const checked: PluginToolCheck = { plugin: 'notes', tool: 'search', revision: 'r1', input: { q: 'milk' }, powers: ['run these programs: gh'], load: 'l1', readOnly: false, timeoutMs: 20_000 }
+const checked: PluginToolCheck = { plugin: 'notes', tool: 'search', revision: 'r1', input: { q: 'milk' }, powers: ['run these programs: gh'], load: 'l1', readOnly: false, fingerprint: 'f', always: false, timeoutMs: 20_000 }
 
 function turn(mode: ChatMode = 'default') {
   const events: SidecarEvent[] = []
@@ -186,5 +186,25 @@ describe("allowing all of a plugin's tools", () => {
   test('a list of short lists is shown a row to a line', () => {
     const rows = Array.from({ length: 3 }, () => Array.from({ length: 32 }, () => 1))
     expect(describePluginCall({ ...checked, input: { rows } }).detail.split('\n')).toHaveLength(7)
+  })
+})
+
+describe('a tool the user always allows', () => {
+  test('isn’t asked about, in manual or auto, but plan mode still holds', async () => {
+    for (const mode of ['default', 'auto'] as const) {
+      const t = turn(mode)
+      t.app.check = { ...checked, always: true }
+      expect((await t.ask())!.behavior).toBe('allow')
+      expect(t.cards()).toEqual([])
+    }
+    const planning = turn('plan')
+    planning.app.check = { ...checked, always: true }
+    expect(await planning.ask()).toMatchObject({ behavior: 'deny' })
+  })
+
+  test('the card offers it, naming what is remembered', async () => {
+    const t = turn()
+    await answered(t, 'allow')
+    expect(t.cards()[0]).toMatchObject({ appChange: { allowAlways: { plugin: 'notes', tool: 'search', fingerprint: 'f' } } })
   })
 })

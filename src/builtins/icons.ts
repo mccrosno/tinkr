@@ -63,6 +63,8 @@ export const UI_ICONS = {
   widen: 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5',
   narrow: 'M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5',
   always: 'M2 12.5l4.5 4.5L16 7.5M12 16l1 1 9.5-9.5',
+  /** Always allow, in every chat: a shield with a tick. */
+  alwaysTool: 'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM8.5 12l2.5 2.5 4.5-5',
   folder: 'M3 6h6l2 2h10v11H3z',
   plugin: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   doHere: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',

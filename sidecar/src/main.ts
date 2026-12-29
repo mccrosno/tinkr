@@ -93,6 +93,8 @@ async function handle(line: string) {
       return others.has(req.turnId) ? others.unsteer(req.turnId, req.messageId) : agent.unsteer(req.turnId, req.messageId)
     case 'stopTask':
       return others.stopTask(req.turnId, req.taskId) ? undefined : agent.stopTask(req.turnId, req.taskId)
+    case 'messageTask':
+      return agent.messageTask(req.turnId, req.taskId, req.messageId, req.from, req.text)
     case 'backgroundTask':
       return agent.backgroundTask(req.turnId, req.toolUseId)
     case 'subagents':

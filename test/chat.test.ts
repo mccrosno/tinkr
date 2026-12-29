@@ -8,6 +8,7 @@ import { opensOnChange, prefs } from '../src/app/preferences'
 import { useSettings } from '../src/stores/settings'
 import { formatPrompt, parsePrompt, type CodeRef } from '../src/chat/refs'
 import type { FileEvent } from '../src/stores/chat'
+import { taskSteps } from '../src/app/tasksTool'
 import { toAgentEvent } from '../src/agent/claudeSidecar'
 import { KEY_DEFAULT_MODE, useChat } from '../src/stores/chat'
 import { useNotifications } from '../src/stores/notifications'
@@ -160,6 +161,10 @@ class FakeProvider implements AgentProvider {
   }
   async logOut() {}
   async restart() {}
+  mailed: { turnId: string; taskId: string; messageId: string; from: string; text: string }[] = []
+  async messageTask(turnId: string, taskId: string, messageId: string, from: string, text: string) {
+    this.mailed.push({ turnId, taskId, messageId, from, text })
+  }
   stopped: [string, string][] = []
   async stopTask(turnId: string, taskId: string) {
     this.stopped.push([turnId, taskId])
@@ -2157,5 +2162,99 @@ describe('started chats in a new worktree', () => {
     expect(chat.agentId).toBe('codex')
     expect(chat.busyIn('/p')).toBe(true) // the parent's turn is still running there
     expect(chat.busyIn('/elsewhere')).toBe(false)
+  })
+})
+
+describe('plugins following and messaging sub-agents', () => {
+  const task = (over: Record<string, unknown> = {}) =>
+    ({ id: 'a1', toolUseId: 'u1', kind: 'local_agent', description: 'look around', status: 'running', background: true, startedAt: 1, ...over }) as never
+  const step = (s: Record<string, unknown>) => fake.emit({ type: 'subagentStep', turnId: 'turn1', toolUseId: 'u1', step: s as never })
+
+  test('each tool call is told as it starts and ends, under the task’s id', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    const heard: [string, string, string | undefined][] = []
+    const off = chat.onTaskStep((id, s) => heard.push([id.slice(id.indexOf('/') + 1), s.id, s.status]))
+    step({ id: 't1', kind: 'tool', name: 'Bash', summary: 'ls', about: 'List the files', status: 'running' })
+    step({ id: 'x1', kind: 'text', summary: 'thinking\naloud' })
+    step({ id: 'm1', kind: 'text', name: 'message', summary: 'from a plugin' })
+    step({ id: 't1', status: 'done' })
+    off()
+    step({ id: 't2', kind: 'tool', name: 'Read', summary: 'a.ts', status: 'running' })
+    expect(heard).toEqual([['a1', 't1', 'running'], ['a1', 'x1', undefined], ['a1', 't1', 'done']])
+    const id = `${chat.taskGroups[0]!.key}/a1`
+    expect(taskSteps(chat.taskSources(), id)).toMatchObject([
+      { id: 't1', kind: 'tool', tool: 'Bash', description: 'List the files', status: 'done', time: expect.any(Number) },
+      { id: 'x1', kind: 'say', tool: '', description: 'thinking aloud', status: 'done' },
+      { id: 't2', tool: 'Read', description: 'a.ts', status: 'running' },
+    ])
+    expect(taskSteps(chat.taskSources(), 'nope/a1')).toEqual([])
+  })
+
+  test('a message goes to the running turn and resolves when the sub-agent reads it', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    const id = `${chat.taskGroups[0]!.key}/a1`
+    const sent = chat.sendToTask(id, 'wrap up', 'reports')
+    await Promise.resolve()
+    expect(fake.mailed[0]).toMatchObject({ turnId: 'turn1', taskId: 'a1', from: 'reports', text: 'wrap up' })
+    fake.emit({ type: 'taskMessage', turnId: 'turn1', messageId: fake.mailed[0]!.messageId, delivered: true })
+    await sent
+  })
+
+  test('a plugin stops a running task, and no other', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    const id = `${chat.taskGroups[0]!.key}/a1`
+    const stopped: [string, string][] = []
+    fake.stopTask = async (turnId: string, taskId: string) => void stopped.push([turnId, taskId])
+    await chat.stopTaskFor(id)
+    expect(stopped).toEqual([['turn1', 'a1']])
+    await expect(chat.stopTaskFor(`${id}x`)).rejects.toThrow('no running Claude task')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task({ status: 'completed' }) })
+    await expect(chat.stopTaskFor(id)).rejects.toThrow('no running Claude task')
+  })
+
+  test('a plugin sends to a chat that isn’t on screen, leaving the message box alone', async () => {
+    await chat.send('first')
+    const key = chat.taskGroups[0]?.key ?? chat.openChats()[0]!.conv.key
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    chat.newChat()
+    chat.setDraft('half typed')
+    // Left while idle, so it is loaded again from history, found by its key.
+    fake.chats.set(undefined, [{ sessionId: 's1', title: 'first', folder: null, lastModified: 1 }])
+    fake.transcripts.set('s1', [{ kind: 'user', text: 'first', attachments: [] }])
+    await fake.connect()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(await chat.sendToChat(key, 'from the plugin')).toBe(true)
+    expect(fake.sent.at(-1)).toMatchObject({ sessionId: 's1', text: 'from the plugin' })
+    expect(chat.draft).toBe('half typed')
+    expect(await chat.sendToChat('nope', 'hi')).toBe(false)
+  })
+
+  test('it rejects for a task that isn’t running, and when the turn ends first', async () => {
+    await chat.send('go')
+    fake.emit({ type: 'task', turnId: 'turn1', task: task() })
+    const id = `${chat.taskGroups[0]!.key}/a1`
+    await expect(chat.sendToTask(`${id}x`, 'hi', 'p')).rejects.toThrow('no running Claude sub-agent')
+    await expect(chat.sendToTask(id, ' ', 'p')).rejects.toThrow('empty')
+    const sent = chat.sendToTask(id, 'hi', 'p')
+    await Promise.resolve()
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await expect(sent).rejects.toThrow('before reading it')
+  })
+
+  test('“Always allow” is remembered and answers the other cards waiting on that tool', async () => {
+    await chat.send('go')
+    const ask = (requestId: string, fingerprint = 'f') =>
+      fake.emit({ type: 'permissionRequest', turnId: 'turn1', requestId, toolName: 'mcp__tinkr__call_plugin_tool', summary: 'notes: search', appChange: { verb: 'x', once: false, allowAlways: { label: 'Always', plugin: 'notes', tool: 'search', fingerprint } } })
+    ask('p1')
+    ask('p2')
+    ask('p3', 'other')
+    await chat.respondToPermission('p1', 'allowAlways')
+    expect(useSettings().allowedTools('notes')).toEqual({ search: 'f' })
+    const states = chat.messages.flatMap((m) => (m.permission ? [[m.permission.requestId, m.permission.state]] : []))
+    expect(states).toEqual([['p1', 'allowed'], ['p2', 'allowed'], ['p3', 'pending']])
   })
 })

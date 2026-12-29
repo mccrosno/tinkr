@@ -117,7 +117,7 @@ export type AskApp = (ask: PluginAsk, timeoutMs?: number) => Promise<PluginRepor
 
 /** The calls the permission check has let through, each usable once. */
 export interface Approvals {
-  take(approval: string): { check: PluginToolCheck; callId: string; done(): void } | undefined
+  take(approval: string): { check: PluginToolCheck; agentId?: string; callId: string; done(): void } | undefined
 }
 
 const DESCRIPTIONS: Record<ToolName, string> = {
@@ -426,10 +426,10 @@ export function pluginTools(
         // What runs is what the permission check showed the user, not the arguments here.
         const approved = approval === undefined ? undefined : approvals.take(approval)
         if (!approved) return { content: [{ type: 'text' as const, text: "Not run: Tinkr didn't approve this call." }], isError: true }
-        const { check, callId, done } = approved
+        const { check, agentId, callId, done } = approved
         try {
           const report = await ask(
-            { action: 'callPluginTool', plugin: check.plugin, tool: check.tool, input: check.input, revision: check.revision, callId },
+            { action: 'callPluginTool', plugin: check.plugin, tool: check.tool, input: check.input, revision: check.revision, callId, ...(agentId ? { agentId } : {}) },
             check.timeoutMs + CALL_GRACE_MS,
           )
           const pictures = (report.attachments ?? []).map((a) => ({ type: 'image' as const, data: a.data, mimeType: a.mediaType }))

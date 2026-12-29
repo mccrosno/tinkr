@@ -5,7 +5,7 @@
 
 import { host } from '../host'
 import { joinPath, parentOf, relativeTo, type FileSystem } from '../workspace/fs'
-import type { FileDialogStart, OpenFileOptions, PickedFile, PluginDataApi, SaveFileOptions } from './api'
+import type { FileDialogStart, OpenFileOptions, Disposable, PickedFile, PluginDataApi, SaveFileOptions } from './api'
 
 export const DATA_LIMITS = { fileBytes: 20 * 1024 * 1024, pathChars: 200, depth: 8 }
 
@@ -45,7 +45,10 @@ function checkSize(path: string, bytes: number) {
   if (bytes > DATA_LIMITS.fileBytes) throw new Error(`${path} is ${bytes} bytes; a data file is at most ${DATA_LIMITS.fileBytes}`)
 }
 
-export function createDataApi(plugin: string, fs: FileSystem): PluginDataApi {
+/** How the host ties a listener to the plugin, so it ends when the plugin does. */
+type FollowData = (listener: (paths: string[]) => void, start: (tell: (paths: string[]) => void) => () => void) => Disposable
+
+export function createDataApi(plugin: string, fs: FileSystem, follow: FollowData): PluginDataApi {
   const root = () => {
     if (!configRoot) throw new Error("Tinkr's config folder isn't open yet")
     return joinPath(joinPath(configRoot, 'plugin-data'), plugin)
@@ -67,7 +70,33 @@ export function createDataApi(plugin: string, fs: FileSystem): PluginDataApi {
     }
   }
 
+  /** Calls `tell` with the changed paths inside the data folder, until the returned function runs. */
+  function watchData(tell: (paths: string[]) => void) {
+    let stopped = false
+    let unwatch: (() => void) | undefined
+    const base = root()
+    const inside = base.replace(/\\/g, '/') + '/'
+    fs.ensureDir(base)
+      .then(() =>
+        fs.watch(base, (paths) => {
+          if (stopped) return
+          const changed = paths
+            .map((p) => p.replace(/\\/g, '/'))
+            .filter((p) => p.startsWith(inside) && !p.endsWith('.tmp'))
+            .map((p) => p.slice(inside.length))
+          if (changed.length) tell([...new Set(changed)])
+        }),
+      )
+      .then((off) => (stopped ? off() : (unwatch = off)))
+      .catch((e) => console.warn(`Couldn't watch the data folder of ${plugin}:`, e))
+    return () => {
+      stopped = true
+      unwatch?.()
+    }
+  }
+
   return {
+    onDidChange: (listener) => follow(listener, watchData),
     readText: async (path) => fs.readText(full(path)),
     readBytes: async (path) => fs.readBytes(full(path)),
     async writeText(path, text) {

@@ -4,6 +4,7 @@
 // "pty:read", "pty:startup", "ui", "pointer", "skins" and "run:<program>" parts only work if
 // plugin.json asks for them.
 
+import { renderReply } from './replyRender'
 import { watch } from 'vue'
 import type { AgentEvent } from '../agent/types'
 import { prefs } from '../app/preferences'
@@ -12,7 +13,7 @@ import { isChatProjectId } from '@shared/chatProject'
 import type { MemoryEntry } from '../stores/memory'
 import { useMemory } from '../stores/memory'
 import { searchMemory } from './memorySearch'
-import { taskSummaries } from '../app/tasksTool'
+import { taskStep, taskSteps, taskSummaries } from '../app/tasksTool'
 import { useProjectSections } from '../stores/projectSections'
 import { registerBlock } from '../chat/blocks/registry'
 import { registerInline } from '../chat/inline/registry'
@@ -60,7 +61,7 @@ import { isAgentId } from '@shared/agents'
 import { agentChats } from './agentChats'
 import { agentReport } from './agentUsage'
 import type { AgentReply, BrowserState, CaptureSession, ClaudeToolDefinition, Disposable, Permission, PluginDependency, PluginInfo, PluginManifest, ProgramsApi, ChartTypeDefinition, DataSourceDefinition,
-  CompletionDefinition, TerminalLinkDefinition, ChatApi, InlineDefinition, LayoutDefinition, ReplyBlockDefinition, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
+  CompletionDefinition, TerminalLinkDefinition, ChatApi, InlineDefinition, LayoutDefinition, ReplyBlockDefinition, ReplyRender, ReplyRenderOptions, JobToolsDefinition, SettingsApi, SoundEvent, SoundSource, SlashContext, ProjectSection, ProjectSummary, MemorySearchOptions, TaskStepEvent, TaskSummary,TerminalHandle, TerminalStartup, ThemeHandle, TinkrApi, UsageApi } from './api'
 import { backgroundApi, cancelRuns } from './backgroundTasks'
 import { registerClaudeTool, removeClaudeTools } from './claudeTools'
 import { createDataApi, openFiles, saveFileAs } from './pluginFiles'
@@ -737,6 +738,20 @@ export function createApi(
         const state = () => JSON.stringify(taskSummaries(useChat().taskSources()).map((t) => [t.id, t.status, t.background]).sort())
         return listen(() => watch(state, () => tell(taskSummaries(useChat().taskSources()))))
       },
+      // Each of these needs a permission of its own, on top of "tasks".
+      ...needs('tasks:steps', 'tasks', {
+        steps: (taskId: string) => taskSteps(useChat().taskSources(), taskId),
+        onDidStep(listener: (event: TaskStepEvent) => void) {
+          const tell = guard('a tasks.onDidStep listener', listener)
+          return listen(() => useChat().onTaskStep((taskId, step) => tell({ taskId, step: taskStep(step) })))
+        },
+      }),
+      ...needs('tasks:stop', 'tasks', {
+        stop: (taskId: string) => useChat().stopTaskFor(taskId),
+      }),
+      ...needs('tasks:send', 'tasks', {
+        send: (taskId: string, text: string) => useChat().sendToTask(taskId, text, plugin.name),
+      }),
     }),
 
     pointer: {
@@ -890,6 +905,15 @@ export function createApi(
         return register(() => registerInline(plugin.name, def))
       },
       registerChartType: (def: ChartTypeDefinition) => register(() => registerChartType(plugin.name, def)),
+      render(el: HTMLElement, markdown: string, options?: ReplyRenderOptions): ReplyRender {
+        let drawn: ReplyRender | null = null
+        const held = register(() => {
+          const files = !!plugin.builtIn || granted.has('fs')
+          drawn = renderReply({ plugin: plugin.name, files, failed: (e) => log('error')('a chat.render onEvent listener failed:', e) }, el, markdown, options)
+          return { dispose: drawn.dispose }
+        })
+        return { update: (next, change) => drawn?.update(next, change), dispose: () => held.dispose() }
+      },
       registerCardTemplate: (manifest: Record<string, unknown>, html: string) => register(() => registerPluginTemplate(plugin.name, manifest, html)),
       registerDataSource: (def: DataSourceDefinition) =>
         register(() => {
@@ -925,7 +949,10 @@ export function createApi(
     },
 
     // No permission: a folder of the plugin's own, and a file the user picks themselves.
-    data: createDataApi(plugin.name, fs),
+    data: createDataApi(plugin.name, fs, (listener, start) => {
+      const tell = guard('a data.onDidChange listener', listener)
+      return listen(() => start(tell))
+    }),
     files: { save: (options) => saveFileAs(fs, options, plugin.name), open: (options) => openFiles(plugin.name, fs, options) },
 
     editor: {
@@ -1027,7 +1054,8 @@ export function createApi(
           mayOpen: async (folder, sessionId) => plugin.builtIn || mayExecute(displayName, 'chat.openIn', [folder, sessionId]),
         }),
         // Not the user's own message, so `app.onDidSendMessage` isn't told: no loops.
-        send: (text: string) => useChat().send(text, { byUser: false }),
+        send: (text: string, options?: { chatId?: string }) =>
+          options?.chatId === undefined ? useChat().send(text, { byUser: false }) : useChat().sendToChat(String(options.chatId), String(text)),
         setDraft: (text: string) => useChat().setDraft(text),
         insertText: (text: string) => useChat().insertDraft(String(text).slice(0, 20000)),
         registerCompletion: (completion: CompletionDefinition) =>

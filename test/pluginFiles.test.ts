@@ -8,10 +8,16 @@ import { FakeFs } from './fakeFs'
 beforeAll(() => setPluginConfigRoot('/config'))
 afterAll(() => setPluginConfigRoot(null))
 
+/** As the host ties a listener to a plugin, without a plugin. */
+const follow: Parameters<typeof createDataApi>[2] = (listener, start) => {
+  const stop = start(listener)
+  return { dispose: stop }
+}
+
 describe("a plugin's data folder", () => {
   test('text and bytes are kept under the plugin, with no half-written files left', async () => {
     const fs = new FakeFs({})
-    const data = createDataApi('studio', fs)
+    const data = createDataApi('studio', fs, follow)
     await data.writeText('sprites/freddy.json', '{}')
     await data.writeBytes('sprites/freddy.png', new Uint8Array([1, 2]))
     await data.writeText('sprites/freddy.json', '{"v":2}')
@@ -23,14 +29,14 @@ describe("a plugin's data folder", () => {
   })
 
   test('nothing outside the folder can be named', async () => {
-    const data = createDataApi('studio', new FakeFs({}))
+    const data = createDataApi('studio', new FakeFs({}), follow)
     for (const path of ['', '..', '../x', 'a/../../x', '/etc/x', 'C:/x', 'a\\b', '.hidden', 'a//b', 'x:stream', 'dot.']) {
       await expect(data.writeText(path, 'x')).rejects.toThrow(/data path/)
     }
   })
 
   test('a file has a size limit', async () => {
-    const data = createDataApi('studio', new FakeFs({}))
+    const data = createDataApi('studio', new FakeFs({}), follow)
     await expect(data.writeBytes('big', new Uint8Array(DATA_LIMITS.fileBytes + 1))).rejects.toThrow(/at most/)
   })
 })
@@ -91,5 +97,22 @@ describe('moving and removing in the open folder', () => {
       await expect(api.workspace.remove(path)).rejects.toThrow(/open folder itself|can't end in/)
     }
     expect(fs.dirs.has('/p')).toBe(true)
+  })
+})
+
+describe('watching the data folder', () => {
+  test('paths are told relative to it, without half-written files, until disposed', async () => {
+    setPluginConfigRoot('/config')
+    const fs = new FakeFs({})
+    const data = createDataApi('studio', fs, follow)
+    const heard: string[][] = []
+    const sub = data.onDidChange((paths) => heard.push(paths))
+    await new Promise((r) => setTimeout(r, 0))
+    const base = '/config/plugin-data/studio'
+    const watchers = () => (fs as unknown as { watchers: ((paths: string[]) => void)[] }).watchers
+    for (const tell of watchers()) tell([`${base}/a/b.json`, `${base}/a/b.json.x-1.tmp`, `${base}/a/b.json`, '/config/settings.json'])
+    expect(heard).toEqual([['a/b.json']])
+    sub.dispose()
+    expect(watchers()).toEqual([])
   })
 })

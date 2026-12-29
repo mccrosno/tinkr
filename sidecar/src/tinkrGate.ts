@@ -26,7 +26,7 @@ const CHECK_TIMEOUT_MS = 30_000
 /** The calls the user's answer let through, each usable once. */
 export class ToolApprovals {
   private pages = new Map<string, { turnId: string; tool: BrowserToolName; ask: BrowserAsk }>()
-  private calls = new Map<string, { turnId: string; check: PluginToolCheck }>()
+  private calls = new Map<string, { turnId: string; check: PluginToolCheck; agentId?: string }>()
   private asks = new Map<string, { turnId: string; ask: DataAsk }>()
   private tasks = new Map<string, { turnId: string; id: string }>()
   private queries = new Map<string, { turnId: string; query: string }>()
@@ -40,9 +40,9 @@ export class ToolApprovals {
     return approval
   }
 
-  call(turnId: string, check: PluginToolCheck) {
+  call(turnId: string, check: PluginToolCheck, agentId?: string) {
     const approval = randomUUID()
-    this.calls.set(approval, { turnId, check })
+    this.calls.set(approval, { turnId, check, ...(agentId ? { agentId } : {}) })
     return approval
   }
 
@@ -117,7 +117,7 @@ export class ToolApprovals {
     if (!call || call.turnId !== turnId) return undefined
     this.calls.delete(approval)
     this.running.set(approval, turnId)
-    return { check: call.check, callId: approval, done: () => void this.running.delete(approval) }
+    return { check: call.check, agentId: call.agentId, callId: approval, done: () => void this.running.delete(approval) }
   }
 
   /** The turn is over: drop what it never used, and give back the calls still running. */
@@ -183,6 +183,8 @@ export class AppRequests {
 /** What asking about a tool needs, from whichever agent's turn the call is in. */
 export interface ToolGate {
   turnId: string
+  /** The sub-agent making the call, as its task's id. */
+  agentId?: string
   /** The agent's name, for its cursor in the Browser panel. */
   who: string
   askApp(ask: PluginAsk, timeoutMs?: number): Promise<PluginReport>
@@ -354,7 +356,7 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
   const all = `plugin:${check.plugin}:${check.load}`
   const key = `tool:${check.plugin}/${check.tool}:${check.revision}`
   const session = gate.session() ?? ''
-  if (!gate.grants.has(session, key) && !gate.grants.has(session, all)) {
+  if (!check.always && !gate.grants.has(session, key) && !gate.grants.has(session, all)) {
     const { appChange, line, detail } = describePluginCall(check)
     const answer = await gate.askUser({ toolName: CALL_PLUGIN_TOOL, summary: line, detail, appChange })
     if (answer === 'cancelled') return { stopped: true }
@@ -362,7 +364,7 @@ async function gatePluginCall(input: Record<string, unknown>, gate: ToolGate): P
     if (answer === 'allowForChat') gate.grants.add(session, { kind: 'tinkr', key, label: `Run "${check.tool}" from the plugin ${check.plugin}` })
     if (answer === 'allowPlugin') gate.grants.add(session, { kind: 'tinkr', key: all, label: `Run any tool from the plugin ${check.plugin}` })
   }
-  const approval = gate.approvals.call(gate.turnId, check)
+  const approval = gate.approvals.call(gate.turnId, check, gate.agentId)
   return { input: { plugin: check.plugin, tool: check.tool, input: check.input, approval } }
 }
 

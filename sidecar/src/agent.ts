@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 // Runs Claude Agent SDK turns and reports them as protocol events.
 
-import { STEP_LIMITS, stepInput } from './steps'
+import { STEP_LIMITS, stepAbout, stepInput } from './steps'
 import { picturesOf, resultOf } from './savedTasks'
 import { type UUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -16,6 +17,7 @@ import { Steering } from './steering'
 import { withPinnedModels } from './pinnedModels'
 import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
+import { TaskMail, mailHooks } from './taskMail'
 import { TurnEnd } from './turnEnd'
 import { ContextUsage } from './contextUsage'
 import { savedCost, TurnUsage } from './turnUsage'
@@ -138,6 +140,7 @@ interface RunningTurn {
   abort: (keepBackground?: boolean) => void
   setMode: (mode: ChatMode) => Promise<void>
   stopTask: (taskId: string) => Promise<void>
+  messageTask: (taskId: string, messageId: string, from: string, text: string) => void
   background: (toolUseId: string) => Promise<boolean>
   steering: Steering
   /** Another message is going to Claude: it may bring in outside content. */
@@ -269,6 +272,7 @@ export class Agent {
     const projectIndex = checkProjectIndex(input.chatProjects)
     const started = Date.now()
     const tasks = new TaskTracker()
+    const mail = new TaskMail((messageId, delivered) => this.emit({ type: 'taskMessage', turnId, messageId, delivered }))
     const end = new TurnEnd()
     const context = new ContextUsage(autoCompactWindow)
     const used = new TurnUsage()
@@ -284,6 +288,7 @@ export class Agent {
     const finish = (outcome: TurnOutcome, extra: { sessionId?: string | null; costUsd?: number; message?: string } = {}) => {
       this.pendingShows.delete(turnId)
       steering.close() // before `turnFinished`: events after it are dropped
+      mail.close()
       // Anything still running when the turn ends was cut off: say so before the end, so the
       // Tasks panel doesn't keep it "running" (events after `turnFinished` are dropped).
       for (const task of tasks.settle()) this.emit({ type: 'task', turnId, task })
@@ -344,10 +349,24 @@ export class Agent {
     let aborted = false
     // A mode picked while the turn was being set up is the one it is asked to start in.
     const asked = picked ?? mode
+    const base = this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject, projectIndex, replyStyle)
+    // A sub-agent that reads a plugin's message: it shows among its steps, and the chat
+    // counts as having read outside content.
+    const handOver = mailHooks(mail, (agentId, from, sent) => {
+      data?.outside.mark()
+      const toolUseId = tasks.all.find((t) => t.id === agentId)?.toolUseId
+      if (toolUseId) this.emit({ type: 'subagentStep', turnId, toolUseId, step: { id: randomUUID(), kind: 'text', name: 'message', summary: `**Message from the plugin ${from}:** ${sent}` } })
+    })
     const q = query({
       prompt: messages.read(),
       options: {
-        ...this.turnOptions(turnId, cliPath, cwd, pluginsDir, () => sessionId, asked, autoPluginEdits, blocks, data, { setting: subagentModel, chatModel: model }, chatProject, projectIndex, replyStyle),
+        ...base,
+        hooks: {
+          ...base.hooks,
+          PostToolUse: [...(base.hooks?.PostToolUse ?? []), ...handOver.PostToolUse],
+          PostToolUseFailure: handOver.PostToolUseFailure,
+          SubagentStop: handOver.SubagentStop,
+        },
         includePartialMessages: true,
         // Claude Code keeps a copy of each file before its edit tools change it, so a rewind
         // can put the files back too (see checkpoints.ts).
@@ -397,6 +416,11 @@ export class Agent {
       },
       setMode: (next) => q.setPermissionMode(sdkMode(next)),
       stopTask: (taskId) => q.stopTask(taskId),
+      messageTask: (taskId, messageId, from, text) => {
+        const task = tasks.all.find((t) => t.id === taskId)
+        if (task?.status !== 'running' || task.kind !== 'local_agent') return this.emit({ type: 'taskMessage', turnId, messageId, delivered: false })
+        mail.send(taskId, messageId, from, text)
+      },
       background: (toolUseId) => q.backgroundTasks(toolUseId),
       note: (more, files) => {
         if (data && messageReadsOutside(more, files, cwd)) data.outside.mark()
@@ -458,6 +482,7 @@ export class Agent {
         } else if (m.type === 'system' && (m.subtype === 'task_started' || m.subtype === 'task_progress' || m.subtype === 'task_updated' || m.subtype === 'task_notification')) {
           const task = tasks.take(m)
           if (task) this.emit({ type: 'task', turnId, task })
+          if (task && task.status !== 'running') mail.end(task.id)
         } else if (m.type === 'stream_event') {
           // Skip text from sub-agents (the Task tool): only Claude's own reply goes in the chat.
           const ev = m.event
@@ -500,7 +525,7 @@ ${ev.delta.text}` : ev.delta.text
           if (ran) this.emit({ type: 'task', turnId, task: ran })
           m.message.content.forEach((block, i) => {
             if (block.type === 'tool_use') {
-              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: block.id, kind: 'tool', name: block.name, summary: describeTool(block.name, block.input, cwd), input: stepInput(block.input), status: 'running' } })
+              this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: block.id, kind: 'tool', name: block.name, summary: describeTool(block.name, block.input, cwd), about: stepAbout(block.input), input: stepInput(block.input), status: 'running' } })
             } else if (block.type === 'text' && block.text.trim()) {
               this.emit({ type: 'subagentStep', turnId, toolUseId: parent, step: { id: `${m.uuid}-${i}`, kind: 'text', summary: block.text.slice(0, STEP_LIMITS.text) } })
             }
@@ -625,6 +650,13 @@ ${ev.delta.text}` : ev.delta.text
 
   async unsteer(turnId: string, messageId: string) {
     await this.running.get(turnId)?.steering.withdraw(messageId)
+  }
+
+  /** A plugin's message to a running sub-agent. */
+  messageTask(turnId: string, taskId: string, messageId: string, from: string, text: string) {
+    const running = this.running.get(turnId)
+    if (running) running.messageTask(taskId, messageId, from, text)
+    else this.emit({ type: 'taskMessage', turnId, messageId, delivered: false })
   }
 
   /** Stop one background task or sub-agent of a running turn. */
@@ -860,6 +892,7 @@ ${ev.delta.text}` : ev.delta.text
     const askTinkr = async (toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
       const gated = await gateTinkrTool(toolName, input, {
         turnId,
+        agentId: this.askers.get(signal),
         who: 'Claude',
         askApp: (ask, timeoutMs) => this.askApp(turnId, ask, timeoutMs),
         askUser: async (card) => (await this.askUser(turnId, signal, card)).decision,

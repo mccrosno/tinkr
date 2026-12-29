@@ -191,6 +191,16 @@ const skinVm = computed<PermissionVM | null>(() => {
         <AppIcon :icon="{ path: UI_ICONS.plugin }" :size="16" />
       </button>
       <button
+        v-if="request.appChange?.allowAlways"
+        type="button"
+        class="tk-icon-button"
+        :title="`${request.appChange.allowAlways.label}\nWith any inputs, in every chat, until you turn it off in Settings › Plugins.`"
+        :aria-label="request.appChange.allowAlways.label"
+        @click="chat.respondToPermission(request.requestId, 'allowAlways')"
+      >
+        <AppIcon :icon="{ path: UI_ICONS.alwaysTool }" :size="16" />
+      </button>
+      <button
         v-if="request.anyFolder"
         type="button"
         class="tk-icon-button"

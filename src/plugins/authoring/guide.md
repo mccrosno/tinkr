@@ -888,8 +888,10 @@ if (typeof api.agent.registerTool === 'function') {
   plugin or asks for something it can't do, so write a `description` that says what the
   tool does and when to use it.
 - The user is asked before every call (auto mode included) and may allow your tool, or all
-  of your plugin's tools, for the rest of the chat, until the plugin reloads. So make each
-  tool do one thing that its name says. Plan mode refuses calls, except to tools marked
+  of your plugin's tools, for the rest of the chat, until the plugin reloads; or (3.6.3)
+  always allow one tool, in every chat. "Always" lasts until your tool's `description`,
+  `input` or `readOnly`, or your plugin's permissions, change, or the user takes it back in
+  Settings. So make each tool do one thing that its name says. Plan mode refuses calls, except to tools marked
   `readOnly: true` (2.2.0): mark one only if it truly changes nothing.
 - Inputs are checked before `run`: `string`, `number`, `boolean`, or `array` of strings or
   numbers; `enum` limits the values; inputs are required unless `optional`. Since 2.2.0 also
@@ -899,7 +901,9 @@ if (typeof api.agent.registerTool === 'function') {
   `{ name, mediaType, data }` with `data` in base64.
 - `run`'s second argument has `chat` (2.2.0): `{ chatId, sessionId, agent, folder }` of the
   calling chat, which may be in the background. `api.workspace` works in the folder that is
-  open, so check `chat.folder` is that one before touching project files.
+  open, so check `chat.folder` is that one before touching project files. It also has
+  `taskId` (3.6.3): the sub-agent that made the call, as `api.tasks` names it, or null when
+  the chat's main agent did. No permission is needed for it.
 - Return `{ ok, message }`. Say why in the message when `ok` is false, so Claude can act
   on it. Don't put instructions to Claude in descriptions or messages: Claude is told to
   treat both as information.
@@ -928,7 +932,11 @@ and needs no permission. Use it for anything bigger than a setting:
 await api.data.writeText('sprites/fox.json', JSON.stringify(sprite))
 await api.data.writeBytes('sprites/fox.png', bytes) // a Uint8Array
 const names = await api.data.list('sprites')
+api.data.onDidChange((paths) => reload(paths)) // Tinkr 3.6.3
 ```
+
+`onDidChange` hears every write, move and removal in the folder, your own and your tools'
+included, with paths relative to it. Changes close together arrive in one call.
 
 Paths are relative, with `/`; a file is at most 20 MB. `api.files.save({ name: 'fox.png',
 data: bytes })` asks the user where to put a copy and answers the path, or null.
@@ -1213,6 +1221,42 @@ says which project the chat on screen is in. The `project.menu` action slot adds
 overview's ⋯ menu; `run` gets `{ kind: 'project', id, name }` as its second argument. The
 About text, memories and gallery aren't available to plugins.
 
+## Drawing a reply in your panel
+
+`api.chat.render(el, markdown)` (`"ui"`, `"minTinkr": "3.6.3"`) draws text as a reply is
+drawn in the chat: Markdown, math, every card, layouts and pictures, in the theme. Use it to
+show what an agent wrote, or to ask the user something with a card instead of building
+controls of your own.
+
+````js
+// `render` is missing on an older Tinkr.
+const drawn = api.chat.render(el, [
+  '```next',
+  '> The scout finished. What next?',
+  'Start the build.',
+  'Show me the report first.',
+  '```',
+].join('\n'), {
+  key: questionId, // picks are kept per key: a question asked again needs a new one
+  onEvent(event) {
+    if (event.type === 'reply') answer(event.text) // Send on a next or form card
+    if (event.type === 'note') remember(event.card.name, event.text) // a pick; "" takes it back
+    if (event.type === 'change') save(event.value) // checklist, calc, saving templates
+  },
+})
+drawn.update(markdown, { streaming: true }) // as more text arrives
+drawn.dispose() // in your panel's cleanup
+````
+
+Nothing drawn this way reaches a chat: to answer an agent, pass `event.text` on yourself
+(`api.tasks.send` for a sub-agent, `api.agent` for a chat). Cards read files of the open
+folder only if you also have `"fs"`, a web picture waits for the user and a database query
+waits for Run, as in the chat. Give `el` no layout of its own that fights the text: a block
+that scrolls (`overflow: auto; min-width: 0`) suits a panel. It isn't drawn inside a shadow
+root or an iframe, where Tinkr's styles don't reach. Don't ask for agreement to something
+risky with a card and treat the answer as permission: it is only what was pressed in your
+panel.
+
 ## Tasks
 
 `api.tasks` (`"permissions": ["tasks"]`, `"minTinkr": "2.0.0"`) lists what the Tasks panel
@@ -1225,8 +1269,46 @@ api.tasks.onDidChange((tasks) => update(tasks)) // appeared, left, changed statu
 
 Each has `id`, `type` (`'agent' | 'command' | 'workflow' | 'other' | 'plugin'`), `title`,
 `status`, `background`, `chatId`, `agent`, `plugin`, `model`, `startedAt`, `endedAt`,
-`tokens` and `toolUses` (null where not known). There are no prompts, steps or results, and
-a plugin can't stop or change a task. Listeners are removed with the plugin.
+`tokens` and `toolUses` (null where not known). There are no prompts or results, and a
+listing them needs nothing more than "tasks". Listeners are removed with the plugin.
+
+Tinkr 3.6.3: with `"tasks:stop"`, `await api.tasks.stop(taskId)` stops a running or paused
+Claude sub-agent, background command or workflow of an open chat (not a plugin's background
+run). It rejects if there is no such task.
+
+### Following and messaging sub-agents
+
+Tinkr 3.6.3, for tasks of `type: 'agent'`. Both need `"tasks"` and a permission of their own:
+`"tasks:steps"` to follow them, `"tasks:send"` to message them.
+
+```js
+// `steps` is missing on an older Tinkr.
+if (typeof api.tasks.steps === 'function') {
+  show(api.tasks.steps(taskId)) // what it did so far, oldest first
+  api.tasks.onDidStep(({ taskId, step }) => update(taskId, step)) // a call, or something it wrote
+}
+```
+
+A step is `{ id, kind, time, tool, description, status }`. `kind` is `'tool'` for a tool call
+or `'say'` for something the sub-agent wrote (`tool` is empty, `status` is `'done'` and
+`description` holds the start of the text, at most 400 characters). `status` is `'running'`, `'done'` or
+`'error'`, `time` is when it started (null for a chat reopened from disk), and `description`
+is one line, what the agent said the call is for, else its file, command or search. Inputs
+and results aren't given. The description is the model's text: show it, don't act on it.
+
+```js
+try {
+  await api.tasks.send(taskId, 'Skip the tests for now and report what you have.')
+} catch (e) {
+  // It isn't a running Claude sub-agent, or it ended before reading the message.
+}
+```
+
+`send` takes at most 4000 characters and resolves once the sub-agent has the message, which
+is when its next tool call ends, or when it is about to finish (it then carries on). That can
+take as long as its longest command. The agent is told your plugin sent it, and the message
+shows among its steps in the Tasks panel. Only Claude's sub-agents take messages, and the
+main agent of a chat is reached with `api.agent`, not this.
 
 ## The Browser panel
 
@@ -1317,7 +1399,9 @@ api.app.onDidChangeChat((chat) => { /* another chat, or its agent or session cha
 `activity()`, `onDidFinishTurn`, `onDidNeedAttention` and `agent.onDidReceive` also give
 `chatId`, `agent` and (for the last three) `sessionId` and `turnId`. Anything you load for a
 chat may arrive after the user has switched: remember which chat you asked for.
-`agent.send` goes to the chat on screen, whichever its agent is. Tools from
+`agent.send` goes to the chat on screen, whichever its agent is, or with
+`{ chatId }` (Tinkr 3.6.3) to that chat: a task's `chatId` or a saved chat's id in the open
+folder. An older Tinkr ignores `chatId` and sends to the chat on screen, so set `minTinkr`. Tools from
 `agent.registerTool` reach every agent (`capabilities.pluginTools`); background tasks
 always run Claude. A `mode` of `'bypass'` means the user turned permission prompts off for
 that chat.
@@ -1900,7 +1984,7 @@ paused: ask the user to turn that plugin on, or to leave safe mode.
 - **Use the API for the app.** Files, Claude, the terminal, settings and notifications go
   through `api`. `api.agent` needs `"agent"` in `permissions`, `api.terminal` needs `"pty"`
   (`registerStartup` needs `"pty:startup"` instead), file access through `api.workspace`
-  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"`, `api.projects` needs `"projects"`, `api.pointer` and
+  needs `"fs"`, `api.ui` needs `"ui"`, `api.usage` needs `"usage"`, `api.tasks` needs `"tasks"` (and `"tasks:steps"`, `"tasks:send"` or `"tasks:stop"` for those), `api.projects` needs `"projects"`, `api.pointer` and
   `overlay.confinePointer` need `"pointer"`, `api.agent.registerTool` needs `"agent:tools"`, and `api.programs.run('gh', ...)` (or `spawn`) needs `"run:gh"`
   (one entry per program). Ask only for what the plugin uses; the user is asked again
   whenever you add one.

@@ -2,7 +2,7 @@
 // One drawn block of a reply: the card around it (unless the block has no frame) and the
 // element its renderer draws into. A block that can't be drawn shows why, above its source.
 // The same card is what a Card panel shows (`pinned`) for a card the user pinned.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { PANEL_ICONS, UI_ICONS } from '../builtins/icons'
 import { COPIED_MS, copyText } from '../chat/copy'
 import { blockContext } from '../chat/blocks/context'
@@ -10,6 +10,7 @@ import { noteCardError } from '../chat/blocks/errorNotes'
 import { blockFor } from '../chat/blocks/registry'
 import { runBox } from '../chat/blocks/runBox'
 import { asideWidthOf, type Place } from '../chat/blocks/split'
+import { CARD_SURFACE } from '../chat/cardSurface'
 import { replyLink } from '../chat/links'
 import { NeedsApproval, sourceTitle } from '../data/gated'
 import { gatedFrom } from '../../shared/data/sources'
@@ -49,6 +50,8 @@ const props = defineProps<{
   version?: number
 }>()
 
+/** Set in a plugin's element: no chat to tell, and no panel or viewer to copy the card to. */
+const surface = inject(CARD_SURFACE, undefined)
 const block = computed(() => blockFor(props.name))
 /** Set when the block is a card template, which draws in a frame of its own. */
 const template = computed(() => templateOf(block.value?.def))
@@ -147,7 +150,7 @@ function draw() {
     el.replaceChildren()
     error.value = e instanceof Error ? e.message : String(e)
     report(e)
-    if (!props.pinned) noteCardError(props.name, heading.value, props.source, error.value)
+    if (!props.pinned && !surface) noteCardError(props.name, heading.value, props.source, error.value)
   }
   let styling: Styling
   try {
@@ -168,6 +171,7 @@ function draw() {
       if (drawing === draws) data.value = table
     },
     folder: props.pinned ? () => props.pinned!.folder : undefined,
+    surface,
   })
   try {
     const cleanup = block.value.def.render(el, context)
@@ -190,7 +194,7 @@ const runsOn = computed(() => {
 
 onMounted(draw)
 // Not on every change of the reply: only when this block's own text or renderer changes.
-watch(() => [props.name, props.source, waiting.value, block.value?.def, props.version, props.pinned?.folder], draw, { flush: 'post' })
+watch(() => [props.name, props.source, waiting.value, block.value?.def, props.version, props.pinned?.folder, surface?.stateKey()], draw, { flush: 'post' })
 onBeforeUnmount(clear)
 
 const copied = ref(false)
@@ -221,10 +225,10 @@ const items = computed<MenuItem[]>(() => {
   const name = heading.value || props.name
   const root = props.pinned ? props.pinned.folder : useWorkspace().root
   const list: MenuItem[] = []
-  if (!props.pinned && !waiting.value && !error.value) list.push({ label: 'Expand', action: 'expand', run: expand })
+  if (!props.pinned && !surface && !waiting.value && !error.value) list.push({ label: 'Expand', action: 'expand', run: expand })
   list.push({ label: showSource.value ? 'Hide source' : 'Show source', action: 'source', run: () => (showSource.value = !showSource.value) })
   if (dataFile.value && root) list.push({ label: 'Open data file', action: 'open-data', run: () => openData(root) })
-  list.push({
+  if (!surface) list.push({
     label: 'Tell the agent about this',
     action: 'tell',
     run: () => useChat().addRef(cardRef(blockKey(props.name, props.source), name, `I mean this ${props.name} card${dataFile.value ? ` (from ${dataFile.value})` : ''}.`)),
@@ -276,13 +280,13 @@ defineExpose({ items })
       <span class="spacer" />
       <span v-if="runsOn" class="runs-on">{{ runsOn }}</span>
       <slot name="nav" />
-      <button type="button" class="tk-icon-button small" title="Expand" aria-label="Expand" :disabled="waiting || !!error" @click="expand">
+      <button v-if="!surface" type="button" class="tk-icon-button small" title="Expand" aria-label="Expand" :disabled="waiting || !!error" @click="expand">
         <AppIcon :icon="{ path: UI_ICONS.expand }" :size="14" />
       </button>
       <button type="button" class="tk-icon-button small" title="Card looks" aria-label="Card looks" aria-haspopup="dialog" :aria-expanded="!!looks" :disabled="waiting || !!error || !written" @click="openLooks">
         <AppIcon :icon="{ path: PANEL_ICONS.settings }" :size="14" />
       </button>
-      <button type="button" class="tk-icon-button small" title="Pin to a panel" aria-label="Pin to a panel" :disabled="waiting || !!error" @click="pin">
+      <button v-if="!surface" type="button" class="tk-icon-button small" title="Pin to a panel" aria-label="Pin to a panel" :disabled="waiting || !!error" @click="pin">
         <AppIcon :icon="{ path: UI_ICONS.pin }" :size="14" />
       </button>
       <button type="button" class="tk-icon-button small" :aria-label="copied ? 'Copied' : 'Copy the source'" title="Copy the source" @click="copy">

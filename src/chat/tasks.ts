@@ -12,6 +12,10 @@ export interface StepEntry {
   kind: 'tool' | 'text'
   name?: string
   summary: string
+  /** What the agent said the call is for. */
+  about?: string
+  /** When Tinkr heard of it; a saved chat's steps have none. */
+  at?: number
   status?: 'running' | 'done' | 'error'
   input?: string
   output?: string
@@ -31,7 +35,7 @@ export function upsertTask(list: TaskInfo[], task: TaskInfo): TaskInfo[] {
 }
 
 /** The steps with `update` applied: a known id is changed (a tool's result), a new one is added. */
-export function applyStep(steps: StepEntry[] | undefined, update: StepUpdate): StepEntry[] {
+export function applyStep(steps: StepEntry[] | undefined, update: StepUpdate, now?: number): StepEntry[] {
   const list = steps ?? []
   const i = list.findIndex((s) => s.id === update.id)
   if (i >= 0) {
@@ -44,6 +48,8 @@ export function applyStep(steps: StepEntry[] | undefined, update: StepUpdate): S
   // A result for a step we never saw has nothing to show.
   if (!update.kind) return list
   const added: StepEntry = { id: update.id, kind: update.kind, name: update.name, summary: update.summary ?? '', status: update.status }
+  if (update.about !== undefined) added.about = update.about
+  if (now !== undefined) added.at = now
   if (update.input !== undefined) added.input = update.input
   if (update.output !== undefined) added.output = update.output
   const next = [...list, added]

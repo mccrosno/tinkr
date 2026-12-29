@@ -313,3 +313,6 @@
 .tkb-table th > .tkb-icon, th > .tkb-icon { display: inline-block; width: 12px; margin-right: 5px; }
 .tkb-node .tkb-icon { color: var(--tk-text); }
 .tkb-node ellipse { fill: var(--tk-surface-2); stroke: var(--tk-border); }
+
+/* A reply drawn in a plugin's element (`api.chat.render`): long words wrap, as in the chat. */
+.tk-reply-render { min-width: 0; overflow-wrap: anywhere; }

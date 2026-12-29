@@ -441,6 +441,17 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.6.3',
+    headline: 'Plugins can follow and message sub-agents',
+    features: [
+      'With your permission, a plugin can show what each sub-agent is doing and saying as it happens, send one a message, or stop it',
+      'A plugin can draw a reply in its own panel, with cards you can answer there',
+      'A plugin\'s tool can be always allowed, so sub-agents use it without asking each time',
+    ],
+    enhancements: ['A plugin\'s tool is told which sub-agent called it', 'A plugin can send a message to a chat that isn\'t on screen, and hears when its own data changes'],
+    fixes: [],
+  },
+  {
     version: '3.6.2',
     headline: 'No more freezing when many files are deleted',
     features: [],

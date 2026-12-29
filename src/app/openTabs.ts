@@ -8,6 +8,7 @@ import { useEditor } from '../stores/editor'
 import { useSettings } from '../stores/settings'
 import { useWorkspace } from '../stores/workspace'
 import { isInside } from '../workspace/fs'
+import { isUnwatched } from '../workspace/tree'
 
 const KEY = 'editor.openTabs'
 
@@ -56,7 +57,7 @@ export async function keepOpenTabs(allow: (path: string) => Promise<unknown> = (
     watch(
       () => editor.activePath,
       (path) => {
-        if (path && !editor.active?.untitled && !(ws.root && isInside(path, ws.root))) void editor.onDiskChange([path])
+        if (path && !editor.active?.untitled && !(ws.root && isInside(path, ws.root) && !isUnwatched(ws.root, path))) void editor.onDiskChange([path])
       },
     ),
   ]

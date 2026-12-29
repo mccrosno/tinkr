@@ -115,8 +115,15 @@ describe('pictures', () => {
     expect(at('data:image/png;base64,AA==')).toMatchObject({ kind: 'data' })
     expect(at('https://example.com/a.png?x=1')).toMatchObject({ kind: 'web', host: 'example.com' })
   })
-  test('nothing outside the folder or of another kind', () => {
-    for (const address of ['../secret.png', 'a/%2e%2e/b.png', 'C:\\other\\a.png', '\\\\server\\share\\a.png', 'file:///c:/a.png', 'javascript:alert(1)', 'notes.txt']) {
+  test('a picture outside the folder is marked as such, under the path it would be read from', () => {
+    expect(at('../secret.png')).toMatchObject({ kind: 'outside', path: 'C:\\work\\secret.png' })
+    expect(at('a/%2e%2e/%2e%2e/b.png')).toMatchObject({ kind: 'outside', path: 'C:\\work\\b.png' })
+    expect(at('C:\\other\\a.png')).toMatchObject({ kind: 'outside' })
+    expect(at('a/../b.png')).toMatchObject({ kind: 'file', path: 'C:\\work\\game\\b.png' })
+    expect(pictureSource('/home/a/p/x/../../b.png', '/home/a/p')).toMatchObject({ kind: 'outside', path: '/home/a/b.png' })
+  })
+  test('another computer, another scheme or another kind of file is refused', () => {
+    for (const address of ['\\\\server\\share\\a.png', '//server/share/a.png', 'file:///c:/a.png', 'javascript:alert(1)', 'notes.txt', '../key.pem']) {
       expect(at(address).kind).toBe('refused')
     }
     expect(at('a.png', null).kind).toBe('refused')

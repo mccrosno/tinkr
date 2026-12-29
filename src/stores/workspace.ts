@@ -7,7 +7,7 @@ import { prefs } from '../app/preferences'
 import { host as bridge } from '../host'
 import { baseName, joinPath, parentOf, samePath, hostFs, type DirEntry, type FileSystem } from '../workspace/fs'
 import { nameProblem } from '../workspace/newEntry'
-import { flattenTree, sortEntries } from '../workspace/tree'
+import { flattenTree, isUnwatched, sortEntries, UNWATCHED } from '../workspace/tree'
 
 /** Rust-side config/project commands (src-tauri/src/config.rs). Swappable for tests. */
 export interface ProjectHost {
@@ -38,6 +38,8 @@ export const useWorkspace = defineStore('workspace', () => {
   /** Listeners for changed file paths (the editor subscribes). */
   const changeListeners = new Set<(paths: string[]) => void>()
   let unwatch: (() => void) | null = null
+  /** Goes up each time the watcher is closed. */
+  let watchTurn = 0
 
   const name = computed(() => (root.value ? baseName(root.value) : null))
   const rows = computed(() => (root.value ? flattenTree(root.value, children.value, expanded.value) : []))
@@ -89,10 +91,14 @@ export const useWorkspace = defineStore('workspace', () => {
       expanded.value = new Set()
       await loadDir(opened)
       recent.value = [opened, ...recent.value.filter((p) => !samePath(p, opened))].slice(0, 10)
-      unwatch = await fs.value.watch(opened, onDiskChange).catch((e) => {
-        error.value = `File watching is off: ${e}`
+      // Starting to watch a big folder takes a while: another may have been opened meanwhile.
+      const turn = watchTurn
+      const stop = await fs.value.watch(opened, onDiskChange, UNWATCHED).catch((e) => {
+        if (turn === watchTurn) error.value = `File watching is off: ${e}`
         return null
       })
+      if (turn === watchTurn) unwatch = stop
+      else stop?.()
     } catch (e) {
       error.value = String(e)
     }
@@ -112,6 +118,7 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   function closeWatcher() {
+    watchTurn++
     unwatch?.()
     unwatch = null
   }
@@ -121,7 +128,8 @@ export const useWorkspace = defineStore('workspace', () => {
       expanded.value.delete(dir)
     } else {
       expanded.value.add(dir)
-      if (!children.value.has(dir)) await loadDir(dir)
+      // What's in an unwatched folder may have changed since it was last listed.
+      if (!children.value.has(dir) || isUnwatched(root.value, joinPath(dir, '_'))) await loadDir(dir)
     }
   }
 

@@ -5,6 +5,7 @@
 // card, and so on, in the order they happened. File-change events are passed on to
 // listeners (the review store) instead of being shown.
 
+import { outsidePictures } from '../app/outsidePictures'
 import { titleFromPrompt } from '../../shared/chatTitle'
 import { host as tinkrHost } from '../host'
 import { approveTemplate } from '../chat/templates/templates'
@@ -2415,6 +2416,8 @@ export const useChat = defineStore('chat', () => {
     m.permission.doHere = decision === 'doHere'
     m.permission.state = decision === 'deny' || decision === 'doHere' ? 'denied' : decision === 'allowForChat' || decision === 'allowPlugin' || decision === 'allowAnyFolder' ? 'allowedForChat' : 'allowed'
     m.permission.answers = answers
+    // Files in any folder covers the pictures reply cards draw from them too.
+    if (decision === 'allowAnyFolder') outsidePictures.allow(everyConversation().find((c) => c.messages.includes(m))?.sessionId ?? null)
     // A note only ever goes with a refusal.
     const revision = decision === 'deny' ? note?.trim() || undefined : undefined
     m.permission.revision = revision

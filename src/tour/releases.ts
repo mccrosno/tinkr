@@ -441,6 +441,13 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.6.2',
+    headline: 'No more freezing when many files are deleted',
+    features: [],
+    enhancements: ['A reply card can show a picture from outside the open folder once you press it, or for the whole chat', 'Dependency, cache and build folders such as node_modules and target are no longer watched for changes, so big projects cost less to keep open'],
+    fixes: ['On Linux, the window no longer freezes when many files are deleted in a big project'],
+  },
+  {
     version: '3.6.1',
     headline: 'Sub-agents read like a chat, and Esc is safer',
     features: ['Open a sub-agent in the Tasks panel to follow it as a chat: what it was asked, what it says, and each thing it does, with edits shown as changes and the screenshots it looks at'],

@@ -28,8 +28,11 @@ export interface FileSystem {
   /** Delete a file (rejecting a file Claude created). */
   remove(path: string): Promise<void>
   size(path: string): Promise<number>
-  /** Watch a folder recursively. The callback gets changed paths (debounced). Returns an unwatch function. */
-  watch(root: string, onChange: (paths: string[]) => void): Promise<() => void>
+  /**
+   * Watch a folder recursively. The callback gets changed paths (debounced). Returns an unwatch
+   * function. `skip` is folders whose contents aren't watched (see `UNWATCHED` in tree.ts).
+   */
+  watch(root: string, onChange: (paths: string[]) => void, skip?: string[]): Promise<() => void>
 }
 
 /** Join with the separator the root already uses, so Windows paths stay `C:\a\b`. */
@@ -118,10 +121,10 @@ export const hostFs: FileSystem = {
   async size(path) {
     return (await host.fs.stat({ path })).size
   },
-  async watch(root, onChange) {
+  async watch(root, onChange, skip) {
     // Not the plugin's `watch` with `delayMs`: on Windows and macOS that first visits every
     // file under `root` (to follow renames), which takes seconds in a big project. So the
-    // events come one at a time and are batched here.
+    // events are batched here.
     const batch = batchPaths(onChange)
     const stream = openStream('fs.watch', (event) => {
       // Linux also reports files being opened and read. Those aren't changes, and
@@ -131,7 +134,7 @@ export const hostFs: FileSystem = {
     })
     let id: number
     try {
-      id = await host.fs.watch({ paths: [root], recursive: true, stream: stream.id })
+      id = await host.fs.watch({ paths: [root], recursive: true, stream: stream.id, skip })
     } catch (e) {
       stream.close()
       throw e

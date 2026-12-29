@@ -109,7 +109,7 @@ function createHandlers(d) {
     'fs.remove': ({ path: p, recursive }) => fsHost.remove(p, recursive),
     'fs.rename': ({ from, to }) => fsHost.rename(from, to),
     'fs.writeFile': ({ path: p, data, createNew }) => fsHost.write(p, typeof data === 'string' ? Buffer.from(data, 'utf8') : data, { createNew }),
-    'fs.watch': ({ paths, recursive, stream }) => fsHost.watch(paths, recursive, stream),
+    'fs.watch': ({ paths, recursive, stream, skip }) => fsHost.watch(paths, recursive, stream, skip),
     'fs.unwatch': ({ id }) => fsHost.close(id),
 
     // Programs for plugins

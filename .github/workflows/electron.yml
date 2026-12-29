@@ -46,6 +46,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: npm ci --prefix electron
       - run: npm ci --prefix electron/lsp --ignore-scripts # the language servers that ship inside the app
+      # Electron downloads itself on first use; the watcher test (Linux only) needs it there before it runs.
+      - if: runner.os == 'Linux'
+        run: node electron/node_modules/electron/install.js
       - run: bun test electron
       - run: bun electron/scripts/dist.ts
       - uses: actions/upload-artifact@v4

@@ -445,7 +445,7 @@ export const RELEASES: Release[] = [
     headline: 'Hand off long chats, and more for plugins',
     features: [
       'Hand off: /handoff carries a long chat on in a new, short one, sub-agents\' work and all, to save tokens',
-      'Long chats can hand off by themselves, at a size you pick in Settings',
+      'Long chats hand off by themselves at 300k tokens; change the size or turn it off in Settings',
       'With your permission, a plugin can show what each sub-agent is doing and saying as it happens, send one a message, or stop it',
       'A plugin can draw a reply in its own panel, with cards you can answer there',
       'A plugin\'s tool can be always allowed, so sub-agents use it without asking each time',

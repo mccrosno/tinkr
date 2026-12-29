@@ -308,7 +308,7 @@ export const prefs = {
   /** Compact: short text. Balanced: cards where they help. Visual: structure and pictures beside each item. */
   replyStyle: oneOf<ReplyStyle>('chat.replyStyle', REPLY_STYLE_OPTIONS, 'balanced'),
   /** Chats that grow past this hand themselves off (chat/handOff.ts). */
-  handOffAt: oneOf<HandOffSize>('chat.handOffAt', HANDOFF_SIZE_OPTIONS, 'off'),
+  handOffAt: oneOf<HandOffSize>('chat.handOffAt', HANDOFF_SIZE_OPTIONS, '300000'),
   /** Where one line in a flow chart crosses another: it breaks with a tick each side, hops, or just crosses. */
   flowCrossing: oneOf<Crossing>('chat.flowCrossing', FLOW_CROSSINGS, 'break'),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),

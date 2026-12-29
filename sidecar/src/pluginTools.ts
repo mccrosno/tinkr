@@ -659,8 +659,8 @@ export function pluginTools(
     tool(
       'hand_off',
       DESCRIPTIONS.hand_off,
-      { brief: z.string().min(1).max(20_000).describe('What the new chat needs to carry on'), title: z.string().max(100).optional().describe('A short title for the new chat') },
-      ({ brief, title }) => answer({ action: 'handOff', brief, title }),
+      { brief: z.string().min(1).max(20_000).describe('What the new chat needs to carry on'), title: z.string().max(100).optional().describe('A short title for the new chat'), carry_on: z.boolean().optional().describe('False if no work is waiting to be done: the new chat then starts with the user’s next message, which costs nothing until then') },
+      ({ brief, title, carry_on }) => answer({ action: 'handOff', brief, title, carryOn: carry_on }),
       listed,
     ),
     tool(

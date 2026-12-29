@@ -17,6 +17,7 @@ import { useNotifications } from './notifications'
 import { useReview } from './review'
 import { imageItem, useViewer } from './viewer'
 import { useWorkspace } from './workspace'
+import { isUnwatched } from '../workspace/tree'
 
 /** Files above this size open as a notice instead of in the editor. */
 export const MAX_EDITABLE_BYTES = 2 * 1024 * 1024
@@ -339,9 +340,9 @@ export const useEditor = defineStore('editor', () => {
     const tab = path ? find(path) : undefined
     if (!tab || tab.unsupported) return false
     if (tab.untitled) return saveAs(tab, choose)
-    // Only the open folder is watched: a tab from another one may be behind the disk.
+    // Only the open folder is watched, and not all of it: other tabs may be behind the disk.
     const root = useWorkspace().root
-    if (!root || !isInside(tab.path, root)) {
+    if (!root || !isInside(tab.path, root) || isUnwatched(root, tab.path)) {
       await onDiskChange([tab.path])
       if (tab.conflict) return false
     }

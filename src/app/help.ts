@@ -238,6 +238,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Files, the editor, search and the terminal',
     body: (key) => [
       `- Files panel: the open folder's tree. New file: ${key('file.new')}. Save in the editor: ${key('editor.save')}.`,
+      '- Changes on disk show up by themselves, except inside dependency, cache and build folders (node_modules, target, .godot, __pycache__, .venv, .claude/worktrees and the like): there a folder is listed again when you open it, and an open file is read again when you switch to its tab or save it.',
       '- Find and replace in the open file: Ctrl+F finds, Ctrl+H also shows Replace. The bar looks like the Search panel: the Aa, ab and .* switches inside the field (Alt+C, Alt+W, Alt+R), "3 of 12" for where you are, arrows for the previous and next match (Shift+Enter and Enter), and Replace and Replace all (Ctrl+Alt+Enter). The match you are on is stronger than the others.',
       '- Go to line: Ctrl+G opens a bar at the top of the editor. Type 42, 42:8 (line and column), :8 (a column of this line) or +5 / -5 (lines down or up). The editor goes there as you type, Enter keeps the place, Esc goes back to where you were. Find next is on Enter and F3.',
       '- Several cursors work as in VS Code: Alt+click adds one, Ctrl+Alt+Up and Down add one above or below, Ctrl+D selects the next copy of the word, Ctrl+Shift+L all copies, Shift+Alt+drag selects a column, and Esc goes back to one cursor. The status bar says "3 cursors" or "12 selected".',

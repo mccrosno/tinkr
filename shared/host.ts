@@ -136,7 +136,7 @@ export interface PtySpawned {
   shellName: string
 }
 
-/** One change in a watched folder, in `notify`'s shape. The page reads `paths` and ignores the rest. */
+/** Changes in a watched folder, in `notify`'s shape. The page reads `paths` and ignores the rest. */
 export interface FsWatchEvent {
   type: Record<string, unknown>
   paths: string[]
@@ -179,7 +179,7 @@ export type StreamId = number
 export const FIRST_STREAM_ID = 1_000_000
 
 export interface HostStreams {
-  /** `fs.watch`: one message per change. */
+  /** `fs.watch`: one message for the changes of a short while. */
   'fs.watch': FsWatchEvent
   /** `pty.spawn`: raw output bytes, then once `{ exitCode }` after the last of them. */
   pty: Uint8Array | { exitCode: number }
@@ -259,8 +259,8 @@ export interface HostCommands {
   'fs.rename': { args: { from: string; to: string }; result: void }
   /** `createNew`: fail if anything is already there, instead of replacing it. */
   'fs.writeFile': { args: { path: string; data: Uint8Array | string; createNew?: boolean }; result: void }
-  /** Returns the id to give `fs.unwatch`. Messages are the `fs.watch` stream. */
-  'fs.watch': { args: { paths: string[]; recursive: boolean; stream: StreamId }; result: number }
+  /** Returns the id to give `fs.unwatch`. Messages are the `fs.watch` stream. `skip`: folders (a name, or `a/b`) whose contents aren't watched. */
+  'fs.watch': { args: { paths: string[]; recursive: boolean; stream: StreamId; skip?: string[] }; result: number }
   'fs.unwatch': { args: { id: number }; result: void }
 
   // Programs for plugins (electron/src/programs.cjs, programJobs.cjs).

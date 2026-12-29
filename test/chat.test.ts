@@ -2322,8 +2322,19 @@ describe('handing a chat off', () => {
     expect(old?.conv.messages.find((m) => m.spawn?.handOff === 'to')?.spawn?.sessionId ?? 's2').toBe('s2')
   })
 
+  test('a kept chat stays, however long', async () => {
+    chat.toggleKept('s1')
+    await chat.send('build it')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 900_000 })
+    await settle()
+    expect(fake.sent.length).toBe(1)
+    chat.toggleKept('s1')
+    expect(chat.isKept('s1')).toBe(false)
+  })
+
   test('a chat past the size hands off by itself after its reply, once', async () => {
-    prefs.handOffAt.set('100000')
+    prefs.handOffAt.set(100_000)
     await chat.send('build it')
     fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 120_000 })

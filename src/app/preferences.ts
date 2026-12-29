@@ -7,7 +7,7 @@
 // effort (stores/chat.ts), the theme (stores/appearance.ts) and the keyboard
 // shortcuts (stores/keybindings.ts).
 
-import type { HandOffSize } from '../chat/handOff'
+import { HANDOFF_SIZE } from '../chat/handOff'
 import { AGENT_IDS, type AgentId } from '@shared/agents'
 import type { ReplyStyle } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
@@ -201,14 +201,6 @@ export const REPLY_STYLE_OPTIONS: Option<ReplyStyle>[] = [
   { value: 'visual', label: 'Visual' },
 ]
 
-export const HANDOFF_SIZE_OPTIONS: Option<HandOffSize>[] = [
-  { value: 'off', label: 'Off' },
-  { value: '100000', label: 'At 100k tokens' },
-  { value: '150000', label: 'At 150k tokens' },
-  { value: '200000', label: 'At 200k tokens' },
-  { value: '300000', label: 'At 300k tokens' },
-]
-
 /** How a flow chart's line is drawn where it crosses another (drawn by chat/blocks/flowLayout.ts). */
 export const FLOW_CROSSINGS: Option<Crossing>[] = [
   { value: 'break', label: 'Break with ticks' },
@@ -308,7 +300,7 @@ export const prefs = {
   /** Compact: short text. Balanced: cards where they help. Visual: structure and pictures beside each item. */
   replyStyle: oneOf<ReplyStyle>('chat.replyStyle', REPLY_STYLE_OPTIONS, 'balanced'),
   /** Chats that grow past this hand themselves off (chat/handOff.ts). */
-  handOffAt: oneOf<HandOffSize>('chat.handOffAt', HANDOFF_SIZE_OPTIONS, '300000'),
+  handOffAt: numberBetween('chat.handOffAt', HANDOFF_SIZE.fallback, 0, HANDOFF_SIZE.max, HANDOFF_SIZE.step),
   /** Where one line in a flow chart crosses another: it breaks with a tick each side, hops, or just crosses. */
   flowCrossing: oneOf<Crossing>('chat.flowCrossing', FLOW_CROSSINGS, 'break'),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),

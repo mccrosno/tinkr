@@ -1467,6 +1467,11 @@ export const useChat = defineStore('chat', () => {
   }
 
   const KEY_HANDED_OFF = 'chat.handedOff'
+  /** Chats the user told to stay: they don't hand off by themselves. */
+  const KEY_KEPT = 'chat.handOffKeep'
+  const kept = () => settings.appValue<string[]>(KEY_KEPT, []) ?? []
+  const isKept = (sessionId: string) => kept().includes(sessionId)
+  const toggleKept = (sessionId: string) => settings.setAppValue(KEY_KEPT, isKept(sessionId) ? kept().filter((id) => id !== sessionId) : [...kept(), sessionId])
   const handedOff = () => settings.appValue<string[]>(KEY_HANDED_OFF, []) ?? []
 
   /** After a reply: a chat past the size set in Settings is asked, once, to hand itself off. */
@@ -1479,7 +1484,7 @@ export const useChat = defineStore('chat', () => {
     if (conv.spunOff || conv.reportTo || conv.scheduled || everyConversation().some((c) => c.reportTo === conv)) return
     if (conv.messages.some((m) => m.permission?.state === 'pending')) return
     // A chat that already handed off stays where the user takes it.
-    if (conv.sessionId && handedOff().includes(conv.sessionId)) return
+    if (conv.sessionId && (handedOff().includes(conv.sessionId) || isKept(conv.sessionId))) return
     if (blockerOf(conv)) return
     conv.handOffTried = true
     const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true), refs: [], files: [] }
@@ -3180,6 +3185,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat, moveChatToFolder,
     activityKind, activityTool, setDraft, insertDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
-    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources, onTaskStep, sendToTask, sendToChat, stopTaskFor, handOff, loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources, onTaskStep, sendToTask, sendToChat, stopTaskFor, handOff, isKept, toggleKept, loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

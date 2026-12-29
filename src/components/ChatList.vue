@@ -507,7 +507,7 @@ const menuItems = computed(() => {
   const folder = found?.folder ?? null
   return [
     ...chatMenu(
-      { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id) },
+      { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id), kept: chat.isKept(m.id) },
       {
         pin: () => togglePin(m.id),
         rename: () => void startRename(m.id, m.title),
@@ -517,6 +517,8 @@ const menuItems = computed(() => {
         },
         remove: () => remove(m.id, m.title),
         handOff: () => void handOff(m.id),
+        // Only Claude chats hand off by themselves.
+        keep: (found?.agent ?? 'claude') === 'claude' ? () => chat.toggleKept(m.id) : undefined,
         exportZip: () => void chat.exportSavedChat(m.id),
         removeWorktree: () => void askRemoveWorktree(folder!),
         moveToProject: (project) => chat.moveToProject(m.id, project),

@@ -32,9 +32,10 @@ describe('what a handoff is built from', () => {
   })
 
   test('the size only counts when one is set and known', () => {
-    expect(reachedSize(200_000, 'off')).toBe(false)
-    expect(reachedSize(undefined, '100000')).toBe(false)
-    expect(reachedSize(99_999, '100000')).toBe(false)
-    expect(reachedSize(100_000, '100000')).toBe(true)
+    expect(reachedSize(200_000, 0)).toBe(false)
+    expect(reachedSize(undefined, 100_000)).toBe(false)
+    expect(reachedSize(99_999, 5)).toBe(false)
+    expect(reachedSize(100_000, 5)).toBe(true)
+    expect(reachedSize(299_999, 300_000)).toBe(false)
   })
 })

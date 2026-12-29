@@ -7,10 +7,11 @@ import { isAgentTask, isLive } from './tasks'
 
 export const HANDOFF_LIMITS = { brief: 20_000, title: 100, note: 2000, remembered: 200 }
 
-/** Hand a chat off by itself once its context holds this many tokens ("off": only when asked). */
-export type HandOffSize = 'off' | '100000' | '150000' | '200000' | '300000'
+/** Hand a chat off by itself once its context holds this many tokens; 0: only when asked. */
+export const HANDOFF_SIZE = { fallback: 300_000, min: 100_000, max: 2_000_000, step: 10_000 }
 
-export const reachedSize = (tokens: number | undefined, size: HandOffSize) => size !== 'off' && tokens !== undefined && tokens >= Number(size)
+/** A size between 1 and the smallest counts as the smallest, so a chat is never moved while still small. */
+export const reachedSize = (tokens: number | undefined, size: number) => size > 0 && tokens !== undefined && tokens >= Math.max(size, HANDOFF_SIZE.min)
 
 /** Tasks that must have ended first, so two chats never work on the same files. Commands don't count: they are stopped at the swap. */
 export const stillWorking = (tasks: readonly TaskInfo[]) => tasks.filter((t) => isLive(t) && (isAgentTask(t) || t.kind === 'local_workflow'))

@@ -16,17 +16,37 @@ export const reachedSize = (tokens: number | undefined, size: HandOffSize) => si
 export const stillWorking = (tasks: readonly TaskInfo[]) => tasks.filter((t) => isLive(t) && (isAgentTask(t) || t.kind === 'local_workflow'))
 
 /** The message `/handoff` and the chat's menu send; `auto`: Tinkr sends it because the chat grew long. */
-/** Every step re-reads the whole chat, so it asks for no more of them than the work needs. */
+const BRIEF = 'the goal, my decisions, open questions, uncommitted files, background commands, anything you asked me that I haven\'t answered, and what would be costly to find out again (file and line where things are, what failed and why). Point to files instead of pasting them, and keep it under 800 words.'
+
+/**
+ * The message `/handoff` and the chat's menu send; `auto`: Tinkr sends it because the chat grew long.
+ * Every request re-reads the whole chat. With no helpers running it takes one: the reply is the
+ * brief (`parseBrief`). With helpers, the chat has to talk to them and then call hand_off.
+ */
 export function handOffRequest(note = '', auto = false, helpers = false) {
   const extra = note.trim().slice(0, HANDOFF_LIMITS.note)
   return [
     auto ? 'This chat has passed the size set for handing off, so hand it off to a new one now, to save tokens.' : 'Hand this chat off to a new one, to save tokens.',
-    ...(helpers ? ["First, send each running sub-agent one message asking it to stop at a safe point, save its work and reply with: its task, folder and branch, what is done, what is next and what is unchecked. One that is nearly done may finish. Stop one that doesn't answer in a few minutes, and say its work is unfinished and untested. Then wait for its reply without listing agents, running commands or checking on it. Don't discard, reset or force anything in git, and commit only where I have already allowed it."] : []),
-    "Write a short brief: the goal, my decisions, open questions, each unfinished helper (its notes, my latest feedback on it in my own words, its model), uncommitted files and background commands. Include what would be costly to find out again (where things are, what failed and why), and anything you asked me that I haven't answered. Point to files instead of pasting them, and keep it under about 1500 words.",
-    'Then call the hand_off tool with the brief and a short title. Set carry_on to false if no work is waiting to be done. Take no other steps.',
+    ...(helpers
+      ? [
+          "First, send each running sub-agent one message asking it to stop at a safe point, save its work and reply with: its task, folder and branch, what is done, what is next and what is unchecked. One that is nearly done may finish. Stop one that doesn't answer in a few minutes, and say its work is unfinished and untested. Then wait without listing agents, running commands or checking on them. Don't discard, reset or force anything in git, and commit only where I have already allowed it.",
+          `Then call the hand_off tool with a short title and a brief: each unfinished helper (its notes, my latest feedback on it in my own words, its model), ${BRIEF} Set carry_on to false if no work is waiting to be done. Take no other steps.`,
+        ]
+      : [`Use no tools. Reply with only a brief for the new chat. Its first line is "CARRY ON: yes" if work is waiting to be done right now, else "CARRY ON: no". Then give ${BRIEF}`]),
     ...(extra ? [`Also: ${extra}`] : []),
   ].join('\n')
 }
+
+/** The brief in a reply to the request, or null if the reply isn't one. */
+export function parseBrief(reply: string): { carryOn: boolean; brief: string } | null {
+  const marked = /^\W*CARRY ON:\W*(yes|no)\b.*$/im.exec(reply)
+  if (!marked) return null
+  const brief = reply.slice(marked.index + marked[0].length).trim()
+  return brief ? { carryOn: marked[1]!.toLowerCase() === 'yes', brief } : null
+}
+
+/** A new chat's title: the old one's, marked once. */
+export const continuedTitle = (title: string) => `${title.replace(/ \(continued\)$/, '').slice(0, HANDOFF_LIMITS.title - 12)} (continued)`
 
 /** The new chat's first message; `next` is what the user typed, when the chat waited for it. */
 export function handOffMessage(from: { title: string; sessionId: string | null }, brief: string, next = '') {

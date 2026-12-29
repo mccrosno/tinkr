@@ -2305,6 +2305,23 @@ describe('handing a chat off', () => {
     expect(fake.sent[1]!.text).toEndWith('and now?')
   })
 
+  test('with no helpers, the reply itself is the brief', async () => {
+    await chat.send('build it')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await chat.handOff()
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'CARRY ON: yes\nGoal: ship' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn2', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await settle()
+    expect(fake.sent.length).toBe(3)
+    expect(fake.sent[2]!.sessionId).toBeNull()
+    expect(fake.sent[2]!.text).toContain('Goal: ship')
+    fake.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 's2', model: 'm' })
+    chat.newChat()
+    const old = chat.openChats().find((c) => c.conv.sessionId === 's1')
+    expect(old?.conv.messages.find((m) => m.spawn?.handOff === 'to')?.spawn?.sessionId ?? 's2').toBe('s2')
+  })
+
   test('a chat past the size hands off by itself after its reply, once', async () => {
     prefs.handOffAt.set('100000')
     await chat.send('build it')

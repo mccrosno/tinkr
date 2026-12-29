@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { handOffMessage, handOffRequest, reachedSize, stillWorking, HANDOFF_LIMITS } from '../src/chat/handOff'
+import { handOffMessage, handOffRequest, reachedSize, stillWorking, parseBrief, continuedTitle, HANDOFF_LIMITS } from '../src/chat/handOff'
 
 const task = (over: Record<string, unknown>) => ({ id: 'a', kind: 'local_agent', description: 'x', status: 'running', background: true, startedAt: 1, ...over }) as never
 
@@ -21,6 +21,14 @@ describe('what a handoff is built from', () => {
     const text = handOffMessage({ title: 'Watcher', sessionId: 's1' }, `goal ${'x'.repeat(HANDOFF_LIMITS.brief + 500)}`)
     expect(text).toContain('“Watcher” (chat id s1')
     expect(text.length).toBeLessThan(HANDOFF_LIMITS.brief + 600)
+  })
+
+  test('a reply is a brief only when it says whether to carry on', () => {
+    expect(parseBrief('CARRY ON: no\nGoal: x')).toEqual({ carryOn: false, brief: 'Goal: x' })
+    expect(parseBrief('Sure.\n**CARRY ON: yes**\nGoal: y')).toEqual({ carryOn: true, brief: 'Goal: y' })
+    expect(parseBrief('I can’t do that.')).toBeNull()
+    expect(parseBrief('CARRY ON: yes')).toBeNull()
+    expect(continuedTitle('Watcher (continued)')).toBe('Watcher (continued)')
   })
 
   test('the size only counts when one is set and known', () => {

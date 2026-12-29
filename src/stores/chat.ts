@@ -76,7 +76,7 @@ import { LIMITS, formatSize, isImage, isMedia, mediaBase64, readAttachment, type
 import { progressLabel, summarizeTools, thinkingSnippet } from '../chat/progress'
 import { formatPrompt, parsePrompt, sameRef, type CodeRef } from '../chat/refs'
 import { parseSlash } from '../chat/slash'
-import { handOffMessage, handOffRequest, stillWorking, reachedSize, HANDOFF_LIMITS } from '../chat/handOff'
+import { handOffMessage, handOffRequest, stillWorking, reachedSize, parseBrief, continuedTitle, HANDOFF_LIMITS } from '../chat/handOff'
 import { chatsToStart, followUpTitles, type ChatToStart, type Tier } from '../../shared/startChat'
 import { newStartForm, tierModel, withNotes, type StartForm, type TierModels } from '../chat/startForm'
 import { formatHelperReplies, formatParentMessage, type HelperReply } from '../chat/helperReply'
@@ -385,6 +385,8 @@ export interface Conversation {
   handOffAsked?: boolean
   /** Tinkr has already asked this chat to hand off by itself. */
   handOffTried?: boolean
+  /** The request whose reply will be the brief for a new chat (no helpers to deal with first). */
+  awaitingBrief?: string
   /** Handed off with no work waiting: the user's next message starts the new chat from this. */
   nextHandOff?: { brief: string; title: string }
   /** The turn was started by a helper's reply, not by the user. */
@@ -1240,7 +1242,8 @@ export const useChat = defineStore('chat', () => {
         // Claude answered and only background work keeps the turn open: say it's done, not "Running…".
         if (!conv || e.turnId !== conv.activeTurnId) break
         conv.replied = true
-        void handOffIfLong(conv, e.contextTokens)
+        if (conv.awaitingBrief) void takeBrief(conv, false)
+        else void handOffIfLong(conv, e.contextTokens)
         if (conv !== current.value) {
           conv.unseen = true
           tellAbout(conv, 'has finished (background work is still running)')
@@ -1340,6 +1343,7 @@ export const useChat = defineStore('chat', () => {
         }
         finishSpawned(conv, e.turnId, e.outcome)
         tellAll(usageListeners, conv.key)
+        if (e.outcome !== 'success') conv.awaitingBrief = undefined
         releaseQueue(conv)
         // "Send now" interrupted it for one message. Otherwise, a command the agent was
         // allowed to run goes first, then messages the turn never read; after a stop or an
@@ -1359,7 +1363,8 @@ export const useChat = defineStore('chat', () => {
           // First, so what follows runs in the new folder.
           if (done.pendingMove) void runPendingMove(done).then(carryOn)
           else carryOn()
-          void handOffIfLong(done, e.contextTokens)
+          if (done.awaitingBrief) void takeBrief(done, true)
+          else void handOffIfLong(done, e.contextTokens)
         }
         break
       }
@@ -1450,8 +1455,10 @@ export const useChat = defineStore('chat', () => {
     if (!conv.messages.length && !conv.sessionId) return 'There is nothing to hand off yet.'
     const blocked = blockerOf(conv)
     if (blocked || openingChat.value || !provider.value) return blocked ?? 'The chat is still opening.'
-    conv.handOffAsked = true
-    const item: QueuedMessage = { id: nextId++, text: handOffRequest(note, false, stillWorking(conv.tasks).length > 0), refs: [], files: [], byUser: true }
+    const helpers = stillWorking(conv.tasks).length > 0
+    const item: QueuedMessage = { id: nextId++, text: handOffRequest(note, false, helpers), refs: [], files: [], byUser: true }
+    conv.handOffAsked = helpers
+    conv.awaitingBrief = helpers ? undefined : item.text
     if (conv.activeTurnId) {
       conv.queue.push(item)
       handOver(conv)
@@ -1466,6 +1473,8 @@ export const useChat = defineStore('chat', () => {
   async function handOffIfLong(conv: Conversation, tokens: number | undefined) {
     if (!reachedSize(tokens, prefs.handOffAt.get()) || conv.handOffTried || agentOf(conv) !== 'claude') return
     // Not while something else is to happen here, or where nobody could follow it.
+    // Messaging helpers takes several requests, each re-reading the chat: wait until they are done.
+    if (stillWorking(conv.tasks).length) return
     if (conv.queue.length || conv.pendingCommand || conv.pendingMove || conv.resumeAt || modeOf(conv) === 'plan') return
     if (conv.spunOff || conv.reportTo || conv.scheduled || everyConversation().some((c) => c.reportTo === conv)) return
     if (conv.messages.some((m) => m.permission?.state === 'pending')) return
@@ -1473,12 +1482,35 @@ export const useChat = defineStore('chat', () => {
     if (conv.sessionId && handedOff().includes(conv.sessionId)) return
     if (blockerOf(conv)) return
     conv.handOffTried = true
-    conv.handOffAsked = true
-    const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true, stillWorking(conv.tasks).length > 0), refs: [], files: [] }
+    const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true), refs: [], files: [] }
+    conv.awaitingBrief = item.text
     if (conv.activeTurnId) {
       conv.queue.push(item)
       handOver(conv)
     } else await dispatch(conv, item)
+  }
+
+  /** A reply that may be the brief asked for. `ended`: nothing more is coming in this turn. */
+  async function takeBrief(conv: Conversation, ended: boolean) {
+    const asked = conv.messages.findLastIndex((m) => m.role === 'user' && m.text === conv.awaitingBrief)
+    if (asked < 0) return
+    const reply = conv.messages.slice(asked + 1).filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')
+    const found = parseBrief(reply)
+    if (!found) {
+      if (!ended) return
+      conv.awaitingBrief = undefined
+      push(conv, { role: 'error', text: 'Not handed off: no brief came back. /handoff tries again.' })
+      return
+    }
+    conv.awaitingBrief = undefined
+    const title = continuedTitle(titleOf(conv))
+    if (!found.carryOn) {
+      conv.nextHandOff = { brief: found.brief, title }
+      push(conv, { role: 'spawn', text: '', spawn: { key: '', title, helper: false, handOff: 'next' } })
+      return
+    }
+    const why = await openHandOff(conv, { brief: found.brief, title })
+    if (why !== true) push(conv, { role: 'error', text: `Not handed off: ${why}` })
   }
 
   function checkHandOff(conv: Conversation | null) {
@@ -1496,7 +1528,7 @@ export const useChat = defineStore('chat', () => {
     if (check.isError || !from) return check
     if (!provider.value) return { text: 'The agent is not connected.', isError: true }
     if (!ask.brief?.trim()) return { text: 'Not handed off: the brief is empty.', isError: true }
-    const title = ask.title?.trim().slice(0, HANDOFF_LIMITS.title) || `${titleOf(from)} (continued)`.slice(0, HANDOFF_LIMITS.title)
+    const title = ask.title?.trim().slice(0, HANDOFF_LIMITS.title) || continuedTitle(titleOf(from))
     if (ask.carryOn === false) {
       from.handOffAsked = false
       from.handOffTried = true
@@ -1543,7 +1575,9 @@ export const useChat = defineStore('chat', () => {
     from.handOffTried = true
     from.nextHandOff = undefined
     if (from.sessionId) settings.setAppValue(KEY_HANDED_OFF, [...handedOff().filter((id) => id !== from.sessionId), from.sessionId].slice(-HANDOFF_LIMITS.remembered))
-    push(from, { role: 'spawn', text: '', turnId: from.activeTurnId ?? undefined, spawn: { key: conv.key, title, helper: false, handOff: 'to' } })
+    // As the new chat's card, so it is given the saved id and the link outlives the chat being closed.
+    const card = push(from, { role: 'spawn', text: '', turnId: from.activeTurnId ?? undefined, spawn: { key: conv.key, title, helper: false, handOff: 'to', sessionId: conv.sessionId ?? undefined } })
+    conv.card = card.spawn!
     // Its background commands would otherwise run on beside the new chat's.
     const turn = from.activeTurnId
     if (turn && turn !== 'pending') {
@@ -2195,7 +2229,10 @@ export const useChat = defineStore('chat', () => {
     draftAttachments.value = []
     attachError.value = ''
     // Something else from the user: a handoff asked for earlier is asked about again.
-    if (byUser) conv.handOffAsked = false
+    if (byUser) {
+      conv.handOffAsked = false
+      conv.awaitingBrief = undefined
+    }
     const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files, byUser }
     if (conv.activeTurnId) {
       conv.queue.push(item)
@@ -2588,6 +2625,7 @@ export const useChat = defineStore('chat', () => {
 
   async function stop() {
     current.value.handOffAsked = false
+    current.value.awaitingBrief = undefined
     current.value.sendNext = null // a plain stop leaves queued messages waiting
     const turn = current.value.activeTurnId
     // Stopping a reply leaves background tasks running. With the reply done and only them

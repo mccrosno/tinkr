@@ -462,7 +462,7 @@ function changeLine(toolName: string, input: unknown) {
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
   if (toolName === LAYOUT_TOOL) return layoutLine(i)
-  if (toolName === HAND_OFF_TOOL) return text(i.title) || 'Hand off to a new chat'
+  if (toolName === HAND_OFF_TOOL) return 'Hand off to a new session'
   if (toolName === START_CHAT_TOOL) return `${text(i.agent) || 'claude'}: ${chatsToStart(i.chats).map((c) => c.title).join(', ')}`
   if (toolName === RENAME_CHAT_TOOL) return `${text(i.chat_id) ? 'chat ' + text(i.chat_id) : 'this chat'} → ${text(i.title)}`
   if (toolName === MESSAGE_CHAT_TOOL) return `chat ${text(i.chat_id)}: ${text(i.message).replace(/\s+/g, ' ').slice(0, 80)}`
@@ -586,7 +586,7 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
     }
   }
   if (toolName === HAND_OFF_TOOL) {
-    return { line, appChange: { verb: 'hand this chat off to a new one', once: true, askInAuto: true, note: 'A new chat starts from a brief and carries the work on.' } }
+    return { line, appChange: { verb: 'hand this chat off to a new session', once: true, askInAuto: true, note: 'The chat carries on in a new session that starts from a brief.' } }
   }
   if (toolName === START_CHAT_TOOL) {
     const chats = chatsToStart(i.chats)

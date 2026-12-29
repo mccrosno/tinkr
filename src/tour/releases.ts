@@ -441,6 +441,13 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.1',
+    headline: 'Hand off stays in one chat',
+    features: [],
+    enhancements: ['A handed-off chat stays one chat: one entry in the list, a divider where the new session began, and no instructions or briefs on screen'],
+    fixes: [],
+  },
+  {
     version: '3.7.0',
     headline: 'Hand off long chats, and more for plugins',
     features: [

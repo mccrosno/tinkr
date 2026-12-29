@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { handOffMessage, handOffRequest, reachedSize, stillWorking, parseBrief, continuedTitle, HANDOFF_LIMITS } from '../src/chat/handOff'
+import { handOffMessage, handOffRequest, reachedSize, stillWorking, parseBrief, visibleHistory, HANDOFF_LIMITS } from '../src/chat/handOff'
 
 const task = (over: Record<string, unknown>) => ({ id: 'a', kind: 'local_agent', description: 'x', status: 'running', background: true, startedAt: 1, ...over }) as never
 
@@ -28,7 +28,16 @@ describe('what a handoff is built from', () => {
     expect(parseBrief('Sure.\n**CARRY ON: yes**\nGoal: y')).toEqual({ carryOn: true, brief: 'Goal: y' })
     expect(parseBrief('I can’t do that.')).toBeNull()
     expect(parseBrief('CARRY ON: yes')).toBeNull()
-    expect(continuedTitle('Watcher (continued)')).toBe('Watcher (continued)')
+  })
+
+  test('read back, a chat shows neither the request nor the brief', () => {
+    const user = (text: string) => ({ kind: 'user', text })
+    const reply = (text: string) => ({ kind: 'assistant', text })
+    const old = [user('build it'), reply('done'), user(handOffRequest('', true)), reply('CARRY ON: no')]
+    expect(visibleHistory(old)).toEqual([user('build it'), reply('done')])
+    const carried = handOffMessage({ title: 'T', sessionId: 's1' }, 'Goal: x', 'and now?')
+    expect(visibleHistory([user(carried), reply('this')])).toEqual([user('and now?'), reply('this')])
+    expect(visibleHistory([user(handOffMessage({ title: 'T', sessionId: 's1' }, 'Goal: x')), reply('going on')])).toEqual([reply('going on')])
   })
 
   test('the size only counts when one is set and known', () => {

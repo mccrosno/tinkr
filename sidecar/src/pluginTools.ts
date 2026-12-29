@@ -190,8 +190,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'them). It cannot click. It is refused if Tinkr is not in front, a mouse button is down, the spot is outside the ' +
     'window or on a card waiting for the user or the window buttons, or the user has just moved the mouse away.',
   hand_off:
-    'Carry this chat’s work on in a new chat that starts small, to save tokens. Only when the user asks to hand off. ' +
-    'First let every sub-agent finish or stop it, after having it save its work and report. `brief` is all the new chat ' +
+    'Carry this chat on in a new session that starts small, to save tokens; the user still sees one chat. Only when the user asks to hand off. ' +
+    'First let every sub-agent finish or stop it, after having it save its work and report. `brief` is all the new session ' +
     'gets: the goal, the user’s decisions and open questions, each unfinished helper (task, folder and branch, done, ' +
     'next, unchecked, the user’s latest feedback in their words, model), uncommitted files and background commands. ' +
     'Keep it short and point to files. After it, end your reply.',
@@ -659,8 +659,8 @@ export function pluginTools(
     tool(
       'hand_off',
       DESCRIPTIONS.hand_off,
-      { brief: z.string().min(1).max(20_000).describe('What the new chat needs to carry on'), title: z.string().max(100).optional().describe('A short title for the new chat'), carry_on: z.boolean().optional().describe('False if no work is waiting to be done: the new chat then starts with the user’s next message, which costs nothing until then') },
-      ({ brief, title, carry_on }) => answer({ action: 'handOff', brief, title, carryOn: carry_on }),
+      { brief: z.string().min(1).max(20_000).describe('What the new session needs to carry on'), carry_on: z.boolean().optional().describe('False if no work is waiting to be done: the new session then starts with the user’s next message, which costs nothing until then') },
+      ({ brief, carry_on }) => answer({ action: 'handOff', brief, carryOn: carry_on }),
       listed,
     ),
     tool(

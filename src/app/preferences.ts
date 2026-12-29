@@ -7,6 +7,7 @@
 // effort (stores/chat.ts), the theme (stores/appearance.ts) and the keyboard
 // shortcuts (stores/keybindings.ts).
 
+import { HANDOFF_SIZE } from '../chat/handOff'
 import { AGENT_IDS, type AgentId } from '@shared/agents'
 import type { ReplyStyle } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
@@ -298,6 +299,8 @@ export const prefs = {
   chatWidth: numberBetween('chat.contentWidth', 780, 480, 2400, 20),
   /** Compact: short text. Balanced: cards where they help. Visual: structure and pictures beside each item. */
   replyStyle: oneOf<ReplyStyle>('chat.replyStyle', REPLY_STYLE_OPTIONS, 'balanced'),
+  /** Chats that grow past this hand themselves off (chat/handOff.ts). */
+  handOffAt: numberBetween('chat.handOffAt', HANDOFF_SIZE.fallback, 0, HANDOFF_SIZE.max, HANDOFF_SIZE.step),
   /** Where one line in a flow chart crosses another: it breaks with a tick each side, hops, or just crosses. */
   flowCrossing: oneOf<Crossing>('chat.flowCrossing', FLOW_CROSSINGS, 'break'),
   replyCursor: oneOf<CursorStyle>('chat.replyCursor', CURSOR_STYLES, 'blink'),

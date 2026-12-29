@@ -27,7 +27,7 @@ const SERVER = 'tinkr'
 /** Tools that only look (or reload a plugin the user already allows): they never ask. */
 const FREE_NAMES = ['reload_plugin', 'plugin_status', 'inspect_ui', 'list_plugins', 'list_settings', 'list_panels', 'list_components', 'list_tasks', 'show', 'list_plugin_tools', 'tinkr_help', 'list_projects', 'list_schedules', 'query_data', 'card_help', 'reload_card'] as const
 /** Tools that change the app. Whether the user is asked is up to `decide` and the mode. */
-const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer', 'start_chat', 'rename_chat', 'run_command', 'move_chat', 'message_chat', 'delete_chat', 'change_project', 'change_schedule', 'change_chat', 'open_file', 'export_zip'] as const
+const CHANGE_NAMES = ['change_setting', 'set_plugin_enabled', 'screenshot', 'record', 'change_layout', 'move_pointer', 'start_chat', 'rename_chat', 'run_command', 'move_chat', 'message_chat', 'delete_chat', 'change_project', 'change_schedule', 'change_chat', 'open_file', 'export_zip', 'hand_off'] as const
 /** Runs a plugin's own code, so it has a permission check of its own (see agent.ts). */
 const CALL_NAME = 'call_plugin_tool'
 /** Only looks, but another chat's task is asked about, so it has a check of its own. */
@@ -50,6 +50,7 @@ const grouped = (group: string | undefined) => (group?.trim() ? { group: group.t
 export const LAYOUT_TOOL = fullName('change_layout')
 export const POINTER_TOOL = fullName('move_pointer')
 export const START_CHAT_TOOL = fullName('start_chat')
+export const HAND_OFF_TOOL = fullName('hand_off')
 export const RENAME_CHAT_TOOL = fullName('rename_chat')
 export const RUN_COMMAND_TOOL = fullName('run_command')
 export const MOVE_CHAT_TOOL = fullName('move_chat')
@@ -188,6 +189,12 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     '(show it first with change_layout if it is not on screen), or `x` and `y` in window pixels (as inspect_ui gives ' +
     'them). It cannot click. It is refused if Tinkr is not in front, a mouse button is down, the spot is outside the ' +
     'window or on a card waiting for the user or the window buttons, or the user has just moved the mouse away.',
+  hand_off:
+    'Carry this chat’s work on in a new chat that starts small, to save tokens. Only when the user asks to hand off. ' +
+    'First let every sub-agent finish or stop it, after having it save its work and report. `brief` is all the new chat ' +
+    'gets: the goal, the user’s decisions and open questions, each unfinished helper (task, folder and branch, done, ' +
+    'next, unchecked, the user’s latest feedback in their words, model), uncommitted files and background commands. ' +
+    'Keep it short and point to files. After it, end your reply.',
   start_chat:
     'Start one or more chats in Tinkr that the user can watch and talk to. Use it when they ask for a session, a chat ' +
     'or a helper. When they ask for agents or sub-agents, or you just want work done for you, use your own sub-agents ' +
@@ -647,6 +654,13 @@ export function pluginTools(
         y: z.number().optional().describe('Window pixels from the top, with x'),
       },
       ({ panel, x, y }) => answer({ action: 'movePointer', panel, x, y }),
+      listed,
+    ),
+    tool(
+      'hand_off',
+      DESCRIPTIONS.hand_off,
+      { brief: z.string().min(1).max(20_000).describe('What the new chat needs to carry on'), title: z.string().max(100).optional().describe('A short title for the new chat'), carry_on: z.boolean().optional().describe('False if no work is waiting to be done: the new chat then starts with the user’s next message, which costs nothing until then') },
+      ({ brief, title, carry_on }) => answer({ action: 'handOff', brief, title, carryOn: carry_on }),
       listed,
     ),
     tool(

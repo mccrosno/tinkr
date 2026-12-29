@@ -261,6 +261,7 @@ function fixedSettings(): CatalogSetting[] {
     number(prefs.voiceLongestPhrase, 'Longest stretch of speech, in seconds, that dictation reads as one phrase before settling it and starting the next'),
     choice(prefs.voiceModel, 'The speech model dictation uses (a download of the model the first time it is used)', VOICE_MODEL_OPTIONS),
     choice(prefs.replyStyle, 'How agents lay out replies: compact (short text), balanced (cards where they help) or visual (structure, and a picture beside each item)', REPLY_STYLE_OPTIONS),
+    number(prefs.handOffAt, 'Hand a long Claude chat off to a new one by itself, once it holds this many tokens (0 is never; at least 100000 otherwise)'),
     choice(prefs.flowCrossing, 'How a flow chart draws one line crossing another: break with ticks, round hop, square hop or plain crossing', FLOW_CROSSINGS),
     choice(prefs.replyCursor, 'The block cursor at the end of a reply being written', CURSOR_STYLES),
     choice(prefs.composerCursor, 'The cursor in the message box', CURSOR_STYLES),

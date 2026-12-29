@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import { GUARDED_SETTINGS, type AppChange, PluginToolCheck, type OutsideEdit, type PluginEdit, type Question } from '../../shared/protocol'
-import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, MESSAGE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, QUERY_DATA_TOOL, SHOW_TOOL } from './pluginTools'
+import { CHANGE_TOOLS, CALL_PLUGIN_TOOL, LAYOUT_TOOL, POINTER_TOOL, PLUGIN_TOOLS, READ_TASK_TOOL,RENAME_CHAT_TOOL, HAND_OFF_TOOL, RUN_COMMAND_TOOL, MOVE_CHAT_TOOL, MESSAGE_CHAT_TOOL, DELETE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, CHANGE_CHAT_TOOL, OPEN_FILE_TOOL, EXPORT_TOOL, START_CHAT_TOOL, RECORD_LIMITS, RECORD_TOOL, SCREENSHOT_TOOL, SET_PLUGIN_TOOL, QUERY_DATA_TOOL, SHOW_TOOL } from './pluginTools'
 import { BROWSER_OPEN_TOOL, BROWSER_TOOLS } from './browserTools'
 import { chatProjectsDir, configDir, memoryDir } from './configDir'
 import { AGENT_IDS } from '../../shared/agents'
@@ -462,6 +462,7 @@ function changeLine(toolName: string, input: unknown) {
   }
   if (toolName === SET_PLUGIN_TOOL) return `${text(i.name)}: turn ${i.enabled === true ? 'on' : 'off'}`
   if (toolName === LAYOUT_TOOL) return layoutLine(i)
+  if (toolName === HAND_OFF_TOOL) return text(i.title) || 'Hand off to a new chat'
   if (toolName === START_CHAT_TOOL) return `${text(i.agent) || 'claude'}: ${chatsToStart(i.chats).map((c) => c.title).join(', ')}`
   if (toolName === RENAME_CHAT_TOOL) return `${text(i.chat_id) ? 'chat ' + text(i.chat_id) : 'this chat'} → ${text(i.title)}`
   if (toolName === MESSAGE_CHAT_TOOL) return `chat ${text(i.chat_id)}: ${text(i.message).replace(/\s+/g, ' ').slice(0, 80)}`
@@ -583,6 +584,9 @@ export async function describeChange(toolName: string, input: unknown, pluginsDi
           : { allowHint: 'Allow more changes to the panel layout for the rest of the chat' }),
       },
     }
+  }
+  if (toolName === HAND_OFF_TOOL) {
+    return { line, appChange: { verb: 'hand this chat off to a new one', once: true, askInAuto: true, note: 'A new chat starts from a brief and carries the work on.' } }
   }
   if (toolName === START_CHAT_TOOL) {
     const chats = chatsToStart(i.chats)

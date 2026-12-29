@@ -492,6 +492,14 @@ async function pickFolder(id: string, from: string | null) {
   const picked = await host.dialog.open({ directory: true, multiple: false, title: 'Move the chat to a folder', defaultPath: from ?? undefined })
   if (typeof picked === 'string') await chat.moveChatToFolder(id, picked)
 }
+/** Opens the chat and asks it to hand itself off. */
+async function handOff(id: string) {
+  if (id !== chat.sessionId) await chat.openChat(id)
+  emit('show-chat')
+  if (chat.sessionId !== id) return
+  const why = await chat.handOff()
+  if (why) useNotifications().show({ level: 'info', text: why })
+}
 const menuItems = computed(() => {
   const m = menu.value
   if (!m) return []
@@ -499,7 +507,7 @@ const menuItems = computed(() => {
   const folder = found?.folder ?? null
   return [
     ...chatMenu(
-      { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id) },
+      { pinned: pins.value.includes(m.id), running: chat.liveStatus[m.id] === 'running', worktree: !!worktreeOf(folder), project: projectOf(m.id), kept: chat.isKept(m.id) },
       {
         pin: () => togglePin(m.id),
         rename: () => void startRename(m.id, m.title),
@@ -508,6 +516,9 @@ const menuItems = computed(() => {
           emit('show-chat')
         },
         remove: () => remove(m.id, m.title),
+        handOff: () => void handOff(m.id),
+        // Only Claude chats hand off by themselves.
+        keep: (found?.agent ?? 'claude') === 'claude' ? () => chat.toggleKept(m.id) : undefined,
         exportZip: () => void chat.exportSavedChat(m.id),
         removeWorktree: () => void askRemoveWorktree(folder!),
         moveToProject: (project) => chat.moveToProject(m.id, project),

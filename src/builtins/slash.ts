@@ -42,6 +42,19 @@ export function registerSlashCommands(api: TinkrApi) {
   })
 
   define({
+    name: 'handoff',
+    aliases: ['hand-off'],
+    argumentHint: '[note]',
+    description: 'Carry this chat on in a new, shorter one, helpers and all',
+    // Typing it is what lets hand_off go ahead without a card.
+    userOnly: true,
+    async run(args, { reply }) {
+      const why = await chat.handOff(args)
+      if (why) reply(why)
+    },
+  })
+
+  define({
     name: 'model',
     argumentHint: '[name or model id]',
     description: 'Show or change the model',

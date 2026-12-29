@@ -90,7 +90,7 @@ export type AgentEvent =
   /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
   | { type: 'backgroundTasks'; turnId: string; count: number }
   /** Claude finished answering but background tasks keep the turn open (no `turnFinished` yet). */
-  | { type: 'replyFinished'; turnId: string }
+  | { type: 'replyFinished'; turnId: string; contextTokens?: number }
   /** Claude shows the user a picture or a small page. */
   | { type: 'artifact'; turnId: string; artifact: Artifact }
   /** A task or sub-agent changed: its whole state. */
@@ -120,7 +120,8 @@ export type AgentEvent =
   | { type: 'permissionCancelled'; requestId: string }
   /** The agent used one of Tinkr's tools (plugins or settings); answer with `respondToPluginRequest`. */
   | ({ type: 'pluginRequest'; turnId: string; requestId: string } & PluginAsk)
-  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null; turnCostUsd?: number; tokens?: TokenCount }
+  | { type: 'turnFinished'; turnId: string; sessionId: string | null; outcome: TurnOutcome; durationMs: number; costUsd?: number; message?: string; signInNeeded?: boolean; contextPercent?: number | null
+      contextTokens?: number; turnCostUsd?: number; tokens?: TokenCount }
   | { type: 'log'; message: string }
 
 /** A sign-in in progress. `done` rejects if it fails or is cancelled. */

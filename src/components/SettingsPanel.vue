@@ -374,6 +374,16 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           </SettingRow>
           <SettingRow
             v-slot="{ bind }"
+            label="Hand off long chats"
+            description="In tokens. 0 is never."
+            tip="Once a Claude chat holds this many tokens, it writes a short brief and carries on in a new chat, which starts new helpers for unfinished work. It saves tokens, since each step reads the whole chat again. 0: only when you ask (/handoff, or Hand off in the chat's menu). Otherwise at least 100000. “Keep this chat” in a chat’s menu leaves that one alone."
+            :changed="!prefs.handOffAt.isDefault()"
+            @reset="prefs.handOffAt.reset()"
+          >
+            <input v-bind="bind" type="number" data-testid="hand-off-at" :min="prefs.handOffAt.min" :max="prefs.handOffAt.max" :step="prefs.handOffAt.step" :value="prefs.handOffAt.get()" @change="setNumber(prefs.handOffAt, $event)" />
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
             label="Autocompact size"
             description="In tokens. 0 is Claude Code’s own." tip="How many tokens a chat grows to before Claude compacts it by itself, for every model and every chat. 0 leaves it to Claude Code, which compacts 1M models at 1M. Otherwise at least 100000, for example 400000. Applies from your next message."
             :changed="!prefs.autoCompactWindow.isDefault()"

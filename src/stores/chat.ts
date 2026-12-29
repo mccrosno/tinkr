@@ -128,7 +128,7 @@ export interface ChatMessage {
   id: number
   role: 'user' | 'assistant' | 'error' | 'notice' | 'tool' | 'permission' | 'local' | 'artifact' | 'spawn'
   /** A chat started from this one: its card. `reply` and `done` are kept for when it's gone from memory. */
-  spawn?: { key: string; title: string; helper: boolean; handOff?: 'to' | 'from'; sessionId?: string; done?: 'finished' | 'failed' | 'stopped'; reply?: string; then?: FollowUp[] }
+  spawn?: { key: string; title: string; helper: boolean; handOff?: 'to' | 'from' | 'next'; sessionId?: string; done?: 'finished' | 'failed' | 'stopped'; reply?: string; then?: FollowUp[] }
   text: string
   /** artifact: a picture or page Claude showed (a screenshot, an image file, an HTML preview). */
   artifact?: Artifact
@@ -385,6 +385,8 @@ export interface Conversation {
   handOffAsked?: boolean
   /** Tinkr has already asked this chat to hand off by itself. */
   handOffTried?: boolean
+  /** Handed off with no work waiting: the user's next message starts the new chat from this. */
+  nextHandOff?: { brief: string; title: string }
   /** The turn was started by a helper's reply, not by the user. */
   afterReply: boolean
   /** File events from edits made while its folder isn't the open one, passed on when it is again. */
@@ -1449,7 +1451,7 @@ export const useChat = defineStore('chat', () => {
     const blocked = blockerOf(conv)
     if (blocked || openingChat.value || !provider.value) return blocked ?? 'The chat is still opening.'
     conv.handOffAsked = true
-    const item: QueuedMessage = { id: nextId++, text: handOffRequest(note), refs: [], files: [], byUser: true }
+    const item: QueuedMessage = { id: nextId++, text: handOffRequest(note, false, stillWorking(conv.tasks).length > 0), refs: [], files: [], byUser: true }
     if (conv.activeTurnId) {
       conv.queue.push(item)
       handOver(conv)
@@ -1472,7 +1474,7 @@ export const useChat = defineStore('chat', () => {
     if (blockerOf(conv)) return
     conv.handOffTried = true
     conv.handOffAsked = true
-    const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true), refs: [], files: [] }
+    const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true, stillWorking(conv.tasks).length > 0), refs: [], files: [] }
     if (conv.activeTurnId) {
       conv.queue.push(item)
       handOver(conv)
@@ -1488,14 +1490,28 @@ export const useChat = defineStore('chat', () => {
     return { text: '', isError: false, ...(conv.handOffAsked ? { start: 'planned' as const } : {}) }
   }
 
-  /** The agent's hand_off: a new chat like this one, starting from the brief. */
-  async function handOffFrom(from: Conversation | null, ask: { brief: string; title?: string }) {
+  /** The agent's hand_off. With no work waiting, the new chat waits for the user's next message, so it costs nothing until then. */
+  async function handOffFrom(from: Conversation | null, ask: { brief: string; title?: string; carryOn?: boolean }) {
     const check = checkHandOff(from)
     if (check.isError || !from) return check
     if (!provider.value) return { text: 'The agent is not connected.', isError: true }
     if (!ask.brief?.trim()) return { text: 'Not handed off: the brief is empty.', isError: true }
+    const title = ask.title?.trim().slice(0, HANDOFF_LIMITS.title) || `${titleOf(from)} (continued)`.slice(0, HANDOFF_LIMITS.title)
+    if (ask.carryOn === false) {
+      from.handOffAsked = false
+      from.handOffTried = true
+      from.nextHandOff = { brief: ask.brief, title }
+      push(from, { role: 'spawn', text: '', turnId: from.activeTurnId ?? undefined, spawn: { key: '', title, helper: false, handOff: 'next' } })
+      return { text: 'Ready: the new chat starts with the user’s next message. End your reply with one short line saying so.', isError: false }
+    }
+    const made = await openHandOff(from, { brief: ask.brief, title })
+    if (typeof made === 'string') return { text: `Not handed off: ${made}`, isError: true }
+    return { text: `Handed off to the new chat “${title}”. End your reply with one short line saying so, and do no more work here.`, isError: false }
+  }
+
+  /** Start the new chat from `brief`. Why it couldn't, or true. */
+  async function openHandOff(from: Conversation, { brief, title }: { brief: string; title: string }, next?: QueuedMessage): Promise<string | true> {
     const fromTitle = titleOf(from)
-    const title = ask.title?.trim().slice(0, HANDOFF_LIMITS.title) || `${fromTitle} (continued)`.slice(0, HANDOFF_LIMITS.title)
     const agent = agentOf(from)
     await loadModels(agent)
     const conv = blankConversation(from.folder)
@@ -1515,23 +1531,25 @@ export const useChat = defineStore('chat', () => {
       parked.value.push(conv)
       conv.unseen = true
     }
-    await dispatch(conv, { id: nextId++, text: handOffMessage({ title: fromTitle, sessionId: from.sessionId }, ask.brief), refs: [], files: [] })
+    const text = handOffMessage({ title: fromTitle, sessionId: from.sessionId }, brief, next?.text)
+    await dispatch(conv, { id: nextId++, text, refs: next?.refs ?? [], files: next?.files ?? [], byUser: next?.byUser })
     const error = conv.messages.find((m) => m.role === 'error')
     if (error) {
       if (onScreen) showConversation(from)
       parked.value = parked.value.filter((c) => c !== conv)
-      return { text: `Not handed off: ${error.text}`, isError: true }
+      return error.text
     }
     from.handOffAsked = false
     from.handOffTried = true
+    from.nextHandOff = undefined
     if (from.sessionId) settings.setAppValue(KEY_HANDED_OFF, [...handedOff().filter((id) => id !== from.sessionId), from.sessionId].slice(-HANDOFF_LIMITS.remembered))
     push(from, { role: 'spawn', text: '', turnId: from.activeTurnId ?? undefined, spawn: { key: conv.key, title, helper: false, handOff: 'to' } })
     // Its background commands would otherwise run on beside the new chat's.
     const turn = from.activeTurnId
     if (turn && turn !== 'pending') {
-      for (const t of from.tasks.filter((t) => t.kind === 'local_bash' && t.status === 'running')) await provider.value.stopTask(turn, t.id).catch(() => {})
+      for (const t of from.tasks.filter((t) => t.kind === 'local_bash' && t.status === 'running')) await provider.value?.stopTask(turn, t.id).catch(() => {})
     }
-    return { text: `Handed off to the new chat “${title}”. End your reply with one short line saying so, and do no more work here.`, isError: false }
+    return true
   }
 
   const tierModels = () => settings.appValue<TierModels>('chat.tierModels', {}) ?? {}
@@ -2183,6 +2201,12 @@ export const useChat = defineStore('chat', () => {
       conv.queue.push(item)
       handOver(conv)
       return true
+    }
+    // Handed off and waiting: this message is what starts the new chat.
+    if (conv.nextHandOff && byUser) {
+      const why = await openHandOff(conv, conv.nextHandOff, item)
+      if (why === true) return true
+      conv.nextHandOff = undefined
     }
     await dispatch(conv, item)
     return true

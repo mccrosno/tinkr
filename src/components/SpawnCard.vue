@@ -28,7 +28,7 @@ const waiting = computed(() => props.spawn.then?.filter((s) => s.state === 'wait
 <template>
   <div v-if="spawn.handOff" class="handed" data-tk-part="chat.handoff">
     <AppIcon :icon="{ path: UI_ICONS.open }" :size="15" />
-    <span class="state">{{ spawn.handOff === 'to' ? 'Handed off to' : 'Carried on from' }}</span>
+    <span class="state">{{ spawn.handOff === 'to' ? 'Handed off to' : spawn.handOff === 'next' ? 'Your next message starts a new, shorter chat:' : 'Carried on from' }}</span>
     <b>{{ spawn.title }}</b>
     <button v-if="id" type="button" class="tk-icon-button end" title="Open chat" aria-label="Open chat" @click="chat.openChat(id)">
       <AppIcon :icon="{ path: UI_ICONS.open }" :size="15" />

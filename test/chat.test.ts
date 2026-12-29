@@ -2292,6 +2292,19 @@ describe('handing a chat off', () => {
     expect(chat.messages[0]!.spawn).toMatchObject({ handOff: 'from', sessionId: 's1' })
   })
 
+  test('with no work waiting, the new chat starts with the next message', async () => {
+    await chat.send('build it')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    ask('handOff', { brief: 'Goal: ship', carryOn: false })
+    await settle()
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    expect(fake.sent.length).toBe(1)
+    await chat.send('and now?')
+    expect(fake.sent[1]!.sessionId).toBeNull()
+    expect(fake.sent[1]!.text).toContain('Goal: ship')
+    expect(fake.sent[1]!.text).toEndWith('and now?')
+  })
+
   test('a chat past the size hands off by itself after its reply, once', async () => {
     prefs.handOffAt.set('100000')
     await chat.send('build it')

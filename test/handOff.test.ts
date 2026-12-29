@@ -11,6 +11,8 @@ describe('what a handoff is built from', () => {
 
   test('the request says who is asking, and carries the user’s note', () => {
     expect(handOffRequest()).toStartWith('Hand this chat off')
+    expect(handOffRequest()).not.toContain('sub-agent one message')
+    expect(handOffRequest('', false, true)).toContain('sub-agent one message')
     expect(handOffRequest(' keep the dev server ')).toEndWith('Also: keep the dev server')
     expect(handOffRequest('', true)).toStartWith('This chat has passed the size')
   })

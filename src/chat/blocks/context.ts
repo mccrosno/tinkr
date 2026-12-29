@@ -2,6 +2,8 @@
 // and pictures safely, and somewhere to keep what the user changed.
 
 import { parseFence } from '../../../shared/data/query'
+import { host } from '../../host'
+import { outsidePictures } from '../../app/outsidePictures'
 import { pictureSites } from '../../app/pictureSites'
 import { NeedsApproval } from '../../data/gated'
 import { loadData } from '../../data/load'
@@ -170,9 +172,16 @@ export function blockContext(name: string, title: string, source: string, host: 
 
 /** A picture by the rules for replies: also used for pictures in a previewed Markdown file. */
 export function drawPicture(el: HTMLElement, address: string, alt: string, onCleanup: (cleanup: () => void) => void) {
+  const chat = useChat().sessionId
   const files = {
     root: useWorkspace().root,
     read: hostFs.readBytes,
+    outside: {
+      allow: (path: string) => host.fs.allowFile({ path }),
+      all: () => outsidePictures.has(chat),
+      allowAll: () => outsidePictures.allow(chat),
+      whenAll: (then: () => void) => watch(() => outsidePictures.has(chat), (yes) => yes && then()),
+    },
     shown: (wanted: string) => shownPicture(useChat().messages, wanted),
     allowed: (host: string) => pictureSites.autoLoad.get() || isAllowedSite(host, pictureSites.get()),
     remember: (host: string) => pictureSites.allow(host),

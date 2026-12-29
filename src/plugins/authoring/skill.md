@@ -124,16 +124,16 @@ pointer" in the guide.
 `{ ok, message }`. The user is asked before each call. See "Offering Claude tools" in the
 guide.
 
-`api.chat.render(el, markdown, { key, onEvent })` ("ui" permission, `"minTinkr": "3.6.3"`) draws a
+`api.chat.render(el, markdown, { key, onEvent })` ("ui" permission, `"minTinkr": "3.7.0"`) draws a
 reply with all its cards in your own element and reports what the user picks or answers. See
 "Drawing a reply in your panel" in the guide.
 
 `api.projects` ("projects" permission, `"minTinkr": "2.1.0"`) lists the user's chat projects and adds sections to their overviews.
 `api.tasks` ("tasks" permission, `"minTinkr": "2.0.0"`) lists the Tasks panel's tasks and
-watches their status, without their prompts or results. Since 3.6.3, `steps` / `onDidStep`
+watches their status, without their prompts or results. Since 3.7.0, `steps` / `onDidStep`
 ("tasks:steps") follow a sub-agent's tool calls and text, `send` ("tasks:send") messages a
 running one and `stop` ("tasks:stop") stops a running task. `api.data.onDidChange` and
-`api.agent.send(text, { chatId })` are new in 3.6.3 too; a tool's `run` gets the calling sub-agent as `ctx.taskId`. See "Tasks" in the guide.
+`api.agent.send(text, { chatId })` are new in 3.7.0 too; a tool's `run` gets the calling sub-agent as `ctx.taskId`. See "Tasks" in the guide.
 
 `api.browser` ("browser" permission, `"minTinkr": "1.1.0"`) opens web pages in the
 Browser panel and navigates it; it can't read them. See "The Browser panel" in the guide.

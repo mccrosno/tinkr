@@ -26,7 +26,15 @@ const waiting = computed(() => props.spawn.then?.filter((s) => s.state === 'wait
 </script>
 
 <template>
-  <div class="spawned">
+  <div v-if="spawn.handOff" class="handed" data-tk-part="chat.handoff">
+    <AppIcon :icon="{ path: UI_ICONS.open }" :size="15" />
+    <span class="state">{{ spawn.handOff === 'to' ? 'Handed off to' : 'Carried on from' }}</span>
+    <b>{{ spawn.title }}</b>
+    <button v-if="id" type="button" class="tk-icon-button end" title="Open chat" aria-label="Open chat" @click="chat.openChat(id)">
+      <AppIcon :icon="{ path: UI_ICONS.open }" :size="15" />
+    </button>
+  </div>
+  <div v-else class="spawned">
   <details class="spawn" :class="status" data-tk-part="chat.spawn" :data-tk-state="status" :open="status !== 'done'">
     <summary>
       <span class="tk-status-dot" :data-status="status === 'done' ? 'idle' : status" />
@@ -57,6 +65,8 @@ const waiting = computed(() => props.spawn.then?.filter((s) => s.state === 'wait
 </template>
 
 <style scoped>
+.handed { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 3px 8px 3px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
+.handed b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spawned { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .next { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 8px 3px 12px; border: 1px dashed var(--tk-border); border-radius: var(--tk-radius); }
 .next .tk-status-dot { margin: 0; }

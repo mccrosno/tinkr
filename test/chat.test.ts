@@ -2258,3 +2258,50 @@ describe('plugins following and messaging sub-agents', () => {
     expect(states).toEqual([['p1', 'allowed'], ['p2', 'allowed'], ['p3', 'pending']])
   })
 })
+
+describe('handing a chat off', () => {
+  let chat: ReturnType<typeof useChat>
+  let fake: FakeProvider
+
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    chat = useChat()
+    fake = new FakeProvider()
+    await chat.connect(fake)
+    await fake.connect()
+  })
+
+  const ask = (action: string, over: Record<string, unknown> = {}) => fake.emit({ type: 'pluginRequest', turnId: 'turn1', requestId: action, action, ...over } as never)
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const running = { id: 'a1', toolUseId: 'u1', kind: 'local_agent', description: 'look around', status: 'running', background: true, startedAt: 1 }
+
+  test('waits for sub-agents, then a new chat starts from the brief', async () => {
+    expect(await chat.handOff()).toBe('There is nothing to hand off yet.')
+    await chat.send('build it')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'task', turnId: 'turn1', task: running as never })
+    ask('handOff', { brief: 'Goal: ship', title: 'Ship it' })
+    await settle()
+    expect(fake.sent.length).toBe(1)
+    fake.emit({ type: 'task', turnId: 'turn1', task: { ...running, status: 'completed' } as never })
+    ask('handOff', { brief: 'Goal: ship', title: 'Ship it' })
+    await settle()
+    expect(fake.sent.length).toBe(2)
+    expect(fake.sent[1]!.sessionId).toBeNull()
+    expect(fake.sent[1]!.text).toContain('Goal: ship')
+    expect(chat.messages[0]!.spawn).toMatchObject({ handOff: 'from', sessionId: 's1' })
+  })
+
+  test('a chat past the size hands off by itself after its reply, once', async () => {
+    prefs.handOffAt.set('100000')
+    await chat.send('build it')
+    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
+    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 120_000 })
+    await settle()
+    expect(fake.sent.at(-1)!.text).toStartWith('This chat has passed the size')
+    fake.emit({ type: 'turnFinished', turnId: 'turn2', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 130_000 })
+    await settle()
+    expect(fake.sent.length).toBe(2)
+    prefs.handOffAt.reset()
+  })
+})

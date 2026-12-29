@@ -56,11 +56,11 @@ export type Permission =
   | 'usage'
   /** See which tasks chats and plugins are running, not what they say (`api.tasks`). Since 2.0.0. */
   | 'tasks'
-  /** Follow what each sub-agent is doing (`api.tasks.steps`, `onDidStep`), with "tasks". Since 3.6.3. */
+  /** Follow what each sub-agent is doing (`api.tasks.steps`, `onDidStep`), with "tasks". Since 3.7.0. */
   | 'tasks:steps'
-  /** Send messages to running sub-agents (`api.tasks.send`), with "tasks". Since 3.6.3. */
+  /** Send messages to running sub-agents (`api.tasks.send`), with "tasks". Since 3.7.0. */
   | 'tasks:send'
-  /** Stop a chat's running tasks (`api.tasks.stop`), with "tasks". Since 3.6.3. */
+  /** Stop a chat's running tasks (`api.tasks.stop`), with "tasks". Since 3.7.0. */
   | 'tasks:stop'
   /** See the user's chat projects and add sections to their overviews (`api.projects`). Since 2.1.0. */
   | 'projects'
@@ -124,7 +124,7 @@ export interface PluginManifest {
    * `optionalDependencies` and `api.dependencies` need "0.9.0"; `api.sounds`, options for
    * notifications and `app.onDidNeedAttention` need "0.10.0"; `api.alerts` needs "0.11.0";
    * `sounds.register`, `registerEvent` and `setEventSound` need "0.12.0"; `api.chat.registerBlock`
-   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.chat.registerLayout` and `onReplyTree` need "3.3.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"; its `steps`, `onDidStep`, `send` and `stop`, `api.chat.render`, `data.onDidChange` and `agent.send` with a `chatId` need "3.6.3"). An older
+   * needs "1.1.0"; `api.chat.registerChartType` and `registerDataSource` need "2.3.0"; `api.chat.registerCardTemplate` needs "2.4.0"; `api.chat.registerLayout` and `onReplyTree` need "3.3.0"; `api.capture` needs "1.3.0"; `api.tasks` needs "2.0.0"; its `steps`, `onDidStep`, `send` and `stop`, `api.chat.render`, `data.onDidChange` and `agent.send` with a `chatId` need "3.7.0"). An older
    * Tinkr that knows this field says so instead of running the plugin.
    */
   minTinkr?: string
@@ -584,7 +584,7 @@ export type PartName =
   | 'capture.view'
   | 'chat.artifact'
   | 'chat.block'
-  /** A reply a plugin draws with `api.chat.render`. Since 3.6.3. */
+  /** A reply a plugin draws with `api.chat.render`. Since 3.7.0. */
   | 'chat.render'
   | 'component'
   | 'component.missing'
@@ -624,6 +624,7 @@ export type PartName =
   | 'chat.list.worktree'
   | 'chat.spawn'
   | 'chat.spawn.next'
+  | 'chat.handoff'
   | 'chat.helperReply'
   | 'chat.start'
   | 'chat.tasksLine'
@@ -1345,7 +1346,7 @@ export interface MemoryApi {
   search(query?: string, limit?: number, options?: MemorySearchOptions): Promise<MemoryNote[]>
 }
 
-/** A sub-agent's tool call, or something it wrote. A call's input and result aren't given. Since 3.6.3. */
+/** A sub-agent's tool call, or something it wrote. A call's input and result aren't given. Since 3.7.0. */
 export interface TaskStep {
   /** The same from start to end of the call. */
   id: string
@@ -1365,7 +1366,7 @@ export interface TaskStep {
   status: 'running' | 'done' | 'error'
 }
 
-/** Since 3.6.3. */
+/** Since 3.7.0. */
 export interface TaskStepEvent {
   /** As `TaskSummary.id`. */
   taskId: string
@@ -1379,23 +1380,23 @@ export interface TasksApi {
   onDidChange(listener: (tasks: TaskSummary[]) => void): Disposable
   /**
    * A sub-agent's tool calls and what it wrote so far, oldest first (the last 300 steps are kept). Empty for
-   * any other task or an unknown id. Needs "tasks:steps". Since 3.6.3.
+   * any other task or an unknown id. Needs "tasks:steps". Since 3.7.0.
    */
   steps(taskId: string): TaskStep[]
-  /** A sub-agent started a tool call, one ended, or it wrote something. Needs "tasks:steps". Since 3.6.3. */
+  /** A sub-agent started a tool call, one ended, or it wrote something. Needs "tasks:steps". Since 3.7.0. */
   onDidStep(listener: (event: TaskStepEvent) => void): Disposable
   /**
    * Send a message (at most 4000 characters) to a running Claude sub-agent, without going
    * through its chat. The agent reads it when its next tool call ends, or when it is about
    * to finish, told that your plugin sent it. Resolves once it has it; rejects if the task
    * isn't a running Claude sub-agent, has 20 messages waiting, or ends first. Needs
-   * "tasks:send". Since 3.6.3.
+   * "tasks:send". Since 3.7.0.
    */
   send(taskId: string, text: string): Promise<void>
   /**
    * Stop a running or paused Claude task of an open chat: a sub-agent, background command or
    * workflow (not a plugin's background run). Rejects if there is no such task. Needs
-   * "tasks:stop". Since 3.6.3.
+   * "tasks:stop". Since 3.7.0.
    */
   stop(taskId: string): Promise<void>
 }
@@ -1627,7 +1628,7 @@ export interface PluginDataApi {
   /**
    * A file or folder in the data folder was written, moved or removed, by this plugin, one of
    * its tools or anything else. Paths are relative to the data folder, with "/". Changes that
-   * come close together arrive in one call. Since 3.6.3.
+   * come close together arrive in one call. Since 3.7.0.
    */
   onDidChange(listener: (paths: string[]) => void): Disposable
   readText(path: string): Promise<string>
@@ -2328,7 +2329,7 @@ export interface ClaudeToolDefinition {
   run(
     input: Record<string, any>,
     /**
-     * `chat` (since 2.2.0) is null if the chat can't be told. `taskId` (since 3.6.3) is the
+     * `chat` (since 2.2.0) is null if the chat can't be told. `taskId` (since 3.7.0) is the
      * sub-agent that made the call, as `TaskSummary.id`; null when the chat's main agent did.
      */
     ctx: { signal: AbortSignal; chat: ClaudeToolCaller | null; taskId: string | null },
@@ -2412,7 +2413,7 @@ export interface AgentApi {
    * Send a message to Claude in the current chat, as if typed. If Claude is busy it reads it at its next step. False if it couldn't be sent or queued (not ready).
    * With `chatId` (a `TaskSummary.chatId` or a saved chat's id) it goes to that chat, on
    * screen or not, without the message box's attachments; a saved chat must be in the open
-   * folder. `chatId` since 3.6.3.
+   * folder. `chatId` since 3.7.0.
    */
   send(text: string, options?: { chatId?: string }): Promise<boolean>
   /** Put text in the message box (replacing what's there) and focus it, without sending. */
@@ -3534,12 +3535,12 @@ export interface ChatApi {
    * The text may come from a model or anywhere else: HTML in it is shown as text, a web
    * picture waits for the user, and a database query waits for Run. Cards read files of the
    * open folder (`from: data.csv`, a picture) only if your plugin has "fs". The cards' own
-   * menus leave out what belongs to a chat (Expand, Pin, "Tell the agent"). Since 3.6.3.
+   * menus leave out what belongs to a chat (Expand, Pin, "Tell the agent"). Since 3.7.0.
    */
   render(el: HTMLElement, markdown: string, options?: ReplyRenderOptions): ReplyRender
 }
 
-/** Since 3.6.3. */
+/** Since 3.7.0. */
 export interface ReplyRender {
   /** Draw `markdown` instead. Cards whose text is unchanged keep their state. */
   update(markdown: string, options?: { streaming?: boolean; key?: string }): void
@@ -3547,7 +3548,7 @@ export interface ReplyRender {
   dispose(): void
 }
 
-/** Since 3.6.3. */
+/** Since 3.7.0. */
 export interface ReplyRenderOptions {
   /**
    * Which place this is (a question's id, a conversation). What the user picked is kept by
@@ -3564,7 +3565,7 @@ export interface ReplyRenderOptions {
   onEvent?(event: ReplyEvent): boolean | void | Promise<boolean | void>
 }
 
-/** The card an event is about. Since 3.6.3. */
+/** The card an event is about. Since 3.7.0. */
 export interface ReplyCard {
   /** "next", "form", "compare", "checklist"… */
   name: string
@@ -3581,7 +3582,7 @@ export interface ReplyCard {
  * - "change": `checklist` (`value` is a boolean for each item, in order), `calc` (the values
  *   by id) and card templates that save (what they saved).
  *
- * Text and values come from the card and what's written in it: treat them as data. Since 3.6.3.
+ * Text and values come from the card and what's written in it: treat them as data. Since 3.7.0.
  */
 export type ReplyEvent =
   | { type: 'reply'; card: ReplyCard; text: string }

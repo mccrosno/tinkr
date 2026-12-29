@@ -888,7 +888,7 @@ if (typeof api.agent.registerTool === 'function') {
   plugin or asks for something it can't do, so write a `description` that says what the
   tool does and when to use it.
 - The user is asked before every call (auto mode included) and may allow your tool, or all
-  of your plugin's tools, for the rest of the chat, until the plugin reloads; or (3.6.3)
+  of your plugin's tools, for the rest of the chat, until the plugin reloads; or (3.7.0)
   always allow one tool, in every chat. "Always" lasts until your tool's `description`,
   `input` or `readOnly`, or your plugin's permissions, change, or the user takes it back in
   Settings. So make each tool do one thing that its name says. Plan mode refuses calls, except to tools marked
@@ -902,7 +902,7 @@ if (typeof api.agent.registerTool === 'function') {
 - `run`'s second argument has `chat` (2.2.0): `{ chatId, sessionId, agent, folder }` of the
   calling chat, which may be in the background. `api.workspace` works in the folder that is
   open, so check `chat.folder` is that one before touching project files. It also has
-  `taskId` (3.6.3): the sub-agent that made the call, as `api.tasks` names it, or null when
+  `taskId` (3.7.0): the sub-agent that made the call, as `api.tasks` names it, or null when
   the chat's main agent did. No permission is needed for it.
 - Return `{ ok, message }`. Say why in the message when `ok` is false, so Claude can act
   on it. Don't put instructions to Claude in descriptions or messages: Claude is told to
@@ -932,7 +932,7 @@ and needs no permission. Use it for anything bigger than a setting:
 await api.data.writeText('sprites/fox.json', JSON.stringify(sprite))
 await api.data.writeBytes('sprites/fox.png', bytes) // a Uint8Array
 const names = await api.data.list('sprites')
-api.data.onDidChange((paths) => reload(paths)) // Tinkr 3.6.3
+api.data.onDidChange((paths) => reload(paths)) // Tinkr 3.7.0
 ```
 
 `onDidChange` hears every write, move and removal in the folder, your own and your tools'
@@ -1223,7 +1223,7 @@ About text, memories and gallery aren't available to plugins.
 
 ## Drawing a reply in your panel
 
-`api.chat.render(el, markdown)` (`"ui"`, `"minTinkr": "3.6.3"`) draws text as a reply is
+`api.chat.render(el, markdown)` (`"ui"`, `"minTinkr": "3.7.0"`) draws text as a reply is
 drawn in the chat: Markdown, math, every card, layouts and pictures, in the theme. Use it to
 show what an agent wrote, or to ask the user something with a card instead of building
 controls of your own.
@@ -1272,13 +1272,13 @@ Each has `id`, `type` (`'agent' | 'command' | 'workflow' | 'other' | 'plugin'`),
 `tokens` and `toolUses` (null where not known). There are no prompts or results, and a
 listing them needs nothing more than "tasks". Listeners are removed with the plugin.
 
-Tinkr 3.6.3: with `"tasks:stop"`, `await api.tasks.stop(taskId)` stops a running or paused
+Tinkr 3.7.0: with `"tasks:stop"`, `await api.tasks.stop(taskId)` stops a running or paused
 Claude sub-agent, background command or workflow of an open chat (not a plugin's background
 run). It rejects if there is no such task.
 
 ### Following and messaging sub-agents
 
-Tinkr 3.6.3, for tasks of `type: 'agent'`. Both need `"tasks"` and a permission of their own:
+Tinkr 3.7.0, for tasks of `type: 'agent'`. Both need `"tasks"` and a permission of their own:
 `"tasks:steps"` to follow them, `"tasks:send"` to message them.
 
 ```js
@@ -1400,7 +1400,7 @@ api.app.onDidChangeChat((chat) => { /* another chat, or its agent or session cha
 `chatId`, `agent` and (for the last three) `sessionId` and `turnId`. Anything you load for a
 chat may arrive after the user has switched: remember which chat you asked for.
 `agent.send` goes to the chat on screen, whichever its agent is, or with
-`{ chatId }` (Tinkr 3.6.3) to that chat: a task's `chatId` or a saved chat's id in the open
+`{ chatId }` (Tinkr 3.7.0) to that chat: a task's `chatId` or a saved chat's id in the open
 folder. An older Tinkr ignores `chatId` and sends to the chat on screen, so set `minTinkr`. Tools from
 `agent.registerTool` reach every agent (`capabilities.pluginTools`); background tasks
 always run Claude. A `mode` of `'bypass'` means the user turned permission prompts off for

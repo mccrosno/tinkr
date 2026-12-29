@@ -237,6 +237,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'renameChat':
     case 'checkCommand':
     case 'checkStartChat':
+    case 'checkHandOff':
+    case 'handOff':
     case 'moveChat':
     case 'checkMessageChat':
     case 'messageChat':

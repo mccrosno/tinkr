@@ -302,6 +302,7 @@ export class Agent {
         message: extra.message,
         ...(signInNeeded && outcome === 'error' ? { signInNeeded } : {}),
         contextPercent: context.percent,
+        contextTokens: context.tokens,
         ...used.report(),
       })
     }
@@ -578,7 +579,7 @@ ${ev.delta.text}` : ev.delta.text
           this.emit({ type: 'backgroundTasks', turnId, count: reportedTasks })
         }
         // Claude answered and only background work keeps the turn open: that is "finished" for the user.
-        if (end.takeParked()) this.emit({ type: 'replyFinished', turnId })
+        if (end.takeParked()) this.emit({ type: 'replyFinished', turnId, contextTokens: context.tokens })
         if (over) {
           const result = end.outcome
           if (end.stopped) return finish('aborted', { costUsd: result?.costUsd })

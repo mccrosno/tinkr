@@ -43,6 +43,11 @@ export class ContextUsage {
     }
   }
 
+  /** Tokens in the context at Claude's last message: what each further step reads again. */
+  get tokens(): number | undefined {
+    return this.last?.tokens
+  }
+
   /**
    * The share of the room in use, 0 to 100. Null means what was known is out of date (a
    * compaction), and undefined that this turn said nothing about it.

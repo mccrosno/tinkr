@@ -683,6 +683,10 @@ export type PluginAsk =
   | { action: 'startChat'; chats: ChatToStart[]; agent?: AgentId; nest?: boolean; report?: boolean; then?: string[] }
   /** Before the user is asked about starting a chat: was it already approved, or asked after a helper's reply? */
   | { action: 'checkStartChat'; titles: string[] }
+  /** Before `hand_off`: have the chat's sub-agents ended, and did the user ask for it (`start: 'planned'`)? */
+  | { action: 'checkHandOff' }
+  /** Carry this chat's work on in a new one that starts from `brief`. */
+  | { action: 'handOff'; brief: string; title?: string }
   /** Before the user is asked about sending a message to a chat this one started: does it exist, may it be sent? `text` names it, and says if it is running. */
   | { action: 'checkMessageChat'; chatId: string }
   /** Send `message` to a chat this one started (or that is nested under it), now or into its running turn. The user has said yes. `report`: its reply comes back here. */
@@ -834,7 +838,7 @@ export interface TaskCheck {
   from: string
 }
 
-/** The answer to "checkStartChat"; neither means an ordinary request. */
+/** The answer to "checkStartChat" and "checkHandOff"; neither means an ordinary request. */
 export type StartCheck = 'planned' | 'afterReply'
 
 /** A model the user can pick: from Claude Code's list (so it follows the user's plan), or a version Tinkr adds. */
@@ -915,7 +919,7 @@ export type SidecarEvent =
    * `turnFinished` follows yet. Lets the app say "finished" (sound, notification) now.
    * Sent again for each later answer that leaves tasks running.
    */
-  | { type: 'replyFinished'; turnId: string }
+  | { type: 'replyFinished'; turnId: string; contextTokens?: number }
   /** A task or sub-agent started, made progress or ended: its whole state, to replace what the app has. */
   | { type: 'task'; turnId: string; task: TaskInfo }
   /** A step of a sub-agent's work (see `TaskInfo.toolUseId`). */
@@ -977,6 +981,8 @@ export type SidecarEvent =
        * chat was compacted). Left out: this turn said nothing about it.
        */
       contextPercent?: number | null
+      /** Tokens in the chat's context now (Claude only). */
+      contextTokens?: number
       /**
        * Estimated cost of this turn alone. `costUsd` is the chat's running total when Claude
        * Code saved one to resume from, so it can't be added up across turns.

@@ -8,7 +8,7 @@ import type { SubagentModel } from '../../shared/subagentModel'
 import { host } from '../host'
 import { matchesQuery } from '../app/paletteSearch'
 import { EFFORT_LABELS, groupModels, modelLabel } from '../chat/models'
-import { INDENT_SIZES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, VOICE_MODEL_OPTIONS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
+import { INDENT_SIZES, LIGATURES, MARKDOWN_VIEWS, MINIMAP_TEXTS, OPEN_IN, REVIEW_LAYOUTS, type MarkdownView, type MinimapText, type OpenIn, type ReviewLayout, LINK_TARGETS, ACCEPT_CHANGES, OPEN_ON_CHANGE, CURSOR_STYLES, FLOW_CROSSINGS, HANDOFF_SIZE_OPTIONS, REPLY_STYLE_OPTIONS, SEARCH_ENGINES, SEND_KEYS, VOICE_MODEL_OPTIONS, START_CARD_LAYOUTS, type StartCardLayout, SUBAGENT_MODEL_OPTIONS, prefs, type NumberPreference, type Option, type Preference } from '../app/preferences'
 import { LANGUAGES, LANGUAGE_GROUPS, type LanguageEntry } from '../editor/languages'
 import { checkIfStale, newVersion, RELEASES_PAGE, upToDate } from '../app/updates'
 import { useTour } from '../stores/tour'
@@ -370,6 +370,17 @@ const reveal = (path: string) => host.shell.reveal({ paths: [path] }).catch(repo
           >
             <select v-bind="bind" data-testid="start-card" :value="prefs.startCard.get()" @change="prefs.startCard.set(input($event).value as StartCardLayout)">
               <option v-for="o in START_CARD_LAYOUTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-slot="{ bind }"
+            label="Hand off long chats"
+            tip="Once a Claude chat holds this many tokens, it writes a short brief and carries on in a new chat, which starts new helpers for unfinished work. It saves tokens, since each step reads the whole chat again. Off: only when you ask (/handoff, or Hand off in the chat's menu)."
+            :changed="!prefs.handOffAt.isDefault()"
+            @reset="prefs.handOffAt.reset()"
+          >
+            <select v-bind="bind" data-testid="hand-off-at" :value="prefs.handOffAt.get()" @change="pick(prefs.handOffAt, HANDOFF_SIZE_OPTIONS, $event)">
+              <option v-for="o in HANDOFF_SIZE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </SettingRow>
           <SettingRow

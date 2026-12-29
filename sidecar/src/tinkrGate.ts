@@ -10,7 +10,7 @@ import { gateDataTool, visible, type DataAccess } from './dataGate'
 import { DATA_TOOLS } from './dataNames'
 import type { DataAsk, DataToolName } from './dataTypes'
 import type { Grants } from './grants'
-import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MESSAGE_CHAT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,QUERY_DATA_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, START_CHAT_TOOL, type PluginReport } from './pluginTools'
+import { CALL_PLUGIN_TOOL, CHANGE_CHAT_TOOL, CHANGE_PROJECT_TOOL, CHANGE_SCHEDULE_TOOL, DELETE_CHAT_TOOL, EXPORT_TOOL, OPEN_FILE_TOOL, LAYOUT_TOOL, MESSAGE_CHAT_TOOL, MOVE_CHAT_TOOL, POINTER_TOOL, READ_TASK_TOOL, RECORD_TOOL,QUERY_DATA_TOOL, RENAME_CHAT_TOOL, RUN_COMMAND_TOOL, SCREENSHOT_TOOL, SHOW_TOOL, START_CHAT_TOOL, HAND_OFF_TOOL, type PluginReport } from './pluginTools'
 import { basename } from 'node:path'
 import { shownOutside } from './artifacts'
 import { chatsToStart } from '../../shared/startChat'
@@ -236,7 +236,7 @@ async function gateChange(toolName: string, input: Record<string, unknown>, gate
   // A chat asked for after a helper's reply wasn't asked for by the user just now, so
   // "for this chat" doesn't cover it, and it can't line up more.
   const appChange: AppChange = afterReply ? { ...described.appChange, followUps: undefined, note: AFTER_REPLY } : described.appChange
-  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : toolName === MOVE_CHAT_TOOL ? 'moveChat' : toolName === MESSAGE_CHAT_TOOL ? 'messageChat' : toolName === DELETE_CHAT_TOOL ? 'deleteChat' : toolName === CHANGE_PROJECT_TOOL ? 'project' : toolName === CHANGE_SCHEDULE_TOOL ? 'schedule' : toolName === CHANGE_CHAT_TOOL ? 'chatChange' : toolName === OPEN_FILE_TOOL ? 'openFile' : toolName === EXPORT_TOOL ? 'export' : 'settings'
+  const kind = toolName === SCREENSHOT_TOOL ? 'screenshot' : toolName === RECORD_TOOL ? 'recording' : toolName === LAYOUT_TOOL ? 'layout' : toolName === POINTER_TOOL ? 'pointer' : toolName === START_CHAT_TOOL ? 'startChat' : toolName === HAND_OFF_TOOL ? 'handOff' : toolName === RENAME_CHAT_TOOL ? 'renameChat' : toolName === MOVE_CHAT_TOOL ? 'moveChat' : toolName === MESSAGE_CHAT_TOOL ? 'messageChat' : toolName === DELETE_CHAT_TOOL ? 'deleteChat' : toolName === CHANGE_PROJECT_TOOL ? 'project' : toolName === CHANGE_SCHEDULE_TOOL ? 'schedule' : toolName === CHANGE_CHAT_TOOL ? 'chatChange' : toolName === OPEN_FILE_TOOL ? 'openFile' : toolName === EXPORT_TOOL ? 'export' : 'settings'
   if (gate.auto && CHANGE_TOOLS.has(toolName) && !appChange.once && !appChange.askInAuto) return { input }
   const key = `app:${kind}`
   const session = gate.session() ?? ''
@@ -246,7 +246,7 @@ async function gateChange(toolName: string, input: Record<string, unknown>, gate
   if (answer === 'deny') return { refused: DECLINED }
   if (answer === 'doHere') return { refused: DO_HERE }
   if (!appChange.once && answer === 'allowForChat') {
-    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats' /* never offered: always asked */, renameChat: 'Rename chats', moveChat: 'Rearrange chats', messageChat: 'Send messages to the chats it started', deleteChat: 'Delete chats' /* never offered: always asked */, project: 'Change chat projects', schedule: 'Change scheduled chats', chatChange: 'Pin chats and change their model or effort', openFile: 'Open files in the editor', export: 'Export chats and projects', settings: 'Change ordinary settings' }
+    const labels = { screenshot: 'Take pictures of the Tinkr window', recording: 'Record the Tinkr window', layout: 'Change the panel layout', pointer: 'Move your mouse pointer', startChat: 'Start other chats' /* never offered: always asked */, handOff: 'Hand off the chat' /* never offered: always asked */, renameChat: 'Rename chats', moveChat: 'Rearrange chats', messageChat: 'Send messages to the chats it started', deleteChat: 'Delete chats' /* never offered: always asked */, project: 'Change chat projects', schedule: 'Change scheduled chats', chatChange: 'Pin chats and change their model or effort', openFile: 'Open files in the editor', export: 'Export chats and projects', settings: 'Change ordinary settings' }
     gate.grants.add(session, { kind: 'tinkr', key, label: labels[kind] })
   }
   return { input }
@@ -260,6 +260,14 @@ async function gateStartChat(input: Record<string, unknown>, gate: ToolGate): Pr
   if (report.isError) return { refused: report.text }
   if (report.start === 'planned') return { input }
   return gateChange(START_CHAT_TOOL, input, gate, report.start === 'afterReply')
+}
+
+/** A handoff the user asked for with `/handoff` or the menu goes ahead; any other is asked about. */
+async function gateHandOff(input: Record<string, unknown>, gate: ToolGate): Promise<Gated> {
+  const report = await gate.askApp({ action: 'checkHandOff' }, CHECK_TIMEOUT_MS)
+  if (report.isError) return { refused: report.text }
+  if (report.start === 'planned') return { input }
+  return gateChange(HAND_OFF_TOOL, input, gate)
 }
 
 /** A change to a chat project. The app checks it first, so the user is never asked about one that can't happen, and sees what it would do. */
@@ -448,6 +456,7 @@ export async function gateTinkrTool(toolName: string, input: Record<string, unkn
   if ('pluginCall' in policy) return gatePluginCall(input, gate)
   if (toolName === RUN_COMMAND_TOOL) return gateCommand(input, gate)
   if (toolName === START_CHAT_TOOL) return gateStartChat(input, gate)
+  if (toolName === HAND_OFF_TOOL) return gateHandOff(input, gate)
   if (toolName === DELETE_CHAT_TOOL) return gateDeleteChat(input, gate)
   if (toolName === MESSAGE_CHAT_TOOL) return gateMessageChat(input, gate)
   if (toolName === CHANGE_PROJECT_TOOL) return gateProject(input, gate)

@@ -379,3 +379,43 @@ describe('taking tools away', () => {
     expect(toolsOf('notes')).toEqual([])
   })
 })
+
+describe('always allowed, and who is calling', () => {
+  test('holds for the tool as declared; a new declaration is asked about again', () => {
+    const first = offer()
+    const { fingerprint, always } = check().check!
+    expect(always).toBe(false)
+    useSettings().setAllowedTool('notes', 'search', fingerprint)
+    first.dispose()
+    const same = offer()
+    expect(check().check!.always).toBe(true)
+    same.dispose()
+    offer({ description: 'Search, and delete what matches' })
+    expect(check().check!.always).toBe(false)
+  })
+
+  test('the tool is told which sub-agent called it, or null', async () => {
+    const seen: unknown[] = []
+    offer({ run: (_input, ctx) => (seen.push(ctx.taskId), { ok: true, message: 'ok' }) })
+    const { revision } = check().check!
+    const caller = { chatId: 'c', sessionId: null, agent: 'claude' as const, folder: null, pictures: () => [] }
+    await callPluginTool('notes', 'search', {}, revision, 'c1', caller)
+    await callPluginTool('notes', 'search', {}, revision, 'c2', { ...caller, taskId: 'c/a1' })
+    expect(seen).toEqual([null, 'c/a1'])
+  })
+})
+
+describe('the permissions for sub-agents', () => {
+  test('steps, messages and stopping each need their own, on top of "tasks"', () => {
+    const only = handle(['tasks']).api.tasks
+    expect(() => only.steps('x')).toThrow('needs "tasks:steps"')
+    expect(() => only.onDidStep(() => {})).toThrow('needs "tasks:steps"')
+    expect(() => only.send('x', 'hi')).toThrow('needs "tasks:send"')
+    expect(() => only.stop('x')).toThrow('needs "tasks:stop"')
+    expect(handle(['tasks', 'tasks:steps']).api.tasks.steps('x')).toEqual([])
+    expect(() => handle(['tasks:steps', 'tasks:send']).api.tasks.steps('x')).toThrow('needs "tasks"')
+    const { message } = approvalPrompt({ name: 'notes' }, '/p', { permissions: ['tasks:steps', 'tasks:send'], again: false })
+    expect(message).toContain('follow what your sub-agents do and write')
+    expect(message).toContain('send messages to your running sub-agents')
+  })
+})

@@ -7,7 +7,7 @@ import type { AgentId } from '@shared/agents'
 import type { TaskCheck, TaskInfo } from '../agent/types'
 import { isAgentTask, type StepEntry } from '../chat/tasks'
 import type { FinishedRun } from '../plugins/backgroundTasks'
-import type { TaskSummary } from '../plugins/api'
+import type { TaskStep, TaskSummary } from '../plugins/api'
 
 export interface TaskSources {
   /** Open chats with tasks (the chat store's `taskGroups`). */
@@ -17,7 +17,7 @@ export interface TaskSources {
   stepsOf: (toolUseId: string | undefined, chatKey: string) => StepEntry[]
 }
 
-export const TASK_LIMITS = { listed: 100, title: 120, read: 30_000, prompt: 4000, text: 3000, input: 600, output: 1500 }
+export const TASK_LIMITS = { listed: 100, title: 120, said: 400, read: 30_000, prompt: 4000, text: 3000, input: 600, output: 1500 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 const oneLine = (text: string) => clip(text.replace(/\s+/g, ' ').trim(), TASK_LIMITS.title)
@@ -69,6 +69,40 @@ export function taskSummaries({ groups, runs }: TaskSources): TaskSummary[] {
   return [...groups.flatMap((g) => g.tasks.map((t) => chatSummary(g.key, g.agent, t))), ...runs.map(runSummary)].sort(
     (a, b) => Number(live(b)) - Number(live(a)) || (b.startedAt ?? 0) - (a.startedAt ?? 0),
   )
+}
+
+/** A tool call, or something the sub-agent wrote. A plugin's message among its steps (it has a name) is neither. */
+export const toldStep = (s: StepEntry) => s.kind === 'tool' || (s.kind === 'text' && !s.name)
+
+/** A sub-agent's step as a plugin sees it (`api.tasks.steps`): no input or result. */
+export function taskStep(s: StepEntry): TaskStep {
+  if (s.kind === 'text') {
+    return { id: s.id, kind: 'say', time: time(s.at), tool: '', description: clip(s.summary.replace(/\s+/g, ' ').trim(), TASK_LIMITS.said), status: 'done' }
+  }
+  return { id: s.id, kind: 'tool', time: time(s.at), tool: s.name ?? '', description: oneLine(s.about || s.summary), status: s.status ?? 'running' }
+}
+
+/** The steps of one sub-agent, oldest first; none for any other task or an unknown id. */
+export function taskSteps(sources: TaskSources, id: string): TaskStep[] {
+  const found = find(sources, id)
+  if (!found || 'run' in found || typeOf(found.task) !== 'agent') return []
+  return sources.stepsOf(found.task.toolUseId ?? found.task.id, found.group.key).filter(toldStep).map(taskStep)
+}
+
+/** The running Claude sub-agent with this id, which is who can be sent a message. */
+export function runningAgent(sources: TaskSources, id: string): { chatKey: string; taskId: string } | null {
+  const found = find(sources, id)
+  if (!found || 'run' in found || found.group.agent !== 'claude') return null
+  if (typeOf(found.task) !== 'agent' || found.task.status !== 'running') return null
+  return { chatKey: found.group.key, taskId: found.task.id }
+}
+
+/** A chat's running (or paused) Claude task, which is what can be stopped. */
+export function stoppableTask(sources: TaskSources, id: string): { chatKey: string; taskId: string } | null {
+  const found = find(sources, id)
+  if (!found || 'run' in found || found.group.agent !== 'claude') return null
+  if (found.task.status !== 'running' && found.task.status !== 'paused') return null
+  return { chatKey: found.group.key, taskId: found.task.id }
 }
 
 const KIND: Record<TaskSummary['type'], string> = { agent: 'Sub-agent', command: 'Background command', workflow: 'Workflow', other: 'Task', plugin: 'Plugin task' }

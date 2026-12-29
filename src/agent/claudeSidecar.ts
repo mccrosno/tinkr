@@ -35,6 +35,7 @@ export function toAgentEvent(e: SidecarEvent): AgentEvent | null {
     case 'artifact':
     case 'task':
     case 'subagentStep':
+    case 'taskMessage':
     case 'thinkingDelta':
     case 'thinkingTokens':
     case 'compacting':
@@ -270,6 +271,10 @@ export class ClaudeSidecarProvider implements AgentProvider {
   async listSubagents(sessionId: string, cwd?: string): Promise<SavedTask[]> {
     const r = await this.ask({ type: 'subagents', sessionId, cwd })
     return r.type === 'subagentList' ? r.tasks : []
+  }
+
+  messageTask(turnId: string, taskId: string, messageId: string, from: string, text: string) {
+    return this.request({ type: 'messageTask', turnId, taskId, messageId, from, text })
   }
 
   stopTask(turnId: string, taskId: string) {

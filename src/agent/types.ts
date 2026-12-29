@@ -97,6 +97,8 @@ export type AgentEvent =
   | { type: 'task'; turnId: string; task: TaskInfo }
   /** A step of a sub-agent's work, keyed by the tool call that started it. */
   | { type: 'subagentStep'; turnId: string; toolUseId: string; step: StepUpdate }
+  // What became of a `messageTask`: the sub-agent read it, or ended without.
+  | { type: 'taskMessage'; turnId: string; messageId: string; delivered: boolean }
   /** Claude's thinking as it streams, and a token estimate of it. */
   | { type: 'thinkingDelta'; turnId: string; text: string }
   | { type: 'thinkingTokens'; turnId: string; tokens: number }
@@ -179,6 +181,8 @@ export interface AgentProvider {
   rewindFiles?(request: RewindFilesRequest): Promise<FileRewind>
   /** Claude only: how the MCP servers a chat in `cwd` would use are doing (`/mcp`). */
   mcpStatus?(cwd?: string): Promise<McpServerInfo[]>
+  /** A plugin's message to a running sub-agent; a `taskMessage` event says whether it was read. */
+  messageTask(turnId: string, taskId: string, messageId: string, from: string, text: string): Promise<void>
   /** Stop one background task or sub-agent of a running turn. */
   stopTask(turnId: string, taskId: string): Promise<void>
   /** Let a running command or sub-agent carry on while the turn goes on. */

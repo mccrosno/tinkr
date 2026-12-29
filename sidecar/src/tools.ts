@@ -230,7 +230,7 @@ export function formatInput(value: unknown, indent = ''): string {
   return `${list ? '[' : '{'}\n${rows.map((r) => inner + r).join(',\n')}\n${indent}${list ? ']' : '}'}`
 }
 
-export function describePluginCall({ plugin, tool, input, powers, readOnly }: PluginToolCheck): { appChange: AppChange; line: string; detail: string } {
+export function describePluginCall({ plugin, tool, input, powers, readOnly, fingerprint }: PluginToolCheck): { appChange: AppChange; line: string; detail: string } {
   const can = powers.length ? ` This plugin can: ${powers.join('; ')}.` : ''
   return {
     line: `${plugin}: ${tool}`,
@@ -241,6 +241,7 @@ export function describePluginCall({ plugin, tool, input, powers, readOnly }: Pl
       askInAuto: true,
       note: `This runs the plugin's own code.${readOnly ? ' It says this tool only looks and changes nothing.' : ''}${can}`,
       allowPlugin: `Allow all of ${plugin}'s tools for this chat`,
+      allowAlways: { label: `Always allow "${tool}" from ${plugin}`, plugin, tool, fingerprint },
       allowHint: `Allow "${tool}" from ${plugin}, with any inputs, for the rest of the chat`,
     },
   }

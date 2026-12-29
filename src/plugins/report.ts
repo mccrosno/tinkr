@@ -260,7 +260,8 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
     case 'checkPluginTool':
       return checkPluginTool(ask.plugin, ask.tool, ask.input, caller)
     case 'callPluginTool':
-      return callPluginTool(ask.plugin, ask.tool, ask.input, ask.revision, ask.callId, caller)
+      // A sub-agent's call: the tool is told which, by the id `api.tasks` gives it.
+      return callPluginTool(ask.plugin, ask.tool, ask.input, ask.revision, ask.callId, caller && ask.agentId ? { ...caller, taskId: `${caller.chatId}/${ask.agentId}` } : caller)
     case 'cancelPluginTool':
       return cancelPluginTool(ask.callId)
     case 'listSettings':

@@ -9,6 +9,7 @@
 import type { PluginToolCheck } from '@shared/protocol'
 import type { Report } from '../app/manage'
 import { usePlugins } from '../stores/plugins'
+import { useSettings } from '../stores/settings'
 import { joinPath, hostFs } from '../workspace/fs'
 import type { ClaudeToolCaller, ClaudeToolDefinition, Disposable } from './api'
 import { ATTACHED, checkDefinition, checkInput, checkResult, pictureOf, TOOL_LIMITS, type CheckedInput, type CheckedTool } from './toolSchema'
@@ -99,9 +100,24 @@ function powers(plugin: string): string[] {
     [permissions.includes('memory:read'), 'read your saved memory notes'],
     [permissions.some((p) => p.startsWith('memory:project:')), 'read the memory notes of a chat project'],
     [permissions.includes('tasks'), 'see which tasks your chats are running'],
+    [permissions.includes('tasks:steps'), 'follow what your sub-agents do and write'],
+    [permissions.includes('tasks:send'), 'send messages to your running sub-agents'],
+    [permissions.includes('tasks:stop'), 'stop your running tasks'],
     [permissions.includes('skins:prompts'), 'redraw the permission cards and the Stop button'],
   ]
   return said.flatMap(([has, what]) => (has ? [what] : []))
+}
+
+/**
+ * What "always allow" is tied to: how the tool is declared, and what its plugin may do.
+ * A change to either has the user asked again; a change to the tool's code doesn't.
+ */
+function fingerprintOf(plugin: string, tool: CheckedTool) {
+  const said = JSON.stringify([tool.description, tool.input, tool.readOnly, [...permissionsOfPlugin(plugin)].sort()])
+  // FNV-1a: this spots a change, it isn't a defense against one made to collide.
+  let hash = 0x811c9dc5
+  for (let i = 0; i < said.length; i++) hash = Math.imul(hash ^ said.charCodeAt(i), 0x01000193)
+  return `${said.length.toString(36)}-${(hash >>> 0).toString(36)}`
 }
 
 function find(plugin: string, name: string): Offered {
@@ -112,6 +128,8 @@ function find(plugin: string, name: string): Offered {
 
 /** The chat that is calling, with the pictures its user attached, newest first. */
 export interface Caller extends ClaudeToolCaller {
+  /** The sub-agent making the call, as `TaskSummary.id`. */
+  taskId?: string
   pictures(): { name: string; data: string }[]
 }
 
@@ -176,7 +194,9 @@ export function checkPluginTool(plugin: string, name: string, input: unknown, ca
     const { tool, revision } = find(plugin, name)
     const values = checkInput(tool, input)
     checkPictures(plugin, tool, values, caller)
-    const check = { plugin, tool: name, revision, input: values, powers: powers(plugin), load: loadOf(plugin), readOnly: tool.readOnly, timeoutMs: tool.timeoutMs }
+    const fingerprint = fingerprintOf(plugin, tool)
+    const always = useSettings().allowedTools(plugin)[name] === fingerprint
+    const check = { plugin, tool: name, revision, input: values, powers: powers(plugin), load: loadOf(plugin), fingerprint, always, readOnly: tool.readOnly, timeoutMs: tool.timeoutMs }
     return { text: 'ok', isError: false, check }
   } catch (e) {
     return failure(`Not run: ${e instanceof Error ? e.message : String(e)}`)
@@ -204,7 +224,7 @@ export async function callPluginTool(plugin: string, name: string, input: unknow
   try {
     // `then` so that a `run` that throws at once is a rejection like any other.
     const chat = caller && { chatId: caller.chatId, sessionId: caller.sessionId, agent: caller.agent, folder: caller.folder }
-    const work = loadPictures(tool, values, caller, read).then((loaded) => tool.run(loaded, { signal: stop.signal, chat }))
+    const work = loadPictures(tool, values, caller, read).then((loaded) => tool.run(loaded, { signal: stop.signal, chat, taskId: caller?.taskId ?? null }))
     const { ok, message, attachments, leftOut } = checkResult(tool, await Promise.race([work, ended]))
     let body = message
     let said = `The tool "${name}" of the plugin "${plugin}" ${ok ? 'succeeded' : 'reported failure'}.`

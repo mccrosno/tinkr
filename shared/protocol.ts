@@ -118,6 +118,9 @@ export type SidecarRequest =
   | { type: 'unsteer'; turnId: string; messageId: string }
   /** Stop one background task or sub-agent of a running turn. Its `task` event follows. */
   | { type: 'stopTask'; turnId: string; taskId: string }
+  // A plugin's message to a running sub-agent (`api.tasks.send`). `from` is the plugin's
+  // name. Answered by `taskMessage`.
+  | { type: 'messageTask'; turnId: string; taskId: string; messageId: string; from: string; text: string }
   /** Let a running command or sub-agent carry on by itself, so the turn goes on without waiting for it. */
   | { type: 'backgroundTask'; turnId: string; toolUseId: string }
   /** The sub-agents of a saved chat. Answered with `subagentList`. */
@@ -334,6 +337,8 @@ export interface StepUpdate {
   name?: string
   /** A tool's target, or the text a sub-agent wrote. */
   summary?: string
+  /** What the agent said a tool call is for (a command's `description`). */
+  about?: string
   status?: 'running' | 'done' | 'error'
   /** A tool call's input and what came back, to read (cut off when very long). */
   input?: string
@@ -563,7 +568,7 @@ export interface OutsideEdit {
  * asks for changes (see `permissionResponse`), and plan mode goes on either way.
  */
 /** "doHere" (only on a card to start a chat): don't, and do the work in this chat instead. */
-export type PermissionDecision = 'allow' | 'allowForChat' | 'allowPlugin' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'
+export type PermissionDecision = 'allow' | 'allowForChat' | 'allowPlugin' | 'allowAlways' | 'allowAuto' | 'allowAnyFolder' | 'doHere' | 'deny'
 
 /** Set on a permission request to edit Tinkr's plugins folder. `plugin` is null for a file outside any plugin. */
 export interface PluginEdit {
@@ -713,7 +718,7 @@ export type PluginAsk =
   | { action: 'runCommand'; command: string }
   | { action: 'listPluginTools'; plugin?: string }
   | { action: 'checkPluginTool'; plugin: string; tool: string; input?: Record<string, unknown> }
-  | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string }
+  | { action: 'callPluginTool'; plugin: string; tool: string; input: Record<string, unknown>; revision: string; callId: string; agentId?: string }
   | { action: 'cancelPluginTool'; callId: string }
   /** With `ref`, `text` answers with what that element is, for the question asked. */
   | { action: 'browserPage'; ref?: number }
@@ -779,6 +784,10 @@ export interface PluginToolCheck {
   powers: string[]
   /** Which load of the plugin this is, for allowing all its tools until it reloads. */
   load: string
+  /** What "always allow" is tied to: the tool's declaration and the plugin's permissions. */
+  fingerprint: string
+  /** The user always allows this tool as it is declared now: it isn't asked about. */
+  always: boolean
   /** The plugin says the tool changes nothing, so it may be asked about in plan mode. */
   readOnly: boolean
   timeoutMs: number
@@ -787,6 +796,8 @@ export interface PluginToolCheck {
 export interface AppChange {
   /** A plugin's tool: the card also offers to allow all of this plugin's tools. */
   allowPlugin?: string
+  /** A plugin's tool: the card also offers to always allow this one. The app remembers it. */
+  allowAlways?: { label: string; plugin: string; tool: string; fingerprint: string }
   /** Finishes "Claude wants to ...", e.g. "turn on the plugin notes". */
   verb: string
   /** Only this one change can be allowed: there's no "for this chat". */
@@ -908,6 +919,8 @@ export type SidecarEvent =
   /** A task or sub-agent started, made progress or ended: its whole state, to replace what the app has. */
   | { type: 'task'; turnId: string; task: TaskInfo }
   /** A step of a sub-agent's work (see `TaskInfo.toolUseId`). */
+  // What became of a `messageTask`: the sub-agent read it, or ended without.
+  | { type: 'taskMessage'; turnId: string; messageId: string; delivered: boolean }
   | { type: 'subagentStep'; turnId: string; toolUseId: string; step: StepUpdate }
   /** Claude shows the user something in the chat (see `Artifact`). */
   | { type: 'artifact'; turnId: string; artifact: Artifact }

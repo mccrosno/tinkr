@@ -132,6 +132,7 @@ const ICON = {
   always: 'M2 12.5l4.5 4.5L16 7.5M12 16l1 1 9.5-9.5',
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   plugin: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+  alwaysTool: 'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6zM8.5 12l2.5 2.5 4.5-5',
   folder: 'M3 6h6l2 2h10v11H3z',
   first: 'M10 8l3-2v12M10 18h6',
   doHere: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',
@@ -164,6 +165,8 @@ export function permissionActions(r: PermissionRequest, ctx: PermissionContext):
   }
   const plugin = r.appChange?.allowPlugin
   if (plugin) out.push({ kind: 'allowPlugin', label: plugin, title: `${plugin}\nIncluding ones with other inputs, until the plugin reloads.`, icon: ICON.plugin, iconOnly: true })
+  const always = r.appChange?.allowAlways?.label
+  if (always) out.push({ kind: 'allowAlways', label: always, title: `${always}\nWith any inputs, in every chat, until you turn it off in Settings › Plugins.`, icon: ICON.alwaysTool, iconOnly: true })
   if (r.anyFolder) {
     out.push({
       kind: 'allowAnyFolder',
@@ -211,6 +214,8 @@ export function permissionDecision(kind: PermissionActionKind): { decision: Perm
       return { decision: 'allowAuto' }
     case 'allowPlugin':
       return { decision: 'allowPlugin' }
+    case 'allowAlways':
+      return { decision: 'allowAlways' }
     case 'allowAnyFolder':
       return { decision: 'allowAnyFolder' }
     case 'doHere':

@@ -11,6 +11,7 @@ import { flowLook } from '../chat/blocks/flowLayout'
 import { hoverCardFor } from '../chat/blocks/hover'
 import { ask, type RenderEnv } from '../chat/inline/rule'
 import { inlineFor, inlineRevision } from '../chat/inline/registry'
+import { CARD_SURFACE } from '../chat/cardSurface'
 import { CHAT_SCOPE } from '../chat/renderScope'
 import { groupBlocks, splitReply } from '../chat/blocks/split'
 import { layoutRevision, layoutRules, layoutFor } from '../chat/layouts/registry'
@@ -40,6 +41,8 @@ import ReplyLayout from './ReplyLayout.vue'
 const props = defineProps<{ text: string; streaming?: boolean; own?: boolean; base?: string }>()
 /** The chat these messages are in, when there is one (ChatView provides it). */
 const scope = inject(CHAT_SCOPE, null)
+/** Set when a plugin draws a reply in its own element (`api.chat.render`). */
+const surface = inject(CARD_SURFACE, undefined)
 // Flow charts draw their crossings the way the setting says (set before any card is drawn).
 watch(() => prefs.flowCrossing.get(), (crossing) => (flowLook.crossing = crossing), { immediate: true })
 const parts = computed(() => {
@@ -115,7 +118,7 @@ function showPictures() {
   if (props.base === undefined) return
   dropPictures()
   for (const place of root.value?.querySelectorAll<HTMLElement>('.md-picture') ?? []) {
-    drawPicture(place, fromFolder(props.base, place.dataset.src ?? ''), place.dataset.alt ?? '', (cleanup) => pictures.push(cleanup))
+    drawPicture(place, fromFolder(props.base, place.dataset.src ?? ''), place.dataset.alt ?? '', (cleanup) => pictures.push(cleanup), surface)
   }
 }
 

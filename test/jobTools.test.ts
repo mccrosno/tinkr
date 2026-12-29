@@ -34,7 +34,7 @@ describe('registerJobTools', () => {
     return { dispose: () => void (removed.push(tool.name), tools.delete(tool.name)) }
   }
   const ctx = () => ({ signal: new AbortController().signal, chat: null })
-  const call = (name: string, input: Record<string, unknown> = {}, signal?: AbortSignal) => Promise.resolve(tools.get(name)!.run(input, { signal: signal ?? new AbortController().signal, chat: null })) as Promise<ClaudeToolResult>
+  const call = (name: string, input: Record<string, unknown> = {}, signal?: AbortSignal) => Promise.resolve(tools.get(name)!.run(input, { signal: signal ?? new AbortController().signal, chat: null, taskId: null })) as Promise<ClaudeToolResult>
   beforeEach(() => {
     tools = new Map()
     removed = []

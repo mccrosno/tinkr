@@ -83,7 +83,7 @@ import { messageText } from '../../shared/messageChat'
 import { MAX_ORDER, applyOrder, placePin } from '../chat/order'
 import { ancestors, cantMove, depthOf, lift, setParent } from '../chat/tree'
 import { applyStep, formatCompaction, upsertTask, type StepEntry } from '../chat/tasks'
-import { checkTaskReport, listTasksReport, readTaskReport, type TaskSources } from '../app/tasksTool'
+import { checkTaskReport, listTasksReport, readTaskReport, type TaskSources, runningAgent, stoppableTask, toldStep } from '../app/tasksTool'
 import { runHistory } from '../plugins/backgroundTasks'
 import { joinPath, relativeTo, samePath } from '../workspace/fs'
 import { isInside, recordsFrom } from '../app/worktreeRecords'
@@ -476,6 +476,9 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /** How long after a new Claude chat starts to re-read the list for its title. */
 const TITLE_LOOKS_MS = [3_000, 15_000, 60_000]
 
+/** The longest message `api.tasks.send` takes (the sidecar holds to the same). */
+const MAIL_TEXT_MAX = 4000
+
 export const useChat = defineStore('chat', () => {
   const provider = shallowRef<AgentProvider | null>(null)
   const connection = ref<Connection>('connecting')
@@ -818,6 +821,42 @@ export const useChat = defineStore('chat', () => {
   /** The same tasks and plugins' runs, for `api.tasks` and the agents' task tools. */
   const taskSources = (): TaskSources => ({ groups: taskGroups.value, runs: runHistory, stepsOf })
 
+  /** Told of each sub-agent tool call, as it starts and as it ends, and what it writes (`api.tasks.onDidStep`). */
+  const stepListeners = new Set<(taskId: string, step: StepEntry) => void>()
+  function onTaskStep(listener: (taskId: string, step: StepEntry) => void) {
+    stepListeners.add(listener)
+    return () => void stepListeners.delete(listener)
+  }
+
+  /** Messages to sub-agents not yet read or given up on. */
+  const taskMail = new Map<string, { turnId: string; done: (delivered: boolean) => void }>()
+  function settleTaskMail(turnId?: string) {
+    for (const [id, m] of taskMail) {
+      if (turnId !== undefined && m.turnId !== turnId) continue
+      taskMail.delete(id)
+      m.done(false)
+    }
+  }
+
+  /** A plugin's message to a running sub-agent. Resolves once that agent has it. */
+  async function sendToTask(id: string, text: string, from: string): Promise<void> {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('send: the text is empty')
+    if (text.length > MAIL_TEXT_MAX) throw new Error(`send: at most ${MAIL_TEXT_MAX} characters`)
+    const to = runningAgent(taskSources(), id)
+    const turnId = to && conversationBy(to.chatKey)?.activeTurnId
+    const agent = provider.value
+    if (!to || !turnId || turnId === 'pending' || !agent) throw new Error('send: there is no running Claude sub-agent with that id')
+    const messageId = crypto.randomUUID()
+    const delivered = new Promise<boolean>((done) => taskMail.set(messageId, { turnId, done }))
+    try {
+      await agent.messageTask(turnId, to.taskId, messageId, from, text)
+    } catch (e) {
+      taskMail.delete(messageId)
+      throw e
+    }
+    if (!(await delivered)) throw new Error("send: the sub-agent ended, or couldn't take the message, before reading it")
+  }
+
   /** A reopened chat's sub-agents are read from what Claude Code saved of them. */
   async function loadSavedTasks() {
     const conv = current.value
@@ -825,7 +864,7 @@ export const useChat = defineStore('chat', () => {
     try {
       const saved = await provider.value.listSubagents(conv.sessionId, conv.folder ?? undefined)
       if (conv.tasks.length) return
-      for (const { task, steps } of saved) conv.steps[task.toolUseId ?? task.id] = steps.reduce(applyStep, [] as StepEntry[])
+      for (const { task, steps } of saved) conv.steps[task.toolUseId ?? task.id] = steps.reduce((list, step) => applyStep(list, step), [] as StepEntry[])
       conv.tasks = saved.map((s) => s.task)
     } catch (e) {
       addLog(`couldn't read the chat's sub-agents: ${errorText(e)}`)
@@ -1049,6 +1088,7 @@ export const useChat = defineStore('chat', () => {
       case 'disconnected':
         connection.value = 'disconnected'
         grantsBySession.value = {} // they lived in the process that ended
+        settleTaskMail()
         disconnectReason.value = e.reason
         for (const c of everyConversation()) {
           if (c.activeTurnId) settleTurn(c, c.activeTurnId)
@@ -1161,8 +1201,19 @@ export const useChat = defineStore('chat', () => {
         if (conv) conv.tasks = upsertTask(conv.tasks, e.task)
         break
       case 'subagentStep':
-        if (conv) conv.steps[e.toolUseId] = applyStep(conv.steps[e.toolUseId], e.step)
+        if (conv) {
+          conv.steps[e.toolUseId] = applyStep(conv.steps[e.toolUseId], e.step, Date.now())
+          const task = stepListeners.size ? conv.tasks.find((t) => t.toolUseId === e.toolUseId) : undefined
+          const step = task && conv.steps[e.toolUseId]!.find((s) => s.id === e.step.id)
+          if (step && toldStep(step)) for (const tell of stepListeners) tell(`${conv.key}/${task!.id}`, step)
+        }
         break
+      case 'taskMessage': {
+        const sent = taskMail.get(e.messageId)
+        taskMail.delete(e.messageId)
+        sent?.done(e.delivered)
+        break
+      }
       case 'toolUse':
         if (conv) answerFromThinking(conv, e.turnId)
         if (conv) conv.thinking = ''
@@ -1236,6 +1287,7 @@ export const useChat = defineStore('chat', () => {
         break
       case 'turnFinished': {
         finishedTurns.add(e.turnId)
+        settleTaskMail(e.turnId)
         if (!conv) break
         answerFromThinking(conv, e.turnId)
         if (e.sessionId) conv.sessionId = e.sessionId
@@ -1989,6 +2041,26 @@ export const useChat = defineStore('chat', () => {
    * running it's queued and handed to the turn, which reads it at its next step. Returns
    * false if nothing was sent or queued. `byUser` is false for a plugin's message.
    */
+  /**
+   * A plugin's message to a chat by its key or saved id (`api.agent.send` with `chatId`), on
+   * screen or not. The message box and what is attached to it are left alone.
+   */
+  async function sendToChat(chatId: string, text: string): Promise<boolean> {
+    const trimmed = text.trim()
+    if (!trimmed || !provider.value) return false
+    const open = everyConversation().find((c) => c.key === chatId || c.sessionId === chatId)
+    // A chat that was left while idle isn't kept open: its key finds its saved id.
+    const saved = [...chatKeys].find(([, key]) => key === chatId)?.[0] ?? chatId
+    const conv = open ?? (await reviveChat(saved))
+    if (typeof conv === 'string' || blockerOf(conv)) return false
+    const item: QueuedMessage = { id: nextId++, text: trimmed, refs: [], files: [], byUser: false }
+    if (conv.activeTurnId) {
+      conv.queue.push(item)
+      handOver(conv)
+    } else await dispatch(conv, item)
+    return true
+  }
+
   async function send(text: string, { byUser = true } = {}) {
     const conv = current.value
     const trimmed = text.trim()
@@ -2378,6 +2450,14 @@ export const useChat = defineStore('chat', () => {
     if (turn && turn !== 'pending') await provider.value?.stopTask(turn, taskId)
   }
 
+  /** A plugin stopping a running task of any open chat (`api.tasks.stop`). */
+  async function stopTaskFor(id: string): Promise<void> {
+    const found = stoppableTask(taskSources(), id)
+    const turn = found && conversationBy(found.chatKey)?.activeTurnId
+    if (!found || !turn || turn === 'pending' || !provider.value) throw new Error('stop: there is no running Claude task with that id')
+    await provider.value.stopTask(turn, found.taskId)
+  }
+
   async function stop() {
     current.value.sendNext = null // a plain stop leaves queued messages waiting
     const turn = current.value.activeTurnId
@@ -2410,6 +2490,15 @@ export const useChat = defineStore('chat', () => {
   /** After a limit reset, what was read before is wrong. */
   const forgetAgentUsage = (id: AgentId) => void agentLimits.delete(id)
 
+  /** The pending cards asking about the same plugin tool, declared the same way. */
+  const waitingFor = (same: { plugin: string; tool: string; fingerprint: string }) =>
+    everyConversation().flatMap((c) =>
+      c.messages.flatMap((m) => {
+        const asked = m.permission?.state === 'pending' ? m.permission.appChange?.allowAlways : undefined
+        return asked && asked.plugin === same.plugin && asked.tool === same.tool && asked.fingerprint === same.fingerprint ? [m.permission!.requestId] : []
+      }),
+    )
+
   async function respondToPermission(requestId: string, decision: PermissionDecision, answers?: Answers, onlyFirst = false, note?: string) {
     const m = permissionMessage(requestId)
     if (!m?.permission || m.permission.state !== 'pending') return
@@ -2431,7 +2520,11 @@ export const useChat = defineStore('chat', () => {
     if (form && conv && decision !== 'deny' && decision !== 'doHere') conv.startPicks.push({ ...form, onlyFirst })
     // What they typed on the card still counts when the work stays in this chat.
     const hereNote = form && decision === 'doHere' ? [form.note, ...form.chats.map((c) => c.note)].map((n) => n.trim()).filter(Boolean).join('\n\n') : ''
+    const always = decision === 'allowAlways' ? m.permission.appChange?.allowAlways : undefined
+    if (always) useSettings().setAllowedTool(always.plugin, always.tool, always.fingerprint)
     await provider.value?.respondToPermission(requestId, decision, answers, revision)
+    // Sub-agents often ask for the same tool at once: the other cards waiting for it are answered too.
+    if (always) await Promise.all(waitingFor(always).map((id) => respondToPermission(id, 'allow')))
     if (hereNote && conv) {
       conv.queue.push({ id: nextId++, text: hereNote, refs: [], files: [] })
       handOver(conv)
@@ -2920,6 +3013,6 @@ export const useChat = defineStore('chat', () => {
     setModel, setEffort, defaultModel, defaultEffort, defaultModelOption, defaultEffortLevels, setDefaultModel, setDefaultEffort, addAttachments, putAttachment, removeAttachment, refreshChats, setAllFolders, openChat, renameChat, deleteChat, moveChatToFolder,
     activityKind, activityTool, setDraft, insertDraft, isTurnOnScreen, hasTurn, turnMode, turnTitle, runningTurns, onAgentEvent, setPluginRequestHandler,
     liveStatus, liveChats, projectChats, exportSavedChat, exportSavedProject, currentProject, openProject, moveToProject, stopChat, startedChat, startScheduled, scheduledRunning, scheduledCount, scheduledSession, reveal, moveChat, setWorktreeMaker, draftChoices, applyDraftChoices, busyIn, tierModels, setTierModel, startModelFor, modelsOf, loadModels,
-    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources,loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
+    branching, branchAt, agent, activityDetail, tasks, askingTasks, taskGroups, taskSources, onTaskStep, sendToTask, sendToChat, stopTaskFor, loadSavedTasks, openAsChat, backgroundTool, stepsOf, todos, chatCostUsd, queue, sendQueuedNow, unqueue, dropQueued, clearQueue, addLocal, askSide, usage, claudeCommands, stopTask,
   }
 })

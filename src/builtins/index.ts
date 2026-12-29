@@ -46,11 +46,15 @@ import { runDebug } from './runDebug'
 import { PANEL_ICONS as icon } from './icons'
 import { themes } from './themes'
 import { vueMount } from './vueMount'
+import { mountReply } from './replyMount'
+import { setReplyMounter } from '../plugins/replyRender'
 
 const builtIn = (name: string, displayName: string, activate: (api: TinkrApi) => void): BuiltInPlugin => ({
   manifest: { name, displayName, version: 'built-in' },
   activate,
 })
+
+setReplyMounter(mountReply)
 
 export const BUILT_IN_PLUGINS: BuiltInPlugin[] = [
   core,

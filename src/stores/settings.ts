@@ -8,7 +8,8 @@
 //                       "permissions": { "<name>": ["ui", "run:gh"] },  what was agreed to
 //                       "programs": { "<name>": ["gh"] },    older form of the "run:" ones
 //                       "sources": { "<name>": {...} },      installed from git: url and version
-//                       "backgroundTasks": { "<name>": { "<id>": {...} } } },  the answer about each
+//                       "backgroundTasks": { "<name>": { "<id>": {...} } },  the answer about each
+//                       "toolsAllowed": { "<name>": { "<tool>": "<fingerprint>" } } },  never asked about
 //          "plugin": { "<name>": { "<key>": <json> } },        each plugin's own
 //          "cards": { "approved": { "<name>": "<fingerprint>" },  card templates allowed to run
 //                     "defaults": { "<name>": { "<key>": <json> } } } }
@@ -26,6 +27,7 @@ interface SettingsFile {
     programs?: Record<string, string[]>
     sources?: Record<string, InstalledFrom>
     backgroundTasks?: Record<string, Record<string, BackgroundAnswer>>
+    toolsAllowed?: Record<string, Record<string, string>>
   }
   plugin?: Record<string, Record<string, unknown>>
   cards?: { approved?: Record<string, string>; defaults?: Record<string, Record<string, unknown>> }
@@ -234,6 +236,22 @@ export const useSettings = defineStore('settings', () => {
     scheduleWrite()
   }
 
+  /** The plugin tools the user always allows, each with the declaration they allowed (its fingerprint). */
+  function allowedTools(plugin: string): Record<string, string> {
+    return data.value.plugins?.toolsAllowed?.[plugin] ?? {}
+  }
+
+  /** Always allow a plugin's tool, or (with undefined) ask about it again. */
+  function setAllowedTool(plugin: string, tool: string, fingerprint: string | undefined) {
+    data.value.plugins ??= {}
+    data.value.plugins.toolsAllowed ??= {}
+    const tools = (data.value.plugins.toolsAllowed[plugin] ??= {})
+    if (fingerprint) tools[tool] = fingerprint
+    else delete tools[tool]
+    if (!Object.keys(tools).length) delete data.value.plugins.toolsAllowed[plugin]
+    scheduleWrite()
+  }
+
   function pluginValue<T>(plugin: string, key: string, fallback: T): T {
     const v = data.value.plugin?.[plugin]?.[key]
     return v === undefined ? fallback : (v as T)
@@ -275,9 +293,10 @@ export const useSettings = defineStore('settings', () => {
     delete data.value.plugins?.programs?.[plugin]
     delete data.value.plugins?.sources?.[plugin]
     delete data.value.plugins?.backgroundTasks?.[plugin]
+    delete data.value.plugins?.toolsAllowed?.[plugin]
     delete data.value.plugin?.[plugin]
     scheduleWrite()
   }
 
-  return { data, loaded, error, file, load, reload, flush, flushPending, cardApproval, setCardApproval, cardDefaults, setCardDefaults, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, backgroundAnswer, setBackgroundAnswer, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
+  return { data, loaded, error, file, load, reload, flush, flushPending, cardApproval, setCardApproval, cardDefaults, setCardDefaults, approval, setApproval, clearApproval, approvedPermissions, approvedPrograms, source, setSource, backgroundAnswer, setBackgroundAnswer, allowedTools, setAllowedTool, forgetPlugin, appValue, setAppValue, pluginValue, setPluginValue, onPluginValueChange }
 })

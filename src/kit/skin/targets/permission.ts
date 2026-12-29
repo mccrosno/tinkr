@@ -25,7 +25,7 @@ import type { SkinDef, SkinTarget } from '../types'
 
 /** The words an action can be, which a skin may style by (`data-kind` in Tinkr's own). */
 export type PermissionActionKind =
-  | 'allow' | 'allowForChat' | 'allowPlugin' | 'allowAnyFolder' | 'deny'
+  | 'allow' | 'allowForChat' | 'allowPlugin' | 'allowAlways' | 'allowAnyFolder' | 'deny'
   | 'approveAuto' | 'approveEdits' | 'approve' | 'revise' | 'reject' | 'cancel' | 'sendChanges'
   | 'start' | 'startFirst' | 'doHere'
 

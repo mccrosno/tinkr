@@ -441,6 +441,16 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.2',
+    headline: 'Long chats hand off even while sub-agents run',
+    features: [],
+    enhancements: [],
+    fixes: [
+      'A long chat now hands off by itself while sub-agents are running: they are asked to save and stop, and the new session starts them again',
+      'A message you send while a chat is handing off stays on screen',
+    ],
+  },
+  {
     version: '3.7.1',
     headline: 'Plugins for one chat, and a hand off that stays in one chat',
     features: ['Turn a plugin on or off for one folder, chat project or chat: set "Use for" at the top of the Plugins panel'],

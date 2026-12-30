@@ -1271,6 +1271,8 @@ export const useChat = defineStore('chat', () => {
           conv.unseen = true
           tellAbout(conv, 'has finished (background work is still running)')
         }
+        // With helpers running the turn stays open, so this is the only time the size is seen.
+        void handOffIfLong(conv, e.contextTokens)
         break
       case 'backgroundTasks':
         if (conv) conv.backgroundTasks = e.count
@@ -1511,17 +1513,25 @@ export const useChat = defineStore('chat', () => {
   const isKept = (sessionId: string) => kept().includes(sessionId)
   const toggleKept = (sessionId: string) => settings.setAppValue(KEY_KEPT, isKept(sessionId) ? kept().filter((id) => id !== sessionId) : [...kept(), sessionId])
 
-  /** After a turn: a chat past the size set in Settings hands itself off, once. */
+  /** After a reply: a chat past the size set in Settings hands itself off, once. */
   async function handOffIfLong(conv: Conversation, tokens: number | undefined) {
     if (!reachedSize(tokens, prefs.handOffAt.get()) || conv.handOffTried || agentOf(conv) !== 'claude') return
-    // Messaging helpers takes several requests, each re-reading the chat: wait until they are done.
-    if (stillWorking(conv.tasks).length || conv.activeTurnId || !conv.sessionId) return
+    // With helpers the turn is still open after the reply, and the request goes into it. Without,
+    // wait for the turn to end: a background command would be cut short.
+    const helpers = stillWorking(conv.tasks).length > 0
+    if ((conv.activeTurnId && !(helpers && conv.replied)) || !conv.sessionId) return
     // Not while something else is to happen here, or where nobody could follow it.
     if (conv.queue.length || conv.pendingCommand || conv.pendingMove || conv.resumeAt || conv.carry || modeOf(conv) === 'plan') return
     if (conv.spunOff || conv.reportTo || conv.scheduled || everyConversation().some((c) => c.reportTo === conv)) return
     if (conv.messages.some((m) => m.permission?.state === 'pending') || isKept(conv.sessionId) || blockerOf(conv)) return
     conv.handOffTried = true
-    await dispatch(conv, { id: nextId++, text: handOffRequest('', true), refs: [], files: [], hidden: true, solo: true })
+    conv.handOffAsked = helpers
+    if (helpers) conv.quietFrom = conv.messages.length
+    const item: QueuedMessage = { id: nextId++, text: handOffRequest('', true, helpers), refs: [], files: [], hidden: true, solo: !helpers }
+    if (conv.activeTurnId) {
+      conv.queue.push(item)
+      handOver(conv)
+    } else await dispatch(conv, item)
   }
 
   /** The turn asked for the brief has ended. */
@@ -2225,7 +2235,11 @@ export const useChat = defineStore('chat', () => {
     draftAttachments.value = []
     attachError.value = ''
     // Something else from the user: a handoff asked for earlier is asked about again.
-    if (byUser) conv.handOffAsked = false
+    // And their message must not be taken off the screen with the talk with the helpers.
+    if (byUser) {
+      conv.handOffAsked = false
+      conv.quietFrom = undefined
+    }
     const item: QueuedMessage = { id: nextId++, text: trimmed, refs, files, byUser }
     if (conv.activeTurnId) {
       conv.queue.push(item)

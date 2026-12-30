@@ -2,6 +2,7 @@
 // The command palette (Ctrl+Shift+P): every command Tinkr and its plugins registered,
 // filtered as you type, then matching files of the open folder and past chats. Enter runs or
 // opens the highlighted one.
+import { isHidden } from '../plugins/hidden'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { listFiles, matchesQuery, matchFiles, RESULT_LIMIT } from '../app/paletteSearch'
 import { ui } from '../app/ui'
@@ -56,7 +57,7 @@ watch([query, () => ui.paletteOpen, () => paletteSources.sources], async () => {
 const matches = computed<Item[]>(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
   const commands: Item[] = [...plugins.commands.values()]
-    .filter((c) => !c.hidden)
+    .filter((c) => !c.hidden && !isHidden(c.plugin))
     .filter((c) => words.every((w) => `${c.title} ${c.id}`.toLowerCase().includes(w)))
     .sort((a, b) => a.title.localeCompare(b.title))
     .map((c) => ({ group: 'Commands', id: c.id, title: c.title }))

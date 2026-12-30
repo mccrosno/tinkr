@@ -4,6 +4,7 @@
 //
 // Nothing here needs a page (it's handed one), so it can be tested.
 
+import { isHidden } from '../plugins/hidden'
 import type { Modification, Target } from '../plugins/api'
 import { parseTarget, type Query } from './targets'
 
@@ -215,7 +216,7 @@ export class Modifications<E extends Element_> {
   }
 
   private apply(entry: Entry<E>, pending: unknown[]) {
-    const found = this.page.find(entry.query)
+    const found = isHidden(entry.plugin) ? [] : this.page.find(entry.query)
     const allowed = new Set(found.filter((el) => !offLimits(el, pending)))
     entry.leftAlone = found.length - allowed.size
     if (entry.leftAlone && !entry.warned) {

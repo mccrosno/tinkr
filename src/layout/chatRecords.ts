@@ -89,6 +89,12 @@ export class ChatRecords {
     if (ref.sessionId) this.persist()
   }
 
+  /** The chat is about to start a new session (a hand off): its record waits under its key. */
+  restarting(sessionId: string, key: string) {
+    const record = this.saved.get(sessionId)
+    if (record) this.drafts.set(key, record)
+  }
+
   /** The chat has started: save what it had under its session id. */
   started(key: string, sessionId: string) {
     const record = this.drafts.get(key)

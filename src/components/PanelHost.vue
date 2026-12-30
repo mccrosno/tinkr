@@ -4,10 +4,13 @@
 // panel's `mount`), which is moved in here, and moved back to the hidden "parking" box
 // when this host goes away. So content is never rebuilt by the dock: a chat draft, a
 // shell's screen or the editor's undo history survive any layout change.
+import { computed } from 'vue'
+import { isHidden } from '../plugins/hidden'
 import { onBeforeUnmount, ref, watchEffect } from 'vue'
 import { usePlugins } from '../stores/plugins'
 
 const props = defineProps<{ panel: string }>()
+const off = computed(() => isHidden(plugins.panels.get(props.panel)?.plugin))
 const plugins = usePlugins()
 const box = ref<HTMLElement>()
 let shown: HTMLElement | null = null
@@ -31,13 +34,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="box" class="panel-host" :data-panel="panel">
+  <div ref="box" class="panel-host" :class="{ off }" :data-panel="panel">
     <p v-if="!plugins.panels.has(panel)" class="missing">Loading…</p>
+    <p v-else-if="off" class="missing">Turned off here. The Plugins panel turns it back on.</p>
   </div>
 </template>
 
 <style scoped>
 /* No background of its own: the dock group behind it has one (two see-through layers would hide a theme's picture). */
+.panel-host.off > :not(.missing) { display: none !important; }
 .panel-host { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .missing { margin: 0; padding: 12px; color: var(--tk-text-muted); font-size: calc(13px * var(--tk-text-scale)); }
 </style>

@@ -367,6 +367,8 @@ export const useLayout = defineStore('layout', () => {
     else syncFloats()
   }
 
+  const chatRestarting = (sessionId: string, key: string) => records.restarting(sessionId, key)
+
   /** A new chat got its session id: what it had waiting is saved under it. */
   function chatStarted(key: string, sessionId: string) {
     records.started(key, sessionId)
@@ -834,7 +836,7 @@ export const useLayout = defineStore('layout', () => {
     presets, active, activeId, shown, visible, empty,
     useStorage, attach, switchTo, reset, saveAs, remove, presetForKey, snapshot, show, hide, toggle, retract, putAway, close, split, toEdge, toggleKeepSize, groupWith, leaveGroup, renamingGroup, ungroup, renameGroup, hideGroup, closeGroup, toggleKeepGroup, groupOfPanel, toggleFullScreen, view, resize, move, current, state,
     chatRef: chat, floats, floatOf, float, dock, closeFloat, raise, toggleCollapsed, placeFloat, setAreas,
-    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, recordedChats, setChatPreset, forChat, forShared, scopeOf, keepInChat, shareWithEveryChat, setChat, chatStarted, chatCopied, chatForgotten, held,
+    hasOwnLayout, setOwnLayout, isOnScreen, chatFloats, hasLayoutOf, recordedChats, setChatPreset, forChat, forShared, scopeOf, keepInChat, shareWithEveryChat, setChat, chatStarted, chatRestarting, chatCopied, chatForgotten, held,
     onApplied, saveNow, flush,
   }
 })

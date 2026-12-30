@@ -258,7 +258,7 @@ export async function answerPluginTool(loader: PluginLoader | null, ask: PluginA
       // Answered by the chat store, which knows which chat is asking.
       return { text: "This needs the chat that is asking, and wasn't given it.", isError: true }
     case 'listPluginTools':
-      return listPluginTools(ask.plugin)
+      return listPluginTools(ask.plugin, caller?.hidden)
     case 'checkPluginTool':
       return checkPluginTool(ask.plugin, ask.tool, ask.input, caller)
     case 'callPluginTool':

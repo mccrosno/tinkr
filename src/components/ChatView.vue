@@ -709,6 +709,7 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
           <QuestionCard v-else-if="m.role === 'permission' && m.permission?.questions" :request="m.permission" />
           <PermissionCard v-else-if="m.role === 'permission' && m.permission" :request="m.permission" />
           <SpawnCard v-else-if="m.role === 'spawn' && m.spawn" :spawn="m.spawn" />
+          <div v-else-if="m.role === 'notice' && m.handOff" class="carried" role="separator" data-tk-part="chat.handoff">{{ m.text }}</div>
           <div v-else-if="m.role === 'notice'" class="meta" role="status">{{ m.text }}</div>
           <MemoryLine v-else-if="m.role === 'artifact' && m.artifact?.kind === 'memory'" :artifact="m.artifact" />
           <ArtifactCard v-else-if="m.role === 'artifact' && m.artifact && m.artifact.kind !== 'memory'" :artifact="m.artifact" />
@@ -800,6 +801,8 @@ const formatMeta = (d: NonNullable<(typeof chat.messages)[number]['done']>) =>
 </template>
 
 <style scoped>
+.carried { display: flex; align-items: center; gap: 10px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.carried::before, .carried::after { content: ''; flex: 1; border-top: 1px solid var(--tk-border); }
 .helper-reply { padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius); background: var(--tk-surface); }
 .helper-reply summary { cursor: pointer; color: var(--tk-text-muted); font-size: calc(12.5px * var(--tk-text-scale)); }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }

@@ -686,7 +686,7 @@ export type PluginAsk =
   /** Before `hand_off`: have the chat's sub-agents ended, and did the user ask for it (`start: 'planned'`)? */
   | { action: 'checkHandOff' }
   /** Carry this chat's work on in a new one that starts from `brief`. */
-  | { action: 'handOff'; brief: string; title?: string; carryOn?: boolean }
+  | { action: 'handOff'; brief: string; carryOn?: boolean }
   /** Before the user is asked about sending a message to a chat this one started: does it exist, may it be sent? `text` names it, and says if it is running. */
   | { action: 'checkMessageChat'; chatId: string }
   /** Send `message` to a chat this one started (or that is nested under it), now or into its running turn. The user has said yes. `report`: its reply comes back here. */

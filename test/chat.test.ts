@@ -1,3 +1,4 @@
+import { chatChain } from '../src/app/chatChain'
 import type { SavedTask } from '../shared/protocol'
 import { nextTick } from 'vue'
 import { beforeEach, describe, expect, test } from 'bun:test'
@@ -2275,51 +2276,67 @@ describe('handing a chat off', () => {
   const settle = () => new Promise((r) => setTimeout(r, 0))
   const running = { id: 'a1', toolUseId: 'u1', kind: 'local_agent', description: 'look around', status: 'running', background: true, startedAt: 1 }
 
-  test('waits for sub-agents, then a new chat starts from the brief', async () => {
+  const finish = (turnId: string, sessionId: string, over: Record<string, unknown> = {}) => fake.emit({ type: 'turnFinished', turnId, sessionId, outcome: 'success', durationMs: 1, ...over } as never)
+  const start = (turnId: string, sessionId: string) => fake.emit({ type: 'turnStarted', turnId, sessionId, model: 'm' })
+  const shown = () => chat.messages.map((m) => (m.handOff ? '---' : `${m.role}:${m.text}`)).filter((t) => t !== 'assistant:')
+  async function talked() {
+    await chat.send('build it')
+    start('turn1', 's1')
+    fake.emit({ type: 'text', turnId: 'turn1', text: 'done' })
+    finish('turn1', 's1')
+  }
+
+  test('with no helpers, the same chat carries on in a new session and shows only a divider', async () => {
     expect(await chat.handOff()).toBe('There is nothing to hand off yet.')
-    await chat.send('build it')
-    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
-    fake.emit({ type: 'task', turnId: 'turn1', task: running as never })
-    ask('handOff', { brief: 'Goal: ship', title: 'Ship it' })
-    await settle()
-    expect(fake.sent.length).toBe(1)
-    fake.emit({ type: 'task', turnId: 'turn1', task: { ...running, status: 'completed' } as never })
-    ask('handOff', { brief: 'Goal: ship', title: 'Ship it' })
-    await settle()
-    expect(fake.sent.length).toBe(2)
-    expect(fake.sent[1]!.sessionId).toBeNull()
-    expect(fake.sent[1]!.text).toContain('Goal: ship')
-    expect(chat.messages[0]!.spawn).toMatchObject({ handOff: 'from', sessionId: 's1' })
-  })
-
-  test('with no work waiting, the new chat starts with the next message', async () => {
-    await chat.send('build it')
-    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
-    ask('handOff', { brief: 'Goal: ship', carryOn: false })
-    await settle()
-    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
-    expect(fake.sent.length).toBe(1)
-    await chat.send('and now?')
-    expect(fake.sent[1]!.sessionId).toBeNull()
-    expect(fake.sent[1]!.text).toContain('Goal: ship')
-    expect(fake.sent[1]!.text).toEndWith('and now?')
-  })
-
-  test('with no helpers, the reply itself is the brief', async () => {
-    await chat.send('build it')
-    fake.emit({ type: 'turnStarted', turnId: 'turn1', sessionId: 's1', model: 'm' })
-    fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    await talked()
     await chat.handOff()
     fake.emit({ type: 'text', turnId: 'turn2', text: 'CARRY ON: yes\nGoal: ship' })
-    fake.emit({ type: 'turnFinished', turnId: 'turn2', sessionId: 's1', outcome: 'success', durationMs: 1 })
+    finish('turn2', 's1')
     await settle()
     expect(fake.sent.length).toBe(3)
     expect(fake.sent[2]!.sessionId).toBeNull()
     expect(fake.sent[2]!.text).toContain('Goal: ship')
-    fake.emit({ type: 'turnStarted', turnId: 'turn3', sessionId: 's2', model: 'm' })
-    chat.newChat()
-    const old = chat.openChats().find((c) => c.conv.sessionId === 's1')
-    expect(old?.conv.messages.find((m) => m.spawn?.handOff === 'to')?.spawn?.sessionId ?? 's2').toBe('s2')
+    start('turn3', 's2')
+    fake.emit({ type: 'text', turnId: 'turn3', text: 'going on' })
+    finish('turn3', 's2')
+    expect(chat.openChats().length).toBe(1)
+    expect(chat.sessionId).toBe('s2')
+    expect(shown()).toEqual(['user:build it', 'assistant:done', '---', 'assistant:going on'])
+    expect(chatChain.of('s2')).toEqual(['s1', 's2'])
+  })
+
+  test('with no work waiting, the next message starts the new session, showing only what was typed', async () => {
+    await talked()
+    await chat.handOff()
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'CARRY ON: no\nGoal: ship' })
+    finish('turn2', 's1')
+    await settle()
+    expect(fake.sent.length).toBe(2)
+    await chat.send('and now?')
+    expect(fake.sent[2]!.sessionId).toBeNull()
+    expect(fake.sent[2]!.text).toContain('Goal: ship')
+    expect(fake.sent[2]!.text).toEndWith('and now?')
+    expect(shown()).toEqual(['user:build it', 'assistant:done', '---', 'user:and now?'])
+  })
+
+  test('with sub-agents, the talk with them is taken off the screen', async () => {
+    await chat.send('build it')
+    start('turn1', 's1')
+    fake.emit({ type: 'task', turnId: 'turn1', task: running as never })
+    finish('turn1', 's1')
+    await chat.handOff()
+    expect(fake.sent[1]!.text).toContain('sub-agent one message')
+    fake.emit({ type: 'text', turnId: 'turn2', text: 'asking the helper' })
+    ask('handOff', { turnId: 'turn2', brief: 'Goal: ship' })
+    await settle()
+    expect(fake.sent.length).toBe(2)
+    fake.emit({ type: 'task', turnId: 'turn2', task: { ...running, status: 'completed' } as never })
+    ask('handOff', { turnId: 'turn2', requestId: 'again', brief: 'Goal: ship' })
+    await settle()
+    finish('turn2', 's1')
+    await settle()
+    expect(fake.sent[2]!.sessionId).toBeNull()
+    expect(shown().join()).not.toContain('asking the helper')
   })
 
   test('a kept chat stays, however long', async () => {
@@ -2340,6 +2357,7 @@ describe('handing a chat off', () => {
     fake.emit({ type: 'turnFinished', turnId: 'turn1', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 120_000 })
     await settle()
     expect(fake.sent.at(-1)!.text).toStartWith('This chat has passed the size')
+    expect(chat.messages.some((m) => m.text.startsWith('This chat has passed'))).toBe(false)
     fake.emit({ type: 'turnFinished', turnId: 'turn2', sessionId: 's1', outcome: 'success', durationMs: 1, contextTokens: 130_000 })
     await settle()
     expect(fake.sent.length).toBe(2)

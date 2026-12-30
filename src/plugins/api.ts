@@ -625,6 +625,7 @@ export type PartName =
   | 'chat.spawn'
   | 'chat.spawn.next'
   | 'chat.handoff'
+  | 'plugins.scope'
   | 'chat.helperReply'
   | 'chat.start'
   | 'chat.tasksLine'

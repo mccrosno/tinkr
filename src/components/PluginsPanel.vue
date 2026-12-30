@@ -4,7 +4,12 @@
 // problems and questions show either way. Those on disk can be turned on or off, reloaded,
 // deleted, opened in the file manager, and (if broken) handed to Claude to fix. New ones can
 // be asked of Claude or installed from git; those can be updated.
-import { computed, reactive, ref } from 'vue'
+import { chatProjects } from '../app/chatProjects'
+import { pluginPlaces } from '../app/pluginPlaces'
+import { useAppearance } from '../stores/appearance'
+import type { ThemeScope } from '../theme/scoped'
+import { baseName } from '../workspace/fs'
+import { computed, reactive, ref, watch } from 'vue'
 import { host } from '../host'
 import { UI_ICONS } from '../builtins/icons'
 import { answerTask, backgroundRuns, declaredTasks, taskStatus } from '../plugins/backgroundTasks'
@@ -100,15 +105,49 @@ function showSettings(section: string) {
  * back as it was once the click is over, which can undo what was just drawn from the plugin's
  * state. So the box is set from the state again after that, and when the change is done.
  */
+const appearance = useAppearance()
+/** Where the switches apply: "" is everywhere. */
+const scope = ref<ThemeScope | ''>('')
+const scopes = computed(() => {
+  const at = appearance.place
+  if (!at) return []
+  const project = chatProjects.get(at.projectId)
+  const folder = at.sourceFolder ?? at.folder
+  return [
+    { value: '' as const, label: 'Everywhere' },
+    ...(folder ? [{ value: 'folder' as const, label: `Folder: ${baseName(folder)}` }] : []),
+    ...(project ? [{ value: 'project' as const, label: `Project: ${project.name}` }] : []),
+    { value: 'chat' as const, label: 'This chat' },
+  ]
+})
+watch(() => [appearance.place?.folder, appearance.place?.projectId].join('\n'), () => (scope.value = ''))
+
+const switchedOn = (p: PluginRecord) => !isOff(p.state) && pluginPlaces.shown(p.name, appearance.place, scope.value)
+/** Running, but everywhere says off: it was turned on for some places only. */
+const someOnly = (p: PluginRecord) => !scope.value && !isOff(p.state) && pluginPlaces.rules()[p.name]?.everywhere === 'off'
+
 async function flip(name: string, event: MouseEvent) {
   const box = event.currentTarget as HTMLInputElement
+  const find = () => plugins.plugins.find((p) => p.name === name)
   const show = () => {
-    const now = plugins.plugins.find((p) => p.name === name)
-    if (now) box.checked = !isOff(now.state)
+    const now = find()
+    if (now) box.checked = switchedOn(now)
   }
-  const wanted = plugins.plugins.find((p) => p.name === name)
+  const wanted = find()
   if (!wanted) return
-  const done = pluginLoader()?.setEnabled(name, isOff(wanted.state))
+  const on = !switchedOn(wanted)
+  let done: Promise<unknown> | undefined
+  if (scope.value) {
+    // Turning on, for one place, a plugin that is off: it runs, and shows only where turned on.
+    if (on && isOff(wanted.state)) {
+      pluginPlaces.set(name, '', null, 'off')
+      done = pluginLoader()?.setEnabled(name, true)
+    }
+    pluginPlaces.set(name, scope.value, appearance.place, on ? 'on' : 'off')
+  } else {
+    if (on) pluginPlaces.set(name, '', null, undefined)
+    if (on === isOff(wanted.state)) done = pluginLoader()?.setEnabled(name, on)
+  }
   setTimeout(show, 0)
   await done
   show()
@@ -172,6 +211,12 @@ function openPluginsFolder() {
       </span>
     </header>
     <div class="scroll">
+      <label v-if="onDisk.length && scopes.length" class="scope" data-tk-part="plugins.scope" title="Where the switches apply. A plugin turned off for a place keeps running, but shows nothing there.">
+        <span>Use for</span>
+        <select v-model="scope">
+          <option v-for="o in scopes" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+      </label>
       <div v-if="showInstallForm" class="install-section">
         <PluginInstall @close="showInstallForm = false" />
       </div>
@@ -189,14 +234,15 @@ function openPluginsFolder() {
               role="switch"
               class="tk-switch"
               data-action="toggle"
-              :checked="!isOff(p.state)"
+              :checked="switchedOn(p)"
               :disabled="p.state === 'loading'"
-              :title="isOff(p.state) ? 'Turn on' : 'Turn off'"
+              :title="switchedOn(p) ? 'Turn off' : 'Turn on'"
               :aria-label="`${titleOf(p)} on`"
               @click.prevent="flip(p.name, $event)"
             />
             <button type="button" class="name" data-action="details" :aria-expanded="opened.has(p.name)" :title="p.manifest.description ? `${titleOf(p)}\n${p.manifest.description}` : titleOf(p)" @click="toggleDetails(p.name)">{{ titleOf(p) }}</button>
             <span v-if="stateNote(p.state)" class="state">{{ stateNote(p.state) }}</span>
+            <span v-else-if="someOnly(p)" class="state" title="On for some folders, projects or chats. Turn on to show it everywhere.">Some places</span>
             <button type="button" class="tk-icon-button more" data-action="menu" aria-haspopup="menu" :aria-expanded="menu?.key === `plugin:${p.name}`" :aria-label="`More for ${titleOf(p)}`" title="More" @click="toggleMenu(`plugin:${p.name}`, $event)">
               <AppIcon :icon="{ path: UI_ICONS.more }" :size="16" />
             </button>
@@ -277,6 +323,9 @@ function openPluginsFolder() {
 .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: 8px 10px 10px; }
 .scroll > * { flex: none; }
 .scroll > .tk-empty { flex: 1 0 auto; }
+.scope { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
+.scope span { flex: none; }
+.scope select { min-width: 0; max-width: 100%; }
 .elsewhere { margin: 0 0 8px; color: var(--tk-text-muted); font-size: calc(12px * var(--tk-text-scale)); }
 .link { padding: 0; border: 0; background: none; font: inherit; color: var(--tk-accent); cursor: pointer; }
 .install-section { margin-bottom: 8px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-sm); background: var(--tk-surface); }

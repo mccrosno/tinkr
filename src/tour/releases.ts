@@ -441,6 +441,13 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.1',
+    headline: 'Plugins for one chat, and a hand off that stays in one chat',
+    features: ['Turn a plugin on or off for one folder, chat project or chat: set "Use for" at the top of the Plugins panel'],
+    enhancements: ['A handed-off chat stays one chat: one entry in the list, a divider where the new session began, and no instructions or briefs on screen'],
+    fixes: [],
+  },
+  {
     version: '3.7.0',
     headline: 'Hand off long chats, and more for plugins',
     features: [

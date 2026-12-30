@@ -9,8 +9,8 @@ import { CARD_FILES, CARDS_FOLDER, templateFingerprint } from '../../shared/card
 import { subagentModelFor, subagentPrompt, type SubagentModel } from '../../shared/subagentModel'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SharedAccess, SidecarEvent, TurnOutcome, TodoItem } from '../../shared/protocol'
+import { createSdkMcpServer, query, type AccountInfo, type CanUseTool, type HookCallback, type ModelInfo, type Options, type PermissionMode, type PermissionResult, type SDKControlGetContextUsageResponse, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { BlockNote, Answers, Artifact, Attachment, AuthStatus, ChatMode, EffortLevel, ModelOption, PermissionDecision, PluginAsk, SharedAccess, SidecarEvent, TurnOutcome, TodoItem, ContextBreakdown } from '../../shared/protocol'
 import { messageContent, type ContentBlock } from './attachments'
 import { InputStream } from './inputStream'
 import { Steering } from './steering'
@@ -19,7 +19,7 @@ import { noteRateLimits } from './rateLimits'
 import { TaskTracker } from './tasks'
 import { TaskMail, mailHooks } from './taskMail'
 import { TurnEnd } from './turnEnd'
-import { ContextUsage } from './contextUsage'
+import { ContextUsage, toBreakdown } from './contextUsage'
 import { savedCost, TurnUsage } from './turnUsage'
 import { carryArtifacts, saveArtifact } from './artifactStore'
 import { CLAUDE_BLOCKS_PROMPT, pluginBlocksPrompt, replyStylePrompt } from './replyBlocks'
@@ -222,9 +222,26 @@ export function readsOnlyThere(toolName: string, input: Record<string, unknown>,
 /** A grant's key for a folder outside the project. */
 const OUTSIDE = 'outside:'
 
+/** `/context`'s figures, or null if the CLI can't say in a couple of seconds: a turn never waits on it. */
+async function readBreakdown(q: { getContextUsage?: (opts: { detail: 'summary' }) => Promise<SDKControlGetContextUsageResponse> }): Promise<ContextBreakdown | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const answer = q.getContextUsage?.({ detail: 'summary' })
+    if (!answer) return null
+    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 2000)))
+    const got = await Promise.race([answer, late])
+    return got && toBreakdown(got)
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Runs turns; each one is a single `query()` call that resumes the conversation. */
 export class Agent {
   private running = new Map<string, RunningTurn>()
+  private contextWindows: Record<string, number> = {}
   private permissions = new Map<string, PendingPermission>()
   private nextPermission = 0
   /** Edit tool calls we sent a baseline for: tool use id -> absolute path. */
@@ -274,7 +291,8 @@ export class Agent {
     const tasks = new TaskTracker()
     const mail = new TaskMail((messageId, delivered) => this.emit({ type: 'taskMessage', turnId, messageId, delivered }))
     const end = new TurnEnd()
-    const context = new ContextUsage(autoCompactWindow)
+    const context = new ContextUsage(autoCompactWindow, this.contextWindows)
+    let reportedContext = ''
     const used = new TurnUsage()
     const messages = new InputStream<SDKUserMessage>()
     let anyText = false
@@ -440,6 +458,12 @@ export class Agent {
         noteRateLimits(m) // for `/usage`; ignores everything but rate limit events
         context.take(m)
         used.take(m)
+        const figures = context.figures
+        if (figures !== undefined && JSON.stringify(figures) !== reportedContext) {
+          reportedContext = JSON.stringify(figures)
+          // A compaction also makes the last breakdown wrong.
+          this.emit({ type: 'context', turnId, figures, ...(m.type === 'system' && m.subtype === 'compact_boundary' ? { breakdown: null } : {}) })
+        }
         if (m.type === 'result' && m.total_cost_usd > 0) this.costs.set(m.session_id, m.total_cost_usd)
         if (m.type === 'assistant' && m.error === 'authentication_failed') signInNeeded = true
         if (m.type === 'system' && m.subtype === 'init') {
@@ -579,7 +603,13 @@ ${ev.delta.text}` : ev.delta.text
           this.emit({ type: 'backgroundTasks', turnId, count: reportedTasks })
         }
         // Claude answered and only background work keeps the turn open: that is "finished" for the user.
-        if (end.takeParked()) this.emit({ type: 'replyFinished', turnId, contextTokens: context.tokens })
+        const parked = end.takeParked()
+        // While the CLI is still up: it answers this from what it already holds, in a few ms.
+        if (parked || (over && !end.stopped && !aborted)) {
+          const breakdown = await readBreakdown(q)
+          if (breakdown) this.emit({ type: 'context', turnId, figures: context.figures ?? null, breakdown })
+        }
+        if (parked) this.emit({ type: 'replyFinished', turnId, contextTokens: context.tokens })
         if (over) {
           const result = end.outcome
           if (end.stopped) return finish('aborted', { costUsd: result?.costUsd })

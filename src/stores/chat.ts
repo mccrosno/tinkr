@@ -46,6 +46,8 @@ import type {
   TaskInfo,
   TodoItem,
   TokenCount,
+  ContextBreakdown,
+  ContextFigures,
   TurnOutcome,
   UsageReport,
 } from '../agent/types'
@@ -343,6 +345,9 @@ export interface Conversation {
   compacting: boolean
   /** How full the context window was after the last turn (0 to 100); null if not known. */
   contextPercent: number | null
+  /** The context's exact figures and `/context`'s breakdown, for `api.usage.chat`; null if not known. */
+  context: ContextFigures | null
+  breakdown: ContextBreakdown | null
   /** What it has used while Tinkr has had it open, for `api.usage.chat`. */
   used: { turns: number; costUsd: number | null; chatTotalUsd: number | null; tokens: TokenCount | null; compactions: number }
   /**
@@ -469,6 +474,8 @@ const blankConversation = (folder: string | null): Conversation => ({
   compacting: false,
   pendingCommand: null,
   contextPercent: null,
+  context: null,
+  breakdown: null,
   used: { turns: 0, costUsd: null, chatTotalUsd: null, tokens: null, compactions: 0 },
   queue: [],
   startedTurnId: null,
@@ -1274,6 +1281,13 @@ export const useChat = defineStore('chat', () => {
         // With helpers running the turn stays open, so this is the only time the size is seen.
         void handOffIfLong(conv, e.contextTokens)
         break
+      case 'context':
+        if (conv) {
+          conv.context = e.figures
+          if (e.breakdown !== undefined) conv.breakdown = e.breakdown
+          tellAll(usageListeners, conv.key)
+        }
+        break
       case 'backgroundTasks':
         if (conv) conv.backgroundTasks = e.count
         break
@@ -1549,6 +1563,7 @@ export const useChat = defineStore('chat', () => {
     conv.handOffAsked = false
     conv.handOffTried = false
     conv.contextPercent = null
+    conv.context = conv.breakdown = null
     // The old session's finished work would otherwise be listed under the divider.
     conv.tasks = conv.tasks.filter((t) => t.status === 'running')
     push(conv, { role: 'notice', text: HANDOFF_DIVIDER, handOff: true })
@@ -3135,6 +3150,9 @@ export const useChat = defineStore('chat', () => {
       chatId: conv.key,
       sessionId: conv.sessionId,
       contextPercent: conv.contextPercent,
+      // Copies: a plugin mustn't be able to change the chat's own figures.
+      context: conv.context && { ...conv.context },
+      breakdown: conv.breakdown && (JSON.parse(JSON.stringify(conv.breakdown)) as ContextBreakdown),
       costUsd: conv.used.costUsd,
       turns: conv.used.turns,
       tokens: conv.used.tokens && { ...conv.used.tokens },

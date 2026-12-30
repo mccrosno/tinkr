@@ -2,7 +2,7 @@
 // through this; Claude (via the sidecar) is the only implementation in v1.
 
 import type { ChatProjectContext, ChatProjectEntry } from '@shared/chatProject'
-import type { SavedTask } from '../../shared/protocol'
+import type { ContextBreakdown, ContextFigures, SavedTask } from '../../shared/protocol'
 import type { SubagentModel } from '../../shared/subagentModel'
 import type {
   SharedAccess, ChatGrant, AccountDetails, BlockNote, AgentAccount, AgentUsage, ResetOutcome, Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
@@ -33,7 +33,7 @@ export type BackgroundFileAccess = Omit<BackgroundFileRequest, 'type' | 'request
 export type { ChatGrant, BackgroundOutcome, AccountDetails, AgentAccount, AgentUsage, ResetOutcome,
   Answers, AppChange, Attachment, AttachmentPreview, AuthStatus, ChatMode, ChatSummary, CliStatus, EffortLevel, HistoryItem,
   ModelOption, PermissionDecision, PluginAsk, PluginEdit, PluginToolCheck, Question, SlashCommandInfo, StartCheck, StepUpdate, TaskInfo, TurnOutcome, UsageReport, Artifact, ReportAttachment, ReportImage, ReportStill,
-  OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem, TaskCheck, TokenCount,
+  OutsideEdit, SteerState, BranchKind, ChatBranch, TodoItem, TaskCheck, TokenCount, ContextBreakdown, ContextFigures,
 }
 
 /** What a message is sent with, besides its text. `cwd` omitted = a chat without a folder. */
@@ -89,6 +89,8 @@ export type AgentEvent =
   | { type: 'todos'; turnId: string; items: TodoItem[] }
   /** Claude has `count` background tasks running (0 = none); the turn stays open until they're done. */
   | { type: 'backgroundTasks'; turnId: string; count: number }
+  /** The chat's context changed: live figures, and `/context`'s breakdown when a reply ends. */
+  | { type: 'context'; turnId: string; figures: ContextFigures | null; breakdown?: ContextBreakdown | null }
   /** Claude finished answering but background tasks keep the turn open (no `turnFinished` yet). */
   | { type: 'replyFinished'; turnId: string; contextTokens?: number }
   /** Claude shows the user a picture or a small page. */

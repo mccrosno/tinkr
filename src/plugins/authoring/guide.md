@@ -1432,6 +1432,22 @@ With `"usage"`: `usage.chat(chatId?)` (context percent, cost, tokens, compaction
 `usage.onDidChange`, so there is no need to poll. Counting starts when Tinkr opens the
 chat. Tokens are Claude's main loop only, without sub-agents.
 
+From Tinkr 3.7.3 (`"minTinkr": "3.7.3"`) it also has the exact context, for Claude's chats:
+
+```js
+const { context, breakdown } = api.usage.chat()
+// context: { tokens: 48213, input, cacheRead, cacheWrite, output, model, window: 200000 }
+// breakdown (what /context shows): { total, max, window, autoCompactAt, model,
+//   categories: [{ id: 'messages', name, tokens, kind: 'used' }, ...],
+//   memoryFiles, mcpTools, skills, agents, messages }
+```
+
+`context` changes as Claude works (`usage.onDidChange` fires for each change); `breakdown`
+is taken when a reply ends, so during a reply it is the last one's. Both are null until
+Claude has answered in that chat since Tinkr opened it. `context` is what the API
+reported; `breakdown.total` is `/context`'s own figure and can be a little lower (it
+doesn't count thinking). The split between categories is Claude Code's count.
+
 With `"ui"`: `ui.composer()` and `ui.onDidChangeComposer` give the message box's focus,
 length and caret place (window pixels). `.value` on the box doesn't work: it is not a
 textarea.

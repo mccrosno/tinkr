@@ -112,6 +112,7 @@ themselves.
 `api.usage.get()` gives the plan limits of the agent on screen ("usage" permission, `"minTinkr": "0.5.0"`; Claude's only before 1.1.0),
 and `api.slashCommands.run('usage')` the same as Markdown. See "Plan usage limits" in the
 guide.
+`api.usage.chat()` has a chat's exact context tokens (`context`) and the `/context` breakdown (`breakdown`), `"minTinkr": "3.7.3"`.
 
 `api.pointer` ("pointer" permission, `"minTinkr": "0.6.0"`, Windows only) moves the mouse
 pointer (`moveTo`), and `overlay.confinePointer(rect)` holds it in an area while the user

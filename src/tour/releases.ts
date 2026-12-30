@@ -441,6 +441,13 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.3',
+    headline: 'Plugins can see exactly what is in a chat\'s context',
+    features: [],
+    enhancements: ['With your permission, a plugin can show a chat\'s exact context tokens as Claude works, and the same breakdown as /context'],
+    fixes: ['The context ring now updates for models whose name carries a date, such as Haiku'],
+  },
+  {
     version: '3.7.2',
     headline: 'Long chats hand off even while sub-agents run',
     features: [],

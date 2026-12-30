@@ -2547,7 +2547,10 @@ export interface UsageApi {
   get(options?: { maxAgeMs?: number; agent?: AgentName }): Promise<UsageReport>
   /** An open chat's context and cost (default: the one on screen); null if it isn't open. Since 2.5.0. */
   chat(chatId?: string): ChatUsage | null
-  /** A turn ended or a chat was compacted, so `chat` and the plan limits may differ. Since 2.5.0. */
+  /**
+   * A turn ended or a chat was compacted, so `chat` and the plan limits may differ. Since 2.5.0.
+   * Since 3.7.3 also each time the chat's `context` changes during a turn.
+   */
   onDidChange(listener: (chatId: string) => void): Disposable
 }
 
@@ -2563,6 +2566,14 @@ export interface ChatUsage {
    * Measured against `compactsAt` when that is smaller than the model's window.
    */
   contextPercent: number | null
+  /**
+   * The exact figures behind it, updated as Claude works; null until Claude has answered in
+   * this chat since Tinkr opened it, after a compaction that didn't report its size, and for
+   * other agents. Since 3.7.3.
+   */
+  context: ContextFigures | null
+  /** What Claude Code's `/context` shows, taken when each reply ends; null when `context` would be, and after a compaction. Since 3.7.3. */
+  breakdown: ContextBreakdown | null
   /** Claude's estimate for the turns counted; null if none gave one. */
   costUsd: number | null
   turns: number
@@ -2572,6 +2583,59 @@ export interface ChatUsage {
   compacting: boolean
   /** The size Claude compacts at, when the user set one. */
   compactsAt: number | null
+}
+
+/**
+ * What is in a chat's context window, from the usage Claude's latest message reported.
+ * Sub-agents have windows of their own and are left out. Since 3.7.3.
+ */
+export interface ContextFigures {
+  /** Tokens in the context: everything Claude read for its latest message, plus what it wrote. */
+  tokens: number
+  /** The parts of `tokens`. All null right after a compaction, which only reports the total. */
+  input: number | null
+  cacheRead: number | null
+  cacheWrite: number | null
+  output: number | null
+  model: string | null
+  /** The model's context window; null until Claude Code has said. */
+  window: number | null
+}
+
+/** One row of what Claude Code's `/context` counts. */
+export interface ContextItem {
+  name: string
+  tokens: number
+}
+
+/**
+ * What Claude Code's `/context` shows, as Claude Code counts it: `total` can be a little
+ * lower than `ContextFigures.tokens`, which includes what Claude thought. Since 3.7.3.
+ */
+export interface ContextBreakdown {
+  total: number
+  /** The room there is: the model's window, or the Autocompact size when that is smaller. */
+  max: number
+  /** The model's whole window. */
+  window: number
+  /** Where Claude compacts by itself; null if it doesn't. */
+  autoCompactAt: number | null
+  model: string
+  /** "used" rows add up to `total`. "deferred" rows are tool definitions not loaded, so not in it. */
+  categories: (ContextItem & { id: string | null; kind: 'used' | 'free' | 'buffer' | 'deferred' })[]
+  memoryFiles: { path: string; type: string; tokens: number }[]
+  mcpTools: (ContextItem & { server: string; loaded: boolean })[]
+  skills: (ContextItem & { source: string })[]
+  agents: (ContextItem & { source: string })[]
+  /** The conversation itself by what it is made of; null when Claude Code doesn't say. */
+  messages: {
+    toolCalls: number
+    toolResults: number
+    attachments: number
+    assistant: number
+    user: number
+    tools: { name: string; callTokens: number; resultTokens: number }[]
+  } | null
 }
 
 /** One terminal tab. */

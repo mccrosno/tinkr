@@ -2305,6 +2305,23 @@ describe('handing a chat off', () => {
     expect(chatChain.of('s2')).toEqual(['s1', 's2'])
   })
 
+  test('bypass carries over to the new session, and to the ones after it', async () => {
+    await chat.setMode('bypass')
+    await talked()
+    for (const [turn, from, to] of [['turn2', 's1', 's2'], ['turn4', 's2', 's3']] as const) {
+      await chat.handOff()
+      fake.emit({ type: 'text', turnId: turn, text: 'CARRY ON: yes\nGoal: ship' })
+      finish(turn, from)
+      await settle()
+      expect(fake.sent.at(-1)).toMatchObject({ sessionId: null, mode: 'bypass' })
+      const next = `turn${fake.sent.length}`
+      fake.emit({ type: 'turnStarted', turnId: next, sessionId: to, model: 'm', mode: 'bypass' })
+      finish(next, to)
+      await settle()
+      expect(chat.mode).toBe('bypass')
+    }
+  })
+
   test('with no work waiting, the next message starts the new session, showing only what was typed', async () => {
     await talked()
     await chat.handOff()

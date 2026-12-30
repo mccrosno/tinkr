@@ -7,6 +7,7 @@
 // and back to a hidden "parking" box when the panel leaves the layout, so a panel's
 // content is never rebuilt by layout changes.
 
+import { isHidden } from '../plugins/hidden'
 import { lookId, readStyles, styleDefinition } from '../theme/styles'
 import { prefs } from '../app/preferences'
 import { defineStore } from 'pinia'
@@ -382,7 +383,7 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   function actionsIn(slot: ActionSlot) {
-    return actions.value.filter((a) => a.slot === slot).sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
+    return actions.value.filter((a) => a.slot === slot && !isHidden(a.plugin)).sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
   }
 
   function registerPreset(plugin: string, id: string, name: string, layout: unknown): Disposable {

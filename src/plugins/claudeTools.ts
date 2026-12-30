@@ -67,8 +67,8 @@ export function removeClaudeTools(plugin: string) {
 
 export const toolsOf = (plugin: string) => [...offered.values()].filter((o) => o.plugin === plugin).map((o) => o.tool.name)
 
-export function listPluginTools(plugin?: string): Report {
-  const found = [...offered.values()].filter((o) => plugin === undefined || o.plugin === plugin)
+export function listPluginTools(plugin?: string, hidden?: ReadonlySet<string>): Report {
+  const found = [...offered.values()].filter((o) => (plugin === undefined || o.plugin === plugin) && !hidden?.has(o.plugin))
   if (!found.length) return { text: plugin ? `The plugin "${plugin.slice(0, 80)}" offers no tools right now.` : 'No plugin offers a tool right now.', isError: false }
   const list = found.map(({ plugin, tool }) => ({
     plugin,
@@ -120,7 +120,8 @@ function fingerprintOf(plugin: string, tool: CheckedTool) {
   return `${said.length.toString(36)}-${(hash >>> 0).toString(36)}`
 }
 
-function find(plugin: string, name: string): Offered {
+function find(plugin: string, name: string, caller: Caller | null): Offered {
+  if (caller?.hidden?.has(plugin)) throw new Error(`the user turned the plugin "${plugin.slice(0, 80)}" off for this chat`)
   const entry = offered.get(`${plugin}/${name}`)
   if (!entry) throw new Error(`no plugin "${plugin.slice(0, 80)}" offers a tool "${name.slice(0, 80)}". list_plugin_tools shows what there is.`)
   return entry
@@ -130,6 +131,8 @@ function find(plugin: string, name: string): Offered {
 export interface Caller extends ClaudeToolCaller {
   /** The sub-agent making the call, as `TaskSummary.id`. */
   taskId?: string
+  /** Plugins turned off where this chat is: their tools aren't offered to it. */
+  hidden?: ReadonlySet<string>
   pictures(): { name: string; data: string }[]
 }
 
@@ -191,7 +194,7 @@ type ReadFile = (path: string) => Promise<Uint8Array>
 /** Before the user is asked: is there such a tool, and are the inputs right? */
 export function checkPluginTool(plugin: string, name: string, input: unknown, caller: Caller | null = null): Report & { check?: PluginToolCheck } {
   try {
-    const { tool, revision } = find(plugin, name)
+    const { tool, revision } = find(plugin, name, caller)
     const values = checkInput(tool, input)
     checkPictures(plugin, tool, values, caller)
     const fingerprint = fingerprintOf(plugin, tool)
@@ -207,7 +210,7 @@ export async function callPluginTool(plugin: string, name: string, input: unknow
   let entry: Offered
   let values: Record<string, unknown>
   try {
-    entry = find(plugin, name)
+    entry = find(plugin, name, caller)
     if (entry.revision !== revision) throw new Error('the plugin changed after the call was approved. Call it again.')
     values = checkInput(entry.tool, input)
     checkPictures(plugin, entry.tool, values, caller)

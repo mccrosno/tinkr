@@ -291,6 +291,7 @@ const ARTICLES: Record<string, Article> = {
     title: 'Plugins and safe mode',
     body: () => [
       '- The Plugins panel lists plugins and turns them on and off. Click a name for its details: what it can use, and updating it if it came from Git. Its ⋯ menu has Settings (if it has any), Reload, Open folder and Delete.',
+      '- A plugin can be turned on or off for one folder, chat project or chat: in the Plugins panel set "Use for" and flip its switch. A chat\'s choice beats its project\'s, which beats its folder\'s. Off there, the plugin keeps running but its panels, strips, overlays, styles, menu buttons and tools for Claude are hidden or refused while such a chat is on screen (its notifications and sounds are not). Turning on a switched-off plugin for one place shows it only there.',
       '- At the top, + asks Claude for a new plugin, ⋯ installs one from a Git repository or opens the plugins folder, and the button in the search box shows all, on or off. Tinkr asks before running a plugin it has not seen.',
       '- "Built in" unfolds Tinkr\'s own parts; the ⋯ on Chat, Editor, Terminal and Browser opens their settings.',
       '- Ask Claude to add or change something in Tinkr and it can write a plugin. For controls in a plugin\'s panel it uses the shared components (see the components topic) rather than writing its own.',

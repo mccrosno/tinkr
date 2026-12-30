@@ -22,6 +22,7 @@ import IconButton from './IconButton.vue'
 import PanelList from './PanelList.vue'
 import SkinnedView from './SkinnedView'
 import { iconRevision } from './iconRevision'
+import { isHidden } from '../plugins/hidden'
 import { useSkinned } from './skinned'
 import SettingsButton from './SettingsButton.vue'
 import VolumeButton from './VolumeButton.vue'
@@ -35,7 +36,7 @@ const keys = useKeybindings()
 const pinned = computed(() =>
   rail.pins.flatMap((id) => {
     const p = plugins.panels.get(id)
-    if (!p) return []
+    if (!p || isHidden(p.plugin)) return []
     const enabled = plugins.panelEnabled(id)
     return [{ id, title: p.title, icon: p.icon, enabled, shown: !!layout.shown[id], badge: plugins.panelBadge(id) }]
   }),

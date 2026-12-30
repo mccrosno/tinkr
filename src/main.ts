@@ -1,3 +1,4 @@
+import { startPluginPlaces } from './app/pluginPlaces'
 import './perf/fakeHostBoot'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
@@ -185,6 +186,8 @@ void pluginsReady().then(() => useTour().offerAfterUpdate(RELEASES, hasRunBefore
 void settingsReady().then(() => useSchedules().start())
 // A folder, chat project or chat can have its own theme, so the theme follows the chat on screen.
 const chatOnScreen = useChat()
+// And plugins turned off for a place are hidden while a chat there is on screen.
+void settingsReady().then(() => startPluginPlaces())
 watch(
   () => {
     const { id, sessionId, projectId, folder } = chatOnScreen.currentChat()

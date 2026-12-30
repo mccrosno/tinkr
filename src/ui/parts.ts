@@ -155,6 +155,7 @@ export const PARTS: Record<PartName, PartInfo> = {
   'project.gallery.item': { element: 'One thing in the gallery (data-tk-kind: image, html, audio, video or file)', repeats: true },
   'chat.list.worktree': { element: 'The ⑂ mark on a chat that works in a git worktree Tinkr made', repeats: true },
   'chat.spawn': { element: 'The card for a chat started from this one', repeats: true, states: ['waiting', 'running', 'done'] },
+  'plugins.scope': { element: 'Where the Plugins panel’s switches apply: everywhere, this folder, project or chat' },
   'chat.handoff': { element: 'The divider where a handed-off chat moved to a new session', repeats: true },
   'chat.spawn.next': { element: 'A chat approved to start after that one', repeats: true },
   'chat.helperReply': { element: "A started chat's reply, passed back to the chat that started it", repeats: true },

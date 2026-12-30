@@ -3,6 +3,7 @@
 // Nothing is observed while no plugin is using any of it.
 
 import type { Disposable, Modification, Overlay, Rect, Target, TextBox } from '../plugins/api'
+import { isHidden } from '../plugins/hidden'
 import { watchPage } from './changes'
 import { FrameLoop, newStats, type FrameStats } from './frame'
 import { clipAround, intersect, relativeTo, sameRect } from './geometry'
@@ -19,6 +20,8 @@ export type Report = (what: string, error: unknown) => void
 export interface Callbacks {
   guard<A extends unknown[]>(what: string, fn: (...args: A) => unknown): (...args: A) => void
   error: Report
+  /** The plugin they belong to. */
+  plugin?: string
   warn(message: string): void
 }
 
@@ -151,7 +154,7 @@ class PluginOverlay implements GrabOwner {
 
   /** Move to where the target is now. `holes` are the areas to stay out of. */
   place(holes: Rect[]) {
-    const now = this.measure()
+    const now = isHidden(this.plugin) ? null : this.measure()
     this.area = now?.area ?? null
     if (!now) {
       this.box.style.display = 'none'
@@ -365,6 +368,7 @@ class PluginOverlay implements GrabOwner {
 
 interface Watcher {
   query: Query
+  plugin?: string
   call: (el: HTMLElement) => void
   /** The elements it has been told about, with the way to undo what it did to each. */
   seen: Map<HTMLElement, () => void>
@@ -429,6 +433,7 @@ export class UiHost {
   watch(target: Target, fn: (el: HTMLElement) => void | (() => void), callbacks: Callbacks): Disposable {
     const watcher: Watcher = {
       query: parseTarget(target),
+      plugin: callbacks.plugin,
       seen: new Map(),
       call: (el) => {
         let cleanup: unknown
@@ -455,7 +460,7 @@ export class UiHost {
   }
 
   private sync(watcher: Watcher) {
-    const found = new Set(findElements(watcher.query, document))
+    const found = new Set(isHidden(watcher.plugin) ? [] : findElements(watcher.query, document))
     for (const [el, undo] of watcher.seen) {
       if (found.has(el)) continue
       watcher.seen.delete(el)

@@ -5,6 +5,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import type { StyleHandle, TokenOverride } from '../plugins/api'
+import { isHidden } from '../plugins/hidden'
 import { tokenName } from '../theme/apply'
 import { StyleSheets } from '../ui/styleSheets'
 
@@ -24,10 +25,11 @@ export const usePluginStyles = defineStore('pluginStyles', () => {
   /** Grows with every change to a stylesheet or an override. */
   const version = ref(0)
   const changed = () => void version.value++
-  const sheets = new StyleSheets<HTMLStyleElement>(() => document, changed)
+  const sheets = new StyleSheets<HTMLStyleElement>(() => document, changed, isHidden)
+  const applyHidden = () => sheets.applyHidden()
   /** Sorted by plugin name, then in the order added: a later entry wins. */
   const overrides = shallowRef<Override[]>([])
-  const tokens = () => Object.assign({}, ...overrides.value.map((o) => o.tokens)) as Record<string, string>
+  const tokens = () => Object.assign({}, ...overrides.value.filter((o) => !isHidden(o.plugin)).map((o) => o.tokens)) as Record<string, string>
 
   const addSheet = (plugin: string, css: string): StyleHandle => sheets.add(plugin, css)
 
@@ -59,5 +61,5 @@ export const usePluginStyles = defineStore('pluginStyles', () => {
   const tokensOf = (plugin: string) =>
     Object.assign({}, ...overrides.value.filter((o) => o.plugin === plugin).map((o) => o.tokens)) as Record<string, string>
 
-  return { version, addSheet, addOverride, tokens, sheetsOf, tokensOf }
+  return { version, applyHidden, addSheet, addOverride, tokens, sheetsOf, tokensOf }
 })

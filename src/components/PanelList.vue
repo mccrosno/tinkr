@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // "All panels": every registered panel (plugins' too), where it is now, and whether
 // it's pinned to the rail. Opened from the rail's "+" and from the empty dock.
+import { isHidden } from '../plugins/hidden'
 import { computed, ref } from 'vue'
 import { matchesQuery } from '../app/paletteSearch'
 import { openAnother } from '../app/panelInstances'
@@ -27,7 +28,7 @@ const STATE_LABELS = { open: '', hidden: 'Hidden', closed: '' }
 // Copies of a panel (Pixel Studio 2...) are not listed: the panel's own row stands for them.
 const rows = computed(() =>
   [...plugins.panels.values()]
-    .filter((p) => !p.base && (!query.value.trim() || matchesQuery(p.title, query.value)))
+    .filter((p) => !p.base && !isHidden(p.plugin) && (!query.value.trim() || matchesQuery(p.title, query.value)))
     .map((p) => {
       const enabled = plugins.panelEnabled(p.id)
       const ids = [p.id, ...plugins.instancesOf(p.id)]

@@ -2,6 +2,7 @@
 // A place plugins can add content to (`api.ui.mount`). Nothing is drawn while there's none.
 import { computed } from 'vue'
 import type { SlotContext, SlotName } from '../plugins/api'
+import { isHidden } from '../plugins/hidden'
 import { useUiSlots } from '../stores/uiSlots'
 import PluginSlotItem from './PluginSlotItem.vue'
 
@@ -11,7 +12,7 @@ const props = defineProps<{
   message?: NonNullable<SlotContext['message']>
 }>()
 const slots = useUiSlots()
-const entries = computed(() => slots.entries.filter((e) => e.slot === props.name))
+const entries = computed(() => slots.entries.filter((e) => e.slot === props.name && !isHidden(e.plugin)))
 </script>
 
 <template>

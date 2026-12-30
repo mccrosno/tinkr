@@ -28,7 +28,14 @@ export class StyleSheets<E extends StyleElement = HTMLStyleElement> {
     private doc: () => StyleDocument<E>,
     /** Called after every change, so things that copy colors out of CSS can follow. */
     private changed: () => void,
+    private off: (plugin: string) => boolean = () => false,
   ) {}
+
+  /** Stop or start applying the sheets of plugins that are turned off here. */
+  applyHidden() {
+    for (const { plugin, el } of this.sheets) el.setAttribute('media', this.off(plugin) ? 'not all' : 'all')
+    this.changed()
+  }
 
   /** The <style> elements one plugin has in the page. */
   of(plugin: string) {
@@ -40,6 +47,7 @@ export class StyleSheets<E extends StyleElement = HTMLStyleElement> {
     const el = doc.createElement('style')
     el.setAttribute(PLUGIN_STYLE, plugin)
     el.textContent = String(css)
+    if (this.off(plugin)) el.setAttribute('media', 'not all')
     // Before the first sheet of a plugin that sorts after this one.
     const at = this.sheets.findIndex((s) => s.plugin > plugin)
     if (at < 0) {

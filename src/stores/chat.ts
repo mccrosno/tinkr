@@ -1,3 +1,4 @@
+import { recordFor } from '../app/worktreeRecords'
 // Chat state: one conversation with the agent, plus connection/install/login status,
 // the history of past chats in the current folder, and the model/effort choice.
 //
@@ -54,6 +55,7 @@ import { pushLayoutPick } from '../app/layoutPicks'
 import { setChatNames } from '../app/panels'
 import { chatProjects, projectFilesDir } from '../app/chatProjects'
 import { scopedThemes } from '../app/scopedThemes'
+import { pluginPlaces } from '../app/pluginPlaces'
 import { useLayout } from './layout'
 import { grantFolder, listFolder } from '../app/projectFolder'
 import { CHAT_PROJECT_LIMITS } from '@shared/chatProject'
@@ -995,6 +997,7 @@ export const useChat = defineStore('chat', () => {
       agent: agentOf(conv),
       sessionId: conv.sessionId,
       folder: conv.folder,
+      hidden: pluginPlaces.hiddenAt({ chatKey: conv.key, sessionId: conv.sessionId, projectId: projectOf(conv), folder: conv.folder, sourceFolder: recordFor(conv.folder)?.source }),
       pictures: () =>
         conv.messages
           .filter((m) => m.role === 'user')
@@ -1159,6 +1162,7 @@ export const useChat = defineStore('chat', () => {
           saveChoice(KEY_MODELS, e.sessionId, chosenModel)
           saveChoice(KEY_EFFORTS, e.sessionId, chosenEffort)
           scopedThemes.started(conv.key, e.sessionId)
+          pluginPlaces.started(conv.key, e.sessionId)
           useLayout().chatStarted(conv.key, e.sessionId)
         }
         conv.draftMode = null
@@ -1546,6 +1550,7 @@ export const useChat = defineStore('chat', () => {
   function carriedOn(from: string, to: string) {
     chatChain.add(to, from)
     scopedThemes.copyChat(from, to)
+    pluginPlaces.copyChat(from, to)
     // The old session's row goes now; the next listing keeps it out.
     chats.value = chats.value.filter((c) => c.sessionId !== from)
     projectChats.value = projectChats.value.filter((c) => c.sessionId !== from)
@@ -2309,6 +2314,7 @@ export const useChat = defineStore('chat', () => {
       // Rewind and fork work within one session.
       for (const m of conv.messages) if (m.messageId !== messageId) m.messageId = undefined
       useLayout().chatRestarting(previous, conv.key)
+      pluginPlaces.restarting(previous, conv.key)
       conv.sessionId = null
     }
     if (!conv.sessionId && conv.joining === undefined) conv.joining = chatProjects.forFolder(conv.folder)
@@ -2546,6 +2552,7 @@ export const useChat = defineStore('chat', () => {
         saveChoice(KEY_MODELS, branch.sessionId, chosenModel)
         saveChoice(KEY_EFFORTS, branch.sessionId, chosenEffort)
         if (conv.sessionId) scopedThemes.copyChat(conv.sessionId, branch.sessionId)
+        if (conv.sessionId) pluginPlaces.copyChat(conv.sessionId, branch.sessionId)
         useLayout().chatCopied({ key: conv.key, sessionId: conv.sessionId }, { key: '', sessionId: branch.sessionId })
         await refreshChats()
         if (!(await openChat(branch.sessionId))) return false
@@ -3002,6 +3009,7 @@ export const useChat = defineStore('chat', () => {
     saveChoice(KEY_MODELS, id, undefined)
     saveChoice(KEY_EFFORTS, id, undefined)
     scopedThemes.forget('chat', id)
+    pluginPlaces.forget('chat', id)
     useLayout().chatForgotten(id)
     await refreshChats()
     return true

@@ -3,6 +3,7 @@
 
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
+import { isHidden } from '../plugins/hidden'
 import type { Disposable, SlotContext, SlotName } from '../plugins/api'
 
 export const SLOTS: readonly SlotName[] = ['chat.aboveComposer', 'chat.belowComposer', 'chat.belowMessage', 'chat.list.bottom', 'titlebar.end']
@@ -32,7 +33,7 @@ export const useUiSlots = defineStore('uiSlots', () => {
   }
 
   /** Has any plugin added to this slot? Places that repeat (each message) ask once. */
-  const used = (slot: SlotName) => entries.value.some((e) => e.slot === slot)
+  const used = (slot: SlotName) => entries.value.some((e) => e.slot === slot && !isHidden(e.plugin))
 
   return { entries, add, used }
 })

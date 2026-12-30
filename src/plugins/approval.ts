@@ -31,7 +31,7 @@ const MEANS: Record<string, string> = {
   'pty:read': 'read everything that appears in your terminals: what programs print, and the commands and anything else shown as you type',
   'pty:startup': 'run a script of its own in every terminal you open, before you type anything, and set environment variables there',
   agent: 'send messages to Claude, in any of your chats, and read the conversation',
-  usage: "see your agents' plans (Claude, Codex and the others), how much of their limits you've used, and each open chat's context size, tokens and estimated cost",
+  usage: "see your agents' plans (Claude, Codex and the others), how much of their limits you've used, and each open chat's context size, tokens, estimated cost and what fills the context (including the names of its memory files, tools and skills)",
   ui: 'read what is on screen, including its text, draw over Tinkr, and move or restyle its parts',
   projects: 'see your chat projects (their names, folders and which chats are in them, not what they say) and add sections to their overviews',
   'projects:files': "read the files you added to your chat projects, and the files at the top of a project's own folder, including what is written in them",

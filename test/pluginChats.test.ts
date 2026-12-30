@@ -72,7 +72,7 @@ describe('permissions', () => {
   })
 
   test('the user is told that "usage" covers each chat', () => {
-    expect(approvalPrompt({ name: 'p' }, '/p', { permissions: ['usage'], again: false }).message).toContain("each open chat's context size, tokens and estimated cost")
+    expect(approvalPrompt({ name: 'p' }, '/p', { permissions: ['usage'], again: false }).message).toContain("each open chat's context size, tokens, estimated cost and what fills the context")
   })
 })
 

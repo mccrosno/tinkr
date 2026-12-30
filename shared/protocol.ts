@@ -288,6 +288,57 @@ export interface TokenCount {
   cacheWrite: number
 }
 
+/**
+ * What is in a chat's context window, from the usage Claude's latest message reported.
+ * Sub-agents have windows of their own and are left out.
+ */
+export interface ContextFigures {
+  /** Tokens in the context: everything Claude read for its latest message, plus what it wrote. */
+  tokens: number
+  /** The parts of `tokens`. All null right after a compaction, which only reports the total. */
+  input: number | null
+  cacheRead: number | null
+  cacheWrite: number | null
+  output: number | null
+  model: string | null
+  /** The model's context window; null until Claude Code has said. */
+  window: number | null
+}
+
+/** One row of what Claude Code's `/context` counts. */
+export interface ContextItem {
+  name: string
+  tokens: number
+}
+
+/** What Claude Code's `/context` shows, taken when a reply ends. */
+export interface ContextBreakdown {
+  /** Tokens in the context. */
+  total: number
+  /** The room there is: the model's window, or the Autocompact size when that is smaller. */
+  max: number
+  /** The model's whole window. */
+  window: number
+  /** Where Claude compacts by itself; null if it doesn't. */
+  autoCompactAt: number | null
+  model: string
+  /** "used" rows add up to `total`. "deferred" rows are tool definitions not loaded, so not in it. */
+  categories: (ContextItem & { id: string | null; kind: 'used' | 'free' | 'buffer' | 'deferred' })[]
+  memoryFiles: { path: string; type: string; tokens: number }[]
+  mcpTools: (ContextItem & { server: string; loaded: boolean })[]
+  skills: (ContextItem & { source: string })[]
+  agents: (ContextItem & { source: string })[]
+  /** The conversation itself by what it is made of; null when Claude Code doesn't say. */
+  messages: {
+    toolCalls: number
+    toolResults: number
+    attachments: number
+    assistant: number
+    user: number
+    tools: { name: string; callTokens: number; resultTokens: number }[]
+  } | null
+}
+
 export interface TodoItem {
   text: string
   doing: string
@@ -920,6 +971,11 @@ export type SidecarEvent =
    * Sent again for each later answer that leaves tasks running.
    */
   | { type: 'replyFinished'; turnId: string; contextTokens?: number }
+  /**
+   * The chat's context changed (Claude only). `figures` null: not known any more.
+   * `breakdown` comes when a reply ends; null drops the last one (the chat was compacted).
+   */
+  | { type: 'context'; turnId: string; figures: ContextFigures | null; breakdown?: ContextBreakdown | null }
   /** A task or sub-agent started, made progress or ended: its whole state, to replace what the app has. */
   | { type: 'task'; turnId: string; task: TaskInfo }
   /** A step of a sub-agent's work (see `TaskInfo.toolUseId`). */

@@ -1535,6 +1535,8 @@ export const useChat = defineStore('chat', () => {
     conv.handOffAsked = false
     conv.handOffTried = false
     conv.contextPercent = null
+    // The old session's finished work would otherwise be listed under the divider.
+    conv.tasks = conv.tasks.filter((t) => t.status === 'running')
     push(conv, { role: 'notice', text: HANDOFF_DIVIDER, handOff: true })
     // After the turn's end has been dealt with, so it doesn't run into it.
     if (carryOn) queueMicrotask(() => void dispatch(conv, { id: nextId++, text: '', refs: [], files: [], hidden: true }))

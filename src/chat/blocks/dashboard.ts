@@ -7,8 +7,6 @@ import type { ReplyBlockContext } from '../../plugins/api'
 import { packSections, columnsAt, growth, type CardSize } from './dashboardLayout'
 import { el, GROW, iconButton } from './dom'
 
-export const MAX_SECTIONS = 12
-export const MAX_FILTERS = 4
 /** A column with more different values than this can't be picked from a list. */
 export const MAX_CHOICES = 200
 
@@ -82,12 +80,10 @@ export function parseDashboard(source: string): Dashboard {
       dash.columns = n
     } else if (own?.[1]!.toLowerCase() === 'filter') {
       dash.filters = own[2]!.split(',').map((s) => s.trim()).filter(Boolean)
-      if (dash.filters.length > MAX_FILTERS) throw new DataError(`At most ${MAX_FILTERS} filters.`)
     } else if (own && !own[2]) dash.tail = ['rows:']
     else dash.shared.push(line)
   }
   if (!dash.sections.length) throw new DataError('Start each section with "=== name Title", for example "=== chart By month".')
-  if (dash.sections.length > MAX_SECTIONS) throw new DataError(`At most ${MAX_SECTIONS} sections.`)
   return dash
 }
 

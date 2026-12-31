@@ -31,7 +31,6 @@ describe('parseForm', () => {
     expect(() => parseForm('text a ""')).toThrow('no label')
     expect(() => parseForm('multi a "A" X | X')).toThrow('same option twice')
     expect(() => parseForm('slider a "A" 5 1 2')).toThrow('maximum')
-    expect(() => parseForm(Array.from({ length: 13 }, (_, i) => `text t${i} "T"`).join('\n'))).toThrow('at most 12')
   })
 })
 

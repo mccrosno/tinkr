@@ -90,17 +90,16 @@ value: count()
 === table All of them
 sort: opened desc
 
-Lines before the first "===" apply to every section: the data lines, "columns:" (1-3) and "filter:" (up to 4 columns, which narrow every section). Typed rows or a query go last, before the first section. "=== name Title" starts a section; name is any card but dashboard and next, 12 at most. Sections are packed with no gaps: stats stack beside a chart, and a card alone in its row takes the width. In a section, "size: small|medium|wide" or "span: 1-3" sets its room; "order: fixed" above the sections keeps them exactly as written. A section with its own "from:" or "rows:" doesn't use the shared data or filters.`,
+Lines before the first "===" apply to every section: the data lines, "columns:" (1-3) and "filter:" (columns that narrow every section). Typed rows or a query go last, before the first section. "=== name Title" starts a section; name is any card but dashboard and next. Sections are packed with no gaps: stats stack beside a chart, and a card alone in its row takes the width. In a section, "size: small|medium|wide" or "span: 1-3" sets its room; "order: fixed" above the sections keeps them exactly as written. A section with its own "from:" or "rows:" doesn't use the shared data or filters.`,
   flow: `"A -> B" lines (chains allowed). Label an arrow "A ->|yes| B" (no space between -> and |).
-On lines of their own, if wanted: "direction: right", "start: Name", "end: Name", "decision: Name" (diamond), "group: Title | Name | Name" (a frame; a box is in one group at most). At most 40 boxes and 8 groups.`,
+On lines of their own, if wanted: "direction: right", "start: Name", "end: Name", "decision: Name" (diamond), "group: Title | Name | Name" (a frame; a box is in one group at most). At most 300 boxes.`,
   calc: `Inputs:
 - slider id "label" min max start [step n]
 - select id "label" Basic=10 | *Pro=20   (* is where it starts; without =number the value is the text)
 - toggle id "label" on|off
 Results: out id "label" = formula "unit"   (the id is optional; give one to use it in a later out or a chart)
 Formulas have + - * / ( ), = != < <= > >=, and, or, not, if(test, then, otherwise).
-Charts: chart "title" id1, id2 over inputId   (a line across a slider, bars across a select)
-At most 12 inputs, 20 outs and 2 charts.`,
+Charts: chart "title" id1, id2 over inputId   (a line across a slider, bars across a select)`,
   steps: 'One per line: name | when (optional) | what happens',
   checklist: 'One per line: "[ ] item" or "[x] item". The user can tick them.',
   diff: 'A unified diff, or lines starting + and -. A "diff --git" or "+++" line names the file, which the user can open.',
@@ -117,7 +116,7 @@ Cost: free
 + One file to back up
 
 Or from data (see "data"): one option per row, the other columns as its labels. "name: column" says which column names the options (else the first text column).
-At most 8 options and 12 labels. A pick goes with the user's next message; nothing is sent by itself. In a dashboard only the data form works, since "===" starts a section there.`,
+A pick goes with the user's next message; nothing is sent by itself. In a dashboard only the data form works, since "===" starts a section there.`,
   form: `Several questions the user answers together; Send sends the answers as their message, shown on the card first. Use it for two or more questions at once (for one decision, use next). One item per line:
 > a line or two saying what the answers are for (optional)
 text id "label" "hint" (hint optional)
@@ -125,7 +124,7 @@ select id "label" First | *Starts here
 multi id "label" *Ticked | Not ticked
 slider id "label" min max start [step n]
 toggle id "label" [on|off]
-Each label becomes its line of the message ("label: answer"), so make it read on its own. A select starts on its first option or the * one. An empty text answer is left out. At most 12 questions and 20 options. It can't be inside another card.
+Each label becomes its line of the message ("label: answer"), so make it read on its own. A select starts on its first option or the * one. An empty text answer is left out. It can't be inside another card.
 
 > Answer these and I'll scaffold it.
 text name "Project name" "e.g. Inventory"
@@ -144,7 +143,7 @@ From data: the data lines (see "data"). Columns called name, start, end and note
   tree: `One row a line, indented under its parent: name | status or note (optional).
 A note starting with one of these colors the row's dot: done/ok/passed, active/running/in progress/new, warning/waiting/blocked/review/changed, failed/error/broken/removed, planned/todo/skipped. More may follow after ":" ("failed: timed out").
 "open: 1" (or all, none) as the first line sets how many levels start open; by default all, or one for more than 40 rows.
-At most 500 rows and 12 levels. The user can fold rows.
+At most 5000 rows. The user can fold rows.
 
 open: all
 src

@@ -15,7 +15,7 @@ import { atWidth, el, svg } from './dom'
 import type { BuiltInContext } from './nextCard'
 import { looksFor } from './styling'
 
-export const MAX_TIMELINE_ITEMS = 100
+export const MAX_TIMELINE_ITEMS = 2000
 /** The lines a timeline from data takes besides the data steps: which column is which. */
 export const TIMELINE_OPTIONS = ['name', 'start', 'end', 'note']
 

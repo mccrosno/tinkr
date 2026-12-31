@@ -41,7 +41,7 @@ describe('flow', () => {
     expect(() => parseFlow('A -> B\ngroup: G | A\ngroup: H | A')).toThrow('two groups')
     expect(() => parseFlow('A ->|x|')).not.toThrow()
     expect(() => parseFlow('direction: right')).toThrow('no boxes')
-    expect(() => parseFlow(Array.from({ length: 41 }, (_, i) => `b${i}`).join('\n'))).toThrow('at most 40')
+    expect(() => parseFlow(Array.from({ length: 301 }, (_, i) => `b${i}`).join('\n'))).toThrow('at most 300')
   })
 
   test('a plain diagram is laid out as before', () => {

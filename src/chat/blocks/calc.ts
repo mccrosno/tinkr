@@ -14,10 +14,6 @@ import { withUnit } from './formula'
 import { MAX_SERIES, type Chart } from './parse'
 
 export const CALC_LIMITS = {
-  inputs: 12,
-  outputs: 20,
-  charts: 2,
-  options: 20,
   /** A text result is cut here, so outputs that join earlier ones can't grow without end. */
   text: 200,
   /** Points of a chart across a slider. */
@@ -105,7 +101,6 @@ function selectInput(id: string, label: string, list: string): SelectInput {
     if (chosen) start ??= name
     return { label: name, value: m ? Number(m[2]) : name }
   })
-  if (options.length > CALC_LIMITS.options) throw new Error(`A select takes at most ${CALC_LIMITS.options} options.`)
   if (new Set(options.map((o) => o.label)).size < options.length) throw new Error(`The select "${id}" has the same option twice.`)
   return { kind: 'select', id, label, options, start: start ?? options[0]!.label }
 }
@@ -151,9 +146,6 @@ export function parseCalc(source: string): Calc {
   }
   if (!calc.inputs.length) throw new Error('There are no sliders, selects or toggles.')
   if (!calc.outputs.length) throw new Error('There are no out lines.')
-  if (calc.inputs.length > CALC_LIMITS.inputs) throw new Error(`A calc takes at most ${CALC_LIMITS.inputs} inputs.`)
-  if (calc.outputs.length > CALC_LIMITS.outputs) throw new Error(`A calc takes at most ${CALC_LIMITS.outputs} out lines.`)
-  if (calc.charts.length > CALC_LIMITS.charts) throw new Error(`A calc takes at most ${CALC_LIMITS.charts} charts.`)
   for (const chart of calc.charts) {
     const over = calc.inputs.find((i) => i.id === chart.over)
     if (!over || over.kind === 'toggle') throw new Error(`A chart goes over a slider or a select, and "${chart.over}" isn't one.`)

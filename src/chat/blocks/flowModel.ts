@@ -9,7 +9,7 @@
 //
 // A line with an arrow is never read as one of those, so any box name still works.
 
-export const FLOW_LIMITS = { boxes: 40, groups: 8, label: 40 }
+export const FLOW_LIMITS = { boxes: 300, label: 40 }
 
 export type FlowShape = 'box' | 'start' | 'end' | 'decision'
 
@@ -104,7 +104,6 @@ export function parseFlow(source: string): Flow {
   }
   if (!names.size) throw new Error('There are no boxes.')
   if (names.size > FLOW_LIMITS.boxes) throw new Error(`A flow takes at most ${FLOW_LIMITS.boxes} boxes.`)
-  if (groups.length > FLOW_LIMITS.groups) throw new Error(`A flow takes at most ${FLOW_LIMITS.groups} groups.`)
 
   return rankFlow(names, links, direction, shapes, groups)
 }

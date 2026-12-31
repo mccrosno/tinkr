@@ -28,9 +28,8 @@ export interface Compare {
   options: CompareOption[]
 }
 
-const MAX_OPTIONS = 8
-const MAX_LABELS = 12
-const MAX_POINTS = 12
+/** Only so a big data file can’t hang the window. */
+const MAX_OPTIONS = 200
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
@@ -45,7 +44,6 @@ function checked(options: CompareOption[]): Compare {
   const twice = names.find((n, i) => names.indexOf(n) !== i)
   if (twice !== undefined) throw new Error(`Two options are named "${twice}". Give each its own name.`)
   const labels = [...new Set(options.flatMap((o) => o.values.map((v) => v.label)))]
-  if (labels.length > MAX_LABELS) throw new Error(`A comparison takes at most ${MAX_LABELS} labels, not ${labels.length}.`)
   return { labels, options }
 }
 
@@ -64,7 +62,6 @@ export function parseCompare(source: string): Compare {
     if (!option) throw new Error(`"${cut(line, 60)}" comes before any option. Start each with a line "=== Name".`)
     const point = /^([+-])\s+(.+)$/.exec(line)
     if (point) {
-      if (option.points.length === MAX_POINTS) throw new Error(`"${option.name}" has more than ${MAX_POINTS} points.`)
       option.points.push({ pro: point[1] === '+', text: cut(point[2]!, 300) })
       continue
     }

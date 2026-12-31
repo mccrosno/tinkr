@@ -441,6 +441,15 @@ function tour354(): RunningTour {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.4',
+    headline: 'Lighter on long chats, and roomier reply cards',
+    features: [],
+    enhancements: [
+      'Reply cards take far more: a next card offers as many choices as there are, and forms, calculators, dashboards, boards and comparisons have room for more',
+    ],
+    fixes: ['Tinkr uses much less processor in a long chat while plugins draw over the window'],
+  },
+  {
     version: '3.7.3',
     headline: 'Plugins can see exactly what is in a chat\'s context',
     features: [],

@@ -83,7 +83,7 @@ describe('compare', () => {
     expect(() => parseCompare('=== A\nCost:')).toThrow('nothing after it')
     expect(() => parseCompare('=== A\nCost: 1\nCost: 2')).toThrow('twice')
     expect(() => parseCompare('=== A\n=== A')).toThrow('Two options')
-    expect(() => parseCompare(Array.from({ length: 9 }, (_, i) => `=== o${i}`).join('\n'))).toThrow('at most 8')
+    expect(() => parseCompare(Array.from({ length: 201 }, (_, i) => `=== o${i}`).join('\n'))).toThrow('at most 200')
   })
 
   test('styling lines are taken out first, and a typed "from:" is only a label', () => {
@@ -105,7 +105,7 @@ describe('compare', () => {
     })
     expect(compareFromData(await load('name: price\nrows:\nprice,plan\n8,Basic')).options[0]!.name).toBe('8')
     await expect(load('name: nope\nrows:\na\nx').then(compareFromData)).rejects.toThrow('no "nope" column')
-    await expect(load(`rows:\na\n${'x\n'.repeat(9)}`).then(compareFromData)).rejects.toThrow('limit: 8')
+    await expect(load(`rows:\na\n${Array.from({ length: 201 }, (_, i) => `x${i}`).join('\n')}`).then(compareFromData)).rejects.toThrow('limit: 200')
   })
 
   test('picking says which, switching replaces it, and unpicking clears it', () => {

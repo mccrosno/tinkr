@@ -124,7 +124,7 @@ describe('what a template may tell Tinkr', () => {
     expect([...flow.shapes]).toEqual([['A', 'start']])
     expect(width).toBe(200)
     expect(() => frameGraph({ links: [{ from: 'A' }] })).toThrow('"to"')
-    expect(() => frameGraph({ nodes: Array.from({ length: 60 }, (_, i) => `n${i}`) })).toThrow('at most')
+    expect(() => frameGraph({ nodes: Array.from({ length: 301 }, (_, i) => `n${i}`) })).toThrow('too big')
   })
 })
 

@@ -36,8 +36,6 @@ describe('board', () => {
     expect(() => parseBoard('##\nx')).toThrow('needs a name')
     expect(() => parseBoard('## A\n## a')).toThrow('two "a" columns')
     expect(() => parseBoard('## A\n| note')).toThrow('no item')
-    expect(() => parseBoard(Array.from({ length: 13 }, (_, i) => `## c${i}`).join('\n'))).toThrow('up to 12')
-    expect(() => parseBoard(`## A\n${'x\n'.repeat(201)}`)).toThrow('up to 200')
   })
 
   test('data lines choose the lane', () => {

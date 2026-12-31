@@ -126,10 +126,6 @@ export interface NextOption {
   note: string
 }
 
-export const MAX_NEXT_OPTIONS = 4
-export const MAX_NEXT_EXTRAS = 3
-export const MAX_NEXT_TEXT = 300
-export const MAX_NEXT_NOTE = 200
 
 /** A choice written with quotes around it (even with one missing) loses them. */
 const unquote = (s: string) => s.replace(/^["“]+/, '').replace(/["”]+$/, '').trim()
@@ -155,7 +151,7 @@ export function parseNextBlock(source: string): NextBlock {
     const [first, ...rest] = cells(line)
     const text = unquote(first ?? '')
     if (!text) throw new Error(`"${line}" has no text to send.`)
-    return { text: text.slice(0, MAX_NEXT_TEXT), note: unquote(rest.join(' | ')).slice(0, MAX_NEXT_NOTE) }
+    return { text, note: unquote(rest.join(' | ')) }
   }
   const rows = all.filter((l) => !l.startsWith('>'))
   const box = /^\[[ x]?\]\s*/i
@@ -163,8 +159,6 @@ export function parseNextBlock(source: string): NextBlock {
   const choices = rows.filter((l) => !l.startsWith('+ '))
   const several = choices.some((l) => box.test(l))
   const options = some(choices, 'choices').map((l) => option(l.replace(box, '')))
-  if (options.length > MAX_NEXT_OPTIONS) throw new Error(`A next block takes at most ${MAX_NEXT_OPTIONS} choices.`)
-  if (extras.length > MAX_NEXT_EXTRAS) throw new Error(`A next block takes at most ${MAX_NEXT_EXTRAS} extras.`)
   return { summary, several, options, extras }
 }
 

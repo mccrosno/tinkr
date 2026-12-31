@@ -33,11 +33,11 @@ describe('parseNextBlock', () => {
     expect(parseNextBlock('"Build it\nI\'ll review').options.map((o) => o.text)).toEqual(['Build it', "I'll review"])
   })
 
-  test('long text is cut, and no choices or too many are refused', () => {
-    expect(parseNextBlock('a'.repeat(400)).options[0]!.text).toHaveLength(300)
+  test('any number of choices of any length, and none is refused', () => {
+    expect(parseNextBlock('a'.repeat(400)).options[0]!.text).toHaveLength(400)
     expect(() => parseNextBlock('+ only an extra')).toThrow(/no choices/)
-    expect(() => parseNextBlock('1\n2\n3\n4\n5')).toThrow(/at most 4/)
-    expect(() => parseNextBlock('a\n+ 1\n+ 2\n+ 3\n+ 4')).toThrow(/at most 3/)
+    const many = parseNextBlock('1\n2\n3\n4\n5\n6\n+ a\n+ b\n+ c\n+ d')
+    expect([many.options.length, many.extras.length]).toEqual([6, 4])
   })
 })
 

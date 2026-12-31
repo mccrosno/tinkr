@@ -9,8 +9,8 @@ import { sourceNote, whenLoaded } from './dataBlocks'
 import { el } from './dom'
 import type { BuiltInContext } from './nextCard'
 
-export const MAX_TREE_ROWS = 500
-export const MAX_TREE_DEPTH = 12
+export const MAX_TREE_ROWS = 5000
+export const MAX_TREE_DEPTH = 100
 /** Up to this many rows, a tree starts wholly open; a bigger one shows its first two levels. */
 const OPEN_ALL = 40
 export const TREE_OPTIONS = ['path', 'parent', 'name', 'id', 'status', 'note', 'open']

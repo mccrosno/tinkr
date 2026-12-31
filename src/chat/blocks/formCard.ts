@@ -15,7 +15,6 @@ import { el } from './dom'
 import type { BuiltInContext } from './nextCard'
 
 export const FORM_LIMITS = {
-  fields: 12,
   /** Characters of one typed answer. */
   answer: 2000,
   intro: 500,
@@ -85,7 +84,6 @@ export function parseForm(source: string): Form {
     fields.push(field)
   }
   if (!fields.length) throw new Error('There are no questions.')
-  if (fields.length > FORM_LIMITS.fields) throw new Error(`A form takes at most ${FORM_LIMITS.fields} questions.`)
   return { intro: intro.join('\n').slice(0, FORM_LIMITS.intro), fields }
 }
 

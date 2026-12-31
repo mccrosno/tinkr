@@ -12,8 +12,6 @@ import { el, iconButton } from './dom'
 import type { BuiltInContext } from './nextCard'
 
 export const BOARD_OPTIONS = ['lanes', 'item', 'note', 'order']
-export const MAX_LANES = 12
-export const MAX_BOARD_ITEMS = 200
 
 export interface BoardItem {
   text: string
@@ -35,9 +33,7 @@ export type Arrangement = number[][]
 export const isDataBoard = (source: string) => !/^\s*##(\s|$)/.test(source) && source.split('\n').some((line) => /^\s*from\s*:[^|]*$/i.test(line) || /^\s*rows\s*:\s*$/i.test(line))
 
 function build(columns: { name: string; items: BoardItem[] }[]): Board {
-  if (columns.length > MAX_LANES) throw new Error(`A board takes up to ${MAX_LANES} columns, not ${columns.length}.`)
   const items = columns.flatMap((c) => c.items)
-  if (items.length > MAX_BOARD_ITEMS) throw new Error(`A board takes up to ${MAX_BOARD_ITEMS} items, not ${items.length}.`)
   let id = 0
   return { lanes: columns.map((c) => c.name), items, start: columns.map((c) => c.items.map(() => id++)) }
 }

@@ -71,7 +71,6 @@ describe('calc', () => {
     expect(() => parseCalc('toggle t "T"\nout y "Y" = 1\nchart y over t')).toThrow('slider or a select')
     expect(() => parseCalc('slider a "A" 0 1 0\nout "Y" = a\nchart y over a')).toThrow('no out line')
     expect(() => compileCalc(parseCalc('slider a "A" 0 1 0\nout "Y" = later\nout later "L" = 1'))).toThrow('No input or earlier out is named `later`')
-    expect(() => parseCalc(`${Array.from({ length: 13 }, (_, i) => `toggle t${i} "T"`).join('\n')}\nout "z" = 1`)).toThrow('at most 12')
   })
 
   test('a chart goes across a slider with the other inputs as they are', () => {

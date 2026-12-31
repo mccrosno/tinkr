@@ -69,7 +69,7 @@ describe('the typed lines', () => {
     expect(() => parseTimeline('a | 2026 | 2025')).toThrow('ends before')
     expect(() => parseTimeline('a | 09:00\nb | 2026')).toThrow('give every time its date')
     expect(() => parseTimeline('a | 2026 | 09:00')).toThrow('both')
-    expect(() => parseTimeline(Array.from({ length: 101 }, (_, i) => `i${i} | 2026`).join('\n'))).toThrow('at most 100')
+    expect(() => parseTimeline(Array.from({ length: 2001 }, (_, i) => `i${i} | 2026`).join('\n'))).toThrow('at most 2000')
   })
 })
 

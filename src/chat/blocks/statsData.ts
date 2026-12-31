@@ -8,7 +8,7 @@ import type { BlockData } from '../../plugins/api'
 import { inUnit, optionLines, perColumn } from './chartModel'
 
 export const STATS_OPTIONS = ['compare', 'good', 'unit', 'warn', 'danger']
-export const MAX_TILES = 12
+export const MAX_TILES = 100
 
 /** Is this the data format? The typed one has `|` between its parts. */
 export const isDataStats = (source: string) => source.split('\n').some((line) => /^\s*from\s*:[^|]*$/.test(line) || /^\s*rows\s*:\s*$/.test(line))

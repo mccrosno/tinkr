@@ -9,6 +9,7 @@ import { FrameLoop, newStats, type FrameStats } from './frame'
 import { clipAround, intersect, relativeTo, sameRect } from './geometry'
 import { Grabs, rememberWord, type GrabOwner } from './grab'
 import { Modifications, PENDING_CARDS } from './modify'
+import { PartIndex } from './partIndex'
 import { findElements, parseTarget, type Query } from './targets'
 import { readWords, toLines, toWords, type Word } from './textRects'
 import { clips, toRect, viewport, visibleRect } from './visible'
@@ -33,16 +34,19 @@ const POPUPS = '[data-tk-part~="toast"], [data-tk-part~="alert"], [data-tk-part~
 /** What no overlay may cover: the window's buttons, and cards waiting for the user's answer. */
 const KEEP_CLEAR = `[data-tk-part~="window.controls"], ${PENDING_CARDS}`
 
+/** Where every part lookup goes, so an unchanged page isn't scanned again. */
+const parts = new PartIndex()
+
 /** The first match that can be seen, with the area of it that can. */
 function firstVisible(query: Query) {
-  for (const el of findElements(query, document)) {
+  for (const el of findElements(query, parts)) {
     const seen = visibleRect(el)
     if (seen) return { el, seen }
   }
   return null
 }
 
-const lookUp = (target: Target) => findElements(parseTarget(target), document)
+const lookUp = (target: Target) => findElements(parseTarget(target), parts)
 
 interface Pointer {
   x: number
@@ -378,8 +382,8 @@ export class UiHost {
   readonly frames = new FrameLoop()
   readonly grabs = new Grabs(() => this.dirty())
   readonly modifications = new Modifications<HTMLElement>({
-    find: (query) => findElements(query, document),
-    pendingCards: () => [...document.querySelectorAll(PENDING_CARDS)],
+    find: (query) => findElements(query, parts),
+    pendingCards: () => parts.querySelectorAll(PENDING_CARDS),
     probe: () => document.createElement('div').style,
   })
   private overlays = new Set<PluginOverlay>()
@@ -404,7 +408,7 @@ export class UiHost {
   }
 
   holes(): Rect[] {
-    return [...document.querySelectorAll(KEEP_CLEAR)].flatMap((el) => visibleRect(el) ?? [])
+    return parts.querySelectorAll(KEEP_CLEAR).flatMap((el) => visibleRect(el) ?? [])
   }
 
   findAll(target: Target) {
@@ -460,7 +464,7 @@ export class UiHost {
   }
 
   private sync(watcher: Watcher) {
-    const found = new Set(isHidden(watcher.plugin) ? [] : findElements(watcher.query, document))
+    const found = new Set(isHidden(watcher.plugin) ? [] : findElements(watcher.query, parts))
     for (const [el, undo] of watcher.seen) {
       if (found.has(el)) continue
       watcher.seen.delete(el)
@@ -516,6 +520,7 @@ export class UiHost {
     if (this.overlays.size || this.watchers.size || this.modifications.size) return
     this.stopWatching?.()
     this.stopWatching = null
+    parts.stop()
     this.layerEl?.remove()
     this.layerEl = null
   }
